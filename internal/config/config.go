@@ -1,0 +1,149 @@
+// Package config provides configuration loading, validation, and defaults
+// for Site Lens. Configuration can come from config
+// files, environment variables, and CLI flags.
+package config
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+)
+
+// Config is the top-level configuration structure.
+type Config struct {
+	// Database path (SQLite file)
+	DBPath string `json:"db_path"`
+
+	// Data directory for project output, reports, and run artifacts
+	DataDir string `json:"data_dir"`
+
+	// Server settings for admin UI
+	Server ServerConfig `json:"server"`
+
+	// Crawl defaults (overridable per-run)
+	Crawl CrawlDefaults `json:"crawl"`
+
+	// AI / BAML settings
+	AI AIConfig `json:"ai"`
+}
+
+// ServerConfig holds admin UI server settings.
+type ServerConfig struct {
+	Host string `json:"host"`
+	Port int    `json:"port"`
+}
+
+// CrawlDefaults holds default crawl configuration values.
+type CrawlDefaults struct {
+	MaxDepth        int     `json:"max_depth"`
+	MaxURLs         int     `json:"max_urls"`
+	Delay           float64 `json:"delay"`
+	FollowRedirects bool    `json:"follow_redirects"`
+	CrawlExternal   bool    `json:"crawl_external"`
+	UserAgent       string  `json:"user_agent"`
+	Timeout         int     `json:"timeout"`
+	Retries         int     `json:"retries"`
+	RespectRobots   bool    `json:"respect_robots"`
+	Concurrency     int     `json:"concurrency"`
+	AcceptLanguage  string  `json:"accept_language"`
+}
+
+// AIConfig holds AI/GEO analysis and BAML configuration.
+type AIConfig struct {
+	// BAML source directory (for code generation)
+	BAMLDir string `json:"baml_dir"`
+
+	// Generated client output directory
+	BAMLGenDir string `json:"baml_gen_dir"`
+
+	// Provider configuration (provider name -> credentials/env var)
+	Providers map[string]ProviderConfig `json:"providers"`
+
+	// Default provider to use when not specified
+	DefaultProvider string `json:"default_provider"`
+
+	// Default model per provider
+	DefaultModels map[string]string `json:"default_models"`
+
+	// Maximum concurrent AI jobs
+	MaxConcurrentJobs int `json:"max_concurrent_jobs"`
+
+	// Default timeout per AI job (seconds)
+	DefaultTimeoutSecs int `json:"default_timeout_secs"`
+}
+
+// ProviderConfig holds configuration for a single AI provider.
+type ProviderConfig struct {
+	APIKeyEnv  string `json:"api_key_env"`
+	BaseURL    string `json:"base_url,omitempty"`
+	MaxRetries int    `json:"max_retries"`
+}
+
+// Default returns a Config populated with sensible defaults.
+func Default() *Config {
+	home, _ := os.UserHomeDir()
+	dataDir := filepath.Join(home, ".site-lens")
+	return &Config{
+		DBPath:  filepath.Join(dataDir, "site-lens.db"),
+		DataDir: dataDir,
+		Server: ServerConfig{
+			Host: "127.0.0.1",
+			Port: 8842,
+		},
+		Crawl: CrawlDefaults{
+			MaxDepth:        3,
+			MaxURLs:         5000,
+			Delay:           1.0,
+			FollowRedirects: true,
+			CrawlExternal:   false,
+			UserAgent:       "SiteLens/1.0 (Site Lens)",
+			Timeout:         15,
+			Retries:         3,
+			RespectRobots:   true,
+			Concurrency:     5,
+			AcceptLanguage:  "en-US,en;q=0.9",
+		},
+		AI: AIConfig{
+			BAMLDir:            "baml",
+			BAMLGenDir:         "internal/ai/gen",
+			Providers:          make(map[string]ProviderConfig),
+			DefaultProvider:    "anthropic",
+			DefaultModels:      make(map[string]string),
+			MaxConcurrentJobs:  3,
+			DefaultTimeoutSecs: 300,
+		},
+	}
+}
+
+// Load reads a JSON config file and merges it over defaults.
+func Load(path string) (*Config, error) {
+	cfg := Default()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return cfg, nil // return defaults
+		}
+		return nil, err
+	}
+
+	if err := json.Unmarshal(data, cfg); err != nil {
+		return nil, err
+	}
+
+	return cfg, nil
+}
+
+// Save writes the current configuration to a JSON file.
+func (c *Config) Save(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+
+	data, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+
+	return os.WriteFile(path, data, 0o644)
+}

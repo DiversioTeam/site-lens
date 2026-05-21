@@ -1,0 +1,332 @@
+package storage
+
+import (
+	"fmt"
+)
+
+// URLAttempt represents a single fetch attempt, success or failure.
+type URLAttempt struct {
+	RunID             int64  `json:"run_id"`
+	RawURL            string `json:"raw_url"`
+	NormalizedURL     string `json:"normalized_url"`
+	AttemptNumber     int    `json:"attempt_number"`
+	StatusCode        *int   `json:"status_code,omitempty"`
+	ContentType       string `json:"content_type,omitempty"`
+	ContentLength     int64  `json:"content_length,omitempty"`
+	ErrorType         string `json:"error_type,omitempty"`
+	ErrorMessage      string `json:"error_message,omitempty"`
+	ResponseTimeMs    int    `json:"response_time_ms,omitempty"`
+	JsRendered        bool   `json:"js_rendered"`
+	RobotsAllowed     *bool  `json:"robots_allowed,omitempty"`
+	RedirectChainJSON string `json:"redirect_chain_json,omitempty"`
+}
+
+// SavedPage represents one unique successful page per run.
+type SavedPage struct {
+	RunID         int64  `json:"run_id"`
+	RawURL        string `json:"raw_url"`
+	NormalizedURL string `json:"normalized_url"`
+	CanonicalURL  string `json:"canonical_url,omitempty"`
+	StatusCode    int    `json:"status_code"`
+	ContentType   string `json:"content_type,omitempty"`
+	ContentLength int64  `json:"content_length,omitempty"`
+
+	// Extracted metadata
+	Title           string `json:"title,omitempty"`
+	MetaDescription string `json:"meta_description,omitempty"`
+	H1              string `json:"h1,omitempty"`
+	H2              string `json:"h2,omitempty"`
+	H3              string `json:"h3,omitempty"`
+	WordCount       int    `json:"word_count,omitempty"`
+	Lang            string `json:"lang,omitempty"`
+	Charset         string `json:"charset,omitempty"`
+	Viewport        string `json:"viewport,omitempty"`
+	RobotsMeta      string `json:"robots_meta,omitempty"`
+
+	// Structured data (JSON strings)
+	MetaTagsJSON    string `json:"meta_tags_json,omitempty"`
+	OGTagsJSON      string `json:"og_tags_json,omitempty"`
+	TwitterTagsJSON string `json:"twitter_tags_json,omitempty"`
+	JSONLDJSON      string `json:"json_ld_json,omitempty"`
+	SchemaOrgJSON   string `json:"schema_org_json,omitempty"`
+	AnalyticsJSON   string `json:"analytics_json,omitempty"`
+	ImagesJSON      string `json:"images_json,omitempty"`
+	HreflangJSON    string `json:"hreflang_json,omitempty"`
+
+	// Counts
+	InternalLinksCount int `json:"internal_links_count"`
+	ExternalLinksCount int `json:"external_links_count"`
+
+	// Content signals
+	TextHash          string `json:"text_hash,omitempty"`
+	MainText          string `json:"main_text,omitempty"`
+	MainTextTruncated bool   `json:"main_text_truncated"`
+
+	// Classification
+	IsInternal     bool `json:"is_internal"`
+	Depth          int  `json:"depth"`
+	ResponseTimeMs int  `json:"response_time_ms,omitempty"`
+	JsRendered     bool `json:"js_rendered"`
+}
+
+// InsertAttempts batch-inserts URL attempts. Uses a transaction for performance.
+func (db *DB) InsertAttempts(attempts []URLAttempt) error {
+	if len(attempts) == 0 {
+		return nil
+	}
+
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare(`
+		INSERT INTO url_attempts (
+			run_id, raw_url, normalized_url, attempt_number,
+			status_code, content_type, content_length,
+			error_type, error_message, response_time_ms,
+			js_rendered, robots_allowed, redirect_chain_json
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+
+	for i := range attempts {
+		a := &attempts[i]
+		var robotsAllowed *int
+		if a.RobotsAllowed != nil {
+			v := 0
+			if *a.RobotsAllowed {
+				v = 1
+			}
+			robotsAllowed = &v
+		}
+
+		jsRendered := 0
+		if a.JsRendered {
+			jsRendered = 1
+		}
+
+		if _, err := stmt.Exec(
+			a.RunID, a.RawURL, a.NormalizedURL, a.AttemptNumber,
+			a.StatusCode, nullStr(a.ContentType), a.ContentLength,
+			nullStr(a.ErrorType), nullStr(a.ErrorMessage), a.ResponseTimeMs,
+			jsRendered, robotsAllowed, nullStr(a.RedirectChainJSON),
+		); err != nil {
+			return fmt.Errorf("insert attempt %q: %w", a.RawURL, err)
+		}
+	}
+
+	return tx.Commit()
+}
+
+// InsertPages batch-inserts saved pages. Uses INSERT OR IGNORE to silently
+// skip duplicates that violate the UNIQUE(run_id, normalized_url) constraint.
+// Returns the number of pages actually inserted.
+func (db *DB) InsertPages(pages []SavedPage) (int, error) {
+	if len(pages) == 0 {
+		return 0, nil
+	}
+
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare(`
+		INSERT OR IGNORE INTO saved_pages (
+			run_id, raw_url, normalized_url, canonical_url,
+			status_code, content_type, content_length,
+			title, meta_description, h1, h2, h3, word_count,
+			lang, charset, viewport, robots_meta,
+			meta_tags_json, og_tags_json, twitter_tags_json,
+			json_ld_json, schema_org_json, analytics_json,
+			images_json, hreflang_json,
+			internal_links_count, external_links_count,
+			text_hash, main_text, main_text_truncated,
+			is_internal, depth, response_time_ms, js_rendered
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`)
+	if err != nil {
+		return 0, err
+	}
+	defer stmt.Close()
+
+	inserted := 0
+	for i := range pages {
+		p := &pages[i]
+
+		isInternal := 0
+		if p.IsInternal {
+			isInternal = 1
+		}
+		jsRendered := 0
+		if p.JsRendered {
+			jsRendered = 1
+		}
+		mainTextTruncated := 0
+		if p.MainTextTruncated {
+			mainTextTruncated = 1
+		}
+
+		result, err := stmt.Exec(
+			p.RunID, p.RawURL, p.NormalizedURL, nullStr(p.CanonicalURL),
+			p.StatusCode, nullStr(p.ContentType), p.ContentLength,
+			nullStr(p.Title), nullStr(p.MetaDescription),
+			nullStr(p.H1), nullStr(p.H2), nullStr(p.H3), p.WordCount,
+			nullStr(p.Lang), nullStr(p.Charset), nullStr(p.Viewport), nullStr(p.RobotsMeta),
+			nullStr(p.MetaTagsJSON), nullStr(p.OGTagsJSON), nullStr(p.TwitterTagsJSON),
+			nullStr(p.JSONLDJSON), nullStr(p.SchemaOrgJSON), nullStr(p.AnalyticsJSON),
+			nullStr(p.ImagesJSON), nullStr(p.HreflangJSON),
+			p.InternalLinksCount, p.ExternalLinksCount,
+			nullStr(p.TextHash), nullStr(p.MainText), mainTextTruncated,
+			isInternal, p.Depth, p.ResponseTimeMs, jsRendered,
+		)
+		if err != nil {
+			return inserted, fmt.Errorf("insert page %q: %w", p.NormalizedURL, err)
+		}
+
+		n, _ := result.RowsAffected()
+		if n > 0 {
+			inserted++
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return inserted, err
+	}
+
+	return inserted, nil
+}
+
+// AttemptPageStats returns run-level counts: total attempts, unique
+// saved pages, and the count of attempts that did NOT produce a saved
+// page (errors, retries, robots-denied, etc.).
+func (db *DB) AttemptPageStats(runID int64) (attempts, saved, unsaved int, err error) {
+	err = db.conn.QueryRow(`
+		SELECT COUNT(*) FROM url_attempts WHERE run_id = ?
+	`, runID).Scan(&attempts)
+	if err != nil {
+		return
+	}
+
+	err = db.conn.QueryRow(`
+		SELECT COUNT(*) FROM saved_pages WHERE run_id = ?
+	`, runID).Scan(&saved)
+	if err != nil {
+		return
+	}
+
+	unsaved = attempts - saved
+	if unsaved < 0 {
+		unsaved = 0
+	}
+	return
+}
+
+// ListAttempts returns all attempts for a run.
+func (db *DB) ListAttempts(runID int64) ([]URLAttempt, error) {
+	rows, err := db.conn.Query(`
+		SELECT run_id, raw_url, normalized_url, attempt_number,
+			status_code, COALESCE(content_type,''), content_length,
+			COALESCE(error_type,''), COALESCE(error_message,''), response_time_ms,
+			js_rendered, robots_allowed, COALESCE(redirect_chain_json,'')
+		FROM url_attempts WHERE run_id = ? ORDER BY id
+	`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var attempts []URLAttempt
+	for rows.Next() {
+		var a URLAttempt
+		var jsRendered int
+		var robotsAllowed *int
+		if err := rows.Scan(
+			&a.RunID, &a.RawURL, &a.NormalizedURL, &a.AttemptNumber,
+			&a.StatusCode, &a.ContentType, &a.ContentLength,
+			&a.ErrorType, &a.ErrorMessage, &a.ResponseTimeMs,
+			&jsRendered, &robotsAllowed, &a.RedirectChainJSON,
+		); err != nil {
+			return nil, err
+		}
+		a.JsRendered = jsRendered == 1
+		if robotsAllowed != nil {
+			v := *robotsAllowed == 1
+			a.RobotsAllowed = &v
+		}
+		attempts = append(attempts, a)
+	}
+	return attempts, rows.Err()
+}
+
+// ListPages returns all saved pages for a run.
+func (db *DB) ListPages(runID int64) ([]SavedPage, error) {
+	rows, err := db.conn.Query(`
+		SELECT run_id, raw_url, normalized_url, COALESCE(canonical_url,''),
+			status_code, COALESCE(content_type,''), content_length,
+			COALESCE(title,''), COALESCE(meta_description,''),
+			COALESCE(h1,''), COALESCE(h2,''), COALESCE(h3,''), word_count,
+			COALESCE(lang,''), COALESCE(charset,''), COALESCE(viewport,''), COALESCE(robots_meta,''),
+			COALESCE(meta_tags_json,''), COALESCE(og_tags_json,''), COALESCE(twitter_tags_json,''),
+			COALESCE(json_ld_json,''), COALESCE(schema_org_json,''), COALESCE(analytics_json,''),
+			COALESCE(images_json,''), COALESCE(hreflang_json,''),
+			internal_links_count, external_links_count,
+			COALESCE(text_hash,''), COALESCE(main_text,''), main_text_truncated,
+			is_internal, depth, response_time_ms, js_rendered
+		FROM saved_pages WHERE run_id = ? ORDER BY id
+	`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var pages []SavedPage
+	for rows.Next() {
+		var p SavedPage
+		var isInternal, jsRendered, mainTextTruncated int
+		if err := rows.Scan(
+			&p.RunID, &p.RawURL, &p.NormalizedURL, &p.CanonicalURL,
+			&p.StatusCode, &p.ContentType, &p.ContentLength,
+			&p.Title, &p.MetaDescription, &p.H1, &p.H2, &p.H3, &p.WordCount,
+			&p.Lang, &p.Charset, &p.Viewport, &p.RobotsMeta,
+			&p.MetaTagsJSON, &p.OGTagsJSON, &p.TwitterTagsJSON,
+			&p.JSONLDJSON, &p.SchemaOrgJSON, &p.AnalyticsJSON,
+			&p.ImagesJSON, &p.HreflangJSON,
+			&p.InternalLinksCount, &p.ExternalLinksCount,
+			&p.TextHash, &p.MainText, &mainTextTruncated,
+			&isInternal, &p.Depth, &p.ResponseTimeMs, &jsRendered,
+		); err != nil {
+			return nil, err
+		}
+		p.IsInternal = isInternal == 1
+		p.JsRendered = jsRendered == 1
+		p.MainTextTruncated = mainTextTruncated == 1
+		pages = append(pages, p)
+	}
+	return pages, rows.Err()
+}
+
+// nullStr returns nil if s is empty, otherwise &s. This converts Go
+// zero-value strings to SQL NULL for optional columns.
+func nullStr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// CountPagesByStatus returns the count of saved pages with a given status code range.
+func (db *DB) CountPagesByStatus(runID int64, minStatus, maxStatus int) (int, error) {
+	var count int
+	err := db.conn.QueryRow(`
+		SELECT COUNT(*) FROM saved_pages
+		WHERE run_id = ? AND status_code >= ? AND status_code <= ?
+	`, runID, minStatus, maxStatus).Scan(&count)
+	return count, err
+}

@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SEO Ops - Project Configuration &amp; Settings</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&amp;family=IBM+Plex+Mono:wght@400;500;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+          darkMode: "class",
+          theme: {
+            extend: {
+              "colors": {
+                      "on-error": "#690005",
+                      "surface-container-lowest": "#0e0e0e",
+                      "on-secondary-container": "#c4abff",
+                      "surface-overlay": "#343A40",
+                      "on-primary-fixed-variant": "#004395",
+                      "on-tertiary-fixed": "#2a1700",
+                      "on-tertiary-container": "#3e2400",
+                      "success-emerald": "#10B981",
+                      "primary-fixed-dim": "#adc6ff",
+                      "surface-variant": "#353535",
+                      "surface-container": "#20201f",
+                      "surface-base": "#1A1A1A",
+                      "error": "#ffb4ab",
+                      "text-dim": "#A1A1AA",
+                      "primary-fixed": "#d8e2ff",
+                      "primary-container": "#4d8eff",
+                      "on-surface": "#e5e2e1",
+                      "outline": "#8c909f",
+                      "on-background": "#e5e2e1",
+                      "surface-container-highest": "#353535",
+                      "surface-dim": "#131313",
+                      "surface-container-low": "#1c1b1b",
+                      "inverse-primary": "#005ac2",
+                      "surface": "#131313",
+                      "on-surface-variant": "#c2c6d6",
+                      "surface-raised": "#262626",
+                      "secondary-fixed-dim": "#d0bcff",
+                      "tertiary": "#ffb95f",
+                      "on-secondary-fixed": "#23005c",
+                      "inverse-surface": "#e5e2e1",
+                      "on-primary-fixed": "#001a42",
+                      "background": "#131313",
+                      "secondary-container": "#571bc1",
+                      "on-secondary-fixed-variant": "#5516be",
+                      "on-primary": "#002e6a",
+                      "tertiary-fixed-dim": "#ffb95f",
+                      "border-subtle": "#343A40",
+                      "secondary": "#d0bcff",
+                      "surface-container-high": "#2a2a2a",
+                      "on-secondary": "#3c0091",
+                      "outline-variant": "#424754",
+                      "on-error-container": "#ffdad6",
+                      "error-container": "#93000a",
+                      "inverse-on-surface": "#313030",
+                      "on-primary-container": "#00285d",
+                      "error-rose": "#E11D48",
+                      "tertiary-container": "#ca8100",
+                      "secondary-fixed": "#e9ddff",
+                      "primary": "#adc6ff",
+                      "on-tertiary": "#472a00",
+                      "on-tertiary-fixed-variant": "#653e00",
+                      "surface-tint": "#adc6ff",
+                      "tertiary-fixed": "#ffddb8",
+                      "surface-bright": "#393939"
+              },
+              "borderRadius": {
+                      "DEFAULT": "0.125rem",
+                      "lg": "0.25rem",
+                      "xl": "0.5rem",
+                      "full": "0.75rem"
+              },
+              "spacing": {
+                      "gutter": "16px",
+                      "margin-desktop": "32px",
+                      "xl": "48px",
+                      "base": "4px",
+                      "lg": "24px",
+                      "xs": "4px",
+                      "sm": "8px",
+                      "md": "16px",
+                      "margin-mobile": "16px"
+              },
+              "fontFamily": {
+                      "body-md": [
+                              "IBM Plex Sans"
+                      ],
+                      "body-lg": [
+                              "IBM Plex Sans"
+                      ],
+                      "cli-header": [
+                              "IBM Plex Mono"
+                      ],
+                      "mono-label": [
+                              "IBM Plex Mono"
+                      ],
+                      "headline-md": [
+                              "IBM Plex Sans"
+                      ],
+                      "body-sm": [
+                              "IBM Plex Sans"
+                      ],
+                      "headline-lg": [
+                              "IBM Plex Sans"
+                      ],
+                      "mono-code": [
+                              "IBM Plex Mono"
+                      ]
+              },
+              "fontSize": {
+                      "body-md": [
+                              "14px",
+                              {
+                                      "lineHeight": "20px",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "body-lg": [
+                              "16px",
+                              {
+                                      "lineHeight": "24px",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "cli-header": [
+                              "14px",
+                              {
+                                      "lineHeight": "20px",
+                                      "fontWeight": "700"
+                              }
+                      ],
+                      "mono-label": [
+                              "11px",
+                              {
+                                      "lineHeight": "14px",
+                                      "letterSpacing": "0.05em",
+                                      "fontWeight": "500"
+                              }
+                      ],
+                      "headline-md": [
+                              "18px",
+                              {
+                                      "lineHeight": "24px",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "body-sm": [
+                              "12px",
+                              {
+                                      "lineHeight": "16px",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "headline-lg": [
+                              "24px",
+                              {
+                                      "lineHeight": "32px",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "mono-code": [
+                              "13px",
+                              {
+                                      "lineHeight": "20px",
+                                      "fontWeight": "400"
+                              }
+                      ]
+              }
+      },
+          },
+        }
+      </script>
+<style>
+        .ai-card {
+            background-color: rgba(38, 38, 38, 0.4);
+            backdrop-filter: blur(12px);
+            background-image: radial-gradient(circle at top right, rgba(139, 92, 246, 0.05), transparent 70%);
+            border: 1px solid #8B5CF6;
+        }
+        .fact-card {
+            background-color: #262626;
+            border: 1px solid #343A40;
+        }
+        .fact-header {
+            border-bottom: 1px solid #343A40;
+            border-top: 2px solid #adc6ff;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            background: #adc6ff;
+            cursor: pointer;
+            border-radius: 50%;
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 16px;
+            height: 16px;
+            background: #adc6ff;
+            cursor: pointer;
+            border-radius: 50%;
+            border: none;
+        }
+        .toggle-checkbox:checked {
+            right: 0;
+            border-color: #adc6ff;
+        }
+        .toggle-checkbox:checked + .toggle-label {
+            background-color: #adc6ff;
+        }
+        .ai-toggle:checked + .toggle-label {
+            background-color: #8B5CF6;
+        }
+      </style>
+</head>
+<body class="bg-surface-container-lowest text-on-surface font-body-md h-screen w-full overflow-hidden flex">
+<!-- SideNavBar Component -->
+<nav class="hidden md:flex flex-col h-full w-[280px] fixed left-0 top-0 bg-surface-container-lowest border-r border-outline-variant z-40">
+<div class="p-lg border-b border-outline-variant flex items-center gap-sm">
+<div class="w-8 h-8 rounded-full bg-surface-raised flex items-center justify-center border border-border-subtle overflow-hidden">
+<img alt="User profile" class="w-full h-full object-cover" data-alt="A professional headshot of a technical operator in a dimly lit server room. The lighting is moody and dramatic with cool blue and subtle purple neon accents reflecting off nearby equipment. The aesthetic is high-tech, precise, and authoritative." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCmjD7QVyNFHa_XmiS1Kyb0sSV1wxwjNKuf8269-NFO5eJt-io3AIbgnqq6S2Ap4-dF-9IeiV5D7bJcG1Y_vC4U9nRMajUdHld2lIklewhrh0wl5zvUD4_QrZ9-_Ms0CEV61ZQWDzZJpByTxu2eL4gFkie5NQ3R7vggIjjX22L_7IE-Uvc9xOk8R1LtJUyBZSJ8F6SN--EKp5Jj9Ui2RVU8EvBj0N-a6uctjtFcePgGqSHzCCkXIn5wpqjQ4-KA7o6knd-2PgG3xZM"/>
+</div>
+<div>
+<h1 class="font-cli-header text-cli-header text-primary tracking-tight">SEO Ops</h1>
+<p class="font-body-sm text-body-sm text-text-dim">Technical Operator</p>
+</div>
+</div>
+<div class="p-md">
+<button class="w-full bg-primary-container text-on-primary-container font-headline-md text-headline-md rounded-DEFAULT py-sm px-md flex items-center justify-center gap-sm hover:bg-primary transition-colors duration-150 ease-in-out">
+<span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">add</span>
+                New Crawl
+            </button>
+</div>
+<ul class="flex-1 overflow-y-auto py-sm px-md flex flex-col gap-xs">
+<li>
+<a class="flex items-center gap-md px-md py-sm rounded-lg text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]">dashboard</span>
+<span class="font-body-md text-body-md">Dashboard</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-md px-md py-sm rounded-lg text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]">troubleshoot</span>
+<span class="font-body-md text-body-md">Crawl Data</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-md px-md py-sm rounded-lg text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]">psychology</span>
+<span class="font-body-md text-body-md">AI Insights</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-md px-md py-sm rounded-lg text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]">dns</span>
+<span class="font-body-md text-body-md">Infrastructure</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-md px-md py-sm rounded-lg text-primary font-bold bg-surface-container-high transition-colors duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">settings</span>
+<span class="font-body-md text-body-md">Settings</span>
+</a>
+</li>
+</ul>
+<div class="p-md border-t border-outline-variant">
+<ul class="flex flex-col gap-xs">
+<li>
+<a class="flex items-center gap-md px-md py-sm rounded-lg text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]">menu_book</span>
+<span class="font-body-md text-body-md">Docs</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-md px-md py-sm rounded-lg text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]">support_agent</span>
+<span class="font-body-md text-body-md">Support</span>
+</a>
+</li>
+</ul>
+</div>
+</nav>
+<!-- Main Content Area -->
+<div class="flex-1 flex flex-col md:ml-[280px] h-full overflow-hidden bg-surface">
+<!-- TopNavBar Component -->
+<header class="flex justify-between items-center h-16 px-md border-b border-outline-variant bg-surface docked full-width top-0 sticky z-50">
+<div class="flex items-center gap-xl">
+<span class="font-headline-md text-headline-md text-on-surface">Intelligence Engine</span>
+<div class="hidden lg:flex items-center gap-lg">
+<a class="text-text-dim hover:text-on-surface transition-colors font-body-md text-body-md" href="#">Live Stream</a>
+<a class="text-text-dim hover:text-on-surface transition-colors font-body-md text-body-md" href="#">Historical</a>
+<a class="text-text-dim hover:text-on-surface transition-colors font-body-md text-body-md" href="#">Diff View</a>
+</div>
+</div>
+<div class="flex items-center gap-md">
+<button class="hidden lg:flex items-center gap-xs px-sm py-xs bg-surface-raised border border-border-subtle rounded-DEFAULT text-text-dim hover:text-on-surface hover:border-outline transition-colors font-mono-code text-mono-code">
+<span class="material-symbols-outlined text-[16px]">search</span>
+<span>Command Palette</span>
+<span class="ml-sm opacity-50">⌘K</span>
+</button>
+<div class="flex items-center gap-sm">
+<button class="p-xs text-text-dim hover:text-on-surface transition-colors active:scale-95 duration-150">
+<span class="material-symbols-outlined">notifications</span>
+</button>
+<button class="p-xs text-text-dim hover:text-on-surface transition-colors active:scale-95 duration-150">
+<span class="material-symbols-outlined">history</span>
+</button>
+<div class="w-8 h-8 rounded-full ml-sm overflow-hidden border border-border-subtle">
+<img alt="Operator avatar" class="w-full h-full object-cover" data-alt="A professional headshot of a technical operator in a dimly lit server room. The lighting is moody and dramatic with cool blue and subtle purple neon accents reflecting off nearby equipment. The aesthetic is high-tech, precise, and authoritative." src="https://lh3.googleusercontent.com/aida-public/AB6AXuC91yxr6qcD4CLp9zR_oQtQXVGfP3ZtDK6JZeZ7kDmD1HTsSTMPnAq9RoGppsCZqjfLcFId2MSGeIsf4V9q-t88gw4G-Uk2nksnVSiuhHVNAU3sP8PMWhvGZijt032LC5Ygp8hMSB7ZQOCNF88EQJLCPmsfXDo_eqJBfw6CzD6pzRDrXbIjANMVdKiUkfdKRTTDhUd90kxlVHd9SORRsx9JQoQiA9TDqY5EL3GuS7YlRYnPAAoHHaVUhHNq62XX81LKas6RV-f4Gco"/>
+</div>
+</div>
+</div>
+</header>
+<!-- Scrollable Settings Canvas -->
+<main class="flex-1 overflow-y-auto p-gutter md:p-margin-desktop lg:px-xl">
+<div class="max-w-5xl mx-auto flex flex-col gap-lg">
+<div class="flex items-center justify-between mb-sm">
+<div>
+<h2 class="font-headline-lg text-headline-lg text-on-surface">Project Configuration</h2>
+<p class="font-body-md text-body-md text-text-dim mt-xs">Manage crawl rules, AI evaluation models, and downstream integrations.</p>
+</div>
+<button class="bg-primary-container text-on-primary-container font-headline-md text-headline-md px-md py-sm rounded-DEFAULT hover:bg-primary transition-colors flex items-center gap-xs">
+<span class="material-symbols-outlined text-[18px]">save</span>
+                        Save Configuration
+                    </button>
+</div>
+<!-- Bento Grid Layout for Settings -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter">
+<!-- Left Column: Engine & Integration -->
+<div class="lg:col-span-7 flex flex-col gap-gutter">
+<!-- Crawl Engine Config -->
+<section class="fact-card rounded-lg overflow-hidden flex flex-col">
+<header class="fact-header px-md py-sm flex items-center justify-between bg-surface-raised">
+<h3 class="font-mono-label text-mono-label text-primary uppercase tracking-wider flex items-center gap-xs">
+<span class="material-symbols-outlined text-[14px]">settings_applications</span>
+                                    Crawl Engine Options
+                                </h3>
+<div class="flex items-center gap-xs text-success-emerald">
+<span class="w-2 h-2 rounded-full bg-success-emerald animate-pulse"></span>
+<span class="font-mono-label text-mono-label">Engine Idle</span>
+</div>
+</header>
+<div class="p-md flex flex-col gap-md">
+<div class="flex flex-col gap-xs">
+<label class="font-body-md text-body-md text-on-surface">Target URL / Seed List</label>
+<input class="bg-surface-base border border-border-subtle rounded-DEFAULT px-sm py-xs font-mono-code text-mono-code text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all w-full" type="text" value="https://example.com/sitemap.xml"/>
+</div>
+<div class="grid grid-cols-2 gap-md">
+<div class="flex flex-col gap-xs">
+<label class="font-body-md text-body-md text-on-surface">Crawl Depth</label>
+<div class="flex items-center gap-sm">
+<input class="w-full h-1 bg-surface-raised rounded-full appearance-none" max="10" min="1" type="range" value="3"/>
+<span class="font-mono-code text-mono-code text-primary min-w-[24px]">3</span>
+</div>
+</div>
+<div class="flex flex-col gap-xs">
+<label class="font-body-md text-body-md text-on-surface">Frequency</label>
+<select class="bg-surface-base border border-border-subtle rounded-DEFAULT px-sm py-xs font-body-md text-body-md text-on-surface focus:outline-none focus:border-primary w-full appearance-none">
+<option>Daily</option>
+<option>Weekly</option>
+<option>Custom (Cron)</option>
+</select>
+</div>
+</div>
+<div class="flex flex-col gap-xs">
+<label class="font-body-md text-body-md text-on-surface">User-Agent Profile</label>
+<div class="flex gap-sm">
+<label class="flex-1 cursor-pointer">
+<input checked="" class="peer sr-only" name="ua" type="radio"/>
+<div class="p-sm border border-border-subtle rounded-DEFAULT text-center font-body-md text-body-md text-text-dim peer-checked:border-primary peer-checked:text-primary peer-checked:bg-primary-container/10 transition-colors">
+<span class="material-symbols-outlined block mb-xs">smartphone</span>
+                                                Googlebot Mobile
+                                            </div>
+</label>
+<label class="flex-1 cursor-pointer">
+<input class="peer sr-only" name="ua" type="radio"/>
+<div class="p-sm border border-border-subtle rounded-DEFAULT text-center font-body-md text-body-md text-text-dim peer-checked:border-primary peer-checked:text-primary peer-checked:bg-primary-container/10 transition-colors">
+<span class="material-symbols-outlined block mb-xs">desktop_windows</span>
+                                                Googlebot Desktop
+                                            </div>
+</label>
+</div>
+</div>
+</div>
+</section>
+<!-- Local SEO & APIs -->
+<section class="fact-card rounded-lg overflow-hidden flex flex-col">
+<header class="border-b border-border-subtle px-md py-sm bg-surface-raised flex items-center gap-xs">
+<span class="material-symbols-outlined text-text-dim text-[16px]">sync_alt</span>
+<h3 class="font-headline-md text-headline-md text-on-surface">Local SEO &amp; API Sync</h3>
+</header>
+<div class="p-md flex flex-col gap-sm">
+<div class="flex items-center justify-between p-sm bg-surface-base border border-border-subtle rounded-DEFAULT">
+<div class="flex items-center gap-sm">
+<div class="w-8 h-8 bg-surface-raised rounded-DEFAULT flex items-center justify-center">
+<span class="material-symbols-outlined text-primary text-[18px]">store</span>
+</div>
+<div>
+<div class="font-body-md text-body-md text-on-surface font-semibold">Google Business Profile</div>
+<div class="font-mono-label text-mono-label text-success-emerald">Connected</div>
+</div>
+</div>
+<button class="px-sm py-xs border border-border-subtle rounded-DEFAULT text-text-dim hover:text-on-surface hover:border-outline transition-colors font-body-sm text-body-sm">
+                                        Test Sync
+                                    </button>
+</div>
+<div class="flex items-center justify-between p-sm bg-surface-base border border-border-subtle rounded-DEFAULT opacity-60">
+<div class="flex items-center gap-sm">
+<div class="w-8 h-8 bg-surface-raised rounded-DEFAULT flex items-center justify-center">
+<span class="material-symbols-outlined text-text-dim text-[18px]">map</span>
+</div>
+<div>
+<div class="font-body-md text-body-md text-on-surface font-semibold">Apple Maps Connect</div>
+<div class="font-mono-label text-mono-label text-text-dim">Not Configured</div>
+</div>
+</div>
+<button class="px-sm py-xs border border-primary rounded-DEFAULT text-primary hover:bg-primary-container/10 transition-colors font-body-sm text-body-sm">
+                                        Connect
+                                    </button>
+</div>
+</div>
+</section>
+</div>
+<!-- Right Column: AI & Notifications -->
+<div class="lg:col-span-5 flex flex-col gap-gutter">
+<!-- AI Analysis Parameters -->
+<section class="ai-card rounded-lg overflow-hidden flex flex-col">
+<header class="px-md py-sm border-b border-[#8B5CF6]/30 flex items-center justify-between">
+<h3 class="font-mono-label text-mono-label text-[#c4abff] uppercase tracking-wider flex items-center gap-xs">
+<span class="material-symbols-outlined text-[14px]">auto_awesome</span>
+                                    Synthetic Analysis
+                                </h3>
+<span class="material-symbols-outlined text-[#8B5CF6] text-[16px]">spark</span>
+</header>
+<div class="p-md flex flex-col gap-md">
+<div class="flex flex-col gap-xs">
+<label class="font-body-md text-body-md text-on-surface">Evaluation Model</label>
+<select class="bg-surface-base border border-[#8B5CF6]/40 rounded-DEFAULT px-sm py-xs font-mono-code text-mono-code text-on-surface focus:outline-none focus:border-[#8B5CF6] w-full appearance-none">
+<option>BAML / GPT-4o (Default)</option>
+<option>Claude 3.5 Sonnet</option>
+<option>Llama 3 70B (Local)</option>
+</select>
+</div>
+<div class="flex flex-col gap-sm mt-xs">
+<label class="font-body-md text-body-md text-on-surface border-b border-border-subtle pb-xs">Active Modules</label>
+<div class="flex items-center justify-between">
+<span class="font-body-sm text-body-sm text-text-dim">GEO Entity Extraction</span>
+<div class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in">
+<input checked="" class="ai-toggle toggle-checkbox absolute block w-5 h-5 rounded-full bg-white border-4 appearance-none cursor-pointer z-10 checked:right-0 checked:border-[#8B5CF6]" id="toggle1" name="toggle" type="checkbox"/>
+<label class="toggle-label block overflow-hidden h-5 rounded-full bg-surface-raised cursor-pointer border border-border-subtle" for="toggle1"></label>
+</div>
+</div>
+<div class="flex items-center justify-between">
+<span class="font-body-sm text-body-sm text-text-dim">Conversational Readiness</span>
+<div class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in">
+<input checked="" class="ai-toggle toggle-checkbox absolute block w-5 h-5 rounded-full bg-white border-4 appearance-none cursor-pointer z-10 checked:right-0 checked:border-[#8B5CF6]" id="toggle2" name="toggle" type="checkbox"/>
+<label class="toggle-label block overflow-hidden h-5 rounded-full bg-surface-raised cursor-pointer border border-border-subtle" for="toggle2"></label>
+</div>
+</div>
+<div class="flex items-center justify-between">
+<span class="font-body-sm text-body-sm text-text-dim">Sentiment Synthesis</span>
+<div class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in">
+<input class="ai-toggle toggle-checkbox absolute block w-5 h-5 rounded-full bg-white border-4 appearance-none cursor-pointer z-10 checked:right-0 checked:border-[#8B5CF6]" id="toggle3" name="toggle" type="checkbox"/>
+<label class="toggle-label block overflow-hidden h-5 rounded-full bg-surface-raised cursor-pointer border border-border-subtle" for="toggle3"></label>
+</div>
+</div>
+</div>
+<div class="flex flex-col gap-xs mt-sm">
+<label class="font-body-md text-body-md text-on-surface flex justify-between">
+<span>Confidence Threshold</span>
+<span class="font-mono-code text-mono-code text-[#c4abff]">85%</span>
+</label>
+<input class="w-full h-1 bg-surface-raised rounded-full appearance-none" max="99" min="50" style="accent-color: #8B5CF6;" type="range" value="85"/>
+<p class="font-mono-label text-mono-label text-text-dim mt-xs">Only show insights &gt; 85% confidence</p>
+</div>
+</div>
+</section>
+<!-- Notifications & Webhooks -->
+<section class="fact-card rounded-lg overflow-hidden flex flex-col">
+<header class="border-b border-border-subtle px-md py-sm bg-surface-raised flex items-center gap-xs">
+<span class="material-symbols-outlined text-text-dim text-[16px]">hub</span>
+<h3 class="font-headline-md text-headline-md text-on-surface">Webhooks</h3>
+</header>
+<div class="p-md flex flex-col gap-md">
+<div class="flex items-center justify-between">
+<div>
+<div class="font-body-md text-body-md text-on-surface">Alert on Failure</div>
+<div class="font-body-sm text-body-sm text-text-dim">Notify when crawl dies or drops &gt;20%</div>
+</div>
+<div class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in">
+<input checked="" class="toggle-checkbox absolute block w-5 h-5 rounded-full bg-white border-4 appearance-none cursor-pointer z-10 checked:right-0 checked:border-primary" id="toggle4" name="toggle" type="checkbox"/>
+<label class="toggle-label block overflow-hidden h-5 rounded-full bg-surface-raised cursor-pointer border border-border-subtle" for="toggle4"></label>
+</div>
+</div>
+<div class="flex flex-col gap-xs">
+<label class="font-body-md text-body-md text-on-surface">Slack Webhook URL</label>
+<div class="flex gap-xs">
+<input class="bg-surface-base border border-border-subtle rounded-DEFAULT px-sm py-xs font-mono-code text-mono-code text-text-dim focus:outline-none focus:border-primary flex-1" type="password" value="https://hooks.slack.com/services/T000/B00/XXX"/>
+<button class="px-sm py-xs bg-surface-raised border border-border-subtle rounded-DEFAULT text-text-dim hover:text-on-surface hover:border-outline transition-colors">
+                                            Test
+                                        </button>
+</div>
+</div>
+</div>
+</section>
+</div>
+</div>
+</div>
+</main>
+</div>
+</body></html>

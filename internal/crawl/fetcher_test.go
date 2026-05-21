@@ -1,0 +1,782 @@
+package crawl
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+// ────────────────────────────────────────────────────────────────
+// Test Store — in-memory fake that implements crawl.Store
+//
+// The testStore lets us test the orchestrator without a real SQLite
+// database. It stores attempts, pages, metrics, and transitions in
+// memory (slices) with the same semantics as the real storage layer:
+//   - SavePage deduplicates by normalized URL (like INSERT OR IGNORE)
+//   - TransitionRun validates state transitions (like WHERE state = ?)
+//   - All methods are thread-safe (mutex-protected)
+// ────────────────────────────────────────────────────────────────
+
+type testStore struct {
+	mu           sync.Mutex
+	attempts     []AttemptRecord
+	pages        []PageRecord
+	pageInserted map[string]bool // normURL -> inserted
+	metrics      []metricsRecord
+	transitions  []transitionRecord
+	runState     string
+}
+
+type metricsRecord struct {
+	RunID          int64
+	Discovered     int
+	Scheduled      int
+	Attempted      int
+	SavedPages     int
+	FailedAttempts int
+	DepthReached   int
+	CheckpointJSON string
+}
+
+type transitionRecord struct {
+	RunID int64
+	From  string
+	To    string
+}
+
+func newTestStore() *testStore {
+	return &testStore{
+		pageInserted: make(map[string]bool),
+		runState:     "queued",
+	}
+}
+
+func (s *testStore) SaveAttempt(_ context.Context, a AttemptRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.attempts = append(s.attempts, a)
+	return nil
+}
+
+func (s *testStore) SavePage(_ context.Context, p PageRecord) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.pageInserted[p.NormalizedURL] {
+		return false, nil
+	}
+	s.pageInserted[p.NormalizedURL] = true
+	s.pages = append(s.pages, p)
+	return true, nil
+}
+
+func (s *testStore) UpdateMetrics(_ context.Context, runID int64, discovered, scheduled,
+	attempted, savedPages, failedAttempts, depthReached int, checkpointJSON string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.metrics = append(s.metrics, metricsRecord{
+		RunID: runID, Discovered: discovered, Scheduled: scheduled,
+		Attempted: attempted, SavedPages: savedPages,
+		FailedAttempts: failedAttempts, DepthReached: depthReached,
+		CheckpointJSON: checkpointJSON,
+	})
+	return nil
+}
+
+func (s *testStore) TransitionRun(_ context.Context, runID int64, from, to string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	validTransitions := map[string][]string{
+		"queued":   {"running"},
+		"running":  {"paused", "stopping", "completed", "failed"},
+		"stopping": {"stopped"},
+	}
+
+	if s.runState != from {
+		return fmt.Errorf("state mismatch: current=%s, expected=%s", s.runState, from)
+	}
+	for _, t := range validTransitions[from] {
+		if t == to {
+			s.runState = to
+			s.transitions = append(s.transitions, transitionRecord{RunID: runID, From: from, To: to})
+			return nil
+		}
+	}
+	return fmt.Errorf("invalid transition: %s -> %s", from, to)
+}
+
+func (s *testStore) lastMetrics() *metricsRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.metrics) == 0 {
+		return nil
+	}
+	return &s.metrics[len(s.metrics)-1]
+}
+
+// ────────────────────────────────────────────────────────────────
+// Test server — an httptest server with known endpoints.
+//
+// Provides: / (200 HTML), /about (200), /contact (200),
+// /missing (404), /error (500), /old-page (301→/about),
+// /doc.pdf (200 non-HTML), /slow (delayed 200).
+//
+// These endpoints exercise all the fetcher and orchestrator
+// code paths: success, errors, redirects, non-HTML content,
+// and timeouts.
+// ────────────────────────────────────────────────────────────────
+
+func newTestServer() *httptest.Server {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, `<html><head><title>Home</title></head><body>
+			<a href="/about">About</a>
+			<a href="/contact">Contact</a>
+			<a href="/secret">Secret</a>
+		</body></html>`)
+	})
+
+	mux.HandleFunc("/about", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, `<html><head><title>About</title></head><body>About Us</body></html>`)
+	})
+
+	mux.HandleFunc("/contact", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, `<html><head><title>Contact</title></head><body>Contact Us</body></html>`)
+	})
+
+	mux.HandleFunc("/missing", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprint(w, "Not Found")
+	})
+
+	mux.HandleFunc("/error", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprint(w, "Server Error")
+	})
+
+	mux.HandleFunc("/old-page", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/about", http.StatusMovedPermanently)
+	})
+
+	mux.HandleFunc("/doc.pdf", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, "fake pdf content")
+	})
+
+	mux.HandleFunc("/slow", func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(2 * time.Second)
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, "slow response")
+	})
+
+	return httptest.NewServer(mux)
+}
+
+// ────────────────────────────────────────────────────────────────
+// Fetcher unit tests — each test isolates one aspect of Fetch():
+// success, 404, redirect, non-HTML content, DNS error, timeout.
+// ────────────────────────────────────────────────────────────────
+
+func TestFetcher_SuccessfulFetch(t *testing.T) {
+	ts := newTestServer()
+	defer ts.Close()
+
+	f := NewFetcher(FetcherConfig{
+		Timeout:     5 * time.Second,
+		UserAgent:   "Test/1.0",
+		MaxFileSize: 10 * 1024 * 1024,
+	})
+
+	result := f.Fetch(context.Background(), ts.URL+"/")
+
+	if result.Status != seo.AttemptSuccess {
+		t.Errorf("status = %s, want success", result.Status)
+	}
+	if result.StatusCode != 200 {
+		t.Errorf("status_code = %d, want 200", result.StatusCode)
+	}
+	if !strings.Contains(result.ContentType, "text/html") {
+		t.Errorf("content_type = %q, want text/html", result.ContentType)
+	}
+	if len(result.Body) == 0 {
+		t.Error("body should not be empty")
+	}
+	if !strings.Contains(string(result.Body), "Home") {
+		t.Error("body should contain 'Home'")
+	}
+}
+
+func TestFetcher_NotFound(t *testing.T) {
+	ts := newTestServer()
+	defer ts.Close()
+
+	f := NewFetcher(FetcherConfig{
+		Timeout:   5 * time.Second,
+		UserAgent: "Test/1.0",
+	})
+
+	result := f.Fetch(context.Background(), ts.URL+"/missing")
+
+	if result.Status != seo.AttemptClientError {
+		t.Errorf("status = %s, want client_error", result.Status)
+	}
+	if result.StatusCode != 404 {
+		t.Errorf("status_code = %d, want 404", result.StatusCode)
+	}
+}
+
+func TestFetcher_Redirect(t *testing.T) {
+	ts := newTestServer()
+	defer ts.Close()
+
+	f := NewFetcher(FetcherConfig{
+		Timeout:   5 * time.Second,
+		UserAgent: "Test/1.0",
+	})
+
+	result := f.Fetch(context.Background(), ts.URL+"/old-page")
+
+	if result.Status != seo.AttemptSuccess {
+		t.Errorf("status = %s, want success (redirect followed)", result.Status)
+	}
+	if result.StatusCode != 200 {
+		t.Errorf("status_code = %d, want 200 (after redirect)", result.StatusCode)
+	}
+	if !strings.Contains(result.FinalURL, "/about") {
+		t.Errorf("final_url = %q, should end with /about", result.FinalURL)
+	}
+}
+
+func TestFetcher_NonHTMLContentType(t *testing.T) {
+	ts := newTestServer()
+	defer ts.Close()
+
+	f := NewFetcher(FetcherConfig{
+		Timeout:     5 * time.Second,
+		UserAgent:   "Test/1.0",
+		MaxFileSize: 10 * 1024 * 1024,
+	})
+
+	result := f.Fetch(context.Background(), ts.URL+"/doc.pdf")
+
+	if result.Status != seo.AttemptSuccess {
+		t.Errorf("status = %s, want success", result.Status)
+	}
+	if result.StatusCode != 200 {
+		t.Errorf("status_code = %d, want 200", result.StatusCode)
+	}
+	if len(result.Body) != 0 {
+		t.Error("body should be empty for non-HTML content")
+	}
+	if result.IsHTML() {
+		t.Error("IsHTML should be false for PDF")
+	}
+}
+
+func TestFetcher_DNSError(t *testing.T) {
+	f := NewFetcher(FetcherConfig{
+		Timeout:   5 * time.Second,
+		UserAgent: "Test/1.0",
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	result := f.Fetch(ctx, "http://this-domain-definitely-does-not-exist-12345.invalid/")
+
+	if result.Status != seo.AttemptDNSError && result.Status != seo.AttemptTimeout {
+		t.Logf("status = %s (DNS error or timeout expected)", result.Status)
+	}
+	if result.ErrorType == "" {
+		t.Error("error_type should be set for failed fetch")
+	}
+}
+
+func TestFetcher_Timeout(t *testing.T) {
+	ts := newTestServer()
+	defer ts.Close()
+
+	f := NewFetcher(FetcherConfig{
+		Timeout:   500 * time.Millisecond,
+		UserAgent: "Test/1.0",
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	result := f.Fetch(ctx, ts.URL+"/slow")
+
+	if result.Status != seo.AttemptTimeout {
+		t.Errorf("status = %s, want timeout", result.Status)
+	}
+}
+
+// ────────────────────────────────────────────────────────────────
+// Orchestrator integration tests — end-to-end tests that wire up
+// a real Scheduler, Fetcher, testStore, and Orchestrator against
+// a local httptest server. These verify the full pipeline:
+// seed URLs → schedule → fetch → record attempts → save pages → flush metrics.
+//
+// testIdleTimeout speeds up queue-drain waits (500ms instead of 5s).
+// newTestScheduler is a convenience constructor that sets this.
+// ────────────────────────────────────────────────────────────────
+
+// testIdleTimeout is used to speed up tests that rely on queue drain.
+const testIdleTimeout = 500 * time.Millisecond
+
+func newTestScheduler(cfg seo.RuntimeConfig) *Scheduler {
+	s := NewScheduler(cfg, nil)
+	s.SetIdleTimeout(testIdleTimeout)
+	return s
+}
+
+func TestOrchestrator_FullCrawl(t *testing.T) {
+	ts := newTestServer()
+	defer ts.Close()
+
+	store := newTestStore()
+
+	cfg := seo.RuntimeConfig{
+		MaxDepth:        3,
+		MaxURLs:         10,
+		Delay:           0,
+		FollowRedirects: true,
+		CrawlExternal:   false,
+		UserAgent:       "Test/1.0",
+		Timeout:         5,
+		Retries:         0,
+		RespectRobots:   false,
+		Concurrency:     1,
+	}
+
+	sched := newTestScheduler(cfg)
+	sched.AddSeed(ts.URL+"/", 0)
+	sched.AddSeed(ts.URL+"/about", 1)
+	sched.AddSeed(ts.URL+"/contact", 1)
+
+	f := NewFetcher(FetcherConfig{
+		Timeout:     5 * time.Second,
+		UserAgent:   "Test/1.0",
+		MaxFileSize: 10 * 1024 * 1024,
+	})
+
+	orch := NewOrchestrator(OrchestratorConfig{
+		Config:    cfg,
+		Scheduler: sched,
+		Fetcher:   f,
+		Store:     store,
+	})
+
+	stats, err := orch.Run(context.Background(), 1)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	t.Logf("stats: %+v", stats)
+	t.Logf("attempts: %d, pages: %d, transitions: %d",
+		len(store.attempts), len(store.pages), len(store.transitions))
+
+	// Verify transitions
+	if len(store.transitions) < 2 {
+		t.Fatalf("expected >= 2 transitions, got %d", len(store.transitions))
+	}
+	if store.transitions[0].From != "queued" || store.transitions[0].To != "running" {
+		t.Errorf("first transition = %s->%s, want queued->running",
+			store.transitions[0].From, store.transitions[0].To)
+	}
+	last := store.transitions[len(store.transitions)-1]
+	if last.From != "running" || last.To != "completed" {
+		t.Errorf("last transition = %s->%s, want running->completed", last.From, last.To)
+	}
+
+	// Verify attempts
+	if len(store.attempts) < 3 {
+		t.Errorf("expected >= 3 attempts, got %d", len(store.attempts))
+	}
+
+	// Verify pages (unique normalized URLs)
+	if len(store.pages) < 3 {
+		t.Errorf("expected >= 3 pages, got %d", len(store.pages))
+	}
+
+	seen := make(map[string]bool)
+	for _, p := range store.pages {
+		if seen[p.NormalizedURL] {
+			t.Errorf("duplicate page: %s", p.NormalizedURL)
+		}
+		seen[p.NormalizedURL] = true
+	}
+
+	// Verify stats match
+	if stats.Attempted != len(store.attempts) {
+		t.Errorf("stats.Attempted (%d) != attempts recorded (%d)", stats.Attempted, len(store.attempts))
+	}
+	if stats.SavedPages != len(store.pages) {
+		t.Errorf("stats.SavedPages (%d) != pages recorded (%d)", stats.SavedPages, len(store.pages))
+	}
+
+	// Verify final metrics
+	lastMetrics := store.lastMetrics()
+	if lastMetrics == nil {
+		t.Fatal("no metrics flushed")
+	}
+	if lastMetrics.Attempted != stats.Attempted {
+		t.Errorf("final metrics attempted=%d, want %d", lastMetrics.Attempted, stats.Attempted)
+	}
+}
+
+func TestOrchestrator_MaxURLsCap(t *testing.T) {
+	ts := newTestServer()
+	defer ts.Close()
+
+	store := newTestStore()
+
+	cfg := seo.RuntimeConfig{
+		MaxDepth:        0,
+		MaxURLs:         2,
+		Delay:           0,
+		FollowRedirects: true,
+		CrawlExternal:   false,
+		UserAgent:       "Test/1.0",
+		Timeout:         5,
+		Retries:         0,
+		RespectRobots:   false,
+		Concurrency:     1,
+	}
+
+	sched := newTestScheduler(cfg)
+	for i := 0; i < 5; i++ {
+		sched.AddSeed(fmt.Sprintf("%s/page%d", ts.URL, i), 0)
+	}
+
+	f := NewFetcher(FetcherConfig{
+		Timeout:   5 * time.Second,
+		UserAgent: "Test/1.0",
+	})
+
+	orch := NewOrchestrator(OrchestratorConfig{
+		Config:    cfg,
+		Scheduler: sched,
+		Fetcher:   f,
+		Store:     store,
+	})
+
+	stats, err := orch.Run(context.Background(), 1)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if stats.Attempted != 2 {
+		t.Errorf("attempted = %d, want 2 (MaxURLs cap)", stats.Attempted)
+	}
+
+	last := store.transitions[len(store.transitions)-1]
+	if last.To != "completed" {
+		t.Errorf("last transition.To = %s, want completed", last.To)
+	}
+}
+
+func TestOrchestrator_GracefulShutdown(t *testing.T) {
+	ts := newTestServer()
+	defer ts.Close()
+
+	store := newTestStore()
+
+	cfg := seo.RuntimeConfig{
+		MaxDepth:        3,
+		MaxURLs:         100,
+		Delay:           0,
+		FollowRedirects: true,
+		CrawlExternal:   false,
+		UserAgent:       "Test/1.0",
+		Timeout:         5,
+		Retries:         0,
+		RespectRobots:   false,
+		Concurrency:     1,
+	}
+
+	sched := newTestScheduler(cfg)
+	for i := 0; i < 20; i++ {
+		sched.AddSeed(fmt.Sprintf("%s/page%d", ts.URL, i), 0)
+	}
+
+	f := NewFetcher(FetcherConfig{
+		Timeout:   5 * time.Second,
+		UserAgent: "Test/1.0",
+	})
+
+	orch := NewOrchestrator(OrchestratorConfig{
+		Config:    cfg,
+		Scheduler: sched,
+		Fetcher:   f,
+		Store:     store,
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		cancel()
+	}()
+
+	_, err := orch.Run(ctx, 1)
+	if err == nil {
+		t.Fatal("expected error from context cancellation")
+	}
+	if err != context.Canceled {
+		t.Errorf("error = %v, want context.Canceled", err)
+	}
+
+	var stoppingFound, stoppedFound bool
+	for _, tr := range store.transitions {
+		if tr.From == "running" && tr.To == "stopping" {
+			stoppingFound = true
+		}
+		if tr.From == "stopping" && tr.To == "stopped" {
+			stoppedFound = true
+		}
+	}
+	if !stoppingFound {
+		t.Error("expected running->stopping transition")
+	}
+	if !stoppedFound {
+		t.Error("expected stopping->stopped transition")
+	}
+}
+
+func TestOrchestrator_DuplicateURLs(t *testing.T) {
+	ts := newTestServer()
+	defer ts.Close()
+
+	store := newTestStore()
+
+	cfg := seo.RuntimeConfig{
+		MaxDepth:        3,
+		MaxURLs:         5,
+		Delay:           0,
+		FollowRedirects: true,
+		CrawlExternal:   false,
+		UserAgent:       "Test/1.0",
+		Timeout:         5,
+		Retries:         0,
+		RespectRobots:   false,
+		Concurrency:     1,
+	}
+
+	sched := newTestScheduler(cfg)
+	sched.AddSeed(ts.URL+"/about", 0)
+	sched.AddSeed(ts.URL+"/about", 0)         // duplicate raw URL
+	sched.AddSeed(ts.URL+"/about#section", 0) // fragment differs, same normalized
+
+	f := NewFetcher(FetcherConfig{
+		Timeout:   5 * time.Second,
+		UserAgent: "Test/1.0",
+	})
+
+	orch := NewOrchestrator(OrchestratorConfig{
+		Config:    cfg,
+		Scheduler: sched,
+		Fetcher:   f,
+		Store:     store,
+	})
+
+	stats, err := orch.Run(context.Background(), 1)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	t.Logf("attempted=%d, saved=%d", stats.Attempted, stats.SavedPages)
+
+	if stats.Attempted > 3 {
+		t.Errorf("attempted = %d, expected at most 3", stats.Attempted)
+	}
+	if stats.SavedPages > 1 {
+		t.Errorf("saved pages = %d, expected at most 1 (only /about seeded)", stats.SavedPages)
+	}
+}
+
+func TestOrchestrator_With404And500(t *testing.T) {
+	ts := newTestServer()
+	defer ts.Close()
+
+	store := newTestStore()
+
+	cfg := seo.RuntimeConfig{
+		MaxDepth:        3,
+		MaxURLs:         10,
+		Delay:           0,
+		FollowRedirects: true,
+		CrawlExternal:   false,
+		UserAgent:       "Test/1.0",
+		Timeout:         5,
+		Retries:         0,
+		RespectRobots:   false,
+		Concurrency:     1,
+	}
+
+	sched := newTestScheduler(cfg)
+	sched.AddSeed(ts.URL+"/", 0)        // 200 OK
+	sched.AddSeed(ts.URL+"/missing", 0) // 404
+	sched.AddSeed(ts.URL+"/error", 0)   // 500
+	sched.AddSeed(ts.URL+"/doc.pdf", 0) // 200 but non-HTML
+
+	f := NewFetcher(FetcherConfig{
+		Timeout:   5 * time.Second,
+		UserAgent: "Test/1.0",
+	})
+
+	orch := NewOrchestrator(OrchestratorConfig{
+		Config:    cfg,
+		Scheduler: sched,
+		Fetcher:   f,
+		Store:     store,
+	})
+
+	stats, err := orch.Run(context.Background(), 1)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	t.Logf("stats: attempted=%d, saved=%d, failed=%d", stats.Attempted, stats.SavedPages, stats.FailedAttempts)
+
+	if stats.Attempted != 4 {
+		t.Errorf("attempted = %d, want 4", stats.Attempted)
+	}
+	if stats.SavedPages != 1 {
+		t.Errorf("saved pages = %d, want 1 (only / is HTML 200)", stats.SavedPages)
+	}
+	if stats.FailedAttempts != 2 {
+		t.Errorf("failed = %d, want 2 (404 + 500)", stats.FailedAttempts)
+	}
+
+	found404 := false
+	found500 := false
+	for _, a := range store.attempts {
+		if a.StatusCode != nil {
+			if *a.StatusCode == 404 {
+				found404 = true
+			}
+			if *a.StatusCode == 500 {
+				found500 = true
+			}
+		}
+	}
+	if !found404 {
+		t.Error("no 404 attempt found")
+	}
+	if !found500 {
+		t.Error("no 500 attempt found")
+	}
+}
+
+// ────────────────────────────────────────────────────────────────
+// Unit tests for the backoffTracker and utility functions.
+// These don't need a server or orchestrator.
+// ────────────────────────────────────────────────────────────────
+
+func TestBackoff_ExponentialBackoff(t *testing.T) {
+	b := newBackoffTracker()
+
+	domain := "example.com"
+
+	if wait := b.WaitUntil(domain); wait != 0 {
+		t.Errorf("initial wait = %v, want 0", wait)
+	}
+
+	b.RecordError(domain)
+	wait1 := b.WaitUntil(domain)
+	if wait1 <= 0 {
+		t.Error("expected backoff after error")
+	}
+	t.Logf("first backoff: %v", wait1)
+
+	b.RecordError(domain)
+	wait2 := b.WaitUntil(domain)
+	if wait2 <= wait1 {
+		t.Errorf("backoff should increase: %v <= %v", wait2, wait1)
+	}
+	t.Logf("second backoff: %v", wait2)
+
+	b.RecordSuccess(domain)
+	if wait := b.WaitUntil(domain); wait != 0 {
+		t.Errorf("wait after success = %v, want 0", wait)
+	}
+}
+
+func TestBackoff_MaxBackoff(t *testing.T) {
+	b := newBackoffTracker()
+	b.maxBackoff = 10 * time.Millisecond
+	b.baseBackoff = 2 * time.Millisecond
+
+	domain := "test.example.com"
+
+	for i := 0; i < 10; i++ {
+		b.RecordError(domain)
+	}
+
+	wait := b.WaitUntil(domain)
+	if wait > b.maxBackoff+2*time.Millisecond {
+		t.Errorf("backoff %v exceeds max %v", wait, b.maxBackoff)
+	}
+	t.Logf("backoff after 10 errors: %v (max=%v)", wait, b.maxBackoff)
+}
+
+func TestClassifyHTTPStatus(t *testing.T) {
+	tests := []struct {
+		code int
+		want seo.AttemptStatus
+	}{
+		{200, seo.AttemptSuccess},
+		{301, seo.AttemptRedirect},
+		{404, seo.AttemptClientError},
+		{500, seo.AttemptServerError},
+	}
+
+	for _, tt := range tests {
+		got := classifyHTTPStatus(tt.code)
+		if got != tt.want {
+			t.Errorf("classifyHTTPStatus(%d) = %s, want %s", tt.code, got, tt.want)
+		}
+	}
+}
+
+func TestExtractDomain(t *testing.T) {
+	tests := []struct {
+		raw  string
+		want string
+	}{
+		{"https://example.com/page", "example.com"},
+		{"http://www.example.com:8080/path", "www.example.com"},
+		{"https://sub.domain.co.uk/path", "sub.domain.co.uk"},
+		{"http://example.com", "example.com"},
+	}
+
+	for _, tt := range tests {
+		got := extractDomain(tt.raw)
+		if got != tt.want {
+			t.Errorf("extractDomain(%q) = %q, want %q", tt.raw, got, tt.want)
+		}
+	}
+}

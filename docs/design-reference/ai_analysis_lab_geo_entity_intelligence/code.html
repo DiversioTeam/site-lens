@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SEO Ops - AI Analysis Lab</title>
+<!-- Google Fonts -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&amp;family=IBM+Plex+Sans:wght@400;600&amp;display=swap" rel="stylesheet"/>
+<!-- Material Symbols -->
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<!-- Tailwind CSS -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<!-- Tailwind Configuration -->
+<script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            "colors": {
+                    "tertiary-fixed-dim": "#ffb95f",
+                    "tertiary-container": "#ca8100",
+                    "surface-container-low": "#1c1b1b",
+                    "on-tertiary-container": "#3e2400",
+                    "primary-fixed": "#d8e2ff",
+                    "on-error-container": "#ffdad6",
+                    "on-surface": "#e5e2e1",
+                    "on-primary-fixed": "#001a42",
+                    "secondary-fixed-dim": "#d0bcff",
+                    "on-background": "#e5e2e1",
+                    "surface-dim": "#131313",
+                    "surface-variant": "#353535",
+                    "on-error": "#690005",
+                    "inverse-surface": "#e5e2e1",
+                    "secondary-fixed": "#e9ddff",
+                    "inverse-primary": "#005ac2",
+                    "on-surface-variant": "#c2c6d6",
+                    "border-subtle": "#343A40",
+                    "tertiary-fixed": "#ffddb8",
+                    "on-secondary-fixed": "#23005c",
+                    "surface-raised": "#262626",
+                    "inverse-on-surface": "#313030",
+                    "surface-tint": "#adc6ff",
+                    "primary-fixed-dim": "#adc6ff",
+                    "error-rose": "#E11D48",
+                    "background": "#131313",
+                    "error-container": "#93000a",
+                    "on-primary": "#002e6a",
+                    "surface-container-highest": "#353535",
+                    "surface-container-lowest": "#0e0e0e",
+                    "success-emerald": "#10B981",
+                    "primary-container": "#4d8eff",
+                    "on-secondary-fixed-variant": "#5516be",
+                    "surface": "#131313",
+                    "outline": "#8c909f",
+                    "surface-base": "#1A1A1A",
+                    "on-secondary": "#3c0091",
+                    "tertiary": "#ffb95f",
+                    "outline-variant": "#424754",
+                    "on-tertiary-fixed-variant": "#653e00",
+                    "surface-overlay": "#343A40",
+                    "on-primary-fixed-variant": "#004395",
+                    "on-primary-container": "#00285d",
+                    "surface-bright": "#393939",
+                    "secondary": "#d0bcff",
+                    "surface-container": "#20201f",
+                    "on-tertiary-fixed": "#2a1700",
+                    "error": "#ffb4ab",
+                    "text-dim": "#A1A1AA",
+                    "secondary-container": "#571bc1",
+                    "on-tertiary": "#472a00",
+                    "on-secondary-container": "#c4abff",
+                    "surface-container-high": "#2a2a2a",
+                    "primary": "#adc6ff"
+            },
+            "borderRadius": {
+                    "DEFAULT": "0.125rem",
+                    "lg": "0.25rem",
+                    "xl": "0.5rem",
+                    "full": "0.75rem"
+            },
+            "spacing": {
+                    "gutter": "16px",
+                    "xs": "4px",
+                    "lg": "24px",
+                    "base": "4px",
+                    "md": "16px",
+                    "sm": "8px",
+                    "margin-desktop": "32px",
+                    "xl": "48px",
+                    "margin-mobile": "16px"
+            },
+            "fontFamily": {
+                    "mono-label": [
+                            "IBM Plex Mono"
+                    ],
+                    "headline-md": [
+                            "IBM Plex Sans"
+                    ],
+                    "body-lg": [
+                            "IBM Plex Sans"
+                    ],
+                    "cli-header": [
+                            "IBM Plex Mono"
+                    ],
+                    "headline-lg": [
+                            "IBM Plex Sans"
+                    ],
+                    "body-sm": [
+                            "IBM Plex Sans"
+                    ],
+                    "body-md": [
+                            "IBM Plex Sans"
+                    ],
+                    "mono-code": [
+                            "IBM Plex Mono"
+                    ]
+            },
+            "fontSize": {
+                    "mono-label": [
+                            "11px",
+                            {
+                                    "lineHeight": "14px",
+                                    "letterSpacing": "0.05em",
+                                    "fontWeight": "500"
+                            }
+                    ],
+                    "headline-md": [
+                            "18px",
+                            {
+                                    "lineHeight": "24px",
+                                    "fontWeight": "600"
+                            }
+                    ],
+                    "body-lg": [
+                            "16px",
+                            {
+                                    "lineHeight": "24px",
+                                    "fontWeight": "400"
+                            }
+                    ],
+                    "cli-header": [
+                            "14px",
+                            {
+                                    "lineHeight": "20px",
+                                    "fontWeight": "700"
+                            }
+                    ],
+                    "headline-lg": [
+                            "24px",
+                            {
+                                    "lineHeight": "32px",
+                                    "fontWeight": "600"
+                            }
+                    ],
+                    "body-sm": [
+                            "12px",
+                            {
+                                    "lineHeight": "16px",
+                                    "fontWeight": "400"
+                            }
+                    ],
+                    "body-md": [
+                            "14px",
+                            {
+                                    "lineHeight": "20px",
+                                    "fontWeight": "400"
+                            }
+                    ],
+                    "mono-code": [
+                            "13px",
+                            {
+                                    "lineHeight": "20px",
+                                    "fontWeight": "400"
+                            }
+                    ]
+            }
+          },
+        },
+      }
+    </script>
+<style>
+        /* Custom Styles for AI & Fact semantics that aren't pure theme colors */
+        .ai-card {
+            background: radial-gradient(circle at 100% 0%, rgba(139, 92, 246, 0.12) 0%, transparent 40%), var(--tw-colors-surface-raised);
+            border: 1px solid #8B5CF6;
+            backdrop-filter: blur(12px);
+        }
+        .fact-card {
+            border: 1px solid var(--tw-colors-border-subtle);
+            border-top: 2px solid #3B82F6;
+            background-color: var(--tw-colors-surface-raised);
+        }
+        .fact-highlight {
+            background-color: rgba(59, 130, 246, 0.15);
+            color: #3B82F6;
+            padding: 0 4px;
+            border-radius: 2px;
+            border-bottom: 1px dashed #3B82F6;
+        }
+        /* Pulse Animation for Crawl Status */
+        @keyframes pulse-slow {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .animate-pulse-slow {
+            animation: pulse-slow 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        
+        /* Custom Scrollbar for dense areas */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: var(--tw-colors-surface-container-lowest); 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: var(--tw-colors-outline-variant); 
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--tw-colors-text-dim); 
+        }
+    </style>
+</head>
+<body class="bg-background text-on-surface flex min-h-screen selection:bg-primary-container selection:text-on-primary-container">
+<!-- Shared Component: SideNavBar -->
+<nav class="hidden md:flex flex-col h-full border-r border-outline-variant bg-surface-container-lowest dark:bg-surface-container-lowest h-full w-[280px] fixed left-0 top-0 z-40">
+<!-- Header -->
+<div class="px-lg py-lg flex items-center gap-md border-b border-outline-variant/50">
+<div class="w-8 h-8 bg-surface-overlay rounded flex items-center justify-center border border-border-subtle">
+<span class="material-symbols-outlined text-[20px] text-primary">terminal</span>
+</div>
+<div>
+<h1 class="font-cli-header text-cli-header text-primary tracking-tight uppercase">SEO Ops</h1>
+<p class="font-mono-label text-mono-label text-text-dim">Technical Operator</p>
+</div>
+</div>
+<!-- Navigation Links -->
+<div class="flex-1 overflow-y-auto py-md px-sm flex flex-col gap-xs">
+<a class="flex items-center gap-md px-md py-sm rounded-lg text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-on-surface">dashboard</span>
+<span class="font-body-md text-body-md">Dashboard</span>
+</a>
+<a class="flex items-center gap-md px-md py-sm rounded-lg text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-on-surface">troubleshoot</span>
+<span class="font-body-md text-body-md">Crawl Data</span>
+</a>
+<!-- Active State -->
+<a class="flex items-center gap-md px-md py-sm rounded-lg text-primary font-bold bg-surface-container-high duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">psychology</span>
+<span class="font-body-md text-body-md">AI Insights</span>
+</a>
+<a class="flex items-center gap-md px-md py-sm rounded-lg text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-on-surface">dns</span>
+<span class="font-body-md text-body-md">Infrastructure</span>
+</a>
+<a class="flex items-center gap-md px-md py-sm rounded-lg text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-on-surface">settings</span>
+<span class="font-body-md text-body-md">Settings</span>
+</a>
+</div>
+<!-- Footer Actions -->
+<div class="p-md border-t border-outline-variant/50">
+<button class="w-full bg-primary-container hover:bg-primary-fixed text-on-primary-container font-body-sm text-body-sm py-sm rounded transition-colors duration-150 ease-in-out flex items-center justify-center gap-sm mb-md">
+<span class="material-symbols-outlined text-[16px]">add</span>
+                New Crawl
+            </button>
+<div class="flex flex-col gap-xs">
+<a class="flex items-center gap-md px-md py-xs rounded text-text-dim hover:text-on-surface transition-colors duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[16px]">menu_book</span>
+<span class="font-body-sm text-body-sm">Docs</span>
+</a>
+<a class="flex items-center gap-md px-md py-xs rounded text-text-dim hover:text-on-surface transition-colors duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[16px]">support_agent</span>
+<span class="font-body-sm text-body-sm">Support</span>
+</a>
+</div>
+</div>
+</nav>
+<!-- Main Content Wrapper -->
+<div class="flex-1 md:ml-[280px] flex flex-col min-h-screen overflow-hidden">
+<!-- Shared Component: TopNavBar -->
+<header class="bg-surface dark:bg-surface docked full-width top-0 sticky z-30 flex justify-between items-center h-16 px-md border-b border-outline-variant">
+<div class="flex items-center gap-lg">
+<span class="font-headline-md text-headline-md text-on-surface hidden lg:block">Intelligence Engine</span>
+<!-- Search Component (on_left configuration) -->
+<div class="relative flex items-center group">
+<span class="material-symbols-outlined absolute left-sm text-text-dim group-focus-within:text-primary transition-colors text-[18px]">search</span>
+<input class="bg-surface-base border border-border-subtle rounded text-on-surface pl-xl pr-sm py-[6px] text-body-sm font-body-sm w-[280px] focus:border-primary-container focus:ring-1 focus:ring-primary-container outline-none transition-all placeholder:text-text-dim/50" placeholder="Search facts, entities, queries..." type="text"/>
+<div class="absolute right-xs px-1.5 py-0.5 rounded bg-surface-overlay border border-border-subtle flex items-center">
+<span class="font-mono-label text-mono-label text-text-dim text-[10px]">/</span>
+</div>
+</div>
+</div>
+<!-- Navigation Links -->
+<div class="hidden xl:flex items-center gap-lg h-full">
+<a class="font-body-md text-body-md text-text-dim hover:text-on-surface transition-colors h-full flex items-center px-sm" href="#">Live Stream</a>
+<a class="font-body-md text-body-md text-text-dim hover:text-on-surface transition-colors h-full flex items-center px-sm" href="#">Historical</a>
+<!-- Active Nav Link -->
+<a class="font-body-md text-body-md text-primary border-b-2 border-primary pb-1 h-full flex items-center px-sm pt-1" href="#">Diff View</a>
+</div>
+<!-- Trailing Actions -->
+<div class="flex items-center gap-md">
+<button class="hidden md:flex items-center gap-sm bg-surface-raised border border-border-subtle text-text-dim hover:text-on-surface hover:border-outline-variant px-sm py-[6px] rounded transition-all active:scale-95 duration-150">
+<span class="font-mono-code text-mono-code text-[12px]">Command Palette</span>
+<span class="font-mono-label text-mono-label bg-surface px-1 rounded border border-border-subtle">⌘K</span>
+</button>
+<div class="flex items-center gap-sm border-l border-outline-variant pl-md ml-xs">
+<button class="text-text-dim hover:text-on-surface transition-colors p-xs rounded hover:bg-surface-raised active:scale-95">
+<span class="material-symbols-outlined text-[20px]">notifications</span>
+</button>
+<button class="text-text-dim hover:text-on-surface transition-colors p-xs rounded hover:bg-surface-raised active:scale-95">
+<span class="material-symbols-outlined text-[20px]">history</span>
+</button>
+<button class="w-8 h-8 rounded-full overflow-hidden border border-border-subtle ml-sm hover:border-primary transition-colors">
+<img alt="Operator avatar" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBkjNegxT0aKyJDi4Tx6ChFDzQ70xejlr1qJcHnXz8ikngAtHRTpBuUstGFKTG7VTMpyfNKrXJ3FpAbvznKtKuz8PnCN-yu9JMx8bsSS98Ygv7_C4-i4S5Ptx8tVhMLKllWN8pUmL14mqId8PPvl4IcXdXCEUIweLx_IlbPEuBaZtKpC-yqJuAba601e3HvaiNuqfTPPS-lEcZUBw4yvQ_Sv9xUKFEQCM1Wge8SX8Fs1sAQztyNXI43Rvck1Sg0eJ4_uGCALL-Z2vY"/>
+</button>
+</div>
+</div>
+</header>
+<!-- Page Content Canvas -->
+<main class="flex-1 overflow-y-auto p-md lg:p-margin-desktop bg-background flex flex-col gap-lg">
+<!-- Lab Header -->
+<div class="flex flex-col gap-md">
+<div class="flex items-center gap-xs font-mono-label text-mono-label text-text-dim uppercase">
+<a class="hover:text-primary transition-colors" href="#">Projects</a>
+<span class="material-symbols-outlined text-[14px]">chevron_right</span>
+<a class="hover:text-primary transition-colors" href="#">Acme Corp Global</a>
+<span class="material-symbols-outlined text-[14px]">chevron_right</span>
+<span class="text-on-surface font-bold">AI Analysis Lab</span>
+</div>
+<div class="flex flex-col md:flex-row md:items-end justify-between gap-md">
+<div>
+<h2 class="font-headline-lg text-headline-lg text-on-surface mb-xs">Entity &amp; Intent Workspace</h2>
+<p class="font-body-sm text-body-sm text-text-dim max-w-2xl">Analyzing how large language models and conversational search engines perceive your core entities based on aggregated crawl facts.</p>
+</div>
+<!-- Module Toggle -->
+<div class="inline-flex bg-surface-base p-xs rounded border border-border-subtle self-start md:self-auto">
+<button class="px-md py-xs rounded bg-surface-overlay text-on-surface font-body-sm text-body-sm border border-border-subtle shadow-sm transition-all">GEO Analysis</button>
+<button class="px-md py-xs rounded text-text-dim hover:text-on-surface font-body-sm text-body-sm transition-colors">Entity Readiness</button>
+<button class="px-md py-xs rounded text-text-dim hover:text-on-surface font-body-sm text-body-sm transition-colors">Credibility Check</button>
+</div>
+</div>
+</div>
+<!-- High-Density Bento Grid -->
+<div class="grid grid-cols-1 md:grid-cols-12 gap-sm lg:gap-gutter">
+<!-- Analysis Overview (Col 4) -->
+<div class="md:col-span-12 lg:col-span-4 bg-surface-raised rounded-lg border border-border-subtle p-lg flex flex-col justify-between">
+<div>
+<div class="flex justify-between items-start mb-md">
+<h3 class="font-headline-md text-headline-md text-on-surface">AI Readiness Score</h3>
+<div class="flex items-center gap-xs bg-surface-base px-2 py-1 rounded border border-border-subtle">
+<div class="w-1.5 h-1.5 rounded-full bg-success-emerald animate-pulse-slow"></div>
+<span class="font-mono-label text-mono-label text-success-emerald">LIVE</span>
+</div>
+</div>
+<div class="flex items-baseline gap-sm mb-xs">
+<span class="text-[48px] leading-[48px] font-headline-lg text-success-emerald tracking-tight">74</span>
+<span class="font-mono-code text-mono-code text-text-dim">/ 100</span>
+</div>
+<p class="font-body-sm text-body-sm text-text-dim">Overall confidence across evaluated conversational models.</p>
+</div>
+<div class="mt-lg pt-md border-t border-border-subtle">
+<div class="flex justify-between items-center mb-xs">
+<span class="font-mono-label text-mono-label text-on-surface">Confidence Interval</span>
+<span class="font-mono-code text-mono-code text-text-dim">±4.2%</span>
+</div>
+<div class="w-full h-1.5 bg-surface-base rounded-full overflow-hidden border border-border-subtle">
+<div class="h-full bg-success-emerald/20 w-full relative">
+<div class="absolute left-[70%] right-[22%] h-full bg-success-emerald rounded-full"></div>
+</div>
+</div>
+<div class="flex justify-between mt-xs font-mono-label text-mono-label text-text-dim">
+<span>Low: 69.8</span>
+<span>High: 78.2</span>
+</div>
+</div>
+</div>
+<!-- Conversational Search Simulator (Col 8) - AI Styled -->
+<div class="md:col-span-12 lg:col-span-8 ai-card rounded-lg p-lg flex flex-col">
+<div class="flex justify-between items-center mb-md">
+<div class="flex items-center gap-sm">
+<span class="material-symbols-outlined text-[#8B5CF6] text-[20px]">auto_awesome</span>
+<h3 class="font-headline-md text-headline-md text-on-surface">Conversational Simulator</h3>
+</div>
+<div class="flex items-center gap-xs font-mono-label text-mono-label">
+<span class="text-text-dim">Model:</span>
+<span class="bg-surface-base px-2 py-0.5 rounded border border-[#8B5CF6]/30 text-[#8B5CF6]">GPT-4-Turbo-0125</span>
+</div>
+</div>
+<div class="flex-1 bg-surface-base/50 rounded border border-[#8B5CF6]/20 p-md flex flex-col gap-md">
+<!-- Simulated Query -->
+<div class="flex gap-sm">
+<div class="w-6 h-6 rounded bg-surface-overlay flex items-center justify-center shrink-0 border border-border-subtle">
+<span class="material-symbols-outlined text-[14px] text-text-dim">person</span>
+</div>
+<div class="font-body-md text-body-md text-on-surface pt-0.5">
+                                "How does Acme Corp's enterprise solution compare to legacy providers in terms of uptime and security?"
+                            </div>
+</div>
+<!-- Simulated Response -->
+<div class="flex gap-sm">
+<div class="w-6 h-6 rounded bg-[#8B5CF6]/20 flex items-center justify-center shrink-0 border border-[#8B5CF6]/50">
+<span class="material-symbols-outlined text-[14px] text-[#8B5CF6]">smart_toy</span>
+</div>
+<div class="font-body-md text-body-md text-text-dim pt-0.5 leading-relaxed">
+                                Acme Corp is generally recognized for its modern architecture compared to legacy providers. Regarding uptime, Acme offers a <span class="fact-highlight cursor-help" title="Fact Source: SLA Document v2.4">99.99% guaranteed SLA</span> which is backed by their <span class="fact-highlight cursor-help" title="Fact Source: Architecture Whitepaper 2023">distributed edge network</span>. In terms of security, they hold active certifications for <span class="fact-highlight cursor-help" title="Fact Source: Compliance Portal /cert-soc2">SOC 2 Type II</span> and <span class="fact-highlight cursor-help" title="Fact Source: Compliance Portal /cert-iso">ISO 27001</span>. However, some enterprise reviews indicate that their initial integration process can be more resource-intensive than older, on-premise alternatives.
+                            </div>
+</div>
+</div>
+<!-- Provenance Block -->
+<div class="mt-md flex flex-wrap gap-sm items-center">
+<span class="font-mono-label text-mono-label text-text-dim uppercase tracking-wider">Provenance Sources:</span>
+<a class="flex items-center gap-xs bg-surface-base border border-[#3B82F6]/30 hover:border-[#3B82F6] px-2 py-1 rounded transition-colors group" href="#">
+<span class="material-symbols-outlined text-[12px] text-[#3B82F6]">description</span>
+<span class="font-mono-code text-mono-code text-text-dim group-hover:text-on-surface text-[11px]">fact_sla_v2</span>
+</a>
+<a class="flex items-center gap-xs bg-surface-base border border-[#3B82F6]/30 hover:border-[#3B82F6] px-2 py-1 rounded transition-colors group" href="#">
+<span class="material-symbols-outlined text-[12px] text-[#3B82F6]">verified_user</span>
+<span class="font-mono-code text-mono-code text-text-dim group-hover:text-on-surface text-[11px]">fact_cert_soc2</span>
+</a>
+<a class="flex items-center gap-xs bg-surface-base border border-outline-variant px-2 py-1 rounded text-text-dim opacity-60" href="#">
+<span class="font-mono-code text-mono-code text-[11px]">+2 more</span>
+</a>
+</div>
+</div>
+<!-- GEO Insights Spatial Module (Col 12) - AI Styled -->
+<div class="md:col-span-12 ai-card rounded-lg p-lg">
+<div class="flex justify-between items-center mb-md border-b border-[#8B5CF6]/20 pb-sm">
+<div class="flex items-center gap-sm">
+<span class="material-symbols-outlined text-[#8B5CF6] text-[20px]">share_windows</span>
+<h3 class="font-headline-md text-headline-md text-on-surface">Spatial Intent Mapping</h3>
+</div>
+<button class="text-text-dim hover:text-on-surface font-mono-code text-mono-code flex items-center gap-xs border border-border-subtle px-2 py-1 rounded bg-surface-base">
+<span class="material-symbols-outlined text-[14px]">tune</span>
+                            Configure Map
+                        </button>
+</div>
+<div class="h-[240px] w-full relative flex items-center justify-center overflow-hidden rounded border border-border-subtle/50 bg-surface-base/30">
+<!-- Abstract Spatial Representation utilizing CSS Grid & Gradients for a technical feel -->
+<div class="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-surface-raised via-surface-base to-background opacity-50"></div>
+<!-- Center Node -->
+<div class="relative z-10 flex flex-col items-center">
+<div class="w-16 h-16 rounded-full bg-[#8B5CF6]/20 border border-[#8B5CF6] flex items-center justify-center shadow-[0_0_15px_rgba(139,92,246,0.2)]">
+<span class="font-cli-header text-cli-header text-on-surface text-center leading-tight">Acme<br/>Corp</span>
+</div>
+</div>
+<!-- Orbiting Nodes (Simulated via absolute positioning for structural demonstration) -->
+<div class="absolute top-1/4 left-1/4 flex items-center gap-sm group cursor-pointer">
+<div class="w-2 h-2 rounded-full bg-[#3B82F6] shadow-[0_0_8px_rgba(59,130,246,0.6)]"></div>
+<span class="font-mono-code text-mono-code text-text-dim group-hover:text-on-surface transition-colors bg-surface/80 px-1 rounded backdrop-blur-sm border border-border-subtle">Enterprise Security</span>
+<!-- Connection Line -->
+<div class="absolute w-[120px] h-px bg-gradient-to-r from-[#3B82F6]/50 to-transparent top-1 left-2 rotate-[25deg] origin-left -z-10"></div>
+</div>
+<div class="absolute bottom-1/4 left-1/3 flex items-center gap-sm group cursor-pointer">
+<div class="w-2 h-2 rounded-full bg-[#3B82F6] shadow-[0_0_8px_rgba(59,130,246,0.6)]"></div>
+<span class="font-mono-code text-mono-code text-text-dim group-hover:text-on-surface transition-colors bg-surface/80 px-1 rounded backdrop-blur-sm border border-border-subtle">Cloud Scalability</span>
+<div class="absolute w-[100px] h-px bg-gradient-to-r from-[#3B82F6]/50 to-transparent top-1 left-2 rotate-[-15deg] origin-left -z-10"></div>
+</div>
+<div class="absolute top-1/3 right-1/4 flex flex-row-reverse items-center gap-sm group cursor-pointer">
+<div class="w-2 h-2 rounded-full bg-error-rose shadow-[0_0_8px_rgba(225,29,72,0.6)] animate-pulse-slow"></div>
+<span class="font-mono-code text-mono-code text-error-rose group-hover:text-error-rose/80 transition-colors bg-surface/80 px-1 rounded backdrop-blur-sm border border-error-rose/30">Pricing Transparency</span>
+<div class="absolute w-[150px] h-px bg-gradient-to-l from-error-rose/50 to-transparent top-1 right-2 rotate-[-10deg] origin-right -z-10"></div>
+</div>
+</div>
+</div>
+<!-- Entity Readiness Table (Col 12) - Fact Styled -->
+<div class="md:col-span-12 fact-card rounded-lg p-0 overflow-hidden flex flex-col">
+<div class="p-md border-b border-border-subtle flex justify-between items-center bg-surface-raised">
+<div class="flex items-center gap-sm">
+<span class="material-symbols-outlined text-[#3B82F6] text-[20px]">database</span>
+<h3 class="font-headline-md text-headline-md text-on-surface">Extracted Entities &amp; Readiness</h3>
+</div>
+<div class="flex gap-sm">
+<button class="text-text-dim hover:text-on-surface transition-colors"><span class="material-symbols-outlined text-[18px]">filter_list</span></button>
+<button class="text-text-dim hover:text-on-surface transition-colors"><span class="material-symbols-outlined text-[18px]">download</span></button>
+</div>
+</div>
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="bg-surface-base/50 border-b border-border-subtle">
+<th class="py-sm px-md font-mono-label text-mono-label text-text-dim uppercase tracking-wider font-normal">Entity ID / Name</th>
+<th class="py-sm px-md font-mono-label text-mono-label text-text-dim uppercase tracking-wider font-normal">Category</th>
+<th class="py-sm px-md font-mono-label text-mono-label text-text-dim uppercase tracking-wider font-normal w-48">Mention Strength</th>
+<th class="py-sm px-md font-mono-label text-mono-label text-text-dim uppercase tracking-wider font-normal">Clarity Score</th>
+<th class="py-sm px-md font-mono-label text-mono-label text-text-dim uppercase tracking-wider font-normal text-right">Actions</th>
+</tr>
+</thead>
+<tbody class="font-body-sm text-body-sm text-on-surface divide-y divide-border-subtle">
+<tr class="hover:bg-surface-base/30 transition-colors">
+<td class="py-sm px-md">
+<div class="flex flex-col">
+<span class="font-semibold text-on-surface">Acme Cloud Platform</span>
+<span class="font-mono-code text-mono-code text-text-dim text-[11px]">ent_8f92a4bc</span>
+</div>
+</td>
+<td class="py-sm px-md"><span class="bg-surface-base border border-border-subtle px-2 py-0.5 rounded text-text-dim">Product</span></td>
+<td class="py-sm px-md">
+<div class="flex items-center gap-sm">
+<div class="w-full h-1.5 bg-surface-base rounded-full overflow-hidden border border-border-subtle">
+<div class="h-full bg-[#3B82F6] w-[85%]"></div>
+</div>
+<span class="font-mono-code text-mono-code text-text-dim text-[11px]">85%</span>
+</div>
+</td>
+<td class="py-sm px-md">
+<span class="bg-success-emerald/10 text-success-emerald border border-success-emerald/20 px-2 py-0.5 rounded font-mono-label text-mono-label">HIGH</span>
+</td>
+<td class="py-sm px-md text-right">
+<button class="text-text-dim hover:text-primary transition-colors"><span class="material-symbols-outlined text-[16px]">open_in_new</span></button>
+</td>
+</tr>
+<tr class="hover:bg-surface-base/30 transition-colors">
+<td class="py-sm px-md">
+<div class="flex flex-col">
+<span class="font-semibold text-on-surface">Jane Doe</span>
+<span class="font-mono-code text-mono-code text-text-dim text-[11px]">ent_1a2b3c4d</span>
+</div>
+</td>
+<td class="py-sm px-md"><span class="bg-surface-base border border-border-subtle px-2 py-0.5 rounded text-text-dim">Person (CEO)</span></td>
+<td class="py-sm px-md">
+<div class="flex items-center gap-sm">
+<div class="w-full h-1.5 bg-surface-base rounded-full overflow-hidden border border-border-subtle">
+<div class="h-full bg-[#3B82F6] w-[92%]"></div>
+</div>
+<span class="font-mono-code text-mono-code text-text-dim text-[11px]">92%</span>
+</div>
+</td>
+<td class="py-sm px-md">
+<span class="bg-success-emerald/10 text-success-emerald border border-success-emerald/20 px-2 py-0.5 rounded font-mono-label text-mono-label">HIGH</span>
+</td>
+<td class="py-sm px-md text-right">
+<button class="text-text-dim hover:text-primary transition-colors"><span class="material-symbols-outlined text-[16px]">open_in_new</span></button>
+</td>
+</tr>
+<tr class="hover:bg-surface-base/30 transition-colors">
+<td class="py-sm px-md">
+<div class="flex flex-col">
+<span class="font-semibold text-on-surface">Acme Quantum Module</span>
+<span class="font-mono-code text-mono-code text-text-dim text-[11px]">ent_7x8y9z00</span>
+</div>
+</td>
+<td class="py-sm px-md"><span class="bg-surface-base border border-border-subtle px-2 py-0.5 rounded text-text-dim">Beta Feature</span></td>
+<td class="py-sm px-md">
+<div class="flex items-center gap-sm">
+<div class="w-full h-1.5 bg-surface-base rounded-full overflow-hidden border border-border-subtle">
+<div class="h-full bg-tertiary-fixed-dim w-[45%]"></div>
+</div>
+<span class="font-mono-code text-mono-code text-text-dim text-[11px]">45%</span>
+</div>
+</td>
+<td class="py-sm px-md">
+<span class="bg-tertiary-fixed-dim/10 text-tertiary-fixed-dim border border-tertiary-fixed-dim/20 px-2 py-0.5 rounded font-mono-label text-mono-label">MEDIUM</span>
+</td>
+<td class="py-sm px-md text-right">
+<button class="text-text-dim hover:text-primary transition-colors"><span class="material-symbols-outlined text-[16px]">open_in_new</span></button>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="p-sm bg-surface-base/50 border-t border-border-subtle flex justify-between items-center">
+<span class="font-mono-label text-mono-label text-text-dim">Showing 1-3 of 124 entities</span>
+<div class="flex gap-xs">
+<button class="px-2 py-1 bg-surface-raised border border-border-subtle rounded text-text-dim hover:text-on-surface opacity-50 cursor-not-allowed"><span class="material-symbols-outlined text-[14px]">chevron_left</span></button>
+<button class="px-2 py-1 bg-surface-raised border border-border-subtle rounded text-text-dim hover:text-on-surface"><span class="material-symbols-outlined text-[14px]">chevron_right</span></button>
+</div>
+</div>
+</div>
+</div>
+</main>
+</div>
+</body></html>

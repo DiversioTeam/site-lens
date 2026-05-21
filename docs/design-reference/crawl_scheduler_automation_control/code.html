@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Crawl Scheduler &amp; Automation - Intelligence Engine</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&amp;family=IBM+Plex+Sans:wght@400;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "surface-container": "#20201f",
+                        "error-container": "#93000a",
+                        "error-rose": "#E11D48",
+                        "border-subtle": "#343A40",
+                        "surface-container-low": "#1c1b1b",
+                        "on-primary-fixed-variant": "#004395",
+                        "tertiary-fixed": "#ffddb8",
+                        "secondary-fixed": "#e9ddff",
+                        "secondary-container": "#571bc1",
+                        "on-tertiary-fixed-variant": "#653e00",
+                        "outline": "#8c909f",
+                        "on-tertiary-container": "#3e2400",
+                        "on-tertiary": "#472a00",
+                        "on-secondary": "#3c0091",
+                        "on-error": "#690005",
+                        "surface-tint": "#adc6ff",
+                        "primary-fixed": "#d8e2ff",
+                        "on-surface-variant": "#c2c6d6",
+                        "success-emerald": "#10B981",
+                        "surface-container-lowest": "#0e0e0e",
+                        "on-tertiary-fixed": "#2a1700",
+                        "surface-raised": "#262626",
+                        "inverse-surface": "#e5e2e1",
+                        "surface-overlay": "#343A40",
+                        "on-primary": "#002e6a",
+                        "background": "#131313",
+                        "outline-variant": "#424754",
+                        "on-secondary-fixed-variant": "#5516be",
+                        "surface-variant": "#353535",
+                        "on-surface": "#e5e2e1",
+                        "tertiary-fixed-dim": "#ffb95f",
+                        "on-secondary-fixed": "#23005c",
+                        "tertiary": "#ffb95f",
+                        "surface-container-highest": "#353535",
+                        "primary": "#adc6ff",
+                        "on-primary-fixed": "#001a42",
+                        "secondary": "#d0bcff",
+                        "tertiary-container": "#ca8100",
+                        "surface-base": "#1A1A1A",
+                        "on-error-container": "#ffdad6",
+                        "surface-dim": "#131313",
+                        "on-background": "#e5e2e1",
+                        "primary-fixed-dim": "#adc6ff",
+                        "on-secondary-container": "#c4abff",
+                        "text-dim": "#A1A1AA",
+                        "inverse-on-surface": "#313030",
+                        "primary-container": "#4d8eff",
+                        "surface": "#131313",
+                        "secondary-fixed-dim": "#d0bcff",
+                        "error": "#ffb4ab",
+                        "on-primary-container": "#00285d",
+                        "surface-bright": "#393939",
+                        "surface-container-high": "#2a2a2a",
+                        "inverse-primary": "#005ac2"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.125rem",
+                        "lg": "0.25rem",
+                        "xl": "0.5rem",
+                        "full": "0.75rem"
+                    },
+                    "spacing": {
+                        "md": "16px",
+                        "base": "4px",
+                        "margin-mobile": "16px",
+                        "gutter": "16px",
+                        "margin-desktop": "32px",
+                        "lg": "24px",
+                        "xs": "4px",
+                        "xl": "48px",
+                        "sm": "8px"
+                    },
+                    "fontFamily": {
+                        "cli-header": ["IBM Plex Mono"],
+                        "mono-code": ["IBM Plex Mono"],
+                        "mono-label": ["IBM Plex Mono"],
+                        "headline-md": ["IBM Plex Sans"],
+                        "body-lg": ["IBM Plex Sans"],
+                        "headline-lg": ["IBM Plex Sans"],
+                        "body-sm": ["IBM Plex Sans"],
+                        "body-md": ["IBM Plex Sans"]
+                    },
+                    "fontSize": {
+                        "cli-header": ["14px", { "lineHeight": "20px", "fontWeight": "700" }],
+                        "mono-code": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+                        "mono-label": ["11px", { "lineHeight": "14px", "letterSpacing": "0.05em", "fontWeight": "500" }],
+                        "headline-md": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+                        "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+                        "headline-lg": ["24px", { "lineHeight": "32px", "fontWeight": "600" }],
+                        "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+                        "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }]
+                    }
+                }
+            }
+        };
+    </script>
+<style>
+        .ai-card {
+            background-image: radial-gradient(circle at top right, rgba(139, 92, 246, 0.15), transparent 40%), radial-gradient(circle at bottom left, rgba(139, 92, 246, 0.05), transparent 40%);
+            backdrop-filter: blur(12px);
+        }
+        .pulse-dot {
+            animation: pulse 1.5s infinite alternate ease-in-out;
+        }
+        @keyframes pulse {
+            from { opacity: 0.3; transform: scale(0.9); }
+            to { opacity: 1; transform: scale(1.1); }
+        }
+    </style>
+</head>
+<body class="bg-background text-on-surface font-body-md min-h-screen flex">
+<!-- SideNavBar -->
+<aside class="h-full w-[280px] fixed left-0 top-0 bg-surface-container-lowest flex flex-col border-r border-outline-variant z-40">
+<div class="p-md flex items-center gap-sm border-b border-outline-variant">
+<img alt="User profile" class="w-8 h-8 rounded-full" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAKnidSPIhm8QCGMvpU_nhAOQtTBXSs3BwmrvculR7qG9HDWo-gpGKkHHz1Tc_8Ch2uZ7PqQHM2FSzvkB0IcngvASvuVIH0jwLCm72j0zjrtfuwzPssPO6o6fktNXjVgBWG2SlUzXnM-Ls-Wc8X57h4V7LLvWJbHF57-w7_ZM1ii_Cs0smNUUb-MJyYJA3A2-nOkbU7MxdNFM9z8xfP_V0ZkO_keovhKTgmDIbfal7mOV6UlQoevyg4vgrcLLJBMi37BkXTYRvAy2w"/>
+<div>
+<h1 class="font-cli-header text-cli-header text-primary tracking-tight">SEO Ops</h1>
+<p class="font-mono-label text-mono-label text-text-dim">Technical Operator</p>
+</div>
+</div>
+<div class="p-sm">
+<button class="w-full bg-primary-container text-on-primary-container py-sm rounded flex justify-center items-center gap-xs font-body-md hover:bg-primary transition-colors">
+<span class="material-symbols-outlined" style="font-size: 18px;">add</span> New Crawl
+            </button>
+</div>
+<nav class="flex-1 px-sm py-sm space-y-xs overflow-y-auto">
+<a class="flex items-center gap-sm px-sm py-sm text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out rounded-lg font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined">dashboard</span> Dashboard
+            </a>
+<a class="flex items-center gap-sm px-sm py-sm text-primary font-bold bg-surface-container-high rounded-lg font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined">troubleshoot</span> Crawl Data
+            </a>
+<a class="flex items-center gap-sm px-sm py-sm text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out rounded-lg font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined">psychology</span> AI Insights
+            </a>
+<a class="flex items-center gap-sm px-sm py-sm text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out rounded-lg font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined">dns</span> Infrastructure
+            </a>
+<a class="flex items-center gap-sm px-sm py-sm text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out rounded-lg font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined">settings</span> Settings
+            </a>
+</nav>
+<div class="p-sm border-t border-outline-variant">
+<a class="flex items-center gap-sm px-sm py-xs text-text-dim hover:text-on-surface font-body-sm text-body-sm" href="#">
+<span class="material-symbols-outlined" style="font-size: 16px;">menu_book</span> Docs
+            </a>
+<a class="flex items-center gap-sm px-sm py-xs text-text-dim hover:text-on-surface font-body-sm text-body-sm" href="#">
+<span class="material-symbols-outlined" style="font-size: 16px;">support_agent</span> Support
+            </a>
+</div>
+</aside>
+<!-- Main Content Wrapper -->
+<div class="flex-1 ml-[280px] flex flex-col min-h-screen">
+<!-- TopNavBar -->
+<header class="flex justify-between items-center h-16 px-md border-b border-outline-variant bg-surface sticky top-0 z-30">
+<div class="flex items-center gap-md">
+<span class="font-headline-md text-headline-md text-on-surface font-bold">Intelligence Engine</span>
+<nav class="hidden md:flex items-center gap-md ml-lg">
+<a class="font-body-md text-body-md text-text-dim hover:text-on-surface transition-colors" href="#">Live Stream</a>
+<a class="font-body-md text-body-md text-text-dim hover:text-on-surface transition-colors" href="#">Historical</a>
+<a class="font-body-md text-body-md text-text-dim hover:text-on-surface transition-colors" href="#">Diff View</a>
+</nav>
+</div>
+<div class="flex items-center gap-md">
+<button class="flex items-center gap-xs px-sm py-xs bg-surface-raised border border-border-subtle rounded text-text-dim font-body-sm hover:text-on-surface hover:border-outline transition-colors">
+<span class="material-symbols-outlined" style="font-size: 16px;">search</span> Command Palette <span class="font-mono-code ml-xs opacity-50">⌘K</span>
+</button>
+<div class="flex items-center gap-xs text-text-dim">
+<button class="p-xs hover:text-on-surface hover:bg-surface-raised rounded transition-colors"><span class="material-symbols-outlined">notifications</span></button>
+<button class="p-xs hover:text-on-surface hover:bg-surface-raised rounded transition-colors"><span class="material-symbols-outlined">history</span></button>
+</div>
+</div>
+</header>
+<!-- Canvas -->
+<main class="flex-1 p-margin-desktop bg-background flex flex-col gap-lg overflow-y-auto">
+<!-- Page Header -->
+<div>
+<div class="flex items-center gap-xs text-text-dim font-body-sm mb-xs">
+<span>Projects</span>
+<span class="material-symbols-outlined" style="font-size: 14px;">chevron_right</span>
+<span>Acme Corp Global</span>
+<span class="material-symbols-outlined" style="font-size: 14px;">chevron_right</span>
+<span class="text-on-surface">Scheduler</span>
+</div>
+<div class="flex justify-between items-end">
+<h2 class="font-headline-lg text-headline-lg text-on-surface">Crawl Scheduler &amp; Automation</h2>
+<div class="flex gap-sm">
+<div class="flex items-center gap-sm bg-surface-container border border-border-subtle px-sm py-xs rounded font-mono-label text-mono-label text-text-dim">
+<span class="w-2 h-2 rounded-full bg-success-emerald pulse-dot"></span> Engine Load: 42%
+                        </div>
+</div>
+</div>
+</div>
+<!-- Dashboard Grid -->
+<div class="grid grid-cols-12 gap-md items-start">
+<!-- Left Column: Active Schedules (Spans 8) -->
+<div class="col-span-12 xl:col-span-8 flex flex-col gap-md">
+<!-- Visual Timeline -->
+<section class="bg-surface-container border border-border-subtle rounded-lg p-sm">
+<div class="font-mono-label text-mono-label text-text-dim mb-sm uppercase">7-Day Resource Timeline</div>
+<div class="h-24 relative bg-surface-container-low border border-border-subtle rounded flex items-center px-sm">
+<div class="absolute inset-0 flex">
+<div class="flex-1 border-r border-border-subtle opacity-30"></div>
+<div class="flex-1 border-r border-border-subtle opacity-30"></div>
+<div class="flex-1 border-r border-border-subtle opacity-30"></div>
+<div class="flex-1 border-r border-border-subtle opacity-30"></div>
+<div class="flex-1 border-r border-border-subtle opacity-30"></div>
+<div class="flex-1 border-r border-border-subtle opacity-30"></div>
+<div class="flex-1"></div>
+</div>
+<!-- Timeline Blocks -->
+<div class="absolute top-4 left-[10%] w-[15%] h-6 bg-primary-container/20 border border-primary-container rounded flex items-center justify-center font-mono-label text-[10px] text-primary">Core Index</div>
+<div class="absolute top-12 left-[30%] w-[5%] h-6 bg-primary-container/20 border border-primary-container rounded flex items-center justify-center font-mono-label text-[10px] text-primary">Diff</div>
+<div class="absolute top-4 left-[60%] w-[20%] h-6 bg-secondary-container/20 border border-secondary-container rounded flex items-center justify-center font-mono-label text-[10px] text-secondary">AI Deep Audit</div>
+</div>
+<div class="flex justify-between text-text-dim font-mono-label text-[10px] mt-xs px-sm">
+<span>Today</span>
+<span>+7 Days</span>
+</div>
+</section>
+<!-- Active Schedules Table -->
+<section class="bg-surface-container border border-border-subtle rounded-lg overflow-hidden">
+<div class="p-sm border-b border-border-subtle bg-surface-container-low flex justify-between items-center">
+<h3 class="font-headline-md text-body-md font-semibold text-on-surface">Active Jobs</h3>
+<button class="text-text-dim hover:text-on-surface"><span class="material-symbols-outlined" style="font-size: 18px;">filter_list</span></button>
+</div>
+<div class="overflow-x-auto">
+<table class="w-full text-left font-body-sm">
+<thead class="bg-surface-container-low border-b border-border-subtle text-text-dim font-mono-label uppercase text-[10px]">
+<tr>
+<th class="px-sm py-xs font-medium">Job Name</th>
+<th class="px-sm py-xs font-medium">Frequency</th>
+<th class="px-sm py-xs font-medium">Target</th>
+<th class="px-sm py-xs font-medium">Pipeline</th>
+<th class="px-sm py-xs font-medium text-right">Next Run</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-border-subtle">
+<tr class="hover:bg-surface-raised transition-colors group">
+<td class="px-sm py-sm font-body-md text-on-surface">Global Sitemap Sync</td>
+<td class="px-sm py-sm"><span class="font-mono-code text-text-dim text-xs bg-surface-container-low px-1 rounded">Daily @ 02:00</span></td>
+<td class="px-sm py-sm text-text-dim font-mono-code text-xs truncate max-w-[150px]">acme.com/sitemap.xml</td>
+<td class="px-sm py-sm">
+<div class="flex items-center gap-xs">
+<span class="w-2 h-2 rounded-full bg-primary" title="Extraction"></span>
+</div>
+</td>
+<td class="px-sm py-sm text-right font-mono-code text-text-dim text-xs">In 4h 12m</td>
+</tr>
+<tr class="hover:bg-surface-raised transition-colors group">
+<td class="px-sm py-sm font-body-md text-on-surface">Product Catalog Semantic Audit</td>
+<td class="px-sm py-sm"><span class="font-mono-code text-text-dim text-xs bg-surface-container-low px-1 rounded">Weekly, Sun @ 00:00</span></td>
+<td class="px-sm py-sm text-text-dim font-mono-code text-xs truncate max-w-[150px]">acme.com/products/*</td>
+<td class="px-sm py-sm">
+<div class="flex items-center gap-xs">
+<span class="w-2 h-2 rounded-full bg-primary" title="Extraction"></span>
+<span class="w-2 h-2 rounded-full bg-secondary" title="AI Analysis"></span>
+</div>
+</td>
+<td class="px-sm py-sm text-right font-mono-code text-text-dim text-xs">In 2d 14h</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+</div>
+<!-- Right Column: Configuration Panel (Spans 4) -->
+<div class="col-span-12 xl:col-span-4">
+<section class="bg-surface-container border border-border-subtle rounded-lg flex flex-col h-full sticky top-24">
+<div class="p-sm border-b border-border-subtle bg-surface-container-low flex justify-between items-center">
+<h3 class="font-headline-md text-body-md font-semibold text-on-surface">Configuration</h3>
+<button class="text-text-dim hover:text-on-surface"><span class="material-symbols-outlined" style="font-size: 18px;">more_vert</span></button>
+</div>
+<div class="p-md flex flex-col gap-md">
+<!-- Cron Input -->
+<div class="flex flex-col gap-xs">
+<label class="font-mono-label text-text-dim uppercase text-[10px]">Schedule (Cron)</label>
+<input class="bg-surface-container-lowest border border-border-subtle rounded p-sm font-mono-code text-on-surface text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none w-full" type="text" value="0 2 * * *"/>
+<div class="text-xs text-text-dim font-body-sm mt-1">Translates to: <span class="text-on-surface">Every day at 02:00 AM</span></div>
+</div>
+<!-- Priority -->
+<div class="flex flex-col gap-xs">
+<label class="font-mono-label text-text-dim uppercase text-[10px]">Priority Level</label>
+<div class="flex gap-sm">
+<button class="flex-1 py-xs text-center border border-border-subtle rounded bg-surface-container-low text-text-dim hover:text-on-surface hover:border-outline font-body-sm">Low</button>
+<button class="flex-1 py-xs text-center border border-primary bg-primary-container/10 rounded text-primary font-body-sm font-medium">Medium</button>
+<button class="flex-1 py-xs text-center border border-border-subtle rounded bg-surface-container-low text-text-dim hover:text-on-surface hover:border-outline font-body-sm">High</button>
+</div>
+</div>
+<!-- Resource Allocation -->
+<div class="flex flex-col gap-xs">
+<div class="flex justify-between items-center">
+<label class="font-mono-label text-text-dim uppercase text-[10px]">Resource Limit (Workers)</label>
+<span class="font-mono-code text-xs text-on-surface">12</span>
+</div>
+<input class="w-full accent-primary" max="50" min="1" type="range" value="12"/>
+</div>
+<!-- Webhooks -->
+<div class="flex flex-col gap-xs pt-sm border-t border-border-subtle mt-sm">
+<label class="flex items-center justify-between cursor-pointer">
+<span class="font-body-sm text-text-dim">Alert on failure via Webhook</span>
+<div class="relative inline-block w-8 h-4 bg-primary rounded-full">
+<div class="absolute w-4 h-4 bg-white rounded-full right-0 top-0 transform scale-110 shadow-sm border border-outline"></div>
+</div>
+</label>
+</div>
+</div>
+<div class="p-sm border-t border-border-subtle mt-auto flex gap-sm">
+<button class="flex-1 bg-surface-container-low border border-border-subtle text-text-dim py-sm rounded font-body-md hover:bg-surface-raised transition-colors">Cancel</button>
+<button class="flex-1 bg-primary-container text-on-primary-container py-sm rounded font-body-md hover:bg-primary transition-colors font-medium">Save Job</button>
+</div>
+</section>
+</div>
+</div>
+</main>
+</div>
+</body></html>

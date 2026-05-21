@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SEO Ops Platform - Final Review</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&amp;family=IBM+Plex+Sans:wght@400;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "error-rose": "#E11D48",
+                        "surface-base": "#1A1A1A",
+                        "surface": "#131313",
+                        "secondary-fixed-dim": "#d0bcff",
+                        "on-primary-fixed-variant": "#004395",
+                        "on-primary-fixed": "#001a42",
+                        "on-tertiary-fixed": "#2a1700",
+                        "text-dim": "#A1A1AA",
+                        "secondary-container": "#571bc1",
+                        "error-container": "#93000a",
+                        "secondary-fixed": "#e9ddff",
+                        "on-background": "#e5e2e1",
+                        "surface-container-low": "#1c1b1b",
+                        "on-secondary-container": "#c4abff",
+                        "surface-bright": "#393939",
+                        "on-surface": "#e5e2e1",
+                        "secondary": "#d0bcff",
+                        "error": "#ffb4ab",
+                        "surface-container-lowest": "#0e0e0e",
+                        "on-secondary-fixed": "#23005c",
+                        "surface-raised": "#262626",
+                        "surface-variant": "#353535",
+                        "on-tertiary": "#472a00",
+                        "surface-container-highest": "#353535",
+                        "primary-container": "#4d8eff",
+                        "tertiary-container": "#ca8100",
+                        "on-error-container": "#ffdad6",
+                        "on-error": "#690005",
+                        "inverse-on-surface": "#313030",
+                        "on-tertiary-fixed-variant": "#653e00",
+                        "tertiary-fixed": "#ffddb8",
+                        "surface-container-high": "#2a2a2a",
+                        "tertiary": "#ffb95f",
+                        "inverse-surface": "#e5e2e1",
+                        "success-emerald": "#10B981",
+                        "surface-tint": "#adc6ff",
+                        "surface-dim": "#131313",
+                        "inverse-primary": "#005ac2",
+                        "border-subtle": "#343A40",
+                        "primary-fixed": "#d8e2ff",
+                        "on-secondary-fixed-variant": "#5516be",
+                        "surface-container": "#20201f",
+                        "background": "#131313",
+                        "primary": "#adc6ff",
+                        "surface-overlay": "#343A40",
+                        "on-tertiary-container": "#3e2400",
+                        "on-primary": "#002e6a",
+                        "on-surface-variant": "#c2c6d6",
+                        "on-secondary": "#3c0091",
+                        "on-primary-container": "#00285d",
+                        "outline": "#8c909f",
+                        "tertiary-fixed-dim": "#ffb95f",
+                        "primary-fixed-dim": "#adc6ff",
+                        "outline-variant": "#424754",
+                        "indigo-blue": "#4F46E5",
+                        "violet-purple": "#8B5CF6"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.125rem",
+                        "lg": "0.25rem",
+                        "xl": "0.5rem",
+                        "full": "0.75rem"
+                    },
+                    "spacing": {
+                        "md": "16px",
+                        "gutter": "16px",
+                        "base": "4px",
+                        "sm": "8px",
+                        "margin-desktop": "32px",
+                        "xs": "4px",
+                        "xl": "48px",
+                        "margin-mobile": "16px",
+                        "lg": "24px"
+                    },
+                    "fontFamily": {
+                        "cli-header": ["IBM Plex Mono", "monospace"],
+                        "headline-md": ["IBM Plex Sans", "sans-serif"],
+                        "body-md": ["IBM Plex Sans", "sans-serif"],
+                        "body-lg": ["IBM Plex Sans", "sans-serif"],
+                        "mono-label": ["IBM Plex Mono", "monospace"],
+                        "mono-code": ["IBM Plex Mono", "monospace"],
+                        "headline-lg": ["IBM Plex Sans", "sans-serif"],
+                        "body-sm": ["IBM Plex Sans", "sans-serif"]
+                    },
+                    "fontSize": {
+                        "cli-header": ["14px", { "lineHeight": "20px", "fontWeight": "700" }],
+                        "headline-md": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+                        "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+                        "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+                        "mono-label": ["11px", { "lineHeight": "14px", "letterSpacing": "0.05em", "fontWeight": "500" }],
+                        "mono-code": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+                        "headline-lg": ["24px", { "lineHeight": "32px", "fontWeight": "600" }],
+                        "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        .ai-card-mesh {
+            background-image: radial-gradient(at 100% 0%, rgba(139, 92, 246, 0.1) 0px, transparent 50%),
+                              radial-gradient(at 0% 100%, rgba(139, 92, 246, 0.05) 0px, transparent 50%);
+            backdrop-filter: blur(12px);
+        }
+        .pulse-dot {
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0% { opacity: 0.4; }
+            50% { opacity: 1; }
+            100% { opacity: 0.4; }
+        }
+        .launch-animation {
+            animation: launchSlide 0.5s ease-out forwards;
+        }
+        @keyframes launchSlide {
+            0% { transform: translateY(0); opacity: 1; }
+            100% { transform: translateY(-20px); opacity: 0; }
+        }
+    </style>
+</head>
+<body class="bg-surface text-on-surface min-h-screen flex flex-col antialiased">
+<!-- TopAppBar -->
+<header class="bg-surface-dim font-headline-md text-headline-md full-width top-0 border-b border-border-subtle flex justify-between items-center px-gutter h-xl w-full z-50">
+<div class="flex items-center gap-md cursor-pointer active:opacity-80">
+<span class="font-cli-header text-cli-header font-bold text-primary">SEO Ops Platform</span>
+</div>
+<div class="flex items-center gap-md">
+<span class="material-symbols-outlined text-text-dim hover:text-on-surface transition-colors cursor-pointer active:opacity-80" data-icon="help">help</span>
+<span class="material-symbols-outlined text-text-dim hover:text-on-surface transition-colors cursor-pointer active:opacity-80" data-icon="settings">settings</span>
+<div class="w-8 h-8 rounded-full bg-surface-raised border border-border-subtle overflow-hidden ml-sm cursor-pointer">
+<img alt="User profile" class="w-full h-full object-cover" data-alt="A close up portrait of a professional man in a dark modern setting. Minimalist lighting. Technical operations mood. High contrast. Monochrome with subtle skin tones. Clean background." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCC9NGQn56pAQhcPUZ_ORUjrNggxKMNmq3TH556YDk_zlrY4Z0nwdzOx4O8GFN5QCtbt8qhTzlCxkPV0zX-S8K2KGLfLehyK0ffFgw_l68MxeJvc_BfMX3AawnjF1f-qKp082yFUEtFJrTMQt2O0az7Lq_yWRrQnilvzaX6gJyc_03Tth5fBJwLZxMu3yDw6OW8S4_gbGWjfDm8PWD3Y16QpMB3im2c8sn5CQjwrRyCr6Jq7TsWle0kudxasH81o8cE9qfJVlee3RI"/>
+</div>
+</div>
+</header>
+<div class="flex flex-1 overflow-hidden">
+<!-- SideNavBar -->
+<nav class="hidden md:flex flex-col bg-surface-base font-mono-label text-mono-label border-r border-border-subtle h-full w-[280px] py-md shrink-0">
+<div class="px-md mb-lg">
+<div class="flex items-center gap-sm mb-base">
+<span class="material-symbols-outlined text-primary text-[20px]">account_tree</span>
+<h2 class="font-cli-header text-cli-header text-on-surface">Project Setup</h2>
+</div>
+<p class="text-text-dim font-body-sm text-body-sm">Onboarding Workflow</p>
+</div>
+<div class="flex-1 flex flex-col gap-xs">
+<a class="text-text-dim px-md py-sm flex items-center gap-sm hover:bg-surface-raised hover:text-on-surface transition-all duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="fingerprint">fingerprint</span>
+<span>Project Identity</span>
+</a>
+<a class="text-text-dim px-md py-sm flex items-center gap-sm hover:bg-surface-raised hover:text-on-surface transition-all duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="settings_input_component">settings_input_component</span>
+<span>Engine Config</span>
+</a>
+<a class="text-text-dim px-md py-sm flex items-center gap-sm hover:bg-surface-raised hover:text-on-surface transition-all duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="psychology">psychology</span>
+<span>AI Modules</span>
+</a>
+<a class="bg-surface-variant text-primary border-l-2 border-primary px-md py-sm flex items-center gap-sm transition-all duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="rocket_launch">rocket_launch</span>
+<span>Final Review</span>
+</a>
+</div>
+<div class="mt-auto px-md flex flex-col gap-xs pt-lg border-t border-border-subtle">
+<a class="text-text-dim px-sm py-xs flex items-center gap-sm hover:bg-surface-raised hover:text-on-surface transition-all duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[16px]" data-icon="description">description</span>
+<span>Documentation</span>
+</a>
+<a class="text-text-dim px-sm py-xs flex items-center gap-sm hover:bg-surface-raised hover:text-on-surface transition-all duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[16px]" data-icon="contact_support">contact_support</span>
+<span>Support</span>
+</a>
+</div>
+</nav>
+<!-- Main Content -->
+<main class="flex-1 overflow-y-auto p-margin-desktop bg-surface flex flex-col">
+<div class="max-w-5xl mx-auto w-full flex flex-col gap-lg pb-xl">
+<!-- Header -->
+<div class="flex justify-between items-end border-b border-border-subtle pb-md">
+<div>
+<div class="flex items-center gap-sm mb-xs">
+<span class="font-mono-label text-mono-label text-text-dim">STEP 4 OF 4</span>
+<div class="flex gap-1">
+<div class="w-4 h-1 bg-primary-fixed-dim rounded-full"></div>
+<div class="w-4 h-1 bg-primary-fixed-dim rounded-full"></div>
+<div class="w-4 h-1 bg-primary-fixed-dim rounded-full"></div>
+<div class="w-4 h-1 bg-primary rounded-full"></div>
+</div>
+</div>
+<h1 class="font-headline-lg text-headline-lg text-on-surface">Final Review &amp; Launch</h1>
+<p class="font-body-md text-body-md text-text-dim mt-xs">Verify configuration before initiating the engine.</p>
+</div>
+<button class="bg-indigo-blue hover:bg-indigo-blue/90 text-white font-body-md text-body-md font-semibold px-lg py-sm rounded transition-colors flex items-center gap-sm" id="launchBtn">
+<span class="material-symbols-outlined text-[18px]">play_arrow</span>
+                        Initiate First Crawl
+                    </button>
+</div>
+<!-- Bento Grid -->
+<div class="grid grid-cols-1 md:grid-cols-3 gap-md">
+<!-- Project Identity -->
+<div class="bg-surface-base border border-border-subtle rounded-DEFAULT p-md flex flex-col gap-md">
+<div class="flex items-center gap-sm border-b border-border-subtle pb-sm">
+<span class="material-symbols-outlined text-text-dim" data-icon="fingerprint">fingerprint</span>
+<h3 class="font-cli-header text-cli-header text-on-surface">Identity</h3>
+</div>
+<div class="flex flex-col gap-sm font-mono-code text-mono-code">
+<div class="flex justify-between">
+<span class="text-text-dim">Namespace</span>
+<span class="text-primary-fixed-dim">prod-alpha-v1</span>
+</div>
+<div class="flex justify-between">
+<span class="text-text-dim">Target</span>
+<span class="text-on-surface">example.com</span>
+</div>
+<div class="flex justify-between">
+<span class="text-text-dim">Region</span>
+<span class="text-on-surface">us-east-1</span>
+</div>
+</div>
+</div>
+<!-- Engine Config -->
+<div class="bg-surface-base border border-border-subtle rounded-DEFAULT p-md flex flex-col gap-md">
+<div class="flex items-center gap-sm border-b border-border-subtle pb-sm">
+<span class="material-symbols-outlined text-text-dim" data-icon="settings_input_component">settings_input_component</span>
+<h3 class="font-cli-header text-cli-header text-on-surface">Engine</h3>
+</div>
+<div class="flex flex-col gap-sm font-mono-code text-mono-code">
+<div class="flex justify-between">
+<span class="text-text-dim">Workers</span>
+<span class="text-on-surface">32</span>
+</div>
+<div class="flex justify-between">
+<span class="text-text-dim">Rate Limit</span>
+<span class="text-on-surface">150 req/s</span>
+</div>
+<div class="flex justify-between">
+<span class="text-text-dim">Depth</span>
+<span class="text-on-surface">Unlimited</span>
+</div>
+</div>
+</div>
+<!-- AI Modules -->
+<div class="bg-surface-base border border-violet-purple ai-card-mesh rounded-DEFAULT p-md flex flex-col gap-md">
+<div class="flex items-center justify-between border-b border-border-subtle pb-sm">
+<div class="flex items-center gap-sm">
+<span class="material-symbols-outlined text-violet-purple" data-icon="psychology">psychology</span>
+<h3 class="font-cli-header text-cli-header text-on-surface">AI Modules</h3>
+</div>
+<span class="material-symbols-outlined text-violet-purple text-[16px]" data-icon="auto_awesome">auto_awesome</span>
+</div>
+<div class="flex flex-col gap-sm font-mono-code text-mono-code">
+<div class="flex items-center gap-sm">
+<div class="w-2 h-2 rounded-full bg-success-emerald pulse-dot"></div>
+<span class="text-on-surface">Semantic Clustering</span>
+</div>
+<div class="flex items-center gap-sm">
+<div class="w-2 h-2 rounded-full bg-success-emerald pulse-dot"></div>
+<span class="text-on-surface">Intent Mapping</span>
+</div>
+<div class="flex items-center gap-sm">
+<div class="w-2 h-2 rounded-full bg-border-subtle"></div>
+<span class="text-text-dim">Content Gen (Disabled)</span>
+</div>
+</div>
+</div>
+</div>
+<!-- CLI Copy Block -->
+<div class="bg-surface-base border border-border-subtle rounded-DEFAULT mt-md flex flex-col">
+<div class="bg-surface-raised px-md py-sm border-b border-border-subtle flex justify-between items-center rounded-t-DEFAULT">
+<span class="font-mono-label text-mono-label text-text-dim">EQUIVALENT CLI COMMAND</span>
+<button class="text-text-dim hover:text-primary transition-colors flex items-center gap-xs font-mono-label text-mono-label" onclick="navigator.clipboard.writeText('seo-cli launch --target=example.com --workers=32 --ai-modules=clustering,intent --region=us-east-1')">
+<span class="material-symbols-outlined text-[14px]">content_copy</span>
+                            COPY
+                        </button>
+</div>
+<div class="p-md font-mono-code text-mono-code text-primary overflow-x-auto whitespace-nowrap">
+<span class="text-error-rose mr-2">$</span>seo-cli launch --target=example.com --workers=32 --ai-modules=clustering,intent --region=us-east-1
+                    </div>
+</div>
+</div>
+</main>
+</div>
+<script>
+        document.getElementById('launchBtn').addEventListener('click', function(e) {
+            e.preventDefault();
+            this.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">refresh</span> Initiating...';
+            this.classList.add('opacity-80', 'cursor-not-allowed');
+            
+            setTimeout(() => {
+                document.querySelector('main').classList.add('launch-animation');
+                setTimeout(() => {
+                    // Normally redirect here
+                    console.log('Launch complete');
+                }, 500);
+            }, 800);
+        });
+    </script>
+</body></html>

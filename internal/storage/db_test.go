@@ -1,0 +1,319 @@
+package storage
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+func TestIntegration_FullLifecycle(t *testing.T) {
+	db, err := OpenTemp()
+	if err != nil {
+		t.Fatalf("OpenTemp: %v", err)
+	}
+	defer db.Close()
+
+	// ── Project ──────────────────────────────────────────────────
+	proj, err := db.CreateProject("diversio", "Diversio Audit", "Test project")
+	if err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	if proj.Slug != "diversio" {
+		t.Errorf("slug = %q, want %q", proj.Slug, "diversio")
+	}
+
+	// Get by slug
+	proj2, err := db.GetProjectBySlug("diversio")
+	if err != nil {
+		t.Fatalf("GetProjectBySlug: %v", err)
+	}
+	if proj2.ID != proj.ID {
+		t.Errorf("GetProjectBySlug returned wrong ID: %d vs %d", proj2.ID, proj.ID)
+	}
+
+	// List
+	projects, err := db.ListProjects()
+	if err != nil {
+		t.Fatalf("ListProjects: %v", err)
+	}
+	if len(projects) != 1 {
+		t.Errorf("expected 1 project, got %d", len(projects))
+	}
+
+	// ── Site ─────────────────────────────────────────────────────
+	site, err := db.CreateSite(proj.ID, "https://diversio.com", "diversio.com", "main")
+	if err != nil {
+		t.Fatalf("CreateSite: %v", err)
+	}
+	if site.BaseDomain != "diversio.com" {
+		t.Errorf("BaseDomain = %q, want %q", site.BaseDomain, "diversio.com")
+	}
+
+	sites, err := db.ListSites(proj.ID)
+	if err != nil {
+		t.Fatalf("ListSites: %v", err)
+	}
+	if len(sites) != 1 {
+		t.Errorf("expected 1 site, got %d", len(sites))
+	}
+
+	// ── Run Lifecycle ────────────────────────────────────────────
+	cfg := &seo.RuntimeConfig{
+		MaxDepth:        3,
+		MaxURLs:         100,
+		Delay:           1.0,
+		FollowRedirects: true,
+		CrawlExternal:   false,
+		UserAgent:       "Test/1.0",
+		Timeout:         10,
+		Retries:         3,
+		RespectRobots:   true,
+		Concurrency:     3,
+	}
+	cfgJSON, err := MarshalConfig(cfg)
+	if err != nil {
+		t.Fatalf("MarshalConfig: %v", err)
+	}
+
+	run, err := db.CreateRun(site.ID, cfgJSON)
+	if err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+	if run.State != "queued" {
+		t.Errorf("initial state = %q, want queued", run.State)
+	}
+
+	// Transition: queued -> running
+	run, err = db.TransitionRun(run.ID, "queued", "running")
+	if err != nil {
+		t.Fatalf("TransitionRun queued->running: %v", err)
+	}
+	if run.State != "running" {
+		t.Errorf("state = %q, want running", run.State)
+	}
+	if run.StartedAt == nil {
+		t.Error("started_at should be set")
+	}
+
+	// Transition: running -> paused
+	run, err = db.TransitionRun(run.ID, "running", "paused")
+	if err != nil {
+		t.Fatalf("TransitionRun running->paused: %v", err)
+	}
+	if run.PausedAt == nil {
+		t.Error("paused_at should be set")
+	}
+
+	// Transition: paused -> running (resume)
+	run, err = db.TransitionRun(run.ID, "paused", "running")
+	if err != nil {
+		t.Fatalf("TransitionRun paused->running: %v", err)
+	}
+	if run.ResumedAt == nil {
+		t.Error("resumed_at should be set")
+	}
+
+	// Invalid transition should fail
+	_, err = db.TransitionRun(run.ID, "running", "queued")
+	if err == nil {
+		t.Error("expected error for running->queued transition")
+	}
+
+	// ── Attempts & Pages ─────────────────────────────────────────
+	attempts := []URLAttempt{
+		{RunID: run.ID, RawURL: "https://diversio.com", NormalizedURL: "https://diversio.com", AttemptNumber: 1, StatusCode: intPtr(200), ContentType: "text/html", ResponseTimeMs: 150},
+		{RunID: run.ID, RawURL: "https://diversio.com/about", NormalizedURL: "https://diversio.com/about", AttemptNumber: 1, StatusCode: intPtr(200), ContentType: "text/html", ResponseTimeMs: 200},
+		{RunID: run.ID, RawURL: "https://diversio.com/broken", NormalizedURL: "https://diversio.com/broken", AttemptNumber: 1, StatusCode: intPtr(404), ContentType: "text/html", ResponseTimeMs: 100},
+		// DNS error attempt (no status code)
+		{RunID: run.ID, RawURL: "https://dead.example.com", NormalizedURL: "https://dead.example.com", AttemptNumber: 1, ErrorType: "dns_not_found", ErrorMessage: "no such host"},
+		// Duplicate attempt (same normalized URL, retry)
+		{RunID: run.ID, RawURL: "https://diversio.com", NormalizedURL: "https://diversio.com", AttemptNumber: 2, StatusCode: intPtr(200), ContentType: "text/html", ResponseTimeMs: 120},
+	}
+
+	if err := db.InsertAttempts(attempts); err != nil {
+		t.Fatalf("InsertAttempts: %v", err)
+	}
+
+	// Verify all 5 attempts stored
+	storedAttempts, err := db.ListAttempts(run.ID)
+	if err != nil {
+		t.Fatalf("ListAttempts: %v", err)
+	}
+	if len(storedAttempts) != 5 {
+		t.Errorf("expected 5 attempts, got %d", len(storedAttempts))
+	}
+
+	// Insert saved pages (only the successful ones)
+	pages := []SavedPage{
+		{RunID: run.ID, RawURL: "https://diversio.com", NormalizedURL: "https://diversio.com", StatusCode: 200, Title: "Home", Depth: 0, IsInternal: true, WordCount: 500},
+		{RunID: run.ID, RawURL: "https://diversio.com/about", NormalizedURL: "https://diversio.com/about", StatusCode: 200, Title: "About", Depth: 1, IsInternal: true, WordCount: 300},
+		// Deliberately try to insert a duplicate (same normalized URL)
+		{RunID: run.ID, RawURL: "https://www.diversio.com", NormalizedURL: "https://diversio.com", StatusCode: 200, Title: "Home (dup)", Depth: 0, IsInternal: true, WordCount: 500},
+	}
+
+	inserted, err := db.InsertPages(pages)
+	if err != nil {
+		t.Fatalf("InsertPages: %v", err)
+	}
+	if inserted != 2 {
+		t.Errorf("expected 2 pages inserted, got %d (duplicate should be ignored)", inserted)
+	}
+
+	// Verify pages
+	storedPages, err := db.ListPages(run.ID)
+	if err != nil {
+		t.Fatalf("ListPages: %v", err)
+	}
+	if len(storedPages) != 2 {
+		t.Errorf("expected 2 unique pages, got %d", len(storedPages))
+	}
+
+	// Verify the duplicate was NOT stored with its alternate title
+	for _, p := range storedPages {
+		if p.Title == "Home (dup)" {
+			t.Error("duplicate page with alternate title should not have been stored")
+		}
+	}
+
+	// ── Attempt/page stats ───────────────────────────────────────
+	attemptsCount, savedCount, unsavedCount, err := db.AttemptPageStats(run.ID)
+	if err != nil {
+		t.Fatalf("AttemptPageStats: %v", err)
+	}
+	if attemptsCount != 5 {
+		t.Errorf("attemptsCount = %d, want 5", attemptsCount)
+	}
+	if savedCount != 2 {
+		t.Errorf("savedCount = %d, want 2", savedCount)
+	}
+	if unsavedCount != 3 {
+		t.Errorf("unsavedCount = %d, want 3 (5 attempts - 2 unique = 3 errors/retries)", unsavedCount)
+	}
+
+	// ── Metrics update ───────────────────────────────────────────
+	checkpointData := map[string]interface{}{
+		"seen":  []string{"https://diversio.com", "https://diversio.com/about"},
+		"queue": []string{},
+	}
+	cpJSON, _ := json.Marshal(checkpointData)
+
+	err = db.UpdateRunMetrics(run.ID, 5, 3, 5, 2, 2, 1, string(cpJSON))
+	if err != nil {
+		t.Fatalf("UpdateRunMetrics: %v", err)
+	}
+
+	// Verify metrics persisted
+	run, err = db.GetRun(run.ID)
+	if err != nil {
+		t.Fatalf("GetRun: %v", err)
+	}
+	if run.Discovered != 5 {
+		t.Errorf("discovered = %d, want 5", run.Discovered)
+	}
+	if run.Scheduled != 3 {
+		t.Errorf("scheduled = %d, want 3", run.Scheduled)
+	}
+	if run.Attempted != 5 {
+		t.Errorf("attempted = %d, want 5", run.Attempted)
+	}
+	if run.SavedPages != 2 {
+		t.Errorf("saved_pages = %d, want 2", run.SavedPages)
+	}
+	if run.FailedAttempts != 2 {
+		t.Errorf("failed_attempts = %d, want 2", run.FailedAttempts)
+	}
+
+	// ── Complete the run ─────────────────────────────────────────
+	run, err = db.TransitionRun(run.ID, "running", "completed")
+	if err != nil {
+		t.Fatalf("TransitionRun running->completed: %v", err)
+	}
+	if run.State != "completed" {
+		t.Errorf("state = %q, want completed", run.State)
+	}
+	if run.CompletedAt == nil {
+		t.Error("completed_at should be set")
+	}
+
+	// List runs for the site
+	runs, err := db.ListRuns(site.ID)
+	if err != nil {
+		t.Fatalf("ListRuns: %v", err)
+	}
+	if len(runs) != 1 {
+		t.Errorf("expected 1 run, got %d", len(runs))
+	}
+
+	// ── Cleanup: CASCADE delete project removes everything ───────
+	if err := db.DeleteProject(proj.ID); err != nil {
+		t.Fatalf("DeleteProject: %v", err)
+	}
+
+	// Verify cascade: no sites, runs, pages, or attempts remain
+	t.Run("cascade_delete", func(t *testing.T) {
+		sites, _ := db.ListSites(proj.ID)
+		if len(sites) > 0 {
+			t.Error("sites should be deleted")
+		}
+
+		p, _ := db.GetProject(proj.ID)
+		if p != nil {
+			t.Error("project should be deleted")
+		}
+	})
+}
+
+func TestTransitionRun_InvalidStates(t *testing.T) {
+	db, err := OpenTemp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	proj, err := db.CreateProject("test", "Test", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := db.CreateSite(proj.ID, "https://example.com", "example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	run, err := db.CreateRun(site.ID, `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Can't go from queued to completed
+	_, err = db.TransitionRun(run.ID, "queued", "completed")
+	if err == nil {
+		t.Error("expected error for queued->completed")
+	}
+
+	// Must be in running state first
+	_, err = db.TransitionRun(run.ID, "queued", "running")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Running -> stopping
+	_, err = db.TransitionRun(run.ID, "running", "stopping")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Stopping -> stopped
+	_, err = db.TransitionRun(run.ID, "stopping", "stopped")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Can't go from stopped back to running
+	_, err = db.TransitionRun(run.ID, "stopped", "running")
+	if err == nil {
+		t.Error("expected error for stopped->running")
+	}
+}
+
+func intPtr(i int) *int { return &i }

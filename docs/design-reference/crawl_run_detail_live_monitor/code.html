@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Crawl #82 - Live Monitor | SEO Ops</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&amp;family=IBM+Plex+Sans:wght@400;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+          darkMode: "class",
+          theme: {
+            extend: {
+              "colors": {
+                      "error": "#ffb4ab",
+                      "tertiary-container": "#ca8100",
+                      "outline-variant": "#424754",
+                      "on-primary-container": "#00285d",
+                      "on-secondary-fixed": "#23005c",
+                      "surface-bright": "#393939",
+                      "on-tertiary-fixed": "#2a1700",
+                      "tertiary-fixed-dim": "#ffb95f",
+                      "on-secondary": "#3c0091",
+                      "tertiary": "#ffb95f",
+                      "on-error-container": "#ffdad6",
+                      "secondary-fixed": "#e9ddff",
+                      "surface-tint": "#adc6ff",
+                      "background": "#131313",
+                      "on-surface-variant": "#c2c6d6",
+                      "surface-raised": "#262626",
+                      "surface-container-lowest": "#0e0e0e",
+                      "inverse-primary": "#005ac2",
+                      "on-primary-fixed": "#001a42",
+                      "error-rose": "#E11D48",
+                      "surface-dim": "#131313",
+                      "surface-container": "#20201f",
+                      "on-tertiary-fixed-variant": "#653e00",
+                      "tertiary-fixed": "#ffddb8",
+                      "secondary-container": "#571bc1",
+                      "inverse-on-surface": "#313030",
+                      "text-dim": "#A1A1AA",
+                      "primary-container": "#4d8eff",
+                      "on-secondary-container": "#c4abff",
+                      "on-background": "#e5e2e1",
+                      "on-error": "#690005",
+                      "primary": "#adc6ff",
+                      "error-container": "#93000a",
+                      "surface-base": "#1A1A1A",
+                      "surface-container-low": "#1c1b1b",
+                      "surface": "#131313",
+                      "on-tertiary-container": "#3e2400",
+                      "success-emerald": "#10B981",
+                      "surface-container-highest": "#353535",
+                      "surface-container-high": "#2a2a2a",
+                      "inverse-surface": "#e5e2e1",
+                      "on-tertiary": "#472a00",
+                      "border-subtle": "#343A40",
+                      "on-secondary-fixed-variant": "#5516be",
+                      "on-primary-fixed-variant": "#004395",
+                      "secondary-fixed-dim": "#d0bcff",
+                      "outline": "#8c909f",
+                      "on-primary": "#002e6a",
+                      "secondary": "#d0bcff",
+                      "primary-fixed": "#d8e2ff",
+                      "on-surface": "#e5e2e1",
+                      "surface-overlay": "#343A40",
+                      "surface-variant": "#353535",
+                      "primary-fixed-dim": "#adc6ff"
+              },
+              "borderRadius": {
+                      "DEFAULT": "0.125rem",
+                      "lg": "0.25rem",
+                      "xl": "0.5rem",
+                      "full": "0.75rem"
+              },
+              "spacing": {
+                      "margin-mobile": "16px",
+                      "base": "4px",
+                      "margin-desktop": "32px",
+                      "xs": "4px",
+                      "md": "16px",
+                      "gutter": "16px",
+                      "xl": "48px",
+                      "lg": "24px",
+                      "sm": "8px"
+              },
+              "fontFamily": {
+                      "mono-code": [
+                              "IBM Plex Mono"
+                      ],
+                      "cli-header": [
+                              "IBM Plex Mono"
+                      ],
+                      "body-sm": [
+                              "IBM Plex Sans"
+                      ],
+                      "headline-lg": [
+                              "IBM Plex Sans"
+                      ],
+                      "body-lg": [
+                              "IBM Plex Sans"
+                      ],
+                      "mono-label": [
+                              "IBM Plex Mono"
+                      ],
+                      "headline-md": [
+                              "IBM Plex Sans"
+                      ],
+                      "body-md": [
+                              "IBM Plex Sans"
+                      ]
+              },
+              "fontSize": {
+                      "mono-code": [
+                              "13px",
+                              {
+                                      "lineHeight": "20px",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "cli-header": [
+                              "14px",
+                              {
+                                      "lineHeight": "20px",
+                                      "fontWeight": "700"
+                              }
+                      ],
+                      "body-sm": [
+                              "12px",
+                              {
+                                      "lineHeight": "16px",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "headline-lg": [
+                              "24px",
+                              {
+                                      "lineHeight": "32px",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "body-lg": [
+                              "16px",
+                              {
+                                      "lineHeight": "24px",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "mono-label": [
+                              "11px",
+                              {
+                                      "lineHeight": "14px",
+                                      "letterSpacing": "0.05em",
+                                      "fontWeight": "500"
+                              }
+                      ],
+                      "headline-md": [
+                              "18px",
+                              {
+                                      "lineHeight": "24px",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "body-md": [
+                              "14px",
+                              {
+                                      "lineHeight": "20px",
+                                      "fontWeight": "400"
+                              }
+                      ]
+              }
+            },
+          },
+        }
+    </script>
+<style>
+        .material-symbols-outlined {
+          font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+        .material-symbols-outlined.fill-icon {
+          font-variation-settings: 'FILL' 1;
+        }
+        
+        @keyframes pulse-slow {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .animate-pulse-slow {
+            animation: pulse-slow 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        
+        .ai-mesh-bg {
+            background-color: #1a1a1a;
+            background-image: radial-gradient(at 10% 20%, rgba(139, 92, 246, 0.15) 0px, transparent 50%),
+                              radial-gradient(at 90% 80%, rgba(139, 92, 246, 0.05) 0px, transparent 50%);
+        }
+        
+        /* Custom scrollbar for CLI */
+        .cli-scrollbar::-webkit-scrollbar {
+            width: 8px;
+        }
+        .cli-scrollbar::-webkit-scrollbar-track {
+            background: #131313;
+        }
+        .cli-scrollbar::-webkit-scrollbar-thumb {
+            background: #343A40;
+            border-radius: 4px;
+        }
+        .cli-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #424754;
+        }
+    </style>
+</head>
+<body class="bg-background text-on-surface font-body-md text-body-md antialiased overflow-hidden">
+<!-- SideNavBar -->
+<nav class="bg-surface-container-lowest h-full w-[280px] fixed left-0 top-0 flex flex-col border-r border-outline-variant z-40 hidden md:flex">
+<div class="p-lg flex items-center gap-md border-b border-outline-variant pb-md mb-md">
+<div class="w-8 h-8 rounded-full bg-surface-container-high overflow-hidden flex items-center justify-center border border-outline-variant">
+<span class="material-symbols-outlined text-text-dim text-sm">person</span>
+</div>
+<div>
+<h1 class="font-cli-header text-cli-header text-primary tracking-tight">SEO Ops</h1>
+<p class="font-body-sm text-body-sm text-text-dim">Technical Operator</p>
+</div>
+</div>
+<div class="px-md mb-md">
+<button class="w-full bg-primary-container text-on-primary-container font-body-md text-body-md font-bold py-sm px-md rounded hover:bg-primary-fixed transition-colors duration-150 ease-in-out flex items-center justify-center gap-sm">
+<span class="material-symbols-outlined">add</span>
+                New Crawl
+            </button>
+</div>
+<ul class="flex-1 px-md flex flex-col gap-xs">
+<li>
+<a class="flex items-center gap-md px-md py-sm text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out rounded-lg" href="#">
+<span class="material-symbols-outlined">dashboard</span>
+<span>Dashboard</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-md px-md py-sm text-primary font-bold bg-surface-container-high rounded-lg duration-150 ease-in-out" href="#">
+<span class="material-symbols-outlined fill-icon">troubleshoot</span>
+<span>Crawl Data</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-md px-md py-sm text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out rounded-lg" href="#">
+<span class="material-symbols-outlined">psychology</span>
+<span>AI Insights</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-md px-md py-sm text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out rounded-lg" href="#">
+<span class="material-symbols-outlined">dns</span>
+<span>Infrastructure</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-md px-md py-sm text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out rounded-lg" href="#">
+<span class="material-symbols-outlined">settings</span>
+<span>Settings</span>
+</a>
+</li>
+</ul>
+<div class="mt-auto border-t border-outline-variant p-md">
+<ul class="flex flex-col gap-xs">
+<li>
+<a class="flex items-center gap-md px-md py-sm text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out rounded-lg" href="#">
+<span class="material-symbols-outlined">menu_book</span>
+<span>Docs</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-md px-md py-sm text-text-dim hover:bg-surface-raised hover:text-on-surface transition-colors duration-150 ease-in-out rounded-lg" href="#">
+<span class="material-symbols-outlined">support_agent</span>
+<span>Support</span>
+</a>
+</li>
+</ul>
+</div>
+</nav>
+<!-- Main Content Wrapper -->
+<div class="md:ml-[280px] h-screen flex flex-col bg-background">
+<!-- TopNavBar -->
+<header class="bg-surface flex justify-between items-center h-16 px-md border-b border-outline-variant docked full-width top-0 sticky z-30">
+<div class="flex items-center gap-lg">
+<span class="font-headline-md text-headline-md text-on-surface hidden lg:block">Intelligence Engine</span>
+<nav class="hidden md:flex gap-md">
+<a class="text-primary border-b-2 border-primary pb-1 font-body-md text-body-md active:scale-95 transition-transform" href="#">Live Stream</a>
+<a class="text-text-dim hover:text-on-surface transition-colors pb-1 font-body-md text-body-md active:scale-95 transition-transform" href="#">Historical</a>
+<a class="text-text-dim hover:text-on-surface transition-colors pb-1 font-body-md text-body-md active:scale-95 transition-transform" href="#">Diff View</a>
+</nav>
+</div>
+<div class="flex items-center gap-md">
+<div class="relative hidden sm:block">
+<span class="material-symbols-outlined absolute left-sm top-1/2 -translate-y-1/2 text-text-dim text-sm">search</span>
+<input class="bg-surface-base border border-outline-variant text-body-sm font-body-sm text-on-surface rounded pl-lg pr-sm py-xs w-64 focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container placeholder:text-text-dim" placeholder="Search facts, /commands..." type="text"/>
+<div class="absolute right-sm top-1/2 -translate-y-1/2 flex gap-xs">
+<kbd class="font-mono-label text-mono-label text-text-dim bg-surface-raised px-1 rounded border border-outline-variant">⌘</kbd>
+<kbd class="font-mono-label text-mono-label text-text-dim bg-surface-raised px-1 rounded border border-outline-variant">K</kbd>
+</div>
+</div>
+<button class="text-text-dim hover:text-on-surface transition-colors p-xs rounded hover:bg-surface-raised active:scale-95">
+<span class="material-symbols-outlined">notifications</span>
+</button>
+<button class="text-text-dim hover:text-on-surface transition-colors p-xs rounded hover:bg-surface-raised active:scale-95">
+<span class="material-symbols-outlined">history</span>
+</button>
+<button class="bg-surface-raised text-on-surface font-body-sm text-body-sm px-sm py-xs border border-outline-variant rounded flex items-center gap-xs hover:bg-surface-variant transition-colors">
+                    Command Palette
+                </button>
+</div>
+</header>
+<!-- Page Content Scrollable Area -->
+<main class="flex-1 overflow-y-auto p-margin-desktop flex flex-col gap-lg">
+<!-- Breadcrumbs & Header -->
+<div class="flex flex-col gap-sm">
+<div class="flex items-center gap-xs font-mono-label text-mono-label text-text-dim">
+<a class="hover:text-primary transition-colors" href="#">Projects</a>
+<span class="material-symbols-outlined text-[14px]">chevron_right</span>
+<a class="hover:text-primary transition-colors" href="#">Acme Corp Global</a>
+<span class="material-symbols-outlined text-[14px]">chevron_right</span>
+<span class="text-on-surface">Crawl #82</span>
+</div>
+<div class="flex justify-between items-end">
+<div class="flex items-center gap-md">
+<h2 class="font-headline-lg text-headline-lg text-on-surface">Crawl #82 - Live Monitor</h2>
+<div class="flex items-center gap-sm bg-surface-raised border border-outline-variant px-sm py-xs rounded-full">
+<div class="w-2 h-2 rounded-full bg-primary-container animate-pulse-slow"></div>
+<span class="font-mono-label text-mono-label text-on-surface uppercase tracking-wider">In Progress</span>
+</div>
+</div>
+<button class="bg-surface-base border border-outline-variant text-text-dim hover:text-error-rose hover:border-error-rose transition-colors font-body-md text-body-md px-md py-sm rounded">
+                        Stop Crawl
+                    </button>
+</div>
+</div>
+<!-- Metrics Top Row -->
+<div class="grid grid-cols-4 gap-md">
+<div class="bg-surface-raised border border-border-subtle p-md rounded flex flex-col gap-xs">
+<span class="font-mono-label text-mono-label text-text-dim uppercase">Total URLs Discovered</span>
+<span class="font-headline-lg text-headline-lg text-on-surface">14,208</span>
+<div class="flex items-center gap-xs text-success-emerald font-body-sm text-body-sm">
+<span class="material-symbols-outlined text-[14px]">trending_up</span>
+<span>+42/sec</span>
+</div>
+</div>
+<div class="bg-surface-raised border border-border-subtle p-md rounded flex flex-col gap-xs border-l-2 border-l-primary-container">
+<span class="font-mono-label text-mono-label text-text-dim uppercase">Status 200 (OK)</span>
+<span class="font-headline-lg text-headline-lg text-on-surface">12,045</span>
+<span class="font-body-sm text-body-sm text-text-dim">84.7% of total</span>
+</div>
+<div class="bg-surface-raised border border-border-subtle p-md rounded flex flex-col gap-xs border-l-2 border-l-error-rose">
+<span class="font-mono-label text-mono-label text-text-dim uppercase">4xx / 5xx Errors</span>
+<span class="font-headline-lg text-headline-lg text-on-surface">184</span>
+<span class="font-body-sm text-body-sm text-error-rose">Requires attention</span>
+</div>
+<div class="bg-surface-raised border border-border-subtle p-md rounded flex flex-col gap-xs">
+<span class="font-mono-label text-mono-label text-text-dim uppercase">Avg Response Time</span>
+<span class="font-headline-lg text-headline-lg text-on-surface">342ms</span>
+<span class="font-body-sm text-body-sm text-text-dim">P95: 800ms</span>
+</div>
+</div>
+<!-- Main Layout: CLI Monitor & Real-time Issues -->
+<div class="grid grid-cols-12 gap-md flex-1 min-h-[400px]">
+<!-- CLI Monitor (Left/Main) -->
+<div class="col-span-8 bg-surface-base border border-border-subtle rounded flex flex-col overflow-hidden">
+<div class="bg-surface-raised border-b border-border-subtle px-md py-xs flex justify-between items-center">
+<div class="flex items-center gap-sm">
+<span class="material-symbols-outlined text-text-dim text-[16px]">terminal</span>
+<span class="font-cli-header text-cli-header text-on-surface">Live Stream</span>
+</div>
+<div class="flex items-center gap-sm font-mono-label text-mono-label text-text-dim">
+<span>Auto-scroll</span>
+<div class="w-6 h-3 bg-primary-container rounded-full relative">
+<div class="w-2 h-2 bg-on-primary-container rounded-full absolute right-0.5 top-0.5"></div>
+</div>
+</div>
+</div>
+<div class="flex-1 p-sm font-mono-code text-mono-code text-text-dim overflow-y-auto cli-scrollbar flex flex-col gap-xs">
+<div class="flex gap-sm hover:bg-surface-raised px-xs py-0.5 rounded transition-colors">
+<span class="text-text-dim w-24 shrink-0">10:42:01.102</span>
+<span class="text-success-emerald w-12 shrink-0">[200]</span>
+<span class="text-on-surface break-all">GET https://acmecorp.com/products/industrial/sensors</span>
+<span class="text-text-dim ml-auto shrink-0">142ms</span>
+</div>
+<div class="flex gap-sm hover:bg-surface-raised px-xs py-0.5 rounded transition-colors">
+<span class="text-text-dim w-24 shrink-0">10:42:01.185</span>
+<span class="text-success-emerald w-12 shrink-0">[200]</span>
+<span class="text-on-surface break-all">GET https://acmecorp.com/products/industrial/sensors/v2-spec</span>
+<span class="text-text-dim ml-auto shrink-0">188ms</span>
+</div>
+<div class="flex gap-sm hover:bg-surface-raised px-xs py-0.5 rounded transition-colors">
+<span class="text-text-dim w-24 shrink-0">10:42:01.240</span>
+<span class="text-success-emerald w-12 shrink-0">[301]</span>
+<span class="text-on-surface break-all">GET https://acmecorp.com/old-about-us -&gt; /company</span>
+<span class="text-text-dim ml-auto shrink-0">45ms</span>
+</div>
+<div class="flex gap-sm hover:bg-surface-raised px-xs py-0.5 rounded transition-colors bg-error-rose/10 border-l-2 border-error-rose">
+<span class="text-text-dim w-24 shrink-0">10:42:01.405</span>
+<span class="text-error-rose w-12 shrink-0 font-bold">[404]</span>
+<span class="text-on-surface break-all">GET https://acmecorp.com/assets/js/legacy-tracker.js</span>
+<span class="text-text-dim ml-auto shrink-0">110ms</span>
+</div>
+<div class="flex gap-sm hover:bg-surface-raised px-xs py-0.5 rounded transition-colors">
+<span class="text-text-dim w-24 shrink-0">10:42:01.512</span>
+<span class="text-success-emerald w-12 shrink-0">[200]</span>
+<span class="text-on-surface break-all">GET https://acmecorp.com/careers/engineering</span>
+<span class="text-text-dim ml-auto shrink-0">210ms</span>
+</div>
+<div class="flex gap-sm hover:bg-surface-raised px-xs py-0.5 rounded transition-colors">
+<span class="text-text-dim w-24 shrink-0">10:42:01.666</span>
+<span class="text-success-emerald w-12 shrink-0">[200]</span>
+<span class="text-on-surface break-all">GET https://acmecorp.com/careers/marketing</span>
+<span class="text-text-dim ml-auto shrink-0">195ms</span>
+</div>
+<div class="flex gap-sm hover:bg-surface-raised px-xs py-0.5 rounded transition-colors bg-error-rose/10 border-l-2 border-error-rose">
+<span class="text-text-dim w-24 shrink-0">10:42:01.890</span>
+<span class="text-error-rose w-12 shrink-0 font-bold">[503]</span>
+<span class="text-on-surface break-all">GET https://acmecorp.com/api/v1/job-listings?dept=all</span>
+<span class="text-text-dim ml-auto shrink-0">1204ms</span>
+</div>
+<div class="flex gap-sm hover:bg-surface-raised px-xs py-0.5 rounded transition-colors">
+<span class="text-text-dim w-24 shrink-0">10:42:02.015</span>
+<span class="text-success-emerald w-12 shrink-0">[200]</span>
+<span class="text-on-surface break-all">GET https://acmecorp.com/blog/recent-news</span>
+<span class="text-text-dim ml-auto shrink-0">150ms</span>
+</div>
+<div class="flex gap-sm hover:bg-surface-raised px-xs py-0.5 rounded transition-colors">
+<span class="text-text-dim w-24 shrink-0">10:42:02.100</span>
+<span class="text-primary-container w-12 shrink-0 font-bold">[SYS]</span>
+<span class="text-text-dim italic">Worker thread 4 reassigned to domain partition B</span>
+<span class="text-text-dim ml-auto shrink-0">-</span>
+</div>
+<div class="flex gap-sm hover:bg-surface-raised px-xs py-0.5 rounded transition-colors">
+<span class="text-text-dim w-24 shrink-0">10:42:02.222</span>
+<span class="text-success-emerald w-12 shrink-0">[200]</span>
+<span class="text-on-surface break-all">GET https://acmecorp.com/blog/q3-earnings</span>
+<span class="text-text-dim ml-auto shrink-0">180ms</span>
+</div>
+</div>
+</div>
+<!-- Real-time Issues List (Right) -->
+<div class="col-span-4 bg-surface-raised border border-border-subtle rounded flex flex-col overflow-hidden">
+<div class="bg-surface-overlay border-b border-border-subtle px-md py-xs flex justify-between items-center">
+<span class="font-cli-header text-cli-header text-on-surface">Real-time Issues</span>
+<span class="bg-error-rose text-white font-mono-label text-mono-label px-2 py-0.5 rounded">12 New</span>
+</div>
+<div class="flex-1 overflow-y-auto cli-scrollbar p-sm flex flex-col gap-sm">
+<!-- Issue Card -->
+<div class="bg-surface-base border border-outline-variant p-sm rounded flex flex-col gap-xs hover:border-error-rose transition-colors cursor-pointer group">
+<div class="flex justify-between items-start">
+<div class="flex gap-xs items-center text-error-rose font-mono-label text-mono-label">
+<span class="material-symbols-outlined text-[14px]">link_off</span>
+<span>BROKEN LINK (404)</span>
+</div>
+<span class="text-text-dim font-mono-code text-[11px]">Just now</span>
+</div>
+<span class="font-mono-code text-mono-code text-on-surface break-all truncate group-hover:whitespace-normal">/assets/js/legacy-tracker.js</span>
+<span class="font-body-sm text-body-sm text-text-dim">Found on 4 pages (e.g. /products/industrial)</span>
+</div>
+<!-- Issue Card -->
+<div class="bg-surface-base border border-outline-variant p-sm rounded flex flex-col gap-xs hover:border-tertiary-container transition-colors cursor-pointer group">
+<div class="flex justify-between items-start">
+<div class="flex gap-xs items-center text-tertiary-container font-mono-label text-mono-label">
+<span class="material-symbols-outlined text-[14px]">title</span>
+<span>MISSING H1</span>
+</div>
+<span class="text-text-dim font-mono-code text-[11px]">2m ago</span>
+</div>
+<span class="font-mono-code text-mono-code text-on-surface break-all truncate group-hover:whitespace-normal">/company/team/executives</span>
+<span class="font-body-sm text-body-sm text-text-dim">Page has no top-level heading structure.</span>
+</div>
+<!-- Issue Card -->
+<div class="bg-surface-base border border-outline-variant p-sm rounded flex flex-col gap-xs hover:border-error-rose transition-colors cursor-pointer group">
+<div class="flex justify-between items-start">
+<div class="flex gap-xs items-center text-error-rose font-mono-label text-mono-label">
+<span class="material-symbols-outlined text-[14px]">speed</span>
+<span>SERVER ERROR (503)</span>
+</div>
+<span class="text-text-dim font-mono-code text-[11px]">5m ago</span>
+</div>
+<span class="font-mono-code text-mono-code text-on-surface break-all truncate group-hover:whitespace-normal">/api/v1/job-listings?dept=all</span>
+<span class="font-body-sm text-body-sm text-text-dim">Service unavailable. High response time &gt; 1200ms.</span>
+</div>
+</div>
+</div>
+</div>
+<!-- AI Interpretation Card (Bottom) -->
+<div class="ai-mesh-bg border border-[#8B5CF6] rounded-lg p-md flex flex-col gap-md relative overflow-hidden mt-sm shrink-0">
+<div class="absolute top-0 right-0 p-sm text-[#8B5CF6] opacity-50">
+<span class="material-symbols-outlined text-[32px]">auto_awesome</span>
+</div>
+<div class="flex items-center gap-sm">
+<span class="bg-[#8B5CF6]/20 text-[#D8B4FE] font-mono-label text-mono-label px-2 py-1 rounded border border-[#8B5CF6]/30 uppercase tracking-wider">Initial AI Signal</span>
+<span class="font-body-sm text-body-sm text-text-dim">Analyzing crawl patterns...</span>
+</div>
+<div>
+<h3 class="font-headline-md text-headline-md text-on-surface mb-xs">Possible clustering of duplicate content detected</h3>
+<p class="font-body-md text-body-md text-text-dim max-w-3xl">
+                        Early analysis of URL structures under <code class="font-mono-code text-primary-container bg-surface-base px-1 rounded">/products/regional/*</code> suggests a high rate of identical DOM structures differing only by dynamic URL parameters. 
+                    </p>
+</div>
+<div class="mt-xs pt-sm border-t border-[#8B5CF6]/30 flex items-center gap-xs">
+<span class="font-mono-label text-mono-label text-text-dim uppercase">Source Fact:</span>
+<a class="font-mono-code text-[12px] text-primary-container hover:underline" href="#">View matching hash clusters (82 instances)</a>
+</div>
+</div>
+</main>
+</div>
+</body></html>

@@ -1,0 +1,98 @@
+package crawl
+
+import (
+	"sync"
+)
+
+// queueItem is a single entry in the crawl queue.
+type queueItem struct {
+	RawURL   string `json:"raw_url"`  // original URL for HTTP fetch
+	NormURL  string `json:"norm_url"` // normalized URL for dedup key
+	Depth    int    `json:"depth"`
+	Priority int    `json:"priority"`
+}
+
+// urlQueue is a thread-safe priority-ordered URL queue.
+type urlQueue struct {
+	mu    sync.Mutex
+	items []queueItem
+	index map[string]bool // dedup keyed by normalized URL
+}
+
+func newURLQueue() *urlQueue {
+	return &urlQueue{
+		index: make(map[string]bool),
+	}
+}
+
+// Push adds a URL to the queue if not already present.
+// normURL is the dedup key; rawURL is preserved for the HTTP fetcher.
+func (q *urlQueue) Push(rawURL, normURL string, depth, priority int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if q.index[normURL] {
+		return
+	}
+	q.index[normURL] = true
+	q.items = append(q.items, queueItem{
+		RawURL:   rawURL,
+		NormURL:  normURL,
+		Depth:    depth,
+		Priority: priority,
+	})
+}
+
+// Pop removes and returns the next URL (by priority, then FIFO).
+// Returns empty strings if queue is empty.
+func (q *urlQueue) Pop() (rawURL, normURL string, depth int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if len(q.items) == 0 {
+		return "", "", 0
+	}
+
+	// Find highest priority item
+	best := 0
+	for i := 1; i < len(q.items); i++ {
+		if q.items[i].Priority > q.items[best].Priority {
+			best = i
+		}
+	}
+
+	item := q.items[best]
+	q.items = append(q.items[:best], q.items[best+1:]...)
+	delete(q.index, item.NormURL)
+	return item.RawURL, item.NormURL, item.Depth
+}
+
+// Len returns the number of pending URLs.
+func (q *urlQueue) Len() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.items)
+}
+
+// Snapshot returns a copy of the queue items for serialization.
+func (q *urlQueue) Snapshot() []queueItem {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	out := make([]queueItem, len(q.items))
+	copy(out, q.items)
+	return out
+}
+
+// Restore replaces the queue contents from a snapshot.
+func (q *urlQueue) Restore(items []queueItem) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	q.items = make([]queueItem, len(items))
+	copy(q.items, items)
+	q.index = make(map[string]bool, len(items))
+	for _, item := range items {
+		q.index[item.NormURL] = true
+	}
+}

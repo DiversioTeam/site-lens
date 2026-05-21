@@ -1,0 +1,257 @@
+package crawl
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+
+	"github.com/DiversioTeam/site-lens/pkg/filter"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+func TestScheduler_AddSitemapURLSetAddsSeeds(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/sitemap.xml" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>%s/a</loc></url>
+  <url><loc>%s/b</loc></url>
+</urlset>`, serverURL(r), serverURL(r))
+	}))
+	defer server.Close()
+
+	scheduler := NewScheduler(seo.RuntimeConfig{}, nil)
+	if err := scheduler.AddSitemap(server.URL + "/sitemap.xml"); err != nil {
+		t.Fatalf("AddSitemap: %v", err)
+	}
+
+	metrics := scheduler.Metrics()
+	if metrics.Discovered != 2 {
+		t.Fatalf("Discovered = %d, want 2", metrics.Discovered)
+	}
+	if metrics.Scheduled != 2 {
+		t.Fatalf("Scheduled = %d, want 2", metrics.Scheduled)
+	}
+	if metrics.Pending != 2 {
+		t.Fatalf("Pending = %d, want 2", metrics.Pending)
+	}
+}
+
+func TestScheduler_AddSitemapIndexLoadsNestedSitemaps(t *testing.T) {
+	var sitemapFetches int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&sitemapFetches, 1)
+		w.Header().Set("Content-Type", "application/xml")
+		switch r.URL.Path {
+		case "/sitemap.xml":
+			fmt.Fprintf(w, `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <sitemap><loc>%s/nested.xml</loc></sitemap>
+</sitemapindex>`, serverURL(r))
+		case "/nested.xml":
+			fmt.Fprintf(w, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>%s/from-nested</loc></url>
+</urlset>`, serverURL(r))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	scheduler := NewScheduler(seo.RuntimeConfig{}, nil)
+	if err := scheduler.AddSitemap(server.URL + "/sitemap.xml"); err != nil {
+		t.Fatalf("AddSitemap: %v", err)
+	}
+
+	if got := atomic.LoadInt32(&sitemapFetches); got != 2 {
+		t.Fatalf("sitemap fetches = %d, want 2", got)
+	}
+	if got := scheduler.Metrics().Scheduled; got != 1 {
+		t.Fatalf("Scheduled = %d, want 1 nested URL", got)
+	}
+}
+
+func TestScheduler_AddSitemapDedupesDuplicateURLs(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/sitemap.xml" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		fmt.Fprintf(w, `<urlset>
+  <url><loc>%s/page</loc></url>
+  <url><loc>%s/page</loc></url>
+  <url><loc>%s/page#section</loc></url>
+</urlset>`, serverURL(r), serverURL(r), serverURL(r))
+	}))
+	defer server.Close()
+
+	scheduler := NewScheduler(seo.RuntimeConfig{}, nil)
+	if err := scheduler.AddSitemap(server.URL + "/sitemap.xml"); err != nil {
+		t.Fatalf("AddSitemap: %v", err)
+	}
+
+	metrics := scheduler.Metrics()
+	if metrics.Discovered != 2 {
+		t.Fatalf("Discovered = %d, want 2 unique raw URL strings", metrics.Discovered)
+	}
+	if metrics.Scheduled != 1 {
+		t.Fatalf("Scheduled = %d, want 1 normalized URL", metrics.Scheduled)
+	}
+	if metrics.Pending != 1 {
+		t.Fatalf("Pending = %d, want 1", metrics.Pending)
+	}
+}
+
+func TestScheduler_AddSitemapAppliesFilters(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/sitemap.xml" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		fmt.Fprintf(w, `<urlset>
+  <url><loc>%s/public/page</loc></url>
+  <url><loc>%s/private/page</loc></url>
+</urlset>`, serverURL(r), serverURL(r))
+	}))
+	defer server.Close()
+
+	compiled, err := (&filter.FilterSet{
+		Exclude: []filter.Rule{{Type: filter.RulePath, Pattern: "/private/*"}},
+	}).Compile()
+	if err != nil {
+		t.Fatalf("compile filter: %v", err)
+	}
+
+	scheduler := NewScheduler(seo.RuntimeConfig{}, compiled)
+	if err := scheduler.AddSitemap(server.URL + "/sitemap.xml"); err != nil {
+		t.Fatalf("AddSitemap: %v", err)
+	}
+
+	metrics := scheduler.Metrics()
+	if metrics.Discovered != 2 {
+		t.Fatalf("Discovered = %d, want 2", metrics.Discovered)
+	}
+	if metrics.Scheduled != 1 {
+		t.Fatalf("Scheduled = %d, want 1 because /private/* is filtered", metrics.Scheduled)
+	}
+}
+
+func TestScheduler_AddSitemapBadXMLReturnsError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		fmt.Fprint(w, `<urlset><url><loc>broken`)
+	}))
+	defer server.Close()
+
+	scheduler := NewScheduler(seo.RuntimeConfig{}, nil)
+	if err := scheduler.AddSitemap(server.URL + "/sitemap.xml"); err == nil {
+		t.Fatal("AddSitemap returned nil, want bad XML error")
+	}
+}
+
+func TestScheduler_AddSitemapHTTPErrorReturnsError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+
+	scheduler := NewScheduler(seo.RuntimeConfig{}, nil)
+	if err := scheduler.AddSitemap(server.URL + "/missing.xml"); err == nil {
+		t.Fatal("AddSitemap returned nil, want HTTP error")
+	}
+}
+
+func TestScheduler_AddSitemapIndexLoopIsDeduped(t *testing.T) {
+	var sitemapFetches int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&sitemapFetches, 1)
+		w.Header().Set("Content-Type", "application/xml")
+		fmt.Fprintf(w, `<sitemapindex>
+  <sitemap><loc>%s/sitemap.xml</loc></sitemap>
+</sitemapindex>`, serverURL(r))
+	}))
+	defer server.Close()
+
+	scheduler := NewScheduler(seo.RuntimeConfig{}, nil)
+	if err := scheduler.AddSitemap(server.URL + "/sitemap.xml"); err != nil {
+		t.Fatalf("AddSitemap: %v", err)
+	}
+
+	if got := atomic.LoadInt32(&sitemapFetches); got != 1 {
+		t.Fatalf("sitemap fetches = %d, want 1", got)
+	}
+	if got := scheduler.Metrics().Scheduled; got != 0 {
+		t.Fatalf("Scheduled = %d, want 0", got)
+	}
+}
+
+func TestScheduler_AddSitemapVisitedURLSkipsBeforeDepthCap(t *testing.T) {
+	scheduler := NewScheduler(seo.RuntimeConfig{}, nil)
+	sitemapURL := "https://example.com/sitemap.xml"
+	visited := map[string]bool{sitemapVisitKey(sitemapURL): true}
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("visited sitemap should not be fetched")
+	})}
+
+	err := scheduler.addSitemap(sitemapURL, client, "SiteLens/1.0", visited, defaultSitemapMaxDepth+1)
+	if err != nil {
+		t.Fatalf("addSitemap visited URL error = %v, want nil", err)
+	}
+}
+
+func TestScheduler_AddSitemapDepthCap(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		next := r.URL.Query().Get("next")
+		if next == "" {
+			next = "0"
+		}
+		fmt.Fprintf(w, `<sitemapindex>
+  <sitemap><loc>%s/sitemap.xml?next=%s0</loc></sitemap>
+</sitemapindex>`, serverURL(r), next)
+	}))
+	defer server.Close()
+
+	scheduler := NewScheduler(seo.RuntimeConfig{}, nil)
+	err := scheduler.AddSitemap(server.URL + "/sitemap.xml")
+	if !errors.Is(err, errSitemapDepthExceeded) {
+		t.Fatalf("AddSitemap error = %v, want errSitemapDepthExceeded", err)
+	}
+}
+
+func TestAbsoluteSitemapURLResolvesRelativeLoc(t *testing.T) {
+	got, err := absoluteSitemapURL("https://example.com/sitemaps/main.xml", "page")
+	if err != nil {
+		t.Fatalf("absoluteSitemapURL: %v", err)
+	}
+	if got != "https://example.com/sitemaps/page" {
+		t.Fatalf("absolute URL = %q, want https://example.com/sitemaps/page", got)
+	}
+}
+
+func TestSitemapVisitKeyPreservesWWWHost(t *testing.T) {
+	wwwKey := sitemapVisitKey("HTTPS://www.example.com/sitemap.xml#fragment")
+	rootKey := sitemapVisitKey("https://example.com/sitemap.xml")
+	if wwwKey == rootKey {
+		t.Fatalf("sitemapVisitKey collapsed distinct sitemap hosts: %q", wwwKey)
+	}
+	if wwwKey != "https://www.example.com/sitemap.xml" {
+		t.Fatalf("wwwKey = %q, want https://www.example.com/sitemap.xml", wwwKey)
+	}
+}
+
+func serverURL(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
