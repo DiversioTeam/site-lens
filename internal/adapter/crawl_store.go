@@ -1,6 +1,8 @@
-// Package adapter bridges the crawl.Store interface to the storage.DB
-// implementation, respecting the boundary that internal/crawl must not
-// import internal/storage.
+// Package adapter contains boundary glue between packages that intentionally do
+// not import each other directly.
+//
+// Its first job is to bridge the crawl.Store interface to storage.DB while
+// respecting the boundary that internal/crawl must not import internal/storage.
 //
 // # Why this package exists
 //

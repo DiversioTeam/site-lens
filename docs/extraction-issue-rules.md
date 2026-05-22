@@ -28,28 +28,22 @@ Why this order matters:
 
 ## Boundary shape
 
+Crawling and issue analysis are adjacent steps, not one tangled package:
+
 ```text
-internal/crawl
+cmd/site-lens
     │
-    │ saves successful HTML pages and extracted links
-    ▼
-internal/adapter IssueRunner
+    ├─ crawl.Orchestrator
+    │     └─ adapter.CrawlStore ──▶ storage saved_pages / links
     │
-    │ ListPages(run_id)
-    ▼
-internal/extract IssueRuleEngine
-    │
-    │ []IssuePage ──▶ []seo.DetectedIssue
-    ▼
-internal/adapter IssueRunner
-    │
-    │ ReplaceIssuesForRunVersion(...)
-    ▼
-internal/storage
-    │
-    │ ReplaceIssuesForRunVersion(run_id, rule_version, issues)
-    ▼
-issues table
+    └─ adapter.IssueRunner
+          ├─ storage.ListPages(run_id)
+          ├─ extract.IssueRuleEngine
+          │     └─ []IssuePage ──▶ []seo.DetectedIssue
+          └─ storage.ReplaceIssuesForRunVersion(...)
+                       │
+                       ▼
+                  issues table
 ```
 
 The important boundary rule is:

@@ -78,6 +78,24 @@ func TestIssueRunnerRequiresStorage(t *testing.T) {
 	}
 }
 
+func TestIssueRunnerDefaultsBlankRuleVersion(t *testing.T) {
+	db, runID := setupIssueRunnerDB(t)
+	defer db.Close()
+
+	runner := NewIssueRunnerWithEngine(db, extract.IssueRuleEngine{
+		RuleVersion:              "   ",
+		ThinContentWordThreshold: 100,
+	})
+
+	result, err := runner.Run(context.Background(), runID)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.RuleVersion != extract.DefaultIssueRuleVersion {
+		t.Fatalf("RuleVersion = %q, want default", result.RuleVersion)
+	}
+}
+
 func TestIssueRunnerHonorsContextCancellation(t *testing.T) {
 	db, runID := setupIssueRunnerDB(t)
 	defer db.Close()

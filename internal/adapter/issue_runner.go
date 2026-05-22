@@ -3,6 +3,7 @@ package adapter
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
 	"github.com/DiversioTeam/site-lens/internal/storage"
@@ -103,6 +104,7 @@ func (r *IssueRunner) Run(ctx context.Context, runID int64) (IssueAnalysisResult
 }
 
 func normalizeIssueEngine(engine extract.IssueRuleEngine) extract.IssueRuleEngine {
+	engine.RuleVersion = strings.TrimSpace(engine.RuleVersion)
 	if engine.RuleVersion == "" {
 		engine.RuleVersion = extract.DefaultIssueRuleVersion
 	}
