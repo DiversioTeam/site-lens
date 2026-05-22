@@ -50,7 +50,7 @@ const (
 // # What the fetcher does NOT do
 //
 //   - It does NOT store results (the orchestrator does that via Store)
-//   - It does NOT discover links (that's the extraction pipeline, task 006)
+//   - It does NOT discover links (the extraction pipeline does that)
 //   - It does NOT respect robots.txt (the scheduler handles that)
 //   - It does NOT track per-domain state (the backoffTracker handles that)
 //
@@ -530,7 +530,7 @@ func walkErrorChain(err error) []error {
 		seen[err] = true
 		chain = append(chain, err)
 
-		unwrapped := unwrapAny(err)
+		unwrapped := unwrapError(err)
 		if unwrapped != nil {
 			err = unwrapped
 			continue
@@ -540,8 +540,8 @@ func walkErrorChain(err error) []error {
 	return chain
 }
 
-// unwrapAny tries both Unwrap() (standard) and Cause() (legacy pkg/errors).
-func unwrapAny(err error) error {
+// unwrapError tries both Unwrap() (standard) and Cause() (legacy pkg/errors).
+func unwrapError(err error) error {
 	type unwrapper interface{ Unwrap() error }
 	type causer interface{ Cause() error }
 
@@ -561,7 +561,7 @@ func isDNSError(err error) bool {
 		if _, ok := err.(*net.DNSError); ok {
 			return true
 		}
-		unwrapped := unwrapAny(err)
+		unwrapped := unwrapError(err)
 		if unwrapped == nil {
 			break
 		}
@@ -611,7 +611,7 @@ func isConnRefused(err error) bool {
 //  1. Type assertion: *tls.RecordHeaderError (the only concrete TLS error type Go exposes)
 //  2. Message keywords: "tls:", "ssl:", "x509:", "certificate", "handshake"
 //
-// The chain is walked (via unwrapAny) so wrapped TLS errors are detected.
+// The chain is walked (via unwrapError) so wrapped TLS errors are detected.
 // Note: we check *tls.RecordHeaderError, not tls.RecordHeaderError, because
 // the Error() method is defined on the pointer receiver, so only *RecordHeaderError
 // satisfies the error interface.
@@ -626,7 +626,7 @@ func isSSLError(err error) bool {
 			strings.Contains(msg, "handshake") {
 			return true
 		}
-		unwrapped := unwrapAny(err)
+		unwrapped := unwrapError(err)
 		if unwrapped == nil {
 			break
 		}

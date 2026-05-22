@@ -53,6 +53,7 @@ import (
 	"github.com/DiversioTeam/site-lens/internal/adapter"
 	"github.com/DiversioTeam/site-lens/internal/config"
 	"github.com/DiversioTeam/site-lens/internal/crawl"
+	"github.com/DiversioTeam/site-lens/internal/extract"
 	"github.com/DiversioTeam/site-lens/internal/storage"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -639,11 +640,13 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	fetcher := crawl.NewFetcher(fetcherCfg)
 
 	store := adapter.NewCrawlStore(db)
+	extractor := extract.NewHTMLExtractor()
 
 	orch := crawl.NewOrchestrator(crawl.OrchestratorConfig{
 		Config:    runtimeCfg,
 		Scheduler: sched,
 		Fetcher:   fetcher,
+		Extractor: extractor,
 		Store:     store,
 	})
 

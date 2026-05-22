@@ -24,8 +24,8 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 
 ## Checklist
 
-- [ ] Define extraction outputs for titles, descriptions, headings, canonical, robots, lang, viewport, OG/Twitter, analytics markers, images, structured data, and links.
-- [ ] Define how main text extraction is stored for later AI analysis.
+- [x] Define extraction outputs for titles, descriptions, headings, canonical, robots, lang, viewport, OG/Twitter, analytics markers, images, structured data, and links.
+- [x] Define how main text extraction is stored for later AI analysis.
 - [ ] Define fallback behavior when main-text extraction fails or returns partial data; downstream AI and issue logic must not assume extracted text always exists.
 - [ ] Add content hashes and lightweight deterministic signals such as n-grams or topic inputs inspired by python-seo-analyzer.
 - [ ] Build a versioned issue-rule engine with explicit severities, categories, eligibility rules, and preconditions.
@@ -35,8 +35,8 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 
 ## Tests
 
-- [ ] Validate extraction on representative HTML pages with expected metadata and structured data.
-- [ ] Validate main-text extraction failure cases and ensure downstream analysis degrades gracefully.
+- [x] Validate extraction on representative HTML pages with expected metadata and structured data.
+- [x] Validate main-text extraction failure cases and ensure downstream analysis degrades gracefully.
 - [ ] Validate issue rules on known problem pages from the Diversio crawl package.
 - [ ] Validate issue eligibility so non-HTML pages and known failure pages are not incorrectly passed through rules meant for successful HTML pages.
 - [ ] Validate that content hashes and deterministic signals can be reused by later AI analysis without re-fetching pages.
@@ -46,6 +46,19 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 - [ ] The extraction layer is reusable and side-effect-light.
 - [ ] Issue detection is rule-versioned, explainable, and explicit about eligibility.
 - [ ] Content signals needed for AI/GEO analysis are available even when no LLM provider is configured.
+
+## Implementation Progress
+
+- [x] Initial extractor added in `internal/extract` using an HTML5 parser.
+- [x] Successful HTML fetches now flow through a crawl-level `PageExtractor` interface so `internal/crawl` still does not import `internal/extract`.
+- [x] Persisted initial metadata/content fields through `crawl.PageRecord`, `adapter.CrawlStore`, and `storage.SavedPage`: title, meta description, h1, capped h2/h3 JSON arrays, canonical URL, robots meta, lang, charset, viewport, word count, text hash, main text, and truncation flag.
+- [x] `h2` and `h3` storage now round-trips typed JSON arrays while retaining existing column names.
+- [x] Initial tests cover metadata extraction, malformed HTML tolerance, main-text truncation, crawl wiring, and h2/h3 JSON round-trip.
+- [x] Link extraction now resolves HTTP(S) links, classifies internal/external, detects body/navigation/footer/image placement, records link counts on saved pages, persists source→target edges, and feeds discovered links back into the scheduler.
+- [x] Extended extractor/storage wiring for typed meta tags, OG/Twitter tags, JSON-LD records, analytics markers, image references, and hreflang alternates. The adapter serializes these typed payloads only at the storage boundary.
+- [x] Added `docs/extraction-pipeline.md` with first-principles flow diagrams, boundary rules, field mapping, depth semantics, and verification commands.
+- [ ] Remaining extraction surface: optional schema.org microdata/RDFa beyond JSON-LD, richer image/srcset metadata, and any issue-rule-specific fields discovered during rule implementation.
+- [ ] Remaining issue-rule work: versioned rule engine, eligibility checks, severities, duplicate detection, and report-facing issue persistence.
 
 ## Notes
 

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"strings"
 	"time"
 
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -101,6 +103,9 @@ type Store interface {
 	// The "inserted" bool lets the orchestrator know whether to increment savedPages.
 	SavePage(ctx context.Context, p PageRecord) (inserted bool, err error)
 
+	// SaveLinks records extracted source→target link edges for a page.
+	SaveLinks(ctx context.Context, links []LinkRecord) error
+
 	// UpdateMetrics updates the run counters in a single atomic UPDATE.
 	// Pass empty string for checkpointJSON to leave the checkpoint unchanged.
 	UpdateMetrics(ctx context.Context, runID int64, discovered, scheduled,
@@ -110,6 +115,26 @@ type Store interface {
 	// TransitionRun attempts an atomic state transition (e.g., queued→running).
 	// Must use WHERE state = ? to prevent races.
 	TransitionRun(ctx context.Context, runID int64, from, to string) error
+}
+
+// PageExtractor is the deterministic HTML extraction boundary used by the
+// orchestrator after successful HTML fetches.
+//
+// The interface lives in crawl so internal/crawl does not import
+// internal/extract. Callers wire a concrete extractor in from the outside:
+//
+//	cmd/site-lens ─▶ crawl.OrchestratorConfig{Extractor: extract.NewHTMLExtractor()}
+//
+// Tests can pass a tiny fake extractor. Production can pass the real extractor.
+// The crawl core only knows that HTML bytes become a typed PageExtraction.
+type PageExtractor interface {
+	Extract(ctx context.Context, pageURL string, body []byte) (seo.PageExtraction, error)
+}
+
+type noopPageExtractor struct{}
+
+func (noopPageExtractor) Extract(context.Context, string, []byte) (seo.PageExtraction, error) {
+	return seo.PageExtraction{}, nil
 }
 
 // AttemptRecord holds the data for a single URL fetch attempt.
@@ -133,16 +158,54 @@ type AttemptRecord struct {
 // PageRecord holds the data for a saved page.
 // Mirrors the saved_pages table columns. Only created for successful HTML fetches.
 type PageRecord struct {
-	RunID          int64
-	RawURL         string
-	NormalizedURL  string
-	StatusCode     int
-	ContentType    string
-	ContentLength  int64
-	Title          string
-	Depth          int
-	IsInternal     bool
-	ResponseTimeMs int
+	RunID              int64
+	RawURL             string
+	NormalizedURL      string
+	CanonicalURL       string
+	StatusCode         int
+	ContentType        string
+	ContentLength      int64
+	Title              string
+	MetaDescription    string
+	H1                 string
+	H2                 []string
+	H3                 []string
+	WordCount          int
+	Lang               string
+	Charset            string
+	Viewport           string
+	RobotsMeta         string
+	MetaTags           []seo.MetaTag
+	OGTags             map[string][]string
+	TwitterTags        map[string][]string
+	JSONLD             []seo.JSONLDRecord
+	Analytics          []seo.AnalyticsMarker
+	Images             []seo.ImageReference
+	Hreflang           []seo.HreflangReference
+	InternalLinksCount int
+	ExternalLinksCount int
+	TextHash           string
+	MainText           string
+	MainTextTruncated  bool
+	Depth              int
+	IsInternal         bool
+	ResponseTimeMs     int
+}
+
+// LinkRecord holds one source→target link edge extracted from an HTML page.
+//
+// It mirrors the links table but stays storage-agnostic. The orchestrator
+// normalizes target URLs and recomputes internal/external classification before
+// building this record so storage and scheduling do not blindly trust the
+// extractor output.
+type LinkRecord struct {
+	RunID        int64
+	SourceURL    string
+	TargetURL    string
+	AnchorText   string
+	IsInternal   bool
+	TargetDomain string
+	Placement    seo.LinkPlacement
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -162,6 +225,7 @@ type Orchestrator struct {
 	config    seo.RuntimeConfig
 	scheduler *Scheduler
 	fetcher   *Fetcher
+	extractor PageExtractor
 	backoff   *backoffTracker
 	store     Store
 	logger    *log.Logger
@@ -176,11 +240,13 @@ type Orchestrator struct {
 }
 
 // OrchestratorConfig holds the dependencies for creating an orchestrator.
-// All fields are required except Logger (defaults to the standard logger).
+// All fields are required except Extractor (defaults to a no-op extractor) and
+// Logger (defaults to the standard logger).
 type OrchestratorConfig struct {
 	Config    seo.RuntimeConfig
 	Scheduler *Scheduler
 	Fetcher   *Fetcher
+	Extractor PageExtractor
 	Store     Store
 	Logger    *log.Logger
 }
@@ -190,10 +256,14 @@ func NewOrchestrator(cfg OrchestratorConfig) *Orchestrator {
 	if cfg.Logger == nil {
 		cfg.Logger = log.Default()
 	}
+	if cfg.Extractor == nil {
+		cfg.Extractor = noopPageExtractor{}
+	}
 	return &Orchestrator{
 		config:    cfg.Config,
 		scheduler: cfg.Scheduler,
 		fetcher:   cfg.Fetcher,
+		extractor: cfg.Extractor,
 		backoff:   newBackoffTracker(),
 		store:     cfg.Store,
 		logger:    cfg.Logger,
@@ -271,7 +341,7 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 //  6. Fetches the URL via the HTTP fetcher
 //  7. Records the attempt (every fetch, success or failure)
 //  8. Updates backoff state (success resets, error increases)
-//  9. Saves the page if it was a successful HTML fetch
+//  9. Extracts metadata/content signals, saves pages, and records/discovers links
 //  10. Periodically flushes metrics to storage
 //  11. Sleeps for the configured inter-request delay
 //
@@ -329,6 +399,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 				o.maxDepth = depth
 			}
 			o.recordAttempt(ctx, runID, rawURL, normURL, nil,
+				"", 0, 0, "",
 				string(seo.AttemptRobotsDenied), err.Error(), false)
 			o.attempted++
 			o.failedAttempts++
@@ -342,7 +413,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 		// ── Step 4: Check depth limit ──────────────────────────
 		// URLs beyond MaxDepth are skipped without recording an attempt.
 		// They were discovered but intentionally not fetched.
-		if o.config.MaxDepth > 0 && depth > o.config.MaxDepth {
+		if depthExceedsLimit(o.config.MaxDepth, depth) {
 			o.logger.Printf("orchestrator: skipping %s (depth %d > max %d)", rawURL, depth, o.config.MaxDepth)
 			continue
 		}
@@ -388,6 +459,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 		}
 
 		o.recordAttempt(ctx, runID, rawURL, normURL, statusCode,
+			result.ContentType, result.ContentLength, result.ResponseTimeMs, result.RedirectChainJSON(),
 			attemptErrType, attemptErrMsg, o.config.RespectRobots)
 		o.attempted++
 
@@ -407,17 +479,50 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 		// attempt only. This is the key design invariant: one
 		// normalized URL = at most one saved page per run.
 		if result.IsHTML() {
+			pageURL := rawURL
+			if result.FinalURL != "" {
+				pageURL = result.FinalURL
+			}
+			extraction, err := o.extractor.Extract(ctx, pageURL, result.Body)
+			if err != nil {
+				o.logger.Printf("orchestrator: error extracting page %s: %v", normURL, err)
+			}
+
 			inserted, err := o.store.SavePage(ctx, PageRecord{
-				RunID:          runID,
-				RawURL:         rawURL,
-				NormalizedURL:  normURL,
-				StatusCode:     result.StatusCode,
-				ContentType:    result.ContentType,
-				ContentLength:  result.ContentLength,
-				Depth:          depth,
-				IsInternal:     true, // TODO V1: determine from domain comparison
-				ResponseTimeMs: result.ResponseTimeMs,
+				RunID:              runID,
+				RawURL:             rawURL,
+				NormalizedURL:      normURL,
+				CanonicalURL:       extraction.CanonicalURL,
+				StatusCode:         result.StatusCode,
+				ContentType:        result.ContentType,
+				ContentLength:      result.ContentLength,
+				Title:              extraction.Title,
+				MetaDescription:    extraction.MetaDescription,
+				H1:                 extraction.H1,
+				H2:                 extraction.H2,
+				H3:                 extraction.H3,
+				WordCount:          extraction.WordCount,
+				Lang:               extraction.Lang,
+				Charset:            extraction.Charset,
+				Viewport:           extraction.Viewport,
+				RobotsMeta:         extraction.RobotsMeta,
+				MetaTags:           extraction.MetaTags,
+				OGTags:             extraction.OGTags,
+				TwitterTags:        extraction.TwitterTags,
+				JSONLD:             extraction.JSONLD,
+				Analytics:          extraction.Analytics,
+				Images:             extraction.Images,
+				Hreflang:           extraction.Hreflang,
+				InternalLinksCount: extraction.InternalLinksCount,
+				ExternalLinksCount: extraction.ExternalLinksCount,
+				TextHash:           extraction.TextHash,
+				MainText:           extraction.MainText,
+				MainTextTruncated:  extraction.MainTextTruncated,
+				Depth:              depth,
+				IsInternal:         true, // TODO V1: determine from domain comparison
+				ResponseTimeMs:     result.ResponseTimeMs,
 			})
+			o.recordLinksAndDiscover(ctx, runID, rawURL, normURL, depth, extraction.Links)
 			if err != nil {
 				o.logger.Printf("orchestrator: error saving page %s: %v", normURL, err)
 			}
@@ -449,6 +554,67 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 }
 
 // ────────────────────────────────────────────────────────────────
+// recordLinksAndDiscover — persist extracted links and extend frontier
+// ────────────────────────────────────────────────────────────────
+
+// recordLinksAndDiscover does the two things that only the orchestrator can do:
+//
+//  1. Persist extracted links through the Store boundary.
+//  2. Feed crawlable discovered URLs back into the scheduler.
+//
+// Extraction itself does neither of these. This keeps HTML parsing side-effect
+// free and keeps crawl policy (depth, filters, external URL rules) centralized
+// in the scheduler.
+func (o *Orchestrator) recordLinksAndDiscover(ctx context.Context, runID int64,
+	rawURL, normURL string, depth int, links []seo.ExtractedLink) {
+	if len(links) == 0 {
+		return
+	}
+
+	sourceDomain := targetDomainFromURL(normURL)
+	records := make([]LinkRecord, 0, len(links))
+	for _, link := range links {
+		if !isCrawlableHTTPURL(link.URL) {
+			continue
+		}
+
+		targetNorm, err := normalize.Normalize(link.URL)
+		if err != nil {
+			o.logger.Printf("orchestrator: skipping invalid extracted link %q from %s: %v", link.URL, normURL, err)
+			continue
+		}
+
+		placement := link.Placement
+		if placement == "" {
+			placement = seo.LinkBody
+		}
+		targetDomain := targetDomainFromURL(targetNorm)
+		isInternal := targetDomain != "" && targetDomain == sourceDomain
+
+		records = append(records, LinkRecord{
+			RunID:        runID,
+			SourceURL:    normURL,
+			TargetURL:    targetNorm,
+			AnchorText:   link.AnchorText,
+			IsInternal:   isInternal,
+			TargetDomain: targetDomain,
+			Placement:    placement,
+		})
+
+		if err := o.scheduler.AddDiscovered(link.URL, rawURL, depth, isInternal); err != nil {
+			o.logger.Printf("orchestrator: error scheduling discovered link %q from %s: %v", link.URL, normURL, err)
+		}
+	}
+
+	if len(records) == 0 {
+		return
+	}
+	if err := o.store.SaveLinks(ctx, records); err != nil {
+		o.logger.Printf("orchestrator: error saving links for %s: %v", normURL, err)
+	}
+}
+
+// ────────────────────────────────────────────────────────────────
 // recordAttempt — persist one fetch attempt
 // ────────────────────────────────────────────────────────────────
 
@@ -458,6 +624,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 // the stored value is NULL (meaning "not checked").
 func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64,
 	rawURL, normURL string, statusCode *int,
+	contentType string, contentLength int64, responseTimeMs int, redirectChainJSON string,
 	errorType, errorMsg string, robotsAllowed bool) {
 
 	var ra *bool
@@ -466,14 +633,18 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64,
 	}
 
 	err := o.store.SaveAttempt(ctx, AttemptRecord{
-		RunID:         runID,
-		RawURL:        rawURL,
-		NormalizedURL: normURL,
-		AttemptNumber: 1,
-		StatusCode:    statusCode,
-		ErrorType:     errorType,
-		ErrorMessage:  errorMsg,
-		RobotsAllowed: ra,
+		RunID:             runID,
+		RawURL:            rawURL,
+		NormalizedURL:     normURL,
+		AttemptNumber:     1,
+		StatusCode:        statusCode,
+		ContentType:       contentType,
+		ContentLength:     contentLength,
+		ErrorType:         errorType,
+		ErrorMessage:      errorMsg,
+		ResponseTimeMs:    responseTimeMs,
+		RobotsAllowed:     ra,
+		RedirectChainJSON: redirectChainJSON,
 	})
 	if err != nil {
 		o.logger.Printf("orchestrator: error saving attempt %s: %v", rawURL, err)
@@ -573,6 +744,23 @@ func extractDomain(rawURL string) string {
 		return rest
 	}
 	return rawURL
+}
+
+func isCrawlableHTTPURL(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	return u.Host != "" && (scheme == "http" || scheme == "https")
+}
+
+func targetDomainFromURL(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
 }
 
 func toIntPtr(i int) *int {

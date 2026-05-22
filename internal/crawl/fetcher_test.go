@@ -28,6 +28,7 @@ type testStore struct {
 	mu           sync.Mutex
 	attempts     []AttemptRecord
 	pages        []PageRecord
+	links        []LinkRecord
 	pageInserted map[string]bool // normURL -> inserted
 	metrics      []metricsRecord
 	transitions  []transitionRecord
@@ -49,6 +50,38 @@ type transitionRecord struct {
 	RunID int64
 	From  string
 	To    string
+}
+
+type staticExtractor struct {
+	extraction seo.PageExtraction
+}
+
+func (e staticExtractor) Extract(context.Context, string, []byte) (seo.PageExtraction, error) {
+	return e.extraction, nil
+}
+
+type mapExtractor struct {
+	byPath map[string]seo.PageExtraction
+}
+
+func (e mapExtractor) Extract(_ context.Context, pageURL string, _ []byte) (seo.PageExtraction, error) {
+	if e.byPath == nil {
+		return seo.PageExtraction{}, nil
+	}
+	if idx := strings.Index(pageURL, "://"); idx != -1 {
+		rest := pageURL[idx+3:]
+		if slash := strings.Index(rest, "/"); slash != -1 {
+			path := rest[slash:]
+			if extraction, ok := e.byPath[path]; ok {
+				return extraction, nil
+			}
+			return seo.PageExtraction{}, nil
+		}
+	}
+	if extraction, ok := e.byPath["/"]; ok {
+		return extraction, nil
+	}
+	return seo.PageExtraction{}, nil
 }
 
 func newTestStore() *testStore {
@@ -75,6 +108,13 @@ func (s *testStore) SavePage(_ context.Context, p PageRecord) (bool, error) {
 	s.pageInserted[p.NormalizedURL] = true
 	s.pages = append(s.pages, p)
 	return true, nil
+}
+
+func (s *testStore) SaveLinks(_ context.Context, links []LinkRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.links = append(s.links, links...)
+	return nil
 }
 
 func (s *testStore) UpdateMetrics(_ context.Context, runID int64, discovered, scheduled,
@@ -387,7 +427,23 @@ func TestOrchestrator_FullCrawl(t *testing.T) {
 		Config:    cfg,
 		Scheduler: sched,
 		Fetcher:   f,
-		Store:     store,
+		Extractor: staticExtractor{extraction: seo.PageExtraction{
+			Title:             "Extracted title",
+			MetaDescription:   "Extracted description",
+			H1:                "Extracted H1",
+			H2:                []string{"Extracted H2"},
+			H3:                []string{"Extracted H3"},
+			CanonicalURL:      "https://example.com/canonical",
+			RobotsMeta:        "index,follow",
+			Lang:              "en",
+			Charset:           "utf-8",
+			Viewport:          "width=device-width, initial-scale=1",
+			WordCount:         42,
+			TextHash:          "abc123",
+			MainText:          "extracted body text",
+			MainTextTruncated: true,
+		}},
+		Store: store,
 	})
 
 	stats, err := orch.Run(context.Background(), 1)
@@ -429,6 +485,16 @@ func TestOrchestrator_FullCrawl(t *testing.T) {
 		}
 		seen[p.NormalizedURL] = true
 	}
+	firstPage := store.pages[0]
+	if firstPage.Title != "Extracted title" || firstPage.MetaDescription != "Extracted description" || firstPage.H1 != "Extracted H1" {
+		t.Errorf("extracted metadata was not copied to page record: %+v", firstPage)
+	}
+	if len(firstPage.H2) != 1 || firstPage.H2[0] != "Extracted H2" || len(firstPage.H3) != 1 || firstPage.H3[0] != "Extracted H3" {
+		t.Errorf("extracted heading arrays were not copied: h2=%#v h3=%#v", firstPage.H2, firstPage.H3)
+	}
+	if firstPage.CanonicalURL == "" || firstPage.TextHash == "" || !firstPage.MainTextTruncated {
+		t.Errorf("extracted canonical/content signals missing: %+v", firstPage)
+	}
 
 	// Verify stats match
 	if stats.Attempted != len(store.attempts) {
@@ -445,6 +511,142 @@ func TestOrchestrator_FullCrawl(t *testing.T) {
 	}
 	if lastMetrics.Attempted != stats.Attempted {
 		t.Errorf("final metrics attempted=%d, want %d", lastMetrics.Attempted, stats.Attempted)
+	}
+}
+
+func TestOrchestrator_DiscoveredLinksAreScheduledAndStored(t *testing.T) {
+	ts := newTestServer()
+	defer ts.Close()
+
+	store := newTestStore()
+
+	cfg := seo.RuntimeConfig{
+		MaxDepth:        1,
+		MaxURLs:         2,
+		Delay:           0,
+		FollowRedirects: true,
+		CrawlExternal:   false,
+		UserAgent:       "Test/1.0",
+		Timeout:         5,
+		Retries:         0,
+		RespectRobots:   false,
+		Concurrency:     1,
+	}
+
+	sched := newTestScheduler(cfg)
+	sched.AddSeed(ts.URL+"/", 0)
+
+	f := NewFetcher(FetcherConfig{
+		Timeout:     5 * time.Second,
+		UserAgent:   "Test/1.0",
+		MaxFileSize: 10 * 1024 * 1024,
+	})
+
+	orch := NewOrchestrator(OrchestratorConfig{
+		Config:    cfg,
+		Scheduler: sched,
+		Fetcher:   f,
+		Extractor: mapExtractor{byPath: map[string]seo.PageExtraction{
+			"/": {
+				InternalLinksCount: 1,
+				Links: []seo.ExtractedLink{{
+					URL:          ts.URL + "/about",
+					AnchorText:   "About",
+					IsInternal:   true,
+					TargetDomain: "127.0.0.1",
+					Placement:    seo.LinkBody,
+				}},
+			},
+		}},
+		Store: store,
+	})
+
+	stats, err := orch.Run(context.Background(), 1)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if stats.Attempted != 2 {
+		t.Errorf("attempted = %d, want 2 (seed + discovered /about)", stats.Attempted)
+	}
+	if stats.Scheduled != 2 {
+		t.Errorf("scheduled = %d, want 2", stats.Scheduled)
+	}
+	if len(store.links) != 1 {
+		t.Fatalf("stored links = %d, want 1", len(store.links))
+	}
+	if store.links[0].SourceURL == "" || store.links[0].TargetURL == "" || store.links[0].AnchorText != "About" {
+		t.Errorf("stored link missing fields: %+v", store.links[0])
+	}
+	if len(store.pages) != 2 {
+		t.Errorf("saved pages = %d, want 2", len(store.pages))
+	}
+	if store.pages[0].InternalLinksCount != 1 {
+		t.Errorf("InternalLinksCount = %d, want 1", store.pages[0].InternalLinksCount)
+	}
+}
+
+func TestOrchestrator_MaxDepthZeroDoesNotFetchDiscoveredLinks(t *testing.T) {
+	ts := newTestServer()
+	defer ts.Close()
+
+	store := newTestStore()
+
+	cfg := seo.RuntimeConfig{
+		MaxDepth:        0,
+		MaxURLs:         10,
+		Delay:           0,
+		FollowRedirects: true,
+		CrawlExternal:   false,
+		UserAgent:       "Test/1.0",
+		Timeout:         5,
+		Retries:         0,
+		RespectRobots:   false,
+		Concurrency:     1,
+	}
+
+	sched := newTestScheduler(cfg)
+	sched.AddSeed(ts.URL+"/", 0)
+
+	f := NewFetcher(FetcherConfig{
+		Timeout:     5 * time.Second,
+		UserAgent:   "Test/1.0",
+		MaxFileSize: 10 * 1024 * 1024,
+	})
+
+	orch := NewOrchestrator(OrchestratorConfig{
+		Config:    cfg,
+		Scheduler: sched,
+		Fetcher:   f,
+		Extractor: staticExtractor{extraction: seo.PageExtraction{
+			InternalLinksCount: 1,
+			Links: []seo.ExtractedLink{{
+				URL:          ts.URL + "/about",
+				AnchorText:   "About",
+				IsInternal:   true,
+				TargetDomain: "127.0.0.1",
+				Placement:    seo.LinkBody,
+			}},
+		}},
+		Store: store,
+	})
+
+	stats, err := orch.Run(context.Background(), 1)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if stats.Attempted != 1 {
+		t.Errorf("attempted = %d, want 1 (depth-1 link should not be fetched)", stats.Attempted)
+	}
+	if stats.Scheduled != 1 {
+		t.Errorf("scheduled = %d, want 1 (too-deep link should not be scheduled)", stats.Scheduled)
+	}
+	if len(store.pages) != 1 {
+		t.Errorf("saved pages = %d, want 1", len(store.pages))
+	}
+	if len(store.links) != 1 {
+		t.Errorf("stored links = %d, want 1", len(store.links))
 	}
 }
 

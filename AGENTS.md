@@ -57,6 +57,7 @@ plans/                # Planning documents (canonical source of truth)
 - `docs/crawler-sitemaps.md` explains sitemap discovery, sitemap indexes, loop bounds, and how sitemap URLs feed `AddSeed`.
 - `docs/crawler-filtering.md` explains why filters are a scheduling gate and how path/query/domain/ext matching works.
 - `docs/crawler-robots.md` explains robots.txt fetching, cache scope, fail-open behavior, and crawl-delay.
+- `docs/extraction-pipeline.md` explains deterministic HTML extraction, typed payloads, link discovery, storage mapping, and verification commands.
 
 ## Build
 

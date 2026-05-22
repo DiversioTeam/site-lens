@@ -34,16 +34,15 @@
 //
 // # Idle drain: how the crawler knows when to stop
 //
-// In V1 there is no link extraction (that's task 006). So the crawler
-// can't discover new URLs from fetched pages — it only crawls URLs that
-// were explicitly seeded. When those seeds are exhausted, the queue sits
-// empty. Without an idle-drain mechanism, the scheduler would block
-// forever waiting for URLs that will never arrive.
+// Link extraction can discover new URLs after a page is fetched, so the
+// scheduler must handle an occasionally-empty queue without assuming the crawl
+// is immediately finished. When all currently known URLs are exhausted, the
+// queue sits empty. Without an idle-drain mechanism, the scheduler would block
+// forever waiting for URLs that may never arrive.
 //
-// We solve this with an idle timeout: if the queue stays empty for N
-// seconds, the scheduler returns ErrQueueDrained, and the orchestrator
-// treats that as a graceful completion signal. When link extraction is
-// added (task 006), newly discovered URLs will reset the idle timer
+// We solve this with an idle timeout: if the queue stays empty for N seconds,
+// the scheduler returns ErrQueueDrained, and the orchestrator treats that as a
+// graceful completion signal. Newly discovered URLs reset the idle window
 // automatically because they get pushed into the queue.
 //
 // Design invariants (from plan 005):
@@ -85,14 +84,13 @@ const (
 // ErrQueueDrained is returned by Next() when the queue has been empty
 // for the configured idle timeout and no more URLs are expected.
 //
-// Why this exists: in V1 there is no link extraction, so the crawler
-// only fetches explicitly seeded URLs. When those seeds are exhausted,
-// the queue sits empty. Without a drain signal, the orchestrator would
-// block forever in its fetch loop. ErrQueueDrained tells it "you're done,
-// complete the run gracefully."
+// Why this exists: the crawler can temporarily run out of known URLs while
+// waiting for link extraction or other producers. Without a drain signal, the
+// orchestrator would block forever in its fetch loop. ErrQueueDrained tells it
+// "you're done, complete the run gracefully."
 //
-// When link extraction is added (task 006), discovered URLs will reset
-// the idle timer because they get pushed into the queue by AddDiscovered.
+// Discovered URLs reset the idle timer because they get pushed into the queue
+// by AddDiscovered.
 var ErrQueueDrained = errors.New("crawl queue drained (idle timeout)")
 
 // Scheduler manages the crawl URL queue, respecting robots rules,
@@ -134,9 +132,8 @@ type Scheduler struct {
 //
 // The idle timeout defaults to 5 seconds. This means the scheduler
 // will wait up to 5 seconds with an empty queue before declaring the
-// crawl "drained" and returning ErrQueueDrained. When link extraction
-// is added (task 006), newly discovered URLs will reset the idle timer
-// automatically.
+// crawl "drained" and returning ErrQueueDrained. Newly discovered URLs
+// reset the idle timer automatically.
 //
 // Use SetIdleTimeout to change this (e.g., 0 to disable drain entirely).
 func NewScheduler(cfg seo.RuntimeConfig, fs *filter.CompiledSet) *Scheduler {
@@ -164,7 +161,7 @@ func (s *Scheduler) SetIdleTimeout(d time.Duration) {
 }
 
 // AddSeed adds a URL seed (from sitemap or initial URL) to the queue
-// after normalization and filter checking.
+// after normalization, filter checking, and depth-limit checking.
 //
 // Seeds are "intentionally crawled" URLs — they come from sitemaps,
 // the user's initial URL, or manual additions. They enter the queue
@@ -183,6 +180,9 @@ func (s *Scheduler) AddSeed(rawURL string, depth int) error {
 	if !s.filterMatch(rawURL, nURL) {
 		return nil
 	}
+	if depthExceedsLimit(s.config.MaxDepth, depth) {
+		return nil
+	}
 
 	if !s.markScheduled(nURL) {
 		return nil
@@ -192,7 +192,8 @@ func (s *Scheduler) AddSeed(rawURL string, depth int) error {
 }
 
 // AddDiscovered adds a URL discovered during crawling (from link extraction)
-// after normalization, filter checking, and within-domain validation.
+// after normalization, filter checking, depth-limit checking, and within-domain
+// validation.
 //
 // Unlike seeds, discovered URLs enter the queue at depth+1 (one step
 // deeper than the page they were discovered on). External URLs are
@@ -212,11 +213,15 @@ func (s *Scheduler) AddDiscovered(rawURL, sourceURL string, depth int, isInterna
 	if !s.filterMatch(rawURL, nURL) {
 		return nil
 	}
+	nextDepth := depth + 1
+	if depthExceedsLimit(s.config.MaxDepth, nextDepth) {
+		return nil
+	}
 
 	if !s.markScheduled(nURL) {
 		return nil
 	}
-	s.queue.Push(rawURL, nURL, depth+1, 0)
+	s.queue.Push(rawURL, nURL, nextDepth, 0)
 	return nil
 }
 
@@ -258,7 +263,7 @@ func (s *Scheduler) Next(ctx context.Context) (rawURL, normURL string, depth int
 			// Queue empty: track idle time.
 			// When the queue goes empty, we start a timer. If it stays
 			// empty for idleTimeout, we drain. This prevents the crawl
-			// from blocking forever when there's no link extraction.
+			// from blocking forever once URL producers are quiet.
 			now := time.Now()
 			if idleStart.IsZero() {
 				idleStart = now
@@ -283,8 +288,10 @@ func (s *Scheduler) Next(ctx context.Context) (rawURL, normURL string, depth int
 		idleStart = time.Time{}
 
 		// Skip URLs beyond MaxDepth before doing any network work for robots.txt.
+		// MaxDepth=0 means only depth-0 seeds are fetched; negative values are
+		// reserved for an explicit future "unlimited" mode.
 		// The orchestrator keeps the same check as a defensive guard.
-		if s.config.MaxDepth > 0 && d > s.config.MaxDepth {
+		if depthExceedsLimit(s.config.MaxDepth, d) {
 			continue
 		}
 
@@ -456,6 +463,10 @@ func filterComponents(rawURL string) (path, query, domain string, ok bool) {
 	}
 
 	return path, query, domain, true
+}
+
+func depthExceedsLimit(maxDepth, depth int) bool {
+	return maxDepth >= 0 && depth > maxDepth
 }
 
 // getIdleTimeout reads the drain timeout safely.

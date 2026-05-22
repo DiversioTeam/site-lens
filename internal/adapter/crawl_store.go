@@ -40,6 +40,7 @@ package adapter
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/DiversioTeam/site-lens/internal/crawl"
 	"github.com/DiversioTeam/site-lens/internal/storage"
@@ -87,6 +88,31 @@ func (s *CrawlStore) SaveAttempt(ctx context.Context, a crawl.AttemptRecord) err
 	}})
 }
 
+// SaveLinks records source→target edges via storage.InsertLinks.
+//
+// The adapter is the only place that knows both crawl.LinkRecord and
+// storage.Link. Keeping this mapping here preserves the import boundary:
+// internal/crawl never imports internal/storage.
+func (s *CrawlStore) SaveLinks(ctx context.Context, links []crawl.LinkRecord) error {
+	if len(links) == 0 {
+		return nil
+	}
+	storageLinks := make([]storage.Link, 0, len(links))
+	for _, link := range links {
+		storageLinks = append(storageLinks, storage.Link{
+			RunID:        link.RunID,
+			SourceURL:    link.SourceURL,
+			TargetURL:    link.TargetURL,
+			AnchorText:   link.AnchorText,
+			IsInternal:   link.IsInternal,
+			TargetDomain: link.TargetDomain,
+			Placement:    string(link.Placement),
+		})
+	}
+	_, err := s.db.InsertLinks(storageLinks)
+	return err
+}
+
 // SavePage records a successful page via storage.InsertPages.
 //
 // Field mapping:
@@ -102,18 +128,57 @@ func (s *CrawlStore) SaveAttempt(ctx context.Context, a crawl.AttemptRecord) err
 // was a duplicate, we don't double-count it.
 func (s *CrawlStore) SavePage(ctx context.Context, p crawl.PageRecord) (bool, error) {
 	inserted, err := s.db.InsertPages([]storage.SavedPage{{
-		RunID:          p.RunID,
-		RawURL:         p.RawURL,
-		NormalizedURL:  p.NormalizedURL,
-		StatusCode:     p.StatusCode,
-		ContentType:    p.ContentType,
-		ContentLength:  p.ContentLength,
-		Title:          p.Title,
-		Depth:          p.Depth,
-		IsInternal:     p.IsInternal,
-		ResponseTimeMs: p.ResponseTimeMs,
+		RunID:              p.RunID,
+		RawURL:             p.RawURL,
+		NormalizedURL:      p.NormalizedURL,
+		CanonicalURL:       p.CanonicalURL,
+		StatusCode:         p.StatusCode,
+		ContentType:        p.ContentType,
+		ContentLength:      p.ContentLength,
+		Title:              p.Title,
+		MetaDescription:    p.MetaDescription,
+		H1:                 p.H1,
+		H2:                 p.H2,
+		H3:                 p.H3,
+		WordCount:          p.WordCount,
+		Lang:               p.Lang,
+		Charset:            p.Charset,
+		Viewport:           p.Viewport,
+		RobotsMeta:         p.RobotsMeta,
+		MetaTagsJSON:       jsonString(p.MetaTags),
+		OGTagsJSON:         jsonString(p.OGTags),
+		TwitterTagsJSON:    jsonString(p.TwitterTags),
+		JSONLDJSON:         jsonString(p.JSONLD),
+		AnalyticsJSON:      jsonString(p.Analytics),
+		ImagesJSON:         jsonString(p.Images),
+		HreflangJSON:       jsonString(p.Hreflang),
+		InternalLinksCount: p.InternalLinksCount,
+		ExternalLinksCount: p.ExternalLinksCount,
+		TextHash:           p.TextHash,
+		MainText:           p.MainText,
+		MainTextTruncated:  p.MainTextTruncated,
+		Depth:              p.Depth,
+		IsInternal:         p.IsInternal,
+		ResponseTimeMs:     p.ResponseTimeMs,
 	}})
 	return inserted > 0, err
+}
+
+// jsonString serializes typed extraction payloads at the storage boundary.
+// Empty slices/maps become SQL NULL through storage.nullStr so optional JSON
+// fields stay compact.
+func jsonString[T any](value T) string {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return ""
+	}
+	encoded := string(data)
+	switch encoded {
+	case "null", "{}", "[]":
+		return ""
+	default:
+		return encoded
+	}
 }
 
 // UpdateMetrics updates run counters via storage.UpdateRunMetrics.

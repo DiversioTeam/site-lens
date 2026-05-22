@@ -1,7 +1,9 @@
 package storage
 
 import (
+	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // URLAttempt represents a single fetch attempt, success or failure.
@@ -32,16 +34,16 @@ type SavedPage struct {
 	ContentLength int64  `json:"content_length,omitempty"`
 
 	// Extracted metadata
-	Title           string `json:"title,omitempty"`
-	MetaDescription string `json:"meta_description,omitempty"`
-	H1              string `json:"h1,omitempty"`
-	H2              string `json:"h2,omitempty"`
-	H3              string `json:"h3,omitempty"`
-	WordCount       int    `json:"word_count,omitempty"`
-	Lang            string `json:"lang,omitempty"`
-	Charset         string `json:"charset,omitempty"`
-	Viewport        string `json:"viewport,omitempty"`
-	RobotsMeta      string `json:"robots_meta,omitempty"`
+	Title           string   `json:"title,omitempty"`
+	MetaDescription string   `json:"meta_description,omitempty"`
+	H1              string   `json:"h1,omitempty"`
+	H2              []string `json:"h2,omitempty"`
+	H3              []string `json:"h3,omitempty"`
+	WordCount       int      `json:"word_count,omitempty"`
+	Lang            string   `json:"lang,omitempty"`
+	Charset         string   `json:"charset,omitempty"`
+	Viewport        string   `json:"viewport,omitempty"`
+	RobotsMeta      string   `json:"robots_meta,omitempty"`
 
 	// Structured data (JSON strings)
 	MetaTagsJSON    string `json:"meta_tags_json,omitempty"`
@@ -173,11 +175,20 @@ func (db *DB) InsertPages(pages []SavedPage) (int, error) {
 			mainTextTruncated = 1
 		}
 
+		h2JSON, err := stringSliceJSON(p.H2)
+		if err != nil {
+			return inserted, fmt.Errorf("encode h2 for page %q: %w", p.NormalizedURL, err)
+		}
+		h3JSON, err := stringSliceJSON(p.H3)
+		if err != nil {
+			return inserted, fmt.Errorf("encode h3 for page %q: %w", p.NormalizedURL, err)
+		}
+
 		result, err := stmt.Exec(
 			p.RunID, p.RawURL, p.NormalizedURL, nullStr(p.CanonicalURL),
 			p.StatusCode, nullStr(p.ContentType), p.ContentLength,
 			nullStr(p.Title), nullStr(p.MetaDescription),
-			nullStr(p.H1), nullStr(p.H2), nullStr(p.H3), p.WordCount,
+			nullStr(p.H1), nullStr(h2JSON), nullStr(h3JSON), p.WordCount,
 			nullStr(p.Lang), nullStr(p.Charset), nullStr(p.Viewport), nullStr(p.RobotsMeta),
 			nullStr(p.MetaTagsJSON), nullStr(p.OGTagsJSON), nullStr(p.TwitterTagsJSON),
 			nullStr(p.JSONLDJSON), nullStr(p.SchemaOrgJSON), nullStr(p.AnalyticsJSON),
@@ -232,8 +243,8 @@ func (db *DB) AttemptPageStats(runID int64) (attempts, saved, unsaved int, err e
 func (db *DB) ListAttempts(runID int64) ([]URLAttempt, error) {
 	rows, err := db.conn.Query(`
 		SELECT run_id, raw_url, normalized_url, attempt_number,
-			status_code, COALESCE(content_type,''), content_length,
-			COALESCE(error_type,''), COALESCE(error_message,''), response_time_ms,
+			status_code, COALESCE(content_type,''), COALESCE(content_length, 0),
+			COALESCE(error_type,''), COALESCE(error_message,''), COALESCE(response_time_ms, 0),
 			js_rendered, robots_allowed, COALESCE(redirect_chain_json,'')
 		FROM url_attempts WHERE run_id = ? ORDER BY id
 	`, runID)
@@ -269,16 +280,16 @@ func (db *DB) ListAttempts(runID int64) ([]URLAttempt, error) {
 func (db *DB) ListPages(runID int64) ([]SavedPage, error) {
 	rows, err := db.conn.Query(`
 		SELECT run_id, raw_url, normalized_url, COALESCE(canonical_url,''),
-			status_code, COALESCE(content_type,''), content_length,
+			status_code, COALESCE(content_type,''), COALESCE(content_length, 0),
 			COALESCE(title,''), COALESCE(meta_description,''),
-			COALESCE(h1,''), COALESCE(h2,''), COALESCE(h3,''), word_count,
+			COALESCE(h1,''), COALESCE(h2,''), COALESCE(h3,''), COALESCE(word_count, 0),
 			COALESCE(lang,''), COALESCE(charset,''), COALESCE(viewport,''), COALESCE(robots_meta,''),
 			COALESCE(meta_tags_json,''), COALESCE(og_tags_json,''), COALESCE(twitter_tags_json,''),
 			COALESCE(json_ld_json,''), COALESCE(schema_org_json,''), COALESCE(analytics_json,''),
 			COALESCE(images_json,''), COALESCE(hreflang_json,''),
 			internal_links_count, external_links_count,
 			COALESCE(text_hash,''), COALESCE(main_text,''), main_text_truncated,
-			is_internal, depth, response_time_ms, js_rendered
+			is_internal, depth, COALESCE(response_time_ms, 0), js_rendered
 		FROM saved_pages WHERE run_id = ? ORDER BY id
 	`, runID)
 	if err != nil {
@@ -290,10 +301,11 @@ func (db *DB) ListPages(runID int64) ([]SavedPage, error) {
 	for rows.Next() {
 		var p SavedPage
 		var isInternal, jsRendered, mainTextTruncated int
+		var h2JSON, h3JSON string
 		if err := rows.Scan(
 			&p.RunID, &p.RawURL, &p.NormalizedURL, &p.CanonicalURL,
 			&p.StatusCode, &p.ContentType, &p.ContentLength,
-			&p.Title, &p.MetaDescription, &p.H1, &p.H2, &p.H3, &p.WordCount,
+			&p.Title, &p.MetaDescription, &p.H1, &h2JSON, &h3JSON, &p.WordCount,
 			&p.Lang, &p.Charset, &p.Viewport, &p.RobotsMeta,
 			&p.MetaTagsJSON, &p.OGTagsJSON, &p.TwitterTagsJSON,
 			&p.JSONLDJSON, &p.SchemaOrgJSON, &p.AnalyticsJSON,
@@ -303,6 +315,15 @@ func (db *DB) ListPages(runID int64) ([]SavedPage, error) {
 			&isInternal, &p.Depth, &p.ResponseTimeMs, &jsRendered,
 		); err != nil {
 			return nil, err
+		}
+		var err error
+		p.H2, err = stringSliceFromJSON(h2JSON)
+		if err != nil {
+			return nil, fmt.Errorf("decode h2 for page %q: %w", p.NormalizedURL, err)
+		}
+		p.H3, err = stringSliceFromJSON(h3JSON)
+		if err != nil {
+			return nil, fmt.Errorf("decode h3 for page %q: %w", p.NormalizedURL, err)
 		}
 		p.IsInternal = isInternal == 1
 		p.JsRendered = jsRendered == 1
@@ -319,6 +340,34 @@ func nullStr(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+func stringSliceJSON(values []string) (string, error) {
+	if len(values) == 0 {
+		return "", nil
+	}
+	data, err := json.Marshal(values)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+func stringSliceFromJSON(raw string) ([]string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	if !strings.HasPrefix(raw, "[") {
+		// Backward-compatible read path for databases created before h2/h3 were
+		// migrated from single TEXT values to typed JSON arrays.
+		return []string{raw}, nil
+	}
+	var values []string
+	if err := json.Unmarshal([]byte(raw), &values); err != nil {
+		return nil, err
+	}
+	return values, nil
 }
 
 // CountPagesByStatus returns the count of saved pages with a given status code range.

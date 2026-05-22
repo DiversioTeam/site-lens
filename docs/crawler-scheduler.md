@@ -26,13 +26,15 @@ AddSeed / AddDiscovered / AddSitemap          Next(ctx)
         ▼                                           ▼
 mark raw URL as discovered                  pop pending URL
         │                                           │
-normalize URL for dedupe key                       ├─ too deep? skip
+normalize URL for dedupe key                       ├─ defensive depth check
         │                                           │
 filter path/query/domain                           ├─ robots denied? return policy error
         │                                           │
-mark normalized URL as scheduled                   ├─ crawl-delay? wait
+depth gate (MaxDepth=0 means seed URLs only)       ├─ crawl-delay? wait
         │                                           │
-push into queue                                    └─ return URL to orchestrator
+mark normalized URL as scheduled                   └─ return URL to orchestrator
+        │                                           │
+push into queue
 ```
 
 ## The three counts
@@ -42,7 +44,7 @@ The scheduler keeps these separate because they mean different things:
 | Count | Meaning | Example |
 |---|---|---|
 | `Discovered` | Unique raw URLs submitted before filtering | `https://example.com/a#x` and `https://example.com/a#y` are two raw discoveries. |
-| `Scheduled` | Unique normalized URLs accepted after filters | Those fragment variants normalize to one scheduled URL. |
+| `Scheduled` | Unique normalized URLs accepted after filters and depth gates | Those fragment variants normalize to one scheduled URL. |
 | `Pending` | Scheduled URLs still waiting in the queue | Decreases as `Next` pops URLs. |
 
 This separation prevents confusing reports like “we discovered 100 URLs” when only 40 were eligible to crawl.
@@ -64,10 +66,22 @@ normalized: https://example.com/page?a=1&b=2
 We use raw URLs for user-facing filter behavior and HTTP fetching.
 We use normalized URLs for deduplication and saved-page uniqueness.
 
+`MaxDepth=0` means only depth-0 seeds are fetched. Deeper discovered links still
+count as discovered, but they are not scheduled.
+
+Visual example:
+
+```text
+site-lens crawl run --depth 0 https://example.com
+
+https://example.com        depth 0  fetched
+  └─ /about                depth 1  discovered only, not scheduled
+```
+
 ## Concurrency and locks
 
 Today the orchestrator is mostly serial, but the scheduler is designed as a producer/consumer component.
-Future link extraction and worker pools can call scheduler methods concurrently.
+HTML extraction can add discovered links while future worker pools may call scheduler methods concurrently.
 
 There are two locks:
 

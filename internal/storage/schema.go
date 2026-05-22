@@ -1,6 +1,5 @@
-// Package storage provides the SQLite persistence layer for the SEO
-// intelligence platform. It owns all schema definitions, migrations,
-// and query operations.
+// Package storage provides the SQLite persistence layer for Site Lens. It owns
+// all schema definitions, migrations, and query operations.
 //
 // Design invariants (from plan 004):
 //   - Raw URL attempts are stored separately from normalized saved pages.
@@ -147,8 +146,8 @@ CREATE TABLE IF NOT EXISTS saved_pages (
     title           TEXT,
     meta_description TEXT,
     h1              TEXT,
-    h2              TEXT,
-    h3              TEXT,
+    h2              TEXT,                   -- JSON array of H2 text values
+    h3              TEXT,                   -- JSON array of H3 text values
     word_count      INTEGER,
     lang            TEXT,
     charset         TEXT,

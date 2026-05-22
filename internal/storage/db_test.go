@@ -146,7 +146,7 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 
 	// Insert saved pages (only the successful ones)
 	pages := []SavedPage{
-		{RunID: run.ID, RawURL: "https://diversio.com", NormalizedURL: "https://diversio.com", StatusCode: 200, Title: "Home", Depth: 0, IsInternal: true, WordCount: 500},
+		{RunID: run.ID, RawURL: "https://diversio.com", NormalizedURL: "https://diversio.com", StatusCode: 200, Title: "Home", H2: []string{"Hero", "Features"}, H3: []string{"Nested"}, Depth: 0, IsInternal: true, WordCount: 500},
 		{RunID: run.ID, RawURL: "https://diversio.com/about", NormalizedURL: "https://diversio.com/about", StatusCode: 200, Title: "About", Depth: 1, IsInternal: true, WordCount: 300},
 		// Deliberately try to insert a duplicate (same normalized URL)
 		{RunID: run.ID, RawURL: "https://www.diversio.com", NormalizedURL: "https://diversio.com", StatusCode: 200, Title: "Home (dup)", Depth: 0, IsInternal: true, WordCount: 500},
@@ -173,6 +173,55 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 	for _, p := range storedPages {
 		if p.Title == "Home (dup)" {
 			t.Error("duplicate page with alternate title should not have been stored")
+		}
+		if p.Title == "Home" {
+			if len(p.H2) != 2 || p.H2[0] != "Hero" || p.H2[1] != "Features" {
+				t.Errorf("H2 JSON round-trip = %#v", p.H2)
+			}
+			if len(p.H3) != 1 || p.H3[0] != "Nested" {
+				t.Errorf("H3 JSON round-trip = %#v", p.H3)
+			}
+		}
+	}
+
+	// ── Links ─────────────────────────────────────────────────────
+	links := []Link{
+		{RunID: run.ID, SourceURL: "https://diversio.com", TargetURL: "https://diversio.com/about", AnchorText: "About", IsInternal: true, TargetDomain: "diversio.com", Placement: "navigation"},
+		{RunID: run.ID, SourceURL: "https://diversio.com", TargetURL: "https://external.example/", AnchorText: "External", IsInternal: false, TargetDomain: "external.example", Placement: "body"},
+		// Duplicate edge: same run/source/target/placement, different anchor text.
+		{RunID: run.ID, SourceURL: "https://diversio.com", TargetURL: "https://diversio.com/about", AnchorText: "About again", IsInternal: true, TargetDomain: "diversio.com", Placement: "navigation"},
+	}
+	insertedLinks, err := db.InsertLinks(links)
+	if err != nil {
+		t.Fatalf("InsertLinks: %v", err)
+	}
+	if insertedLinks != 2 {
+		t.Errorf("expected 2 links inserted, got %d", insertedLinks)
+	}
+	storedLinks, err := db.ListLinks(run.ID)
+	if err != nil {
+		t.Fatalf("ListLinks: %v", err)
+	}
+	if len(storedLinks) != 2 {
+		t.Errorf("expected 2 links, got %d", len(storedLinks))
+	}
+	if len(storedLinks) > 0 && !storedLinks[0].IsInternal {
+		t.Errorf("first link should be internal: %+v", storedLinks[0])
+	}
+	if len(storedLinks) > 0 {
+		_, err = db.Conn().Exec(`UPDATE links SET target_status = 200, target_exists = 1 WHERE id = ?`, storedLinks[0].ID)
+		if err != nil {
+			t.Fatalf("update link hydration fields: %v", err)
+		}
+		hydratedLinks, err := db.ListLinks(run.ID)
+		if err != nil {
+			t.Fatalf("ListLinks hydrated: %v", err)
+		}
+		if hydratedLinks[0].TargetStatus == nil || *hydratedLinks[0].TargetStatus != 200 {
+			t.Errorf("TargetStatus = %#v, want 200", hydratedLinks[0].TargetStatus)
+		}
+		if hydratedLinks[0].TargetExists == nil || !*hydratedLinks[0].TargetExists {
+			t.Errorf("TargetExists = %#v, want true", hydratedLinks[0].TargetExists)
 		}
 	}
 
@@ -262,6 +311,50 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 			t.Error("project should be deleted")
 		}
 	})
+}
+
+func TestSavedPage_LegacyHeadingTextRoundTrip(t *testing.T) {
+	db, err := OpenTemp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	proj, err := db.CreateProject("legacy", "Legacy", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := db.CreateSite(proj.ID, "https://example.com", "example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.CreateRun(site.ID, `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = db.Conn().Exec(`
+		INSERT INTO saved_pages (
+			run_id, raw_url, normalized_url, status_code, h2, h3, is_internal, depth
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, run.ID, "https://example.com", "https://example.com", 200, "Legacy H2", "Legacy H3", 1, 0)
+	if err != nil {
+		t.Fatalf("insert legacy page: %v", err)
+	}
+
+	pages, err := db.ListPages(run.ID)
+	if err != nil {
+		t.Fatalf("ListPages: %v", err)
+	}
+	if len(pages) != 1 {
+		t.Fatalf("expected one page, got %d", len(pages))
+	}
+	if len(pages[0].H2) != 1 || pages[0].H2[0] != "Legacy H2" {
+		t.Errorf("legacy H2 decoded as %#v", pages[0].H2)
+	}
+	if len(pages[0].H3) != 1 || pages[0].H3[0] != "Legacy H3" {
+		t.Errorf("legacy H3 decoded as %#v", pages[0].H3)
+	}
 }
 
 func TestTransitionRun_InvalidStates(t *testing.T) {
