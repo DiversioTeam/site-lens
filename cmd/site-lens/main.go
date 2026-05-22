@@ -705,6 +705,9 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	}
 
 	if err == nil {
+		// A completed crawl has stored facts, but reports need findings. Refresh
+		// deterministic issues immediately so a new run is useful without a
+		// second command. The same refresh remains available as `crawl issues`.
 		issueResult, issueErr := adapter.NewIssueRunner(db).Run(ctx, run.ID)
 		if issueErr != nil {
 			return fmt.Errorf("analyze issues for run %d: %w", run.ID, issueErr)
@@ -717,6 +720,9 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	return nil
 }
 
+// cmdCrawlIssues re-runs deterministic issue analysis for an existing crawl.
+// It is safe to run repeatedly because IssueRunner replaces rows for the same
+// (run_id, rule_version) instead of appending duplicates.
 func cmdCrawlIssues(flags map[string]string, globalFlags map[string]string) error {
 	runID, err := requiredRunID("crawl issues", flags)
 	if err != nil {
@@ -760,6 +766,9 @@ func requiredRunID(command string, flags map[string]string) (int64, error) {
 	return runID, nil
 }
 
+// printIssueAnalysisResult keeps CLI output at the same level of detail as a
+// post-crawl summary: enough to know what happened, while detailed per-page
+// findings remain queryable from the issues table and future reports.
 func printIssueAnalysisResult(result adapter.IssueAnalysisResult) {
 	fmt.Printf("  Rule version:   %s\n", result.RuleVersion)
 	fmt.Printf("  Pages scanned:  %d\n", result.SavedPagesScanned)
@@ -795,6 +804,8 @@ func printIssueAnalysisResult(result adapter.IssueAnalysisResult) {
 	}
 }
 
+// sortedIssueCodes makes CLI output deterministic. Maps iterate randomly in Go,
+// so sorting keeps tests and repeated terminal output stable.
 func sortedIssueCodes(counts map[string]int) []string {
 	codes := make([]string, 0, len(counts))
 	for code, count := range counts {

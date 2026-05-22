@@ -363,4 +363,5 @@ site-lens --db /tmp/site-lens-extraction-smoke.db crawl issues --run 1
 | `internal/storage/page.go` | Persists saved-page metadata and content signals. |
 | `internal/storage/link.go` | Persists deduped source→target link edges. |
 | `internal/adapter/crawl_store.go` | Maps crawl records to storage records while preserving package boundaries. |
+| `internal/adapter/issue_runner.go` | Maps stored pages into issue-rule inputs and refreshes persisted findings. |
 | `docs/crawler-scheduler.md` | Explains discovered/scheduled/pending metrics and depth gates. |

@@ -60,6 +60,13 @@ func NewIssueRunnerWithEngine(db *storage.DB, engine extract.IssueRuleEngine) *I
 // First principle: deterministic rule output is reproducible. Therefore Run
 // replaces the issue rows for (run_id, rule_version) instead of appending new
 // copies each time the command is executed.
+//
+// The whole workflow is intentionally boring and visible:
+//
+//	List saved pages ─▶ map to rule inputs ─▶ run rules ─▶ replace stored issues
+//
+// If any step fails, callers keep the crawl facts that already exist; only the
+// issue refresh fails.
 func (r *IssueRunner) Run(ctx context.Context, runID int64) (IssueAnalysisResult, error) {
 	if r == nil || r.db == nil {
 		return IssueAnalysisResult{}, fmt.Errorf("issue runner storage is required")
@@ -103,6 +110,9 @@ func (r *IssueRunner) Run(ctx context.Context, runID int64) (IssueAnalysisResult
 	return result, nil
 }
 
+// normalizeIssueEngine applies production defaults at the boundary. This lets
+// tests pass partial engines while keeping persisted issue rows versioned and
+// thresholded consistently.
 func normalizeIssueEngine(engine extract.IssueRuleEngine) extract.IssueRuleEngine {
 	engine.RuleVersion = strings.TrimSpace(engine.RuleVersion)
 	if engine.RuleVersion == "" {
@@ -114,6 +124,11 @@ func normalizeIssueEngine(engine extract.IssueRuleEngine) extract.IssueRuleEngin
 	return engine
 }
 
+// issuePagesFromSavedPages is the explicit storage-to-rules mapping.
+//
+// Keep this boring. If a rule needs a new stored fact, add it to IssuePage and
+// map that field here instead of letting the rule engine import storage or read
+// SQLite directly.
 func issuePagesFromSavedPages(pages []storage.SavedPage) []extract.IssuePage {
 	inputs := make([]extract.IssuePage, 0, len(pages))
 	for _, page := range pages {
@@ -135,6 +150,9 @@ func issuePagesFromSavedPages(pages []storage.SavedPage) []extract.IssuePage {
 	return inputs
 }
 
+// summarizeIssues builds the compact status payload used by the CLI, tests,
+// and future admin UI. The detailed findings live in the issues table; this is
+// only the run-level rollup humans see immediately after a refresh.
 func summarizeIssues(ruleVersion string, savedPagesScanned int, issues []seo.DetectedIssue) IssueAnalysisResult {
 	result := IssueAnalysisResult{
 		RuleVersion:       ruleVersion,

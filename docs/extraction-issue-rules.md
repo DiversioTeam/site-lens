@@ -93,6 +93,28 @@ crawl completion:
 site-lens crawl run --max-urls 25 --depth 1 https://example.com
 ```
 
+The post-crawl path is:
+
+```text
+crawl completed
+      │
+      ▼
+saved_pages already stored
+      │
+      ▼
+adapter.IssueRunner.Run(run_id)
+      │
+      ├─ load saved pages
+      ├─ run extraction-issues-v1
+      └─ replace issues rows for that rule version
+```
+
+Why run it automatically:
+
+- A completed crawl immediately has report-facing findings.
+- The issue rows are reproducible from stored facts.
+- Replacing by rule version means reruns do not duplicate rows.
+
 To refresh issues for an existing run:
 
 ```bash
@@ -117,6 +139,13 @@ Deterministic issue analysis for run 1
     canonical_missing                3
     missing_meta_description         2
     thin_content                     2
+```
+
+Inspect stored rows directly while developing:
+
+```bash
+sqlite3 /tmp/site-lens.db \
+  "select url, issue_code, severity, category, rule_version from issues where run_id = 1 order by id;"
 ```
 
 ## Eligibility gate
