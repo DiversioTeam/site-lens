@@ -9,7 +9,7 @@ import (
 )
 
 func TestHTMLExtractor_MetadataAndContentSignals(t *testing.T) {
-	html := readHTMLFixture(t, "metadata-complete.html")
+	html := readHTMLFixture(t, fixtureMetadataComplete)
 
 	ext := NewHTMLExtractor()
 	got, err := ext.Extract(context.Background(), "https://example.com/path/page", html)
@@ -106,7 +106,7 @@ func TestHTMLExtractor_MetadataAndContentSignals(t *testing.T) {
 }
 
 func TestHTMLExtractor_IgnoresNonHTTPCanonicalURL(t *testing.T) {
-	html := readHTMLFixture(t, "canonical-invalid.html")
+	html := readHTMLFixture(t, fixtureCanonicalInvalid)
 
 	ext := NewHTMLExtractor()
 	got, err := ext.Extract(context.Background(), "https://example.com", html)
@@ -139,7 +139,7 @@ func TestHTMLExtractor_MetaCharsetFallbackAndMalformedHTML(t *testing.T) {
 }
 
 func TestHTMLExtractor_RespectsBaseHrefForRelativeResources(t *testing.T) {
-	html := readHTMLFixture(t, "links-and-base.html")
+	html := readHTMLFixture(t, fixtureLinksAndBase)
 
 	ext := NewHTMLExtractor()
 	got, err := ext.Extract(context.Background(), "https://example.com/source/page", html)

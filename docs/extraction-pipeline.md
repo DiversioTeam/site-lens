@@ -302,7 +302,8 @@ This prevents invalid or unsafe schemes from becoming report facts.
 ## HTML fixtures
 
 Representative HTML fixtures live under `testdata/html/` so extractor and
-issue-rule tests stay readable:
+issue-rule tests stay readable. See `testdata/html/README.md` for the fixture
+map and add-a-fixture guidance:
 
 ```text
 testdata/html/metadata-complete.html   # rich metadata, social tags, JSON-LD, links
@@ -310,6 +311,12 @@ testdata/html/missing-title.html       # missing-title issue case
 testdata/html/noindex.html             # robots noindex issue case
 testdata/html/canonical-invalid.html   # unsafe canonical input case
 testdata/html/links-and-base.html      # <base href> URL resolution case
+```
+
+Fixture-backed test flow:
+
+```text
+named fixture ──▶ HTMLExtractor ──▶ seo.PageExtraction ──▶ issue rules/assertions
 ```
 
 Why fixtures instead of large inline strings:

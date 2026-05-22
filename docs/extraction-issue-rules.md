@@ -312,7 +312,8 @@ so storage rejects them early.
 
 ## Fixtures for rule tests
 
-Issue-rule fixtures live beside extractor fixtures in `testdata/html/`:
+Issue-rule fixtures live beside extractor fixtures in `testdata/html/`; see
+`testdata/html/README.md` for the fixture map and naming guidance:
 
 ```text
 missing-title.html
@@ -320,9 +321,14 @@ noindex.html
 canonical-invalid.html
 ```
 
-Use these when the rule depends on real extraction behavior. Use small inline
-`IssuePage` values when the test is only about rule-engine grouping or
-eligibility logic.
+Use these when the rule depends on real extraction behavior:
+
+```text
+HTML fixture ──▶ extractor facts ──▶ IssuePage ──▶ issue rule
+```
+
+Use small inline `IssuePage` values when the test is only about rule-engine
+grouping or eligibility logic.
 
 ## How to add a new rule
 

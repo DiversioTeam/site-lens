@@ -59,6 +59,7 @@ plans/                # Planning documents (canonical source of truth)
 - `docs/crawler-robots.md` explains robots.txt fetching, cache scope, fail-open behavior, and crawl-delay.
 - `docs/extraction-pipeline.md` explains deterministic HTML extraction, typed payloads, link discovery, storage mapping, issue-rule entry points, and verification commands.
 - `docs/extraction-issue-rules.md` explains versioned deterministic issue rules, eligibility gates, storage semantics, and how to add new rules.
+- `testdata/html/README.md` explains HTML extraction/issue fixtures and when to add new fixture pages.
 
 ## Build
 
