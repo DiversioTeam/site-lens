@@ -58,6 +58,7 @@ plans/                # Planning documents (canonical source of truth)
 - `docs/crawler-filtering.md` explains why filters are a scheduling gate and how path/query/domain/ext matching works.
 - `docs/crawler-robots.md` explains robots.txt fetching, cache scope, fail-open behavior, and crawl-delay.
 - `docs/extraction-pipeline.md` explains deterministic HTML extraction, typed payloads, typed JSON storage validation, link discovery, storage mapping, issue-rule entry points, and verification commands.
+- `docs/storage-json-payloads.md` explains saved-page JSON columns, typed decode/validation, and how to add new JSON payload fields.
 - `docs/extraction-issue-rules.md` explains versioned deterministic issue rules, eligibility gates, storage semantics, and how to add new rules.
 - `testdata/html/README.md` explains HTML extraction/issue fixtures and when to add new fixture pages.
 

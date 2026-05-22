@@ -122,6 +122,9 @@ even if extraction returns partial facts.
 
 ## Typed JSON storage validation
 
+See `docs/storage-json-payloads.md` for the full first-principles guide,
+add-a-column checklist, and verification commands.
+
 Some extraction facts are naturally nested:
 
 ```text
@@ -438,6 +441,7 @@ site-lens --db /tmp/site-lens-extraction-smoke.db crawl issues --run 1
 | `internal/crawl/orchestrator.go` | Calls extractor, saves pages/links, schedules discovered URLs. |
 | `internal/storage/page.go` | Persists saved-page metadata and content signals. |
 | `internal/storage/extraction_json.go` | Decodes and validates rich saved-page JSON fields into typed payloads. |
+| `docs/storage-json-payloads.md` | Visual guide to stored JSON payload validation and extension steps. |
 | `internal/storage/link.go` | Persists deduped source→target link edges. |
 | `internal/adapter/crawl_store.go` | Maps crawl records to storage records while preserving package boundaries. |
 | `internal/adapter/issue_runner.go` | Maps stored pages into issue-rule inputs and refreshes persisted findings. |

@@ -101,6 +101,16 @@ func (p SavedPage) ValidateExtractionJSON() error {
 	return err
 }
 
+// decodeExtractionJSON is the small type gate for one JSON column.
+//
+// It does three things on purpose:
+//
+//  1. Treat empty SQL text as "no payload".
+//  2. Decode into a concrete Go type chosen by the caller.
+//  3. Reject unknown struct fields and trailing JSON values.
+//
+// That keeps optional storage compact while still catching shape drift before
+// reports/admin/API code consumes saved-page facts.
 func decodeExtractionJSON[T any](fieldName, raw string) (T, error) {
 	var value T
 	raw = strings.TrimSpace(raw)
