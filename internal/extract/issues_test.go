@@ -119,6 +119,9 @@ func TestIssueRuleEngine_HTMLFixtures(t *testing.T) {
 			codes: []string{"noindex_robots_meta"},
 		},
 		{
+			// The extractor intentionally refuses to persist unsafe canonical URLs.
+			// Issue rules therefore see this fixture as a missing canonical fact,
+			// not as a stored invalid canonical URL.
 			name:  "canonical-invalid.html",
 			url:   "https://example.com/canonical-invalid",
 			codes: []string{"canonical_missing"},
