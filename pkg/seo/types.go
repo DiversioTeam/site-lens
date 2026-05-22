@@ -73,6 +73,34 @@ const (
 	IssueInfo    IssueSeverity = "info"
 )
 
+// IssueCategory groups detected issues for reports and filtering.
+type IssueCategory string
+
+const (
+	IssueCategorySEO           IssueCategory = "SEO"
+	IssueCategoryTechnical     IssueCategory = "Technical"
+	IssueCategoryContent       IssueCategory = "Content"
+	IssueCategoryMobile        IssueCategory = "Mobile"
+	IssueCategoryAccessibility IssueCategory = "Accessibility"
+	IssueCategorySocial        IssueCategory = "Social"
+	IssueCategoryPerformance   IssueCategory = "Performance"
+)
+
+// DetectedIssue is one deterministic or AI-backed finding associated with a
+// crawl run and, when available, a saved page.
+type DetectedIssue struct {
+	ID          int64         `json:"id,omitempty"`
+	RunID       int64         `json:"run_id"`
+	PageID      *int64        `json:"page_id,omitempty"`
+	URL         string        `json:"url"`
+	Severity    IssueSeverity `json:"severity"`
+	Category    IssueCategory `json:"category"`
+	Code        string        `json:"issue_code"`
+	Title       string        `json:"issue_title"`
+	Details     string        `json:"details,omitempty"`
+	RuleVersion string        `json:"rule_version,omitempty"`
+}
+
 // AIJobState represents the lifecycle of an AI analysis job.
 type AIJobState string
 

@@ -25,6 +25,7 @@ type URLAttempt struct {
 
 // SavedPage represents one unique successful page per run.
 type SavedPage struct {
+	ID            int64  `json:"id,omitempty"`
 	RunID         int64  `json:"run_id"`
 	RawURL        string `json:"raw_url"`
 	NormalizedURL string `json:"normalized_url"`
@@ -279,7 +280,7 @@ func (db *DB) ListAttempts(runID int64) ([]URLAttempt, error) {
 // ListPages returns all saved pages for a run.
 func (db *DB) ListPages(runID int64) ([]SavedPage, error) {
 	rows, err := db.conn.Query(`
-		SELECT run_id, raw_url, normalized_url, COALESCE(canonical_url,''),
+		SELECT id, run_id, raw_url, normalized_url, COALESCE(canonical_url,''),
 			status_code, COALESCE(content_type,''), COALESCE(content_length, 0),
 			COALESCE(title,''), COALESCE(meta_description,''),
 			COALESCE(h1,''), COALESCE(h2,''), COALESCE(h3,''), COALESCE(word_count, 0),
@@ -303,7 +304,7 @@ func (db *DB) ListPages(runID int64) ([]SavedPage, error) {
 		var isInternal, jsRendered, mainTextTruncated int
 		var h2JSON, h3JSON string
 		if err := rows.Scan(
-			&p.RunID, &p.RawURL, &p.NormalizedURL, &p.CanonicalURL,
+			&p.ID, &p.RunID, &p.RawURL, &p.NormalizedURL, &p.CanonicalURL,
 			&p.StatusCode, &p.ContentType, &p.ContentLength,
 			&p.Title, &p.MetaDescription, &p.H1, &h2JSON, &h3JSON, &p.WordCount,
 			&p.Lang, &p.Charset, &p.Viewport, &p.RobotsMeta,

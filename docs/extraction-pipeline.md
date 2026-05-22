@@ -1,15 +1,22 @@
 # Extraction pipeline
 
-The extraction pipeline turns a successful HTML fetch into deterministic facts.
+The extraction pipeline turns a successful HTML fetch into deterministic facts,
+then lets explicit issue rules evaluate those stored facts.
 
-It does **not** call an LLM, write directly to SQLite, or decide final issue
-severity. It only answers:
+It does **not** call an LLM, write directly to SQLite, or fetch additional URLs.
+The extractor answers:
 
 ```text
 "What did this HTML document say?"
 ```
 
-Those facts become the input for issue rules, reports, duplicate detection, and
+The issue-rule engine answers:
+
+```text
+"Which versioned deterministic rules matched these saved page facts?"
+```
+
+Those facts and issues become the input for reports, duplicate detection, and
 future AI/GEO analysis.
 
 ## First principle
@@ -19,12 +26,12 @@ A crawler fetches bytes. A report needs facts.
 So Site Lens keeps these steps separate:
 
 ```text
-HTTP fetch                    HTML extraction                 Persistence / scheduling
-──────────                    ───────────────                 ────────────────────────
-GET page bytes        ───▶    parse HTML              ───▶    save page metadata
-classify attempt              collect metadata                save link edges
-record attempt row            collect text signals            schedule internal links
-                              collect links
+HTTP fetch              HTML extraction           Persistence / scheduling       Issue rules
+──────────              ───────────────           ────────────────────────       ───────────
+GET page bytes  ───▶    parse HTML        ───▶    save page metadata      ───▶   evaluate facts
+classify attempt        collect metadata          save link edges                 produce issues
+record attempt row      collect text signals      schedule internal links         store by version
+                        collect links
 ```
 
 Why separate them:
@@ -132,6 +139,46 @@ stores `h2` and `h3` as JSON arrays while keeping the existing column names:
 
 The storage read path also accepts old single-text values and returns them as a
 one-item array. That lets early development databases keep loading cleanly.
+
+## Issue rules
+
+Deterministic issue rules run over saved page facts, not raw HTML. The first
+rule engine lives in `internal/extract` and produces versioned
+`seo.DetectedIssue` records.
+
+Eligibility is explicit:
+
+```text
+successful 2xx saved page + HTML content type + stored extraction facts
+```
+
+That means failed attempts, robots-denied URLs, and non-HTML attempts are not
+fed through metadata/content rules.
+
+Initial rules:
+
+| Code | When it fires |
+|---|---|
+| `missing_title` | HTML page has no extracted title. |
+| `missing_meta_description` | HTML page has no meta description. |
+| `missing_h1` | HTML page has no extracted H1. |
+| `noindex_robots_meta` | robots meta contains `noindex` or `none`. |
+| `canonical_missing` | canonical URL is empty. |
+| `canonical_invalid` | canonical URL is present but not an absolute HTTP(S) URL. |
+| `thin_content` | text extraction produced a signal and word count is below the configured threshold. |
+| `duplicate_title` | normalized non-empty title appears on multiple eligible pages in the run. |
+| `duplicate_meta_description` | normalized non-empty meta description appears on multiple eligible pages in the run. |
+
+Thin-content rules deliberately require a text signal (`word_count > 0` or a
+text hash). If main-text extraction returns no usable text, downstream logic does
+not assume the page is thin; future rules can distinguish "empty page" from
+"text extraction unavailable" once richer extraction status is stored.
+
+`issues.rule_version` records the rule set version (currently
+`extraction-issues-v1`) so future report comparisons can explain why a finding
+changed. Storage helpers can replace all issues for a run/rule-version when the
+same deterministic rule set is re-run; crawl/admin/report workflow wiring is the
+next integration step.
 
 ## Main text and truncation
 
@@ -298,7 +345,8 @@ sqlite3 /tmp/site-lens-extraction-smoke.db \
 | File | Purpose |
 |---|---|
 | `internal/extract/extractor.go` | HTML parsing and deterministic extraction. |
-| `pkg/seo/types.go` | Shared typed extraction payloads. |
+| `internal/extract/issues.go` | Versioned deterministic issue rules over saved page facts. |
+| `pkg/seo/types.go` | Shared typed extraction and issue payloads. |
 | `internal/crawl/orchestrator.go` | Calls extractor, saves pages/links, schedules discovered URLs. |
 | `internal/storage/page.go` | Persists saved-page metadata and content signals. |
 | `internal/storage/link.go` | Persists deduped source→target link edges. |

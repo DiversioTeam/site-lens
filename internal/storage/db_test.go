@@ -171,6 +171,9 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 
 	// Verify the duplicate was NOT stored with its alternate title
 	for _, p := range storedPages {
+		if p.ID == 0 {
+			t.Error("saved page ID should be loaded")
+		}
 		if p.Title == "Home (dup)" {
 			t.Error("duplicate page with alternate title should not have been stored")
 		}
@@ -223,6 +226,68 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 		if hydratedLinks[0].TargetExists == nil || !*hydratedLinks[0].TargetExists {
 			t.Errorf("TargetExists = %#v, want true", hydratedLinks[0].TargetExists)
 		}
+	}
+
+	// ── Issues ────────────────────────────────────────────────────
+	pageID := storedPages[0].ID
+	issues := []seo.DetectedIssue{
+		{
+			RunID:       run.ID,
+			PageID:      &pageID,
+			URL:         storedPages[0].NormalizedURL,
+			Severity:    seo.IssueWarning,
+			Category:    seo.IssueCategorySEO,
+			Code:        "missing_title",
+			Title:       "Missing title tag",
+			Details:     "title is empty",
+			RuleVersion: "rules-v1",
+		},
+	}
+	insertedIssues, err := db.ReplaceIssuesForRunVersion(run.ID, "rules-v1", issues)
+	if err != nil {
+		t.Fatalf("ReplaceIssuesForRunVersion: %v", err)
+	}
+	if insertedIssues != 1 {
+		t.Errorf("insertedIssues = %d, want 1", insertedIssues)
+	}
+	storedIssues, err := db.ListIssues(run.ID)
+	if err != nil {
+		t.Fatalf("ListIssues: %v", err)
+	}
+	if len(storedIssues) != 1 {
+		t.Fatalf("expected 1 issue, got %d", len(storedIssues))
+	}
+	if storedIssues[0].PageID == nil || *storedIssues[0].PageID != pageID {
+		t.Errorf("issue PageID = %#v, want %d", storedIssues[0].PageID, pageID)
+	}
+	if storedIssues[0].Severity != seo.IssueWarning || storedIssues[0].Category != seo.IssueCategorySEO {
+		t.Errorf("issue severity/category = %s/%s", storedIssues[0].Severity, storedIssues[0].Category)
+	}
+
+	replacement := []seo.DetectedIssue{
+		{
+			RunID:       run.ID,
+			URL:         storedPages[1].NormalizedURL,
+			Severity:    seo.IssueWarning,
+			Category:    seo.IssueCategorySEO,
+			Code:        "missing_h1",
+			Title:       "Missing H1",
+			RuleVersion: "rules-v1",
+		},
+	}
+	insertedIssues, err = db.ReplaceIssuesForRunVersion(run.ID, "rules-v1", replacement)
+	if err != nil {
+		t.Fatalf("ReplaceIssuesForRunVersion replacement: %v", err)
+	}
+	if insertedIssues != 1 {
+		t.Errorf("replacement insertedIssues = %d, want 1", insertedIssues)
+	}
+	storedIssues, err = db.ListIssues(run.ID)
+	if err != nil {
+		t.Fatalf("ListIssues replacement: %v", err)
+	}
+	if len(storedIssues) != 1 || storedIssues[0].Code != "missing_h1" {
+		t.Errorf("replacement issues = %#v, want one missing_h1", storedIssues)
 	}
 
 	// ── Attempt/page stats ───────────────────────────────────────

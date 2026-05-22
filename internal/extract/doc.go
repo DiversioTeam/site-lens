@@ -4,8 +4,9 @@
 // package owns the small, deterministic step in the middle:
 //
 //	HTML bytes ──parse──▶ metadata + content signals + links
+//	stored page facts ──rules──▶ versioned deterministic issues
 //
-// The extractor is deliberately side-effect-free:
+// The extractor and issue-rule engine are deliberately side-effect-free:
 //
 //   - no network requests
 //   - no SQLite writes
@@ -14,7 +15,7 @@
 //
 // That keeps extraction easy to test and safe to reuse. The crawl orchestrator
 // decides what to persist and which extracted links should extend the crawl
-// frontier.
+// frontier; callers decide when to persist generated issues.
 //
 // Package boundaries matter here. internal/crawl defines the PageExtractor
 // interface, and cmd/site-lens wires HTMLExtractor into the orchestrator. The
