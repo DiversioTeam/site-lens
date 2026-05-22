@@ -184,6 +184,9 @@ func (db *DB) InsertPages(pages []SavedPage) (int, error) {
 		if err != nil {
 			return inserted, fmt.Errorf("encode h3 for page %q: %w", p.NormalizedURL, err)
 		}
+		if err := p.ValidateExtractionJSON(); err != nil {
+			return inserted, fmt.Errorf("validate extraction JSON for page %q: %w", p.NormalizedURL, err)
+		}
 
 		result, err := stmt.Exec(
 			p.RunID, p.RawURL, p.NormalizedURL, nullStr(p.CanonicalURL),

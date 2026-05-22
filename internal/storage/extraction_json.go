@@ -14,6 +14,7 @@ const (
 	extractionJSONFieldOGTags      = "og_tags_json"
 	extractionJSONFieldTwitterTags = "twitter_tags_json"
 	extractionJSONFieldJSONLD      = "json_ld_json"
+	extractionJSONFieldSchemaOrg   = "schema_org_json"
 	extractionJSONFieldAnalytics   = "analytics_json"
 	extractionJSONFieldImages      = "images_json"
 	extractionJSONFieldHreflang    = "hreflang_json"
@@ -34,9 +35,14 @@ type ExtractionPayloads struct {
 	OGTags      map[string][]string
 	TwitterTags map[string][]string
 	JSONLD      []seo.JSONLDRecord
-	Analytics   []seo.AnalyticsMarker
-	Images      []seo.ImageReference
-	Hreflang    []seo.HreflangReference
+	// SchemaOrg is intentionally raw JSON for now. The extractor does not yet
+	// emit schema.org microdata/RDFa records, but validating this column as an
+	// array of JSON values prevents completely untyped drift until that payload
+	// gets a first-class seo type.
+	SchemaOrg []json.RawMessage
+	Analytics []seo.AnalyticsMarker
+	Images    []seo.ImageReference
+	Hreflang  []seo.HreflangReference
 }
 
 // ExtractionPayloads decodes rich extraction JSON fields into typed payloads.
@@ -59,6 +65,10 @@ func (p SavedPage) ExtractionPayloads() (ExtractionPayloads, error) {
 	if err != nil {
 		return ExtractionPayloads{}, err
 	}
+	schemaOrg, err := decodeExtractionJSON[[]json.RawMessage](extractionJSONFieldSchemaOrg, p.SchemaOrgJSON)
+	if err != nil {
+		return ExtractionPayloads{}, err
+	}
 	analytics, err := decodeExtractionJSON[[]seo.AnalyticsMarker](extractionJSONFieldAnalytics, p.AnalyticsJSON)
 	if err != nil {
 		return ExtractionPayloads{}, err
@@ -77,6 +87,7 @@ func (p SavedPage) ExtractionPayloads() (ExtractionPayloads, error) {
 		OGTags:      ogTags,
 		TwitterTags: twitterTags,
 		JSONLD:      jsonLD,
+		SchemaOrg:   schemaOrg,
 		Analytics:   analytics,
 		Images:      images,
 		Hreflang:    hreflang,

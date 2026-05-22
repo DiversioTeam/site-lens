@@ -148,6 +148,7 @@ meta_tags_json
 og_tags_json
 twitter_tags_json
 json_ld_json
+schema_org_json   # validated as an array of raw JSON until microdata/RDFa gets a first-class type
 analytics_json
 images_json
 hreflang_json
@@ -162,8 +163,10 @@ Why use the Go standard library here:
 - Avoiding a JSON abstraction dependency keeps this early storage layer easier
   to debug.
 
-If a stored page contains malformed JSON or the wrong shape, `ListPages` returns
-a field-specific error instead of passing an ambiguous string downstream.
+`InsertPages` validates these fields before writing new rows, and `ListPages`
+validates them again when reading existing databases. If a stored page contains
+malformed JSON or the wrong shape, callers get a field-specific error instead of
+an ambiguous string downstream.
 
 ## H2/H3 are arrays
 

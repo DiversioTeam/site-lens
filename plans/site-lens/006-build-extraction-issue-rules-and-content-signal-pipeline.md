@@ -65,7 +65,7 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 - [x] Added storage helpers for persisted `seo.DetectedIssue` rows, including replace-by-run/rule-version semantics for deterministic re-runs.
 - [x] Added `adapter.IssueRunner`, automatic post-crawl deterministic issue refresh, and `site-lens crawl issues --run <id>` for rerunning/viewing issue summaries.
 - [x] Moved large extractor HTML cases into reusable `testdata/html/` fixtures and added fixture-backed issue-rule coverage.
-- [x] Added `storage.ExtractionPayloads()` and `ValidateExtractionJSON()` so `saved_pages` JSON columns decode into typed Go payloads and `ListPages` rejects malformed or drifted shapes.
+- [x] Added `storage.ExtractionPayloads()` and `ValidateExtractionJSON()` so `saved_pages` JSON columns decode into typed Go payloads (or raw JSON arrays for not-yet-modeled schema.org records) and `ListPages` rejects malformed or drifted shapes.
 - [ ] Remaining issue-rule work: broken-image/link issue hydration, canonical comparison helpers, richer robots directive parsing, fixtures from known problem pages, and admin/report workflows that present stored issues.
 
 ## Notes
