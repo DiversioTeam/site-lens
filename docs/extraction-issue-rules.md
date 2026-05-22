@@ -33,13 +33,17 @@ internal/crawl
     │
     │ saves successful HTML pages and extracted links
     ▼
-internal/storage
+internal/adapter IssueRunner
     │
     │ ListPages(run_id)
     ▼
 internal/extract IssueRuleEngine
     │
     │ []IssuePage ──▶ []seo.DetectedIssue
+    ▼
+internal/adapter IssueRunner
+    │
+    │ ReplaceIssuesForRunVersion(...)
     ▼
 internal/storage
     │
@@ -55,53 +59,71 @@ internal/extract does not import internal/storage
 internal/crawl does not import internal/extract or internal/storage
 ```
 
-So callers map storage rows into `extract.IssuePage` outside the rule engine.
+The adapter maps storage rows into `extract.IssuePage` outside the rule engine.
 That keeps rules easy to test and avoids hidden database reads.
 
 Current integration status:
 
 ```text
-implemented now:  rule engine + issue storage helpers
-deferred next:    CLI/admin/report workflow that runs rules after a crawl
+implemented now:  rule engine + issue storage helpers + adapter runner + CLI command
+deferred next:    admin/report workflow that presents stored issues
 ```
 
 ## How callers use it
 
-A caller outside `internal/crawl` maps saved pages into rule inputs, runs the
-engine, then replaces persisted findings for that rule version:
+Most callers should use the adapter runner:
 
 ```go
-pages, err := db.ListPages(runID)
+result, err := adapter.NewIssueRunner(db).Run(ctx, runID)
 if err != nil {
     return err
 }
+fmt.Printf("%d issues stored with %s\n", result.IssuesInserted, result.RuleVersion)
+```
 
-inputs := make([]extract.IssuePage, 0, len(pages))
-for _, page := range pages {
-    inputs = append(inputs, extract.IssuePage{
-        ID:              page.ID,
-        RunID:           page.RunID,
-        URL:             page.NormalizedURL,
-        StatusCode:      page.StatusCode,
-        ContentType:     page.ContentType,
-        Title:           page.Title,
-        MetaDescription: page.MetaDescription,
-        H1:              page.H1,
-        CanonicalURL:    page.CanonicalURL,
-        RobotsMeta:      page.RobotsMeta,
-        WordCount:       page.WordCount,
-        TextHash:        page.TextHash,
-    })
-}
+The runner does the boundary mapping for you:
 
-engine := extract.NewIssueRuleEngine()
-issues := engine.AnalyzePages(inputs)
-_, err = db.ReplaceIssuesForRunVersion(runID, engine.RuleVersion, issues)
-return err
+```text
+storage.SavedPage ──▶ extract.IssuePage ──▶ seo.DetectedIssue ──▶ storage
 ```
 
 Do **not** put that logic in `internal/crawl`: crawl owns fetching/scheduling,
 not concrete extraction or storage imports.
+
+## CLI usage
+
+A successful `crawl run` now refreshes deterministic issues automatically after
+crawl completion:
+
+```bash
+site-lens crawl run --max-urls 25 --depth 1 https://example.com
+```
+
+To refresh issues for an existing run:
+
+```bash
+site-lens crawl issues --run 1
+```
+
+Example output shape:
+
+```text
+Deterministic issue analysis for run 1
+  State:          completed
+  Rule version:   extraction-issues-v1
+  Pages scanned:  12
+  Issues found:   7
+  Rows inserted:  7
+  By severity:
+    warning  7
+  By category:
+    SEO             5
+    Content         2
+  By issue code:
+    canonical_missing                3
+    missing_meta_description         2
+    thin_content                     2
+```
 
 ## Eligibility gate
 

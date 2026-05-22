@@ -10,6 +10,7 @@
 //	site-lens project init --slug my-site --name "My Site" --url https://example.com
 //	site-lens crawl run --project my-site https://example.com
 //	site-lens crawl run --sitemap https://example.com/sitemap.xml https://example.com
+//	site-lens crawl issues --run 1
 //	site-lens crawl status --run 1
 //	site-lens crawl list --project my-site
 //
@@ -45,6 +46,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -231,6 +233,7 @@ Project commands:
 
 Crawl commands:
   crawl run       <url> [--project <slug>] [--max-urls <n>] [--depth <n>] [--delay <s>] [--sitemap <url>[,<url>...]]
+  crawl issues    --run <id>
   crawl status    --run <id>
   crawl list      --project <slug>
 
@@ -240,6 +243,7 @@ Examples:
   site-lens crawl run --sitemap https://example.com/sitemap.xml https://example.com
   site-lens crawl run --sitemap https://example.com/sitemap.xml --sitemap https://example.com/blog-sitemap.xml https://example.com
   site-lens --db /tmp/crawl.db crawl run --project my-site --max-urls 100 https://example.com
+  site-lens crawl issues --run 1
   site-lens crawl status --run 1
 `)
 }
@@ -504,7 +508,7 @@ func cmdProjectList(flags map[string]string, globalFlags map[string]string) erro
 
 func cmdCrawl(args []string, globalFlags map[string]string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("crawl: expected subcommand (run, status, list)")
+		return fmt.Errorf("crawl: expected subcommand (run, issues, status, list)")
 	}
 
 	fl, positional := parseFlags(args)
@@ -516,13 +520,31 @@ func cmdCrawl(args []string, globalFlags map[string]string) error {
 	switch sub {
 	case "run":
 		return cmdCrawlRun(fl, positional[1:], globalFlags)
+	case "issues":
+		return cmdCrawlIssues(fl, globalFlags)
 	case "status":
 		return cmdCrawlStatus(fl, globalFlags)
 	case "list":
 		return cmdCrawlList(fl, globalFlags)
 	default:
-		return fmt.Errorf("crawl: unknown subcommand %q (try run, status, list)", sub)
+		return fmt.Errorf("crawl: unknown subcommand %q (try run, issues, status, list)", sub)
 	}
+}
+
+var issueSeverityPrintOrder = []seo.IssueSeverity{
+	seo.IssueError,
+	seo.IssueWarning,
+	seo.IssueInfo,
+}
+
+var issueCategoryPrintOrder = []seo.IssueCategory{
+	seo.IssueCategorySEO,
+	seo.IssueCategoryTechnical,
+	seo.IssueCategoryContent,
+	seo.IssueCategoryMobile,
+	seo.IssueCategoryAccessibility,
+	seo.IssueCategorySocial,
+	seo.IssueCategoryPerformance,
 }
 
 func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[string]string) error {
@@ -682,17 +704,112 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		fmt.Printf("  Speed:          %.1f pages/sec\n", speed)
 	}
 
+	if err == nil {
+		issueResult, issueErr := adapter.NewIssueRunner(db).Run(ctx, run.ID)
+		if issueErr != nil {
+			return fmt.Errorf("analyze issues for run %d: %w", run.ID, issueErr)
+		}
+		fmt.Println()
+		fmt.Println("Deterministic issue analysis:")
+		printIssueAnalysisResult(issueResult)
+	}
+
 	return nil
 }
 
-func cmdCrawlStatus(flags map[string]string, globalFlags map[string]string) error {
+func cmdCrawlIssues(flags map[string]string, globalFlags map[string]string) error {
+	runID, err := requiredRunID("crawl issues", flags)
+	if err != nil {
+		return err
+	}
+
+	db, _, err := openDB(globalFlags)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	run, err := db.GetRun(runID)
+	if err != nil {
+		return fmt.Errorf("get run %d: %w", runID, err)
+	}
+	if run == nil {
+		return fmt.Errorf("run %d not found", runID)
+	}
+
+	result, err := adapter.NewIssueRunner(db).Run(context.Background(), runID)
+	if err != nil {
+		return fmt.Errorf("analyze issues for run %d: %w", runID, err)
+	}
+
+	fmt.Printf("Deterministic issue analysis for run %d\n", runID)
+	fmt.Printf("  State:          %s\n", run.State)
+	printIssueAnalysisResult(result)
+	return nil
+}
+
+func requiredRunID(command string, flags map[string]string) (int64, error) {
 	runIDStr := flags["run"]
-	if runIDStr == "" {
-		return fmt.Errorf("crawl status: --run <id> is required")
+	if runIDStr == "" || runIDStr == flagValueTrue {
+		return 0, fmt.Errorf("%s: --run <id> is required", command)
 	}
 	runID, err := strconv.ParseInt(runIDStr, 10, 64)
+	if err != nil || runID <= 0 {
+		return 0, fmt.Errorf("%s: invalid run id %q", command, runIDStr)
+	}
+	return runID, nil
+}
+
+func printIssueAnalysisResult(result adapter.IssueAnalysisResult) {
+	fmt.Printf("  Rule version:   %s\n", result.RuleVersion)
+	fmt.Printf("  Pages scanned:  %d\n", result.SavedPagesScanned)
+	fmt.Printf("  Issues found:   %d\n", result.IssuesFound)
+	fmt.Printf("  Rows inserted:  %d\n", result.IssuesInserted)
+
+	if result.IssuesFound == 0 {
+		fmt.Println("  No deterministic issues found.")
+		return
+	}
+
+	fmt.Println("  By severity:")
+	for _, severity := range issueSeverityPrintOrder {
+		if count := result.SeverityCounts[severity]; count > 0 {
+			fmt.Printf("    %-8s %d\n", severity, count)
+		}
+	}
+
+	fmt.Println("  By category:")
+	for _, category := range issueCategoryPrintOrder {
+		if count := result.CategoryCounts[category]; count > 0 {
+			fmt.Printf("    %-15s %d\n", category, count)
+		}
+	}
+
+	codes := sortedIssueCodes(result.CodeCounts)
+	if len(codes) == 0 {
+		return
+	}
+	fmt.Println("  By issue code:")
+	for _, code := range codes {
+		fmt.Printf("    %-32s %d\n", code, result.CodeCounts[code])
+	}
+}
+
+func sortedIssueCodes(counts map[string]int) []string {
+	codes := make([]string, 0, len(counts))
+	for code, count := range counts {
+		if count > 0 {
+			codes = append(codes, code)
+		}
+	}
+	sort.Strings(codes)
+	return codes
+}
+
+func cmdCrawlStatus(flags map[string]string, globalFlags map[string]string) error {
+	runID, err := requiredRunID("crawl status", flags)
 	if err != nil {
-		return fmt.Errorf("invalid run id: %s", runIDStr)
+		return err
 	}
 
 	db, _, err := openDB(globalFlags)

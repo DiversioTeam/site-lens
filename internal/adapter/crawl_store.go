@@ -12,11 +12,17 @@
 //
 //	internal/crawl ⊥ internal/storage  (must NOT import each other)
 //
-// The orchestrator needs to persist attempts, pages, and metrics.
+// The orchestrator needs to persist attempts, pages, links, and metrics.
 // The storage layer provides those operations. But neither package
 // can import the other. The adapter lives in the middle: it imports
 // BOTH crawl (for the Store interface) and storage (for the DB),
 // and translates between them.
+//
+// The same boundary idea is used for deterministic issues:
+// issue_runner.go maps storage.SavedPage rows into extract.IssuePage facts,
+// runs the rule engine, then stores seo.DetectedIssue rows. That keeps
+// internal/crawl focused on fetching/scheduling and keeps internal/extract
+// free of SQLite imports.
 //
 // This is dependency inversion: the crawl package defines the
 // interface it needs, and the adapter satisfies it using whatever

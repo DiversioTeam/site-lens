@@ -61,7 +61,8 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 - [ ] Remaining extraction surface: optional schema.org microdata/RDFa beyond JSON-LD, richer image/srcset metadata, and any issue-rule-specific fields discovered during rule implementation.
 - [x] Added initial versioned issue-rule engine in `internal/extract/issues.go` with explicit eligibility, severities, categories, preconditions, thin-content fallback behavior, canonical/metadata/noindex rules, and duplicate title/meta-description grouping without O(n²) similarity.
 - [x] Added storage helpers for persisted `seo.DetectedIssue` rows, including replace-by-run/rule-version semantics for deterministic re-runs.
-- [ ] Remaining issue-rule work: broken-image/link issue hydration, canonical comparison helpers, richer robots directive parsing, fixtures from known problem pages, and wiring issue analysis into crawl/admin/report workflows.
+- [x] Added `adapter.IssueRunner`, automatic post-crawl deterministic issue refresh, and `site-lens crawl issues --run <id>` for rerunning/viewing issue summaries.
+- [ ] Remaining issue-rule work: broken-image/link issue hydration, canonical comparison helpers, richer robots directive parsing, fixtures from known problem pages, and admin/report workflows that present stored issues.
 
 ## Notes
 

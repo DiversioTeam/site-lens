@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
 
 func TestEnsureHTTPURLAddsDefaultScheme(t *testing.T) {
 	got, parsed, err := ensureHTTPURL("example.com/path")
@@ -87,5 +91,44 @@ func TestSitemapURLsFromFlagsDedupesURLs(t *testing.T) {
 func TestSitemapURLsFromFlagsRequiresValue(t *testing.T) {
 	if _, err := sitemapURLsFromFlags(map[string]string{sitemapFlagName: flagValueTrue}); err == nil {
 		t.Fatal("sitemapURLsFromFlags returned nil error for missing value")
+	}
+}
+
+func TestCmdCrawlIssuesRequiresRunFlagBeforeOpeningDB(t *testing.T) {
+	err := cmdCrawl([]string{"issues"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "--run <id>") {
+		t.Fatalf("cmdCrawl issues error = %v, want --run requirement", err)
+	}
+}
+
+func TestRequiredRunID(t *testing.T) {
+	runID, err := requiredRunID("crawl issues", map[string]string{"run": "42"})
+	if err != nil {
+		t.Fatalf("requiredRunID: %v", err)
+	}
+	if runID != 42 {
+		t.Fatalf("runID = %d, want 42", runID)
+	}
+
+	_, err = requiredRunID("crawl issues", map[string]string{"run": flagValueTrue})
+	if err == nil || !strings.Contains(err.Error(), "--run <id>") {
+		t.Fatalf("requiredRunID missing-value error = %v", err)
+	}
+
+	_, err = requiredRunID("crawl issues", map[string]string{"run": "0"})
+	if err == nil || !strings.Contains(err.Error(), "invalid run id") {
+		t.Fatalf("requiredRunID invalid-value error = %v", err)
+	}
+}
+
+func TestSortedIssueCodes(t *testing.T) {
+	got := sortedIssueCodes(map[string]int{
+		"missing_h1":    2,
+		"missing_title": 1,
+		"zero_count":    0,
+	})
+	want := []string{"missing_h1", "missing_title"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("sortedIssueCodes = %#v, want %#v", got, want)
 	}
 }

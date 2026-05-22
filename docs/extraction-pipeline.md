@@ -177,9 +177,9 @@ not assume the page is thin; future rules can distinguish "empty page" from
 
 `issues.rule_version` records the rule set version (currently
 `extraction-issues-v1`) so future report comparisons can explain why a finding
-changed. Storage helpers can replace all issues for a run/rule-version when the
-same deterministic rule set is re-run; crawl/admin/report workflow wiring is the
-next integration step.
+changed. `adapter.IssueRunner` replaces all issues for a run/rule-version when
+the same deterministic rule set is re-run. The CLI refreshes these rules after a
+successful crawl and exposes reruns with `site-lens crawl issues --run <id>`.
 
 ## Main text and truncation
 
@@ -340,6 +340,15 @@ sqlite3 /tmp/site-lens-extraction-smoke.db \
 
 sqlite3 /tmp/site-lens-extraction-smoke.db \
   "select target_url, anchor_text, is_internal, placement from links limit 3;"
+
+sqlite3 /tmp/site-lens-extraction-smoke.db \
+  "select issue_code, severity, category, rule_version from issues order by id limit 5;"
+```
+
+Refresh deterministic issues for an existing run:
+
+```bash
+site-lens --db /tmp/site-lens-extraction-smoke.db crawl issues --run 1
 ```
 
 ## Where to look
