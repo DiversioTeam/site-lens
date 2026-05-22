@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"context"
 	"reflect"
 	"testing"
 
@@ -100,6 +101,41 @@ func TestIssueRuleEngine_EligibilitySkipsFailedAndNonHTMLPages(t *testing.T) {
 	}
 }
 
+func TestIssueRuleEngine_HTMLFixtures(t *testing.T) {
+	engine := IssueRuleEngine{RuleVersion: "fixture-rules", ThinContentWordThreshold: 10}
+	tests := []struct {
+		name  string
+		url   string
+		codes []string
+	}{
+		{
+			name:  "missing-title.html",
+			url:   "https://example.com/missing-title",
+			codes: []string{"missing_title"},
+		},
+		{
+			name:  "noindex.html",
+			url:   "https://example.com/noindex",
+			codes: []string{"noindex_robots_meta"},
+		},
+		{
+			name:  "canonical-invalid.html",
+			url:   "https://example.com/canonical-invalid",
+			codes: []string{"canonical_missing"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			page := issuePageFromHTMLFixture(t, tt.name, tt.url)
+			issues := engine.AnalyzePages([]IssuePage{page})
+			if got := issueCodes(issues); !reflect.DeepEqual(got, tt.codes) {
+				t.Fatalf("issue codes = %#v, want %#v", got, tt.codes)
+			}
+		})
+	}
+}
+
 func TestIssueRuleEngine_DuplicateTitleAndMetaDescription(t *testing.T) {
 	engine := IssueRuleEngine{RuleVersion: "test-rules", ThinContentWordThreshold: 10}
 	issues := engine.AnalyzePages([]IssuePage{
@@ -128,6 +164,29 @@ func TestIssueRuleEngine_DuplicateTitleAndMetaDescription(t *testing.T) {
 		if issue.RuleVersion != "test-rules" {
 			t.Errorf("RuleVersion = %q, want test-rules", issue.RuleVersion)
 		}
+	}
+}
+
+func issuePageFromHTMLFixture(t *testing.T, fixtureName, pageURL string) IssuePage {
+	t.Helper()
+	ext := NewHTMLExtractor()
+	extraction, err := ext.Extract(context.Background(), pageURL, readHTMLFixture(t, fixtureName))
+	if err != nil {
+		t.Fatalf("Extract fixture %s: %v", fixtureName, err)
+	}
+	return IssuePage{
+		ID:              1,
+		RunID:           1,
+		URL:             pageURL,
+		StatusCode:      200,
+		ContentType:     "text/html",
+		Title:           extraction.Title,
+		MetaDescription: extraction.MetaDescription,
+		H1:              extraction.H1,
+		CanonicalURL:    extraction.CanonicalURL,
+		RobotsMeta:      extraction.RobotsMeta,
+		WordCount:       extraction.WordCount,
+		TextHash:        extraction.TextHash,
 	}
 }
 

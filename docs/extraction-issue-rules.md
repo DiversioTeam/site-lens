@@ -310,6 +310,20 @@ page_id is nil or > 0
 This is intentionally strict. Invalid issue rows become confusing report data,
 so storage rejects them early.
 
+## Fixtures for rule tests
+
+Issue-rule fixtures live beside extractor fixtures in `testdata/html/`:
+
+```text
+missing-title.html
+noindex.html
+canonical-invalid.html
+```
+
+Use these when the rule depends on real extraction behavior. Use small inline
+`IssuePage` values when the test is only about rule-engine grouping or
+eligibility logic.
+
 ## How to add a new rule
 
 Use this checklist:

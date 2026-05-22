@@ -1,0 +1,8 @@
+# Local SQLite crawl databases
+*.db
+*.db-shm
+*.db-wal
+
+# Local binaries and coverage output
+/site-lens
+coverage.out

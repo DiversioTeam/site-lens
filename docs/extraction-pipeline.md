@@ -299,6 +299,26 @@ Canonical URLs are only accepted when they resolve to HTTP(S):
 
 This prevents invalid or unsafe schemes from becoming report facts.
 
+## HTML fixtures
+
+Representative HTML fixtures live under `testdata/html/` so extractor and
+issue-rule tests stay readable:
+
+```text
+testdata/html/metadata-complete.html   # rich metadata, social tags, JSON-LD, links
+testdata/html/missing-title.html       # missing-title issue case
+testdata/html/noindex.html             # robots noindex issue case
+testdata/html/canonical-invalid.html   # unsafe canonical input case
+testdata/html/links-and-base.html      # <base href> URL resolution case
+```
+
+Why fixtures instead of large inline strings:
+
+- fixture names explain the behavior under test
+- test code focuses on assertions, not giant HTML blobs
+- future report/admin tests can reuse the same known pages
+- malformed/dynamic edge cases can still stay inline when they are tiny
+
 ## Verify after changes
 
 Run the focused extraction and crawl checks:
@@ -357,6 +377,7 @@ site-lens --db /tmp/site-lens-extraction-smoke.db crawl issues --run 1
 |---|---|
 | `internal/extract/extractor.go` | HTML parsing and deterministic extraction. |
 | `internal/extract/issues.go` | Versioned deterministic issue rules over saved page facts. |
+| `testdata/html/` | Reusable HTML fixtures for extractor and issue-rule tests. |
 | `docs/extraction-issue-rules.md` | Visual guide to issue-rule eligibility, storage, and extension steps. |
 | `pkg/seo/types.go` | Shared typed extraction and issue payloads. |
 | `internal/crawl/orchestrator.go` | Calls extractor, saves pages/links, schedules discovered URLs. |

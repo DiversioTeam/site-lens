@@ -9,36 +9,10 @@ import (
 )
 
 func TestHTMLExtractor_MetadataAndContentSignals(t *testing.T) {
-	html := `<!doctype html>
-<html lang="en-CA">
-<head>
-  <meta charset="UTF-8">
-  <meta name="description" content="A concise page description.">
-  <meta name="robots" content="noindex,nofollow">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta property="og:title" content="OG Page">
-  <meta name="twitter:card" content="summary">
-  <link rel="alternate canonical" href="/canonical-page">
-  <link rel="alternate" hreflang="fr" href="/fr/page">
-  <title>  Example   Page  </title>
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage"}</script>
-  <script>var hidden = "not content"; gtag('config', 'G-ABC1234');</script>
-</head>
-<body>
-  <h1>Primary Heading</h1>
-  <h2>First Section</h2>
-  <h2>Second Section</h2>
-  <h3>Nested Topic</h3>
-  <nav><a href="/about">About</a></nav>
-  <p>Hello world from the visible body. <a href="https://external.example/path#frag">External</a></p>
-  <a href="/image-target"><img src="/hero.png" alt="Hero image"></a>
-  <footer><a href="mailto:hello@example.com">Email</a><a href="/legal">Legal</a></footer>
-  <style>.hidden { display: none; }</style>
-</body>
-</html>`
+	html := readHTMLFixture(t, "metadata-complete.html")
 
 	ext := NewHTMLExtractor()
-	got, err := ext.Extract(context.Background(), "https://example.com/path/page", []byte(html))
+	got, err := ext.Extract(context.Background(), "https://example.com/path/page", html)
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
@@ -132,10 +106,10 @@ func TestHTMLExtractor_MetadataAndContentSignals(t *testing.T) {
 }
 
 func TestHTMLExtractor_IgnoresNonHTTPCanonicalURL(t *testing.T) {
-	html := `<html><head><link rel="canonical" href="javascript:alert(1)"></head><body>Body</body></html>`
+	html := readHTMLFixture(t, "canonical-invalid.html")
 
 	ext := NewHTMLExtractor()
-	got, err := ext.Extract(context.Background(), "https://example.com", []byte(html))
+	got, err := ext.Extract(context.Background(), "https://example.com", html)
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
@@ -165,20 +139,10 @@ func TestHTMLExtractor_MetaCharsetFallbackAndMalformedHTML(t *testing.T) {
 }
 
 func TestHTMLExtractor_RespectsBaseHrefForRelativeResources(t *testing.T) {
-	html := `<!doctype html>
-<html>
-<head>
-  <base href="https://cdn.example.com/base/">
-  <link rel="canonical" href="canonical">
-</head>
-<body>
-  <a href="next">Next</a>
-  <img src="hero.png" alt="Hero">
-</body>
-</html>`
+	html := readHTMLFixture(t, "links-and-base.html")
 
 	ext := NewHTMLExtractor()
-	got, err := ext.Extract(context.Background(), "https://example.com/source/page", []byte(html))
+	got, err := ext.Extract(context.Background(), "https://example.com/source/page", html)
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}

@@ -39,6 +39,7 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 - [x] Validate main-text extraction failure cases and ensure downstream analysis degrades gracefully.
 - [ ] Validate issue rules on known problem pages from the Diversio crawl package.
 - [x] Validate issue eligibility so non-HTML pages and known failure pages are not incorrectly passed through rules meant for successful HTML pages.
+- [x] Add representative HTML fixtures for metadata, noindex, canonical safety, missing-title, and base-link extraction cases.
 - [ ] Validate that content hashes and deterministic signals can be reused by later AI analysis without re-fetching pages.
 
 ## Completion Criteria
@@ -62,6 +63,7 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 - [x] Added initial versioned issue-rule engine in `internal/extract/issues.go` with explicit eligibility, severities, categories, preconditions, thin-content fallback behavior, canonical/metadata/noindex rules, and duplicate title/meta-description grouping without O(n²) similarity.
 - [x] Added storage helpers for persisted `seo.DetectedIssue` rows, including replace-by-run/rule-version semantics for deterministic re-runs.
 - [x] Added `adapter.IssueRunner`, automatic post-crawl deterministic issue refresh, and `site-lens crawl issues --run <id>` for rerunning/viewing issue summaries.
+- [x] Moved large extractor HTML cases into reusable `testdata/html/` fixtures and added fixture-backed issue-rule coverage.
 - [ ] Remaining issue-rule work: broken-image/link issue hydration, canonical comparison helpers, richer robots directive parsing, fixtures from known problem pages, and admin/report workflows that present stored issues.
 
 ## Notes
