@@ -329,6 +329,9 @@ func (db *DB) ListPages(runID int64) ([]SavedPage, error) {
 		p.IsInternal = isInternal == 1
 		p.JsRendered = jsRendered == 1
 		p.MainTextTruncated = mainTextTruncated == 1
+		if err := p.ValidateExtractionJSON(); err != nil {
+			return nil, fmt.Errorf("decode extraction JSON for page %q: %w", p.NormalizedURL, err)
+		}
 		pages = append(pages, p)
 	}
 	return pages, rows.Err()

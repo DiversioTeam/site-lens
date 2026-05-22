@@ -27,6 +27,7 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 - [x] Define extraction outputs for titles, descriptions, headings, canonical, robots, lang, viewport, OG/Twitter, analytics markers, images, structured data, and links.
 - [x] Define how main text extraction is stored for later AI analysis.
 - [x] Define fallback behavior when main-text extraction fails or returns partial data; downstream AI and issue logic must not assume extracted text always exists.
+- [x] Add typed JSON storage validation for rich extraction payloads before admin/report code depends on those shapes.
 - [ ] Add content hashes and lightweight deterministic signals such as n-grams or topic inputs inspired by python-seo-analyzer.
 - [x] Build a versioned issue-rule engine with explicit severities, categories, eligibility rules, and preconditions.
 - [ ] Define how broken-image detection, link issues, canonical issues, and metadata issues are produced without hidden side effects.
@@ -64,6 +65,7 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 - [x] Added storage helpers for persisted `seo.DetectedIssue` rows, including replace-by-run/rule-version semantics for deterministic re-runs.
 - [x] Added `adapter.IssueRunner`, automatic post-crawl deterministic issue refresh, and `site-lens crawl issues --run <id>` for rerunning/viewing issue summaries.
 - [x] Moved large extractor HTML cases into reusable `testdata/html/` fixtures and added fixture-backed issue-rule coverage.
+- [x] Added `storage.ExtractionPayloads()` and `ValidateExtractionJSON()` so `saved_pages` JSON columns decode into typed Go payloads and `ListPages` rejects malformed or drifted shapes.
 - [ ] Remaining issue-rule work: broken-image/link issue hydration, canonical comparison helpers, richer robots directive parsing, fixtures from known problem pages, and admin/report workflows that present stored issues.
 
 ## Notes

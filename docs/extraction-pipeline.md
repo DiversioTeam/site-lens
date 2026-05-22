@@ -120,6 +120,51 @@ even if extraction returns partial facts.
 | Text signals | word count, SHA-256 text hash, main text | `saved_pages` |
 | Links | URL, anchor text, target domain, placement | `links` |
 
+## Typed JSON storage validation
+
+Some extraction facts are naturally nested:
+
+```text
+meta tags
+Open Graph / Twitter tags
+JSON-LD records
+analytics markers
+images
+hreflang alternates
+```
+
+SQLite stores those fields as JSON text on `saved_pages`, but Go code should not
+have to guess JSON shapes. The storage layer now validates those columns when
+pages are loaded:
+
+```text
+saved_pages JSON text ──▶ storage.ExtractionPayloads() ──▶ typed Go payloads
+```
+
+The checked columns are:
+
+```text
+meta_tags_json
+og_tags_json
+twitter_tags_json
+json_ld_json
+analytics_json
+images_json
+hreflang_json
+```
+
+Why use the Go standard library here:
+
+- `encoding/json` already decodes directly into our typed structs and maps.
+- `Decoder.DisallowUnknownFields()` catches unexpected struct fields before they
+  drift into reports.
+- SQLite keeps the storage format simple as `TEXT`; Go owns the type boundary.
+- Avoiding a JSON abstraction dependency keeps this early storage layer easier
+  to debug.
+
+If a stored page contains malformed JSON or the wrong shape, `ListPages` returns
+a field-specific error instead of passing an ambiguous string downstream.
+
 ## H2/H3 are arrays
 
 Pages commonly have many section headings:
@@ -389,6 +434,7 @@ site-lens --db /tmp/site-lens-extraction-smoke.db crawl issues --run 1
 | `pkg/seo/types.go` | Shared typed extraction and issue payloads. |
 | `internal/crawl/orchestrator.go` | Calls extractor, saves pages/links, schedules discovered URLs. |
 | `internal/storage/page.go` | Persists saved-page metadata and content signals. |
+| `internal/storage/extraction_json.go` | Decodes and validates rich saved-page JSON fields into typed payloads. |
 | `internal/storage/link.go` | Persists deduped source→target link edges. |
 | `internal/adapter/crawl_store.go` | Maps crawl records to storage records while preserving package boundaries. |
 | `internal/adapter/issue_runner.go` | Maps stored pages into issue-rule inputs and refreshes persisted findings. |

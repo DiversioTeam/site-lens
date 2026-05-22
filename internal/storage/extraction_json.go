@@ -1,0 +1,114 @@
+package storage
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+const (
+	extractionJSONFieldMetaTags    = "meta_tags_json"
+	extractionJSONFieldOGTags      = "og_tags_json"
+	extractionJSONFieldTwitterTags = "twitter_tags_json"
+	extractionJSONFieldJSONLD      = "json_ld_json"
+	extractionJSONFieldAnalytics   = "analytics_json"
+	extractionJSONFieldImages      = "images_json"
+	extractionJSONFieldHreflang    = "hreflang_json"
+)
+
+// ExtractionPayloads is the typed form of the JSON columns stored on
+// saved_pages.
+//
+// SQLite stores these values as TEXT because that keeps the early schema simple
+// and queryable. Go code should still treat them as typed data at package
+// boundaries:
+//
+//	saved_pages JSON text ──decode──▶ ExtractionPayloads
+//
+// That keeps reports and future admin/API code from guessing JSON shapes.
+type ExtractionPayloads struct {
+	MetaTags    []seo.MetaTag
+	OGTags      map[string][]string
+	TwitterTags map[string][]string
+	JSONLD      []seo.JSONLDRecord
+	Analytics   []seo.AnalyticsMarker
+	Images      []seo.ImageReference
+	Hreflang    []seo.HreflangReference
+}
+
+// ExtractionPayloads decodes rich extraction JSON fields into typed payloads.
+// Empty SQL values return zero-value slices/maps, which callers can treat as no
+// payload present.
+func (p SavedPage) ExtractionPayloads() (ExtractionPayloads, error) {
+	metaTags, err := decodeExtractionJSON[[]seo.MetaTag](extractionJSONFieldMetaTags, p.MetaTagsJSON)
+	if err != nil {
+		return ExtractionPayloads{}, err
+	}
+	ogTags, err := decodeExtractionJSON[map[string][]string](extractionJSONFieldOGTags, p.OGTagsJSON)
+	if err != nil {
+		return ExtractionPayloads{}, err
+	}
+	twitterTags, err := decodeExtractionJSON[map[string][]string](extractionJSONFieldTwitterTags, p.TwitterTagsJSON)
+	if err != nil {
+		return ExtractionPayloads{}, err
+	}
+	jsonLD, err := decodeExtractionJSON[[]seo.JSONLDRecord](extractionJSONFieldJSONLD, p.JSONLDJSON)
+	if err != nil {
+		return ExtractionPayloads{}, err
+	}
+	analytics, err := decodeExtractionJSON[[]seo.AnalyticsMarker](extractionJSONFieldAnalytics, p.AnalyticsJSON)
+	if err != nil {
+		return ExtractionPayloads{}, err
+	}
+	images, err := decodeExtractionJSON[[]seo.ImageReference](extractionJSONFieldImages, p.ImagesJSON)
+	if err != nil {
+		return ExtractionPayloads{}, err
+	}
+	hreflang, err := decodeExtractionJSON[[]seo.HreflangReference](extractionJSONFieldHreflang, p.HreflangJSON)
+	if err != nil {
+		return ExtractionPayloads{}, err
+	}
+
+	return ExtractionPayloads{
+		MetaTags:    metaTags,
+		OGTags:      ogTags,
+		TwitterTags: twitterTags,
+		JSONLD:      jsonLD,
+		Analytics:   analytics,
+		Images:      images,
+		Hreflang:    hreflang,
+	}, nil
+}
+
+// ValidateExtractionJSON verifies that saved-page JSON columns can be decoded
+// into the typed shapes Site Lens expects.
+func (p SavedPage) ValidateExtractionJSON() error {
+	_, err := p.ExtractionPayloads()
+	return err
+}
+
+func decodeExtractionJSON[T any](fieldName, raw string) (T, error) {
+	var value T
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return value, nil
+	}
+
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&value); err != nil {
+		return value, fmt.Errorf("%s: decode JSON: %w", fieldName, err)
+	}
+
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return value, fmt.Errorf("%s: trailing JSON value", fieldName)
+		}
+		return value, fmt.Errorf("%s: trailing JSON: %w", fieldName, err)
+	}
+	return value, nil
+}
