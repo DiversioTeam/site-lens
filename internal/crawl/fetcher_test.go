@@ -586,6 +586,84 @@ func TestOrchestrator_DiscoveredLinksAreScheduledAndStored(t *testing.T) {
 	}
 }
 
+func TestOrchestrator_RecomputesLinkCountsAndClassification(t *testing.T) {
+	ts := newTestServer()
+	defer ts.Close()
+
+	store := newTestStore()
+
+	cfg := seo.RuntimeConfig{
+		MaxDepth:        1,
+		MaxURLs:         1,
+		Delay:           0,
+		FollowRedirects: true,
+		CrawlExternal:   false,
+		UserAgent:       "Test/1.0",
+		Timeout:         5,
+		Retries:         0,
+		RespectRobots:   false,
+		Concurrency:     1,
+	}
+
+	sched := newTestScheduler(cfg)
+	sched.AddSeed(ts.URL+"/", 0)
+
+	f := NewFetcher(FetcherConfig{
+		Timeout:     5 * time.Second,
+		UserAgent:   "Test/1.0",
+		MaxFileSize: 10 * 1024 * 1024,
+	})
+
+	orch := NewOrchestrator(OrchestratorConfig{
+		Config:    cfg,
+		Scheduler: sched,
+		Fetcher:   f,
+		Extractor: staticExtractor{extraction: seo.PageExtraction{
+			InternalLinksCount: 99,
+			ExternalLinksCount: 99,
+			Links: []seo.ExtractedLink{
+				{
+					URL:          ts.URL + "/about",
+					AnchorText:   "About",
+					IsInternal:   false,
+					TargetDomain: "wrong.example",
+					Placement:    seo.LinkBody,
+				},
+				{
+					URL:          "https://external.example/path",
+					AnchorText:   "External",
+					IsInternal:   true,
+					TargetDomain: "wrong.example",
+					Placement:    seo.LinkFooter,
+				},
+			},
+		}},
+		Store: store,
+	})
+
+	_, err := orch.Run(context.Background(), 1)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if len(store.pages) != 1 {
+		t.Fatalf("saved pages = %d, want 1", len(store.pages))
+	}
+	if store.pages[0].InternalLinksCount != 1 || store.pages[0].ExternalLinksCount != 1 {
+		t.Fatalf("link counts = internal %d external %d, want 1/1",
+			store.pages[0].InternalLinksCount, store.pages[0].ExternalLinksCount)
+	}
+	if len(store.links) != 2 {
+		t.Fatalf("stored links = %d, want 2", len(store.links))
+	}
+	if !store.links[0].IsInternal || store.links[0].TargetDomain == "wrong.example" {
+		t.Errorf("internal link was not recomputed: %+v", store.links[0])
+	}
+	if store.links[1].IsInternal || store.links[1].TargetDomain != "external.example" {
+		t.Errorf("external link was not recomputed: %+v", store.links[1])
+	}
+}
+
 func TestOrchestrator_MaxDepthZeroDoesNotFetchDiscoveredLinks(t *testing.T) {
 	ts := newTestServer()
 	defer ts.Close()

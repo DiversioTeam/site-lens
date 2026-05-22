@@ -228,9 +228,10 @@ javascript:void(0)
 ### Internal vs external
 
 The extractor classifies links against the source page domain. The orchestrator
-then recomputes internal/external from normalized URLs before storage and
-scheduling. That second check is deliberate defense-in-depth: storage and
-scheduling should not blindly trust an extractor payload.
+then recomputes internal/external from normalized URLs before storage,
+scheduling, and saved-page link-count persistence. That second check is
+deliberate defense-in-depth: storage and scheduling should not blindly trust an
+extractor payload.
 
 ### Placement
 

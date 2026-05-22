@@ -2,6 +2,7 @@ package storage
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -166,7 +167,7 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 		t.Fatalf("ListPages: %v", err)
 	}
 	if len(storedPages) != 2 {
-		t.Errorf("expected 2 unique pages, got %d", len(storedPages))
+		t.Fatalf("expected 2 unique pages, got %d", len(storedPages))
 	}
 
 	// Verify the duplicate was NOT stored with its alternate title
@@ -419,6 +420,30 @@ func TestSavedPage_LegacyHeadingTextRoundTrip(t *testing.T) {
 	}
 	if len(pages[0].H3) != 1 || pages[0].H3[0] != "Legacy H3" {
 		t.Errorf("legacy H3 decoded as %#v", pages[0].H3)
+	}
+}
+
+func TestIssueStorage_ValidatesRequiredFields(t *testing.T) {
+	db, err := OpenTemp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	_, err = db.InsertIssues([]seo.DetectedIssue{{
+		RunID:    1,
+		URL:      "https://example.com",
+		Severity: seo.IssueWarning,
+		Category: seo.IssueCategorySEO,
+		Title:    "Missing code",
+	}})
+	if err == nil || !strings.Contains(err.Error(), "issue code") {
+		t.Fatalf("InsertIssues error = %v, want missing issue code validation", err)
+	}
+
+	_, err = db.ReplaceIssuesForRunVersion(1, " ", nil)
+	if err == nil || !strings.Contains(err.Error(), "rule version") {
+		t.Fatalf("ReplaceIssuesForRunVersion error = %v, want empty rule version validation", err)
 	}
 }
 

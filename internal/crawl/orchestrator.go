@@ -487,6 +487,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 			if err != nil {
 				o.logger.Printf("orchestrator: error extracting page %s: %v", normURL, err)
 			}
+			internalLinksCount, externalLinksCount := recomputeExtractedLinkCounts(normURL, extraction.Links)
 
 			inserted, err := o.store.SavePage(ctx, PageRecord{
 				RunID:              runID,
@@ -513,8 +514,8 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 				Analytics:          extraction.Analytics,
 				Images:             extraction.Images,
 				Hreflang:           extraction.Hreflang,
-				InternalLinksCount: extraction.InternalLinksCount,
-				ExternalLinksCount: extraction.ExternalLinksCount,
+				InternalLinksCount: internalLinksCount,
+				ExternalLinksCount: externalLinksCount,
 				TextHash:           extraction.TextHash,
 				MainText:           extraction.MainText,
 				MainTextTruncated:  extraction.MainTextTruncated,
@@ -574,13 +575,12 @@ func (o *Orchestrator) recordLinksAndDiscover(ctx context.Context, runID int64,
 	sourceDomain := targetDomainFromURL(normURL)
 	records := make([]LinkRecord, 0, len(links))
 	for _, link := range links {
-		if !isCrawlableHTTPURL(link.URL) {
-			continue
-		}
-
-		targetNorm, err := normalize.Normalize(link.URL)
+		targetNorm, targetDomain, isInternal, ok, err := classifyExtractedLink(sourceDomain, link)
 		if err != nil {
 			o.logger.Printf("orchestrator: skipping invalid extracted link %q from %s: %v", link.URL, normURL, err)
+			continue
+		}
+		if !ok {
 			continue
 		}
 
@@ -588,8 +588,6 @@ func (o *Orchestrator) recordLinksAndDiscover(ctx context.Context, runID int64,
 		if placement == "" {
 			placement = seo.LinkBody
 		}
-		targetDomain := targetDomainFromURL(targetNorm)
-		isInternal := targetDomain != "" && targetDomain == sourceDomain
 
 		records = append(records, LinkRecord{
 			RunID:        runID,
@@ -761,6 +759,35 @@ func targetDomainFromURL(rawURL string) string {
 		return ""
 	}
 	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+}
+
+func recomputeExtractedLinkCounts(sourceURL string, links []seo.ExtractedLink) (internalCount, externalCount int) {
+	sourceDomain := targetDomainFromURL(sourceURL)
+	for _, link := range links {
+		_, _, isInternal, ok, err := classifyExtractedLink(sourceDomain, link)
+		if err != nil || !ok {
+			continue
+		}
+		if isInternal {
+			internalCount++
+			continue
+		}
+		externalCount++
+	}
+	return internalCount, externalCount
+}
+
+func classifyExtractedLink(sourceDomain string, link seo.ExtractedLink) (targetNorm, targetDomain string, isInternal, ok bool, err error) {
+	if !isCrawlableHTTPURL(link.URL) {
+		return "", "", false, false, nil
+	}
+	targetNorm, err = normalize.Normalize(link.URL)
+	if err != nil {
+		return "", "", false, false, err
+	}
+	targetDomain = targetDomainFromURL(targetNorm)
+	isInternal = targetDomain != "" && targetDomain == sourceDomain
+	return targetNorm, targetDomain, isInternal, true, nil
 }
 
 func toIntPtr(i int) *int {

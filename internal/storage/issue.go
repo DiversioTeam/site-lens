@@ -3,6 +3,7 @@ package storage
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -33,6 +34,9 @@ func (db *DB) InsertIssues(issues []seo.DetectedIssue) (int, error) {
 	inserted := 0
 	for i := range issues {
 		issue := &issues[i]
+		if err := validateIssueForInsert(issue); err != nil {
+			return inserted, err
+		}
 		result, err := stmt.Exec(
 			issue.RunID, issue.PageID, issue.URL, string(issue.Severity), string(issue.Category),
 			issue.Code, issue.Title, nullStr(issue.Details), nullStr(issue.RuleVersion),
@@ -56,6 +60,14 @@ func (db *DB) InsertIssues(issues []seo.DetectedIssue) (int, error) {
 // version and inserts the provided issue set in a single transaction. This is
 // useful when deterministic rules are re-run after extraction changes.
 func (db *DB) ReplaceIssuesForRunVersion(runID int64, ruleVersion string, issues []seo.DetectedIssue) (int, error) {
+	if runID <= 0 {
+		return 0, fmt.Errorf("run id is required")
+	}
+	ruleVersion = strings.TrimSpace(ruleVersion)
+	if ruleVersion == "" {
+		return 0, fmt.Errorf("rule version is required")
+	}
+
 	tx, err := db.conn.Begin()
 	if err != nil {
 		return 0, err
@@ -90,11 +102,15 @@ func (db *DB) ReplaceIssuesForRunVersion(runID int64, ruleVersion string, issues
 		if issue.RunID != runID {
 			return inserted, fmt.Errorf("issue %q has run_id %d, want %d", issue.Code, issue.RunID, runID)
 		}
+		issue.RuleVersion = strings.TrimSpace(issue.RuleVersion)
 		if issue.RuleVersion == "" {
 			issue.RuleVersion = ruleVersion
 		}
 		if issue.RuleVersion != ruleVersion {
 			return inserted, fmt.Errorf("issue %q has rule_version %q, want %q", issue.Code, issue.RuleVersion, ruleVersion)
+		}
+		if err := validateIssueForInsert(issue); err != nil {
+			return inserted, err
 		}
 
 		result, err := stmt.Exec(
@@ -148,4 +164,53 @@ func (db *DB) ListIssues(runID int64) ([]seo.DetectedIssue, error) {
 		issues = append(issues, issue)
 	}
 	return issues, rows.Err()
+}
+
+func validateIssueForInsert(issue *seo.DetectedIssue) error {
+	if issue.RunID <= 0 {
+		return fmt.Errorf("issue %q has invalid run_id %d", issue.Code, issue.RunID)
+	}
+	if issue.PageID != nil && *issue.PageID <= 0 {
+		return fmt.Errorf("issue %q has invalid page_id %d", issue.Code, *issue.PageID)
+	}
+	if strings.TrimSpace(issue.URL) == "" {
+		return fmt.Errorf("issue %q has empty url", issue.Code)
+	}
+	if strings.TrimSpace(issue.Code) == "" {
+		return fmt.Errorf("issue code is required for url %q", issue.URL)
+	}
+	if strings.TrimSpace(issue.Title) == "" {
+		return fmt.Errorf("issue %q has empty title", issue.Code)
+	}
+	if !validIssueSeverity(issue.Severity) {
+		return fmt.Errorf("issue %q has invalid severity %q", issue.Code, issue.Severity)
+	}
+	if !validIssueCategory(issue.Category) {
+		return fmt.Errorf("issue %q has invalid category %q", issue.Code, issue.Category)
+	}
+	return nil
+}
+
+func validIssueSeverity(severity seo.IssueSeverity) bool {
+	switch severity {
+	case seo.IssueError, seo.IssueWarning, seo.IssueInfo:
+		return true
+	default:
+		return false
+	}
+}
+
+func validIssueCategory(category seo.IssueCategory) bool {
+	switch category {
+	case seo.IssueCategorySEO,
+		seo.IssueCategoryTechnical,
+		seo.IssueCategoryContent,
+		seo.IssueCategoryMobile,
+		seo.IssueCategoryAccessibility,
+		seo.IssueCategorySocial,
+		seo.IssueCategoryPerformance:
+		return true
+	default:
+		return false
+	}
 }
