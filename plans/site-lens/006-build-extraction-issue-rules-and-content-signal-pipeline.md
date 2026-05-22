@@ -56,7 +56,8 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 - [x] Initial tests cover metadata extraction, malformed HTML tolerance, main-text truncation, crawl wiring, and h2/h3 JSON round-trip.
 - [x] Link extraction now resolves HTTP(S) links, classifies internal/external, detects body/navigation/footer/image placement, records link counts on saved pages, persists source→target edges, and feeds discovered links back into the scheduler.
 - [x] Extended extractor/storage wiring for typed meta tags, OG/Twitter tags, JSON-LD records, analytics markers, image references, and hreflang alternates. The adapter serializes these typed payloads only at the storage boundary.
-- [x] Added `docs/extraction-pipeline.md` with first-principles flow diagrams, boundary rules, field mapping, depth semantics, and verification commands.
+- [x] Added `docs/extraction-pipeline.md` with first-principles flow diagrams, boundary rules, field mapping, depth semantics, issue-rule entry points, and verification commands.
+- [x] Added `docs/extraction-issue-rules.md` with visual rule-flow diagrams, eligibility gates, current rule semantics, storage behavior, extension checklist, and verification commands.
 - [ ] Remaining extraction surface: optional schema.org microdata/RDFa beyond JSON-LD, richer image/srcset metadata, and any issue-rule-specific fields discovered during rule implementation.
 - [x] Added initial versioned issue-rule engine in `internal/extract/issues.go` with explicit eligibility, severities, categories, preconditions, thin-content fallback behavior, canonical/metadata/noindex rules, and duplicate title/meta-description grouping without O(n²) similarity.
 - [x] Added storage helpers for persisted `seo.DetectedIssue` rows, including replace-by-run/rule-version semantics for deterministic re-runs.

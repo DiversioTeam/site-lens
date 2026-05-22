@@ -22,6 +22,6 @@
 // crawl package does not import this package directly, so the crawl core stays
 // decoupled from the concrete extraction implementation.
 //
-// See docs/extraction-pipeline.md for diagrams, storage mapping, and smoke-test
-// commands.
+// See docs/extraction-pipeline.md for the end-to-end extraction flow and
+// docs/extraction-issue-rules.md for the issue-rule eligibility/storage model.
 package extract

@@ -9,6 +9,13 @@ import (
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
+// Issue-rule flow:
+//
+//	stored page facts ──eligibility gate──▶ deterministic rules ──▶ seo.DetectedIssue
+//
+// The engine accepts IssuePage values instead of storage rows or raw HTML so it
+// stays side-effect-free. Callers decide where facts come from and where issues
+// are stored; this package only decides whether a rule matches.
 const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
@@ -57,9 +64,16 @@ func NewIssueRuleEngine() IssueRuleEngine {
 }
 
 // AnalyzePages evaluates eligible pages and returns deterministic issues in
-// input page order. Eligibility is explicit: rules apply only to successful
-// saved HTML pages, so failed attempts and non-HTML attempts should never be
-// converted into IssuePage values for this engine.
+// input page order.
+//
+// The method has two passes:
+//
+//  1. Build an eligible page list and duplicate-group indexes.
+//  2. Emit page-local issues plus duplicate issues in page order.
+//
+// Eligibility is explicit: rules apply only to successful saved HTML pages, so
+// failed attempts and non-HTML attempts should never be converted into IssuePage
+// values for this engine.
 func (e IssueRuleEngine) AnalyzePages(pages []IssuePage) []seo.DetectedIssue {
 	e = e.withDefaults()
 
@@ -157,6 +171,9 @@ func (e IssueRuleEngine) issue(page IssuePage, severity seo.IssueSeverity, categ
 	return issue
 }
 
+// eligibleForHTMLRules is the safety gate that keeps page-content rules from
+// firing on failures or assets. A PDF, 404, DNS failure, or robots denial should
+// not produce findings like "missing title".
 func (page IssuePage) eligibleForHTMLRules() bool {
 	if page.RunID <= 0 || strings.TrimSpace(page.URL) == "" {
 		return false
@@ -167,6 +184,9 @@ func (page IssuePage) eligibleForHTMLRules() bool {
 	return isHTMLIssueContentType(page.ContentType)
 }
 
+// hasTextSignal protects thin-content rules from overclaiming. If extraction
+// produced no word count and no text hash, we cannot tell whether the page is
+// genuinely thin or whether text extraction had nothing useful to work with.
 func (page IssuePage) hasTextSignal() bool {
 	return page.WordCount > 0 || strings.TrimSpace(page.TextHash) != ""
 }
@@ -179,6 +199,9 @@ func isHTMLIssueContentType(contentType string) bool {
 	return contentType == "text/html" || contentType == "application/xhtml+xml"
 }
 
+// robotsNoindex parses the simple comma/space-separated directives Site Lens
+// stores today. A richer parsed robots-meta payload can replace this helper when
+// issue rules need directive-level details.
 func robotsNoindex(raw string) bool {
 	for _, directive := range strings.FieldsFunc(strings.ToLower(raw), func(r rune) bool {
 		return r == ',' || r == ';' || unicode.IsSpace(r)
@@ -204,6 +227,9 @@ func comparableText(raw string) string {
 	return strings.ToLower(strings.Join(strings.Fields(raw), " "))
 }
 
+// duplicateGroups builds one map from comparable text to pages. This is the
+// intentional first duplicate heuristic: cheap O(n) grouping before we ever add
+// heavier similarity algorithms.
 func duplicateGroups(pages []IssuePage, keyFunc func(IssuePage) string) map[string][]IssuePage {
 	groups := make(map[string][]IssuePage)
 	for _, page := range pages {

@@ -9,6 +9,10 @@ import (
 )
 
 // InsertIssues batch-inserts detected issues for a run.
+//
+// Use this when the caller intentionally wants to append findings. For
+// deterministic rule reruns, prefer ReplaceIssuesForRunVersion so repeated runs
+// of the same rule version do not duplicate report rows.
 func (db *DB) InsertIssues(issues []seo.DetectedIssue) (int, error) {
 	if len(issues) == 0 {
 		return 0, nil
@@ -57,8 +61,12 @@ func (db *DB) InsertIssues(issues []seo.DetectedIssue) (int, error) {
 }
 
 // ReplaceIssuesForRunVersion deletes existing issues for the same run/rule
-// version and inserts the provided issue set in a single transaction. This is
-// useful when deterministic rules are re-run after extraction changes.
+// version and inserts the provided issue set in a single transaction.
+//
+// First principle: deterministic rules are reproducible. Re-running the same
+// rule version should replace its previous output, not append duplicate rows.
+// Keeping the operation in one transaction means reports never see a half-
+// deleted / half-inserted issue set.
 func (db *DB) ReplaceIssuesForRunVersion(runID int64, ruleVersion string, issues []seo.DetectedIssue) (int, error) {
 	if runID <= 0 {
 		return 0, fmt.Errorf("run id is required")
@@ -166,6 +174,10 @@ func (db *DB) ListIssues(runID int64) ([]seo.DetectedIssue, error) {
 	return issues, rows.Err()
 }
 
+// validateIssueForInsert keeps bad report facts out of SQLite. The issues table
+// is intentionally typed at the Go boundary: severity/category must come from
+// known constants, and identity fields must be present before a finding can be
+// stored.
 func validateIssueForInsert(issue *seo.DetectedIssue) error {
 	if issue.RunID <= 0 {
 		return fmt.Errorf("issue %q has invalid run_id %d", issue.Code, issue.RunID)

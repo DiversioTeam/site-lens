@@ -144,7 +144,8 @@ one-item array. That lets early development databases keep loading cleanly.
 
 Deterministic issue rules run over saved page facts, not raw HTML. The first
 rule engine lives in `internal/extract` and produces versioned
-`seo.DetectedIssue` records.
+`seo.DetectedIssue` records. See `docs/extraction-issue-rules.md` for the
+full first-principles guide, add-a-rule checklist, and storage workflow.
 
 Eligibility is explicit:
 
@@ -347,6 +348,7 @@ sqlite3 /tmp/site-lens-extraction-smoke.db \
 |---|---|
 | `internal/extract/extractor.go` | HTML parsing and deterministic extraction. |
 | `internal/extract/issues.go` | Versioned deterministic issue rules over saved page facts. |
+| `docs/extraction-issue-rules.md` | Visual guide to issue-rule eligibility, storage, and extension steps. |
 | `pkg/seo/types.go` | Shared typed extraction and issue payloads. |
 | `internal/crawl/orchestrator.go` | Calls extractor, saves pages/links, schedules discovered URLs. |
 | `internal/storage/page.go` | Persists saved-page metadata and content signals. |

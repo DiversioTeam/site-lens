@@ -487,6 +487,10 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 			if err != nil {
 				o.logger.Printf("orchestrator: error extracting page %s: %v", normURL, err)
 			}
+			// The extractor provides link counts as page-local facts, but the
+			// orchestrator owns crawl policy. Recompute counts from normalized
+			// URLs here so saved_pages and links use the same internal/external
+			// decision.
 			internalLinksCount, externalLinksCount := recomputeExtractedLinkCounts(normURL, extraction.Links)
 
 			inserted, err := o.store.SavePage(ctx, PageRecord{
@@ -761,6 +765,10 @@ func targetDomainFromURL(rawURL string) string {
 	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
 }
 
+// recomputeExtractedLinkCounts counts crawlable HTTP(S) links using the same
+// normalization/classification path used when saving link edges. This avoids one
+// subtle class of report bugs: saved_pages counts disagreeing with rows in
+// links because a fake/custom extractor supplied stale counts.
 func recomputeExtractedLinkCounts(sourceURL string, links []seo.ExtractedLink) (internalCount, externalCount int) {
 	sourceDomain := targetDomainFromURL(sourceURL)
 	for _, link := range links {
@@ -777,6 +785,10 @@ func recomputeExtractedLinkCounts(sourceURL string, links []seo.ExtractedLink) (
 	return internalCount, externalCount
 }
 
+// classifyExtractedLink is the single defense-in-depth gate for extracted
+// links crossing into storage/scheduling. It rejects non-HTTP(S) links,
+// normalizes the target URL, and recomputes internal/external from domains
+// instead of trusting the extractor payload.
 func classifyExtractedLink(sourceDomain string, link seo.ExtractedLink) (targetNorm, targetDomain string, isInternal, ok bool, err error) {
 	if !isCrawlableHTTPURL(link.URL) {
 		return "", "", false, false, nil

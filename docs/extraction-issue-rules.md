@@ -1,0 +1,338 @@
+# Extraction issue rules
+
+Issue rules turn saved crawl facts into explainable findings.
+
+They do **not** fetch pages, parse HTML, call AI, or mutate the crawl frontier.
+They only answer:
+
+```text
+"Given the facts we already stored for this run, which deterministic issues exist?"
+```
+
+## First principle
+
+A page problem should be reproducible from stored facts.
+
+```text
+HTTP bytes ──▶ extraction facts ──▶ issue rules ──▶ persisted findings
+             (what is true)       (what matters)   (what reports show)
+```
+
+Why this order matters:
+
+- Fetching can fail or return non-HTML.
+- HTML extraction can be partial on malformed pages.
+- Issue rules should be deterministic and re-runnable.
+- Reports need to explain **which rule version** produced a finding.
+- Future AI analysis should build on confirmed facts, not replace them.
+
+## Boundary shape
+
+```text
+internal/crawl
+    │
+    │ saves successful HTML pages and extracted links
+    ▼
+internal/storage
+    │
+    │ ListPages(run_id)
+    ▼
+internal/extract IssueRuleEngine
+    │
+    │ []IssuePage ──▶ []seo.DetectedIssue
+    ▼
+internal/storage
+    │
+    │ ReplaceIssuesForRunVersion(run_id, rule_version, issues)
+    ▼
+issues table
+```
+
+The important boundary rule is:
+
+```text
+internal/extract does not import internal/storage
+internal/crawl does not import internal/extract or internal/storage
+```
+
+So callers map storage rows into `extract.IssuePage` outside the rule engine.
+That keeps rules easy to test and avoids hidden database reads.
+
+Current integration status:
+
+```text
+implemented now:  rule engine + issue storage helpers
+deferred next:    CLI/admin/report workflow that runs rules after a crawl
+```
+
+## How callers use it
+
+A caller outside `internal/crawl` maps saved pages into rule inputs, runs the
+engine, then replaces persisted findings for that rule version:
+
+```go
+pages, err := db.ListPages(runID)
+if err != nil {
+    return err
+}
+
+inputs := make([]extract.IssuePage, 0, len(pages))
+for _, page := range pages {
+    inputs = append(inputs, extract.IssuePage{
+        ID:              page.ID,
+        RunID:           page.RunID,
+        URL:             page.NormalizedURL,
+        StatusCode:      page.StatusCode,
+        ContentType:     page.ContentType,
+        Title:           page.Title,
+        MetaDescription: page.MetaDescription,
+        H1:              page.H1,
+        CanonicalURL:    page.CanonicalURL,
+        RobotsMeta:      page.RobotsMeta,
+        WordCount:       page.WordCount,
+        TextHash:        page.TextHash,
+    })
+}
+
+engine := extract.NewIssueRuleEngine()
+issues := engine.AnalyzePages(inputs)
+_, err = db.ReplaceIssuesForRunVersion(runID, engine.RuleVersion, issues)
+return err
+```
+
+Do **not** put that logic in `internal/crawl`: crawl owns fetching/scheduling,
+not concrete extraction or storage imports.
+
+## Eligibility gate
+
+Not every URL belongs in metadata/content issue rules.
+
+The engine evaluates only pages that pass this gate:
+
+```text
+IssuePage
+  ├─ run_id > 0
+  ├─ url is not empty
+  ├─ status_code is 2xx
+  └─ content_type is HTML
+       ├─ text/html
+       └─ application/xhtml+xml
+```
+
+Skipped inputs include:
+
+- DNS failures
+- timeouts
+- robots-denied URLs
+- 404/500 responses
+- PDFs/images/CSS/JS
+- rows without a URL or run ID
+
+This avoids noisy findings like "missing title" on a failed URL attempt or a PDF.
+
+## Current rule set
+
+Rule version:
+
+```text
+extraction-issues-v1
+```
+
+| Code | Category | Severity | Why it exists |
+|---|---|---|---|
+| `missing_title` | SEO | warning | Search snippets and browser tabs rely on titles. |
+| `missing_meta_description` | SEO | warning | Descriptions help search/result summaries and reports. |
+| `missing_h1` | SEO | warning | H1 is a simple page-topic signal. |
+| `noindex_robots_meta` | SEO | warning | A crawlable page marked noindex may be intentionally or accidentally hidden from search. |
+| `canonical_missing` | SEO | warning | Canonical facts are needed for duplicate/variant analysis. |
+| `canonical_invalid` | SEO | warning | Canonical URLs must be absolute HTTP(S) facts. |
+| `thin_content` | Content | warning | Pages with very little extracted text may not answer a search intent. |
+| `duplicate_title` | Content | warning | Reused titles make pages harder to distinguish. |
+| `duplicate_meta_description` | Content | warning | Reused descriptions weaken page-specific summaries. |
+
+## Thin-content fallback
+
+Text extraction may return no usable body text. That can mean several things:
+
+```text
+empty page
+JS-only page
+malformed HTML
+content hidden in unsupported markup
+extractor limitation
+```
+
+So the thin-content rule requires a text signal before it fires:
+
+```text
+word_count > 0 OR text_hash != ""
+```
+
+Then it compares `word_count` to the default threshold:
+
+```text
+DefaultThinContentWordThreshold = 300
+```
+
+This means:
+
+```text
+no text signal       ──▶ do not call it thin yet
+42 extracted words   ──▶ thin_content
+500 extracted words  ──▶ no thin_content
+```
+
+Future rules can add a separate "text extraction unavailable" issue if we store
+an explicit extraction status.
+
+## Duplicate detection is grouped, not pairwise
+
+Duplicate title/meta-description rules should not compare every page to every
+other page.
+
+Instead, they normalize a comparable key and group pages once:
+
+```text
+" Shared   Title " ──▶ "shared title"
+"shared title"     ──▶ "shared title"
+"Unique"           ──▶ "unique"
+```
+
+Then any group with more than one eligible page emits a duplicate issue for each
+page in that group.
+
+Why this matters:
+
+```text
+O(n) grouping beats O(n²) pairwise string similarity
+```
+
+This keeps the first deterministic duplicate pass cheap and predictable.
+
+## Storage semantics
+
+Issues are stored as report facts:
+
+```text
+issues
+  ├─ run_id
+  ├─ page_id (optional, points at saved_pages)
+  ├─ url
+  ├─ severity
+  ├─ category
+  ├─ issue_code
+  ├─ issue_title
+  ├─ details
+  └─ rule_version
+```
+
+For deterministic reruns, prefer:
+
+```go
+inserted, err := db.ReplaceIssuesForRunVersion(runID, engine.RuleVersion, issues)
+```
+
+That operation does this atomically:
+
+```text
+DELETE existing issues for (run_id, rule_version)
+INSERT replacement issues
+COMMIT
+```
+
+Why replace by rule version:
+
+- Re-running the same deterministic rules should not duplicate findings.
+- Historical findings from a different rule version can remain comparable.
+- Reports can explain why output changed after a rule-version bump.
+
+## Storage validation
+
+`internal/storage/issue.go` validates issue payloads before insert.
+
+Required fields:
+
+```text
+run_id > 0
+url != ""
+issue_code != ""
+issue_title != ""
+severity is one of: error, warning, info
+category is one of: SEO, Technical, Content, Mobile, Accessibility, Social, Performance
+page_id is nil or > 0
+```
+
+This is intentionally strict. Invalid issue rows become confusing report data,
+so storage rejects them early.
+
+## How to add a new rule
+
+Use this checklist:
+
+1. Decide eligibility first.
+2. Add or reuse a stable issue code.
+3. Pick `severity` and `category` from typed constants in `pkg/seo`.
+4. Make the detail string specific and measurement-based.
+5. Add tests for:
+   - rule fires
+   - rule does not fire
+   - non-eligible pages are skipped
+6. Update this doc and `docs/extraction-pipeline.md` if behavior changes.
+7. Bump `DefaultIssueRuleVersion` if reports would change meaningfully.
+
+Example shape:
+
+```go
+if precondition && page.SomeFact == "" {
+    issues = append(issues, e.issue(page,
+        seo.IssueWarning,
+        seo.IssueCategorySEO,
+        "stable_issue_code",
+        "Human-readable title",
+        "measurement=value",
+    ))
+}
+```
+
+Avoid rules that:
+
+- re-fetch URLs
+- parse raw HTML again
+- read from SQLite internally
+- rely on AI/LLM inference
+- need O(n²) whole-corpus comparisons
+
+## How to verify changes
+
+Focused checks:
+
+```bash
+go test ./internal/extract ./internal/storage -count=1
+```
+
+Full project checks:
+
+```bash
+gofmt -w $(find . -name '*.go' -not -path './.git/*')
+go test ./... -count=1
+go vet ./...
+go build ./...
+go test -race ./... -count=1
+go mod tidy
+git diff --check
+```
+
+Boundary checks:
+
+```bash
+rg --glob '*.go' '^\s*(import\s+)?["`]\.\.?' . || true
+rg --glob '*.go' '"github.com/DiversioTeam/site-lens/internal/storage"' internal/crawl || true
+rg --glob '*.go' '"github.com/DiversioTeam/site-lens/internal/extract"' internal/crawl || true
+go list ./... >/dev/null && echo "import graph ok"
+```
+
+Expected:
+
+```text
+import graph ok
+```
