@@ -27,6 +27,24 @@ type IssueAnalysisResult struct {
 	CodeCounts        map[string]int
 }
 
+// IssueRunOptions scopes a deterministic issue refresh.
+//
+// Empty options mean "refresh the whole deterministic issue family." Supplying
+// RuleCodes, PageURLs, or both means "rerun only this control/page evidence,"
+// which is the SEO/GEO-control equivalent of retesting one failed GRC control
+// after a user fixes it.
+//
+// PageURLs must be saved-page normalized URLs. The CLI normalizes --url before
+// calling the runner; API/admin callers should do the same.
+type IssueRunOptions struct {
+	RuleCodes []string
+	PageURLs  []string
+}
+
+func (o IssueRunOptions) hasScope() bool {
+	return len(o.RuleCodes) > 0 || len(o.PageURLs) > 0
+}
+
 // IssueRunner maps stored saved-page facts into the deterministic issue-rule
 // engine and writes the resulting report facts back to storage.
 //
@@ -37,6 +55,22 @@ type IssueAnalysisResult struct {
 // Keeping this outside internal/crawl preserves the crawl boundary: crawling
 // fetches and stores facts, but it does not import the concrete extractor or
 // decide report issue semantics.
+//
+// extractionIssueRuleVersionPrefix marks the deterministic extraction issue
+// family that should behave like "one current issue set per run" instead of
+// "keep every historical version side by side".
+//
+// Why the runner needs a family prefix at all:
+//
+//	extraction-issues-v4 -> old rule set
+//	extraction-issues-v5 -> current rule set
+//
+// Current CLI/admin/report workflows want the latest deterministic extraction
+// findings for a run, not both versions mixed together. The storage layer still
+// exposes the exact-version replace primitive, and the adapter opts into the
+// stronger family-level behavior only for this known rule family.
+const extractionIssueRuleVersionPrefix = "extraction-issues-v"
+
 type IssueRunner struct {
 	db     *storage.DB
 	engine extract.IssueRuleEngine
@@ -58,16 +92,42 @@ func NewIssueRunnerWithEngine(db *storage.DB, engine extract.IssueRuleEngine) *I
 // Run refreshes deterministic issues for one crawl run.
 //
 // First principle: deterministic rule output is reproducible. Therefore Run
-// replaces the issue rows for (run_id, rule_version) instead of appending new
-// copies each time the command is executed.
+// replaces stored findings instead of appending new copies each time the same
+// command is executed.
 //
 // The whole workflow is intentionally boring and visible:
 //
 //	List saved pages ─▶ map to rule inputs ─▶ run rules ─▶ replace stored issues
 //
+// There are two storage modes:
+//
+//	default rule set              -> replace one exact rule_version
+//	extraction-issues-v* family   -> replace the whole family atomically
+//
+// That second mode exists because current deterministic extraction findings are
+// operational output, not archival history. If the active family version bumps
+// from one extraction-issues-v* version to the next, most callers want the run
+// to show one current extraction issue set, not both versions at once.
+//
 // If any step fails, callers keep the crawl facts that already exist; only the
 // issue refresh fails.
 func (r *IssueRunner) Run(ctx context.Context, runID int64) (IssueAnalysisResult, error) {
+	return r.RunWithOptions(ctx, runID, IssueRunOptions{})
+}
+
+// RunWithOptions refreshes deterministic issues for one crawl run with an
+// optional control/page scope.
+//
+// Full run:
+//
+//	RunWithOptions(ctx, runID, IssueRunOptions{})
+//	  -> replace the current extraction-issues-v* family
+//
+// Scoped rerun:
+//
+//	RunWithOptions(ctx, runID, IssueRunOptions{RuleCodes: []string{"missing_h1"}, PageURLs: []string{"https://example.com/a"}})
+//	  -> evaluate stored facts, then replace only that rule/page evidence
+func (r *IssueRunner) RunWithOptions(ctx context.Context, runID int64, options IssueRunOptions) (IssueAnalysisResult, error) {
 	if r == nil || r.db == nil {
 		return IssueAnalysisResult{}, fmt.Errorf("issue runner storage is required")
 	}
@@ -83,6 +143,11 @@ func (r *IssueRunner) Run(ctx context.Context, runID int64) (IssueAnalysisResult
 	default:
 	}
 
+	options, err := normalizeIssueRunOptions(options)
+	if err != nil {
+		return IssueAnalysisResult{}, err
+	}
+
 	pages, err := r.db.ListPages(runID)
 	if err != nil {
 		return IssueAnalysisResult{}, fmt.Errorf("list saved pages for run %d: %w", runID, err)
@@ -92,9 +157,17 @@ func (r *IssueRunner) Run(ctx context.Context, runID int64) (IssueAnalysisResult
 		return IssueAnalysisResult{}, ctx.Err()
 	default:
 	}
-
-	inputs := issuePagesFromSavedPages(pages)
-	issues := r.engine.AnalyzePages(inputs)
+	inputs, err := issuePagesFromSavedPages(pages)
+	if err != nil {
+		return IssueAnalysisResult{}, fmt.Errorf("map saved pages to issue inputs for run %d: %w", runID, err)
+	}
+	if err := ensureScopedPageURLsExist(inputs, options.PageURLs); err != nil {
+		return IssueAnalysisResult{}, err
+	}
+	issues := r.engine.AnalyzePagesWithOptions(inputs, extract.IssueAnalysisOptions{
+		RuleCodes: options.RuleCodes,
+		PageURLs:  options.PageURLs,
+	})
 	result := summarizeIssues(r.engine.RuleVersion, len(pages), issues)
 	select {
 	case <-ctx.Done():
@@ -102,17 +175,94 @@ func (r *IssueRunner) Run(ctx context.Context, runID int64) (IssueAnalysisResult
 	default:
 	}
 
-	inserted, err := r.db.ReplaceIssuesForRunVersion(runID, r.engine.RuleVersion, issues)
-	if err != nil {
-		return IssueAnalysisResult{}, fmt.Errorf("replace issues for run %d: %w", runID, err)
+	inserted := 0
+	if strings.HasPrefix(r.engine.RuleVersion, extractionIssueRuleVersionPrefix) {
+		if options.hasScope() {
+			inserted, err = r.db.ReplaceIssuesForRunVersionFamilyScope(runID, extractionIssueRuleVersionPrefix, r.engine.RuleVersion, storage.IssueReplacementScope{
+				IssueCodes: options.RuleCodes,
+				URLs:       options.PageURLs,
+			}, issues)
+		} else {
+			inserted, err = r.db.ReplaceIssuesForRunVersionFamily(runID, extractionIssueRuleVersionPrefix, r.engine.RuleVersion, issues)
+		}
+		if err != nil {
+			return IssueAnalysisResult{}, fmt.Errorf("replace issue family for run %d: %w", runID, err)
+		}
+	} else {
+		if options.hasScope() {
+			return IssueAnalysisResult{}, fmt.Errorf("scoped issue reruns require rule version prefix %q", extractionIssueRuleVersionPrefix)
+		}
+		inserted, err = r.db.ReplaceIssuesForRunVersion(runID, r.engine.RuleVersion, issues)
+		if err != nil {
+			return IssueAnalysisResult{}, fmt.Errorf("replace issues for run %d: %w", runID, err)
+		}
 	}
 	result.IssuesInserted = inserted
 	return result, nil
 }
 
+// ensureScopedPageURLsExist protects scoped reruns from URL typos.
+//
+// Without this guard, a user could run:
+//
+//	site-lens crawl issues --run 1 --rule missing_h1 --url https://example.com/typo
+//
+// and accidentally delete old evidence for a URL that is not part of the run.
+// A GRC-style retest should be explicit: only saved-page URLs can be retested.
+func ensureScopedPageURLsExist(inputs []extract.IssuePage, pageURLs []string) error {
+	if len(pageURLs) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(inputs))
+	for _, input := range inputs {
+		seen[input.URL] = true
+	}
+	for _, pageURL := range pageURLs {
+		if !seen[pageURL] {
+			return fmt.Errorf("scoped issue rerun URL %q is not a saved page in this run", pageURL)
+		}
+	}
+	return nil
+}
+
+// normalizeIssueRunOptions trims/dedupes requested controls and validates rule
+// codes against the catalog before any storage replacement can happen.
+func normalizeIssueRunOptions(options IssueRunOptions) (IssueRunOptions, error) {
+	options.RuleCodes = normalizedStrings(options.RuleCodes)
+	options.PageURLs = normalizedStrings(options.PageURLs)
+	for _, code := range options.RuleCodes {
+		if _, ok := extract.IssueRuleDefinition(code); !ok {
+			return IssueRunOptions{}, fmt.Errorf("unknown issue rule %q", code)
+		}
+	}
+	return options, nil
+}
+
+func normalizedStrings(values []string) []string {
+	out := make([]string, 0, len(values))
+	seen := make(map[string]bool)
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	return out
+}
+
 // normalizeIssueEngine applies production defaults at the boundary. This lets
 // tests pass partial engines while keeping persisted issue rows versioned and
 // thresholded consistently.
+//
+// Boundary rule:
+//
+//	callers may omit knobs
+//	adapter must persist a fully specified engine configuration
+//
+// That keeps the DB-facing behavior stable even when a test or CLI caller only
+// sets the one field it cares about.
 func normalizeIssueEngine(engine extract.IssueRuleEngine) extract.IssueRuleEngine {
 	engine.RuleVersion = strings.TrimSpace(engine.RuleVersion)
 	if engine.RuleVersion == "" {
@@ -120,6 +270,9 @@ func normalizeIssueEngine(engine extract.IssueRuleEngine) extract.IssueRuleEngin
 	}
 	if engine.ThinContentWordThreshold <= 0 {
 		engine.ThinContentWordThreshold = extract.DefaultThinContentWordThreshold
+	}
+	if engine.DuplicateContentMinWordCount <= 0 {
+		engine.DuplicateContentMinWordCount = extract.DefaultDuplicateContentMinWordCount
 	}
 	return engine
 }
@@ -129,9 +282,49 @@ func normalizeIssueEngine(engine extract.IssueRuleEngine) extract.IssueRuleEngin
 // Keep this boring. If a rule needs a new stored fact, add it to IssuePage and
 // map that field here instead of letting the rule engine import storage or read
 // SQLite directly.
-func issuePagesFromSavedPages(pages []storage.SavedPage) []extract.IssuePage {
+//
+// Current examples:
+//
+//	stored scalar h1_count
+//	        │ copy directly into rule input
+//	        ▼
+//	extract.IssuePage.H1Count
+//	        │ checked by page-local rules
+//	        ▼
+//	multiple_h1
+//
+//	saved_pages.content_signals_json
+//	        │ decode + validate at storage boundary
+//	        ▼
+//	storage.ExtractionPayloads.ContentSignals
+//	        │ copy into rule input
+//	        ▼
+//	extract.IssuePage.ContentSignals
+//	        │ grouped by IssueRuleEngine
+//	        ▼
+//	duplicate_content_normalized
+//
+//	saved_pages.images_json
+//	        │ decode + validate at storage boundary
+//	        ▼
+//	storage.ExtractionPayloads.Images
+//	        │ copy into rule input
+//	        ▼
+//	extract.IssuePage.Images
+//	        │ checked by page-local rules
+//	        ▼
+//	missing_image_alt
+//
+// If stored JSON has drifted, this function returns an error before rules run.
+// That is intentional: reports should not be produced from facts with an
+// unknown shape.
+func issuePagesFromSavedPages(pages []storage.SavedPage) ([]extract.IssuePage, error) {
 	inputs := make([]extract.IssuePage, 0, len(pages))
 	for _, page := range pages {
+		payloads, err := page.ExtractionPayloads()
+		if err != nil {
+			return nil, fmt.Errorf("decode extraction payloads for page %q: %w", page.NormalizedURL, err)
+		}
 		inputs = append(inputs, extract.IssuePage{
 			ID:              page.ID,
 			RunID:           page.RunID,
@@ -141,13 +334,16 @@ func issuePagesFromSavedPages(pages []storage.SavedPage) []extract.IssuePage {
 			Title:           page.Title,
 			MetaDescription: page.MetaDescription,
 			H1:              page.H1,
+			H1Count:         page.H1Count,
 			CanonicalURL:    page.CanonicalURL,
 			RobotsMeta:      page.RobotsMeta,
 			WordCount:       page.WordCount,
 			TextHash:        page.TextHash,
+			ContentSignals:  payloads.ContentSignals,
+			Images:          payloads.Images,
 		})
 	}
-	return inputs
+	return inputs, nil
 }
 
 // summarizeIssues builds the compact status payload used by the CLI, tests,

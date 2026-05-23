@@ -2,6 +2,7 @@ package extract
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -55,6 +56,9 @@ func TestHTMLExtractor_MetadataAndContentSignals(t *testing.T) {
 	if len(got.Images) != 1 || !strings.Contains(got.Images[0].URL, "hero.png") || got.Images[0].Alt != "Hero image" {
 		t.Errorf("Images missing expected image: %#v", got.Images)
 	}
+	if len(got.Images) == 1 && (got.Images[0].HasAlt == nil || !*got.Images[0].HasAlt) {
+		t.Errorf("Images missing expected alt-presence fact: %#v", got.Images)
+	}
 	if len(got.Hreflang) != 1 || got.Hreflang[0].Lang != "fr" || got.Hreflang[0].URL != "https://example.com/fr/page" {
 		t.Errorf("Hreflang missing expected alternate: %#v", got.Hreflang)
 	}
@@ -63,6 +67,9 @@ func TestHTMLExtractor_MetadataAndContentSignals(t *testing.T) {
 	}
 	if got.H1 != "Primary Heading" {
 		t.Errorf("H1 = %q", got.H1)
+	}
+	if got.H1Count != 1 {
+		t.Errorf("H1Count = %d, want 1", got.H1Count)
 	}
 	if strings.Join(got.H2, "|") != "First Section|Second Section" {
 		t.Errorf("H2 = %#v", got.H2)
@@ -75,6 +82,12 @@ func TestHTMLExtractor_MetadataAndContentSignals(t *testing.T) {
 	}
 	if got.TextHash == "" {
 		t.Error("TextHash should be set")
+	}
+	if got.ContentSignals.NormalizedTokenHash == "" {
+		t.Error("ContentSignals.NormalizedTokenHash should be set")
+	}
+	if len(got.ContentSignals.TopTerms) == 0 || got.ContentSignals.TopTerms[0].Text != "section" || got.ContentSignals.TopTerms[0].Count != 2 {
+		t.Errorf("ContentSignals.TopTerms = %#v", got.ContentSignals.TopTerms)
 	}
 	if strings.Contains(got.MainText, "hidden") || strings.Contains(got.MainText, "display") {
 		t.Errorf("MainText should exclude script/style text: %q", got.MainText)
@@ -138,6 +151,23 @@ func TestHTMLExtractor_MetaCharsetFallbackAndMalformedHTML(t *testing.T) {
 	}
 }
 
+func TestHTMLExtractor_CountsNonEmptyH1Elements(t *testing.T) {
+	html := []byte(`<html><body><h1>Primary</h1><h1>Secondary</h1><h1>   </h1></body></html>`)
+
+	ext := NewHTMLExtractor()
+	got, err := ext.Extract(context.Background(), "https://example.com", html)
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+
+	if got.H1 != "Primary" {
+		t.Errorf("H1 = %q, want first non-empty heading", got.H1)
+	}
+	if got.H1Count != 2 {
+		t.Errorf("H1Count = %d, want 2 non-empty headings", got.H1Count)
+	}
+}
+
 func TestHTMLExtractor_RespectsBaseHrefForRelativeResources(t *testing.T) {
 	html := readHTMLFixture(t, fixtureLinksAndBase)
 
@@ -161,6 +191,9 @@ func TestHTMLExtractor_RespectsBaseHrefForRelativeResources(t *testing.T) {
 	}
 	if len(got.Images) != 1 || got.Images[0].URL != "https://cdn.example.com/base/hero.png" {
 		t.Errorf("Images = %#v", got.Images)
+	}
+	if len(got.Images) == 1 && (got.Images[0].HasAlt == nil || !*got.Images[0].HasAlt) {
+		t.Errorf("Images missing expected alt-presence fact: %#v", got.Images)
 	}
 }
 
@@ -208,5 +241,61 @@ func TestHTMLExtractor_MainTextTruncationKeepsValidUTF8(t *testing.T) {
 	}
 	if got.TextHash == "" {
 		t.Error("TextHash should still hash full main text")
+	}
+	if got.ContentSignals.NormalizedTokenHash == "" {
+		t.Error("ContentSignals.NormalizedTokenHash should still use full main text")
+	}
+}
+
+func TestBuildContentSignals_DeterministicOrderingAndStopWords(t *testing.T) {
+	got := buildContentSignals("The Alpha beta beta gamma gamma delta and gamma beta", DefaultContentSignalLimit)
+
+	wantTerms := []seo.ContentFrequency{
+		{Text: "beta", Count: 3},
+		{Text: "gamma", Count: 3},
+		{Text: "alpha", Count: 1},
+		{Text: "delta", Count: 1},
+	}
+	if len(got.TopTerms) < len(wantTerms) {
+		t.Fatalf("len(TopTerms) = %d, want at least %d", len(got.TopTerms), len(wantTerms))
+	}
+	for i, want := range wantTerms {
+		if got.TopTerms[i] != want {
+			t.Fatalf("TopTerms[%d] = %+v, want %+v", i, got.TopTerms[i], want)
+		}
+	}
+	for _, term := range got.TopTerms {
+		if term.Text == "the" || term.Text == "and" {
+			t.Fatalf("stop word leaked into TopTerms: %#v", got.TopTerms)
+		}
+	}
+	if len(got.TopBigrams) == 0 || got.TopBigrams[0] != (seo.ContentFrequency{Text: "alpha beta", Count: 1}) {
+		t.Fatalf("TopBigrams[0] = %+v, want alpha beta", got.TopBigrams)
+	}
+}
+
+func TestBuildContentSignals_CapsResults(t *testing.T) {
+	values := make([]string, 0, DefaultContentSignalLimit+5)
+	for i := 0; i < DefaultContentSignalLimit+5; i++ {
+		values = append(values, "term"+strconv.Itoa(i))
+	}
+
+	got := buildContentSignals(strings.Join(values, " "), DefaultContentSignalLimit)
+
+	if len(got.TopTerms) != DefaultContentSignalLimit {
+		t.Fatalf("len(TopTerms) = %d, want %d", len(got.TopTerms), DefaultContentSignalLimit)
+	}
+	if len(got.TopBigrams) != DefaultContentSignalLimit {
+		t.Fatalf("len(TopBigrams) = %d, want %d", len(got.TopBigrams), DefaultContentSignalLimit)
+	}
+}
+
+func TestBuildContentSignals_EmptyText(t *testing.T) {
+	got := buildContentSignals("the and of", DefaultContentSignalLimit)
+	if got.NormalizedTokenHash != "" {
+		t.Fatalf("NormalizedTokenHash = %q, want empty", got.NormalizedTokenHash)
+	}
+	if got.TopTerms != nil || got.TopBigrams != nil {
+		t.Fatalf("signals = %#v, want zero value", got)
 	}
 }

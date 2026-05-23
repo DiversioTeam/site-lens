@@ -8,6 +8,29 @@ This doc explains the boundary between those two worlds:
 HTML extraction facts ──typed Go payloads──▶ JSON text in SQLite ──typed Go payloads──▶ reports/admin/API
 ```
 
+## How this doc fits with the other extraction docs
+
+Think of the three docs in this area as one mini-guide:
+
+```text
+1. docs/extraction-pipeline.md
+   -> the full fetch -> extract -> store -> issue flow
+
+2. docs/extraction-issue-rules.md
+   -> how deterministic findings are produced from stored facts
+
+3. docs/storage-json-payloads.md
+   -> how nested extraction payloads stay typed and safe in SQLite
+```
+
+Read this doc when you need to answer one of these questions:
+
+```text
+Why is this field JSON instead of a flat column?
+Why did an old local DB need a small additive backfill?
+How do I safely add one more stored payload shape?
+```
+
 ## First principle
 
 Storage can be simple without making the rest of the app guess.
@@ -23,6 +46,7 @@ schema.org records
 analytics markers
 images
 hreflang alternates
+content-signal payloads
 ```
 
 A flat SQLite table stores those as JSON text columns on `saved_pages`:
@@ -36,7 +60,8 @@ saved_pages
   ├─ schema_org_json
   ├─ analytics_json
   ├─ images_json
-  └─ hreflang_json
+  ├─ hreflang_json
+  └─ content_signals_json
 ```
 
 But every Go caller should see typed data:
@@ -97,14 +122,15 @@ Reasons to keep it standard-library only for now:
 
 ```go
 type ExtractionPayloads struct {
-    MetaTags    []seo.MetaTag
-    OGTags      map[string][]string
-    TwitterTags map[string][]string
-    JSONLD      []seo.JSONLDRecord
-    SchemaOrg   []json.RawMessage
-    Analytics   []seo.AnalyticsMarker
-    Images      []seo.ImageReference
-    Hreflang    []seo.HreflangReference
+    MetaTags       []seo.MetaTag
+    OGTags         map[string][]string
+    TwitterTags    map[string][]string
+    JSONLD         []seo.JSONLDRecord
+    SchemaOrg      []json.RawMessage
+    Analytics      []seo.AnalyticsMarker
+    Images         []seo.ImageReference
+    Hreflang       []seo.HreflangReference
+    ContentSignals seo.ContentSignals
 }
 ```
 
@@ -112,6 +138,144 @@ Most fields have first-class `seo` types. `SchemaOrg` is intentionally raw JSON
 for now because schema.org microdata/RDFa extraction is not implemented yet.
 Even then, storage still requires an **array of JSON values** so the column does
 not become completely unstructured.
+
+`Images` now carry one subtle but important accessibility fact in addition to
+URL/alt/title:
+
+```text
+has_alt = true   -> the HTML had an alt attribute
+has_alt = false  -> the HTML image omitted alt
+has_alt omitted  -> older/legacy stored payload did not capture this fact
+```
+
+Why this exists:
+
+```text
+alt = "" by itself is ambiguous
+  -> decorative image with explicit alt=""
+  -> or image that never had an alt attribute
+```
+
+So Site Lens stores both the alt value and whether the attribute was present.
+That lets deterministic issue rules stay correct on reruns without reparsing raw
+HTML. Older payloads that do not have `has_alt` are treated as unknown and fail
+closed instead of being over-reported.
+
+`ContentSignals` is the lightweight deterministic topic/fingerprint bundle for
+duplicate-content rules, future reports, and AI/GEO prompts:
+
+```text
+content_signals_json
+  ├─ normalized_token_hash
+  ├─ top_terms      []{text,count}
+  └─ top_bigrams    []{text,count}
+```
+
+The exact cleaned-text hash still lives in the scalar `saved_pages.text_hash`
+column. `content_signals_json` is the normalized/tokenized companion payload.
+The deterministic `duplicate_content_normalized` issue rule consumes valid
+SHA-256 `normalized_token_hash` values through this typed boundary instead of
+reparsing HTML.
+
+## Why older local databases need a small backfill
+
+One subtle SQLite rule matters here:
+
+```text
+CREATE TABLE IF NOT EXISTS does not add new columns to an existing table.
+```
+
+That means this sequence can happen during development:
+
+```text
+Monday   -> local DB created before content_signals_json existed
+Tuesday  -> new code expects content_signals_json
+```
+
+If Site Lens only ran `InitSQL()`, the Tuesday code would still be talking to a
+Monday-shaped `saved_pages` table.
+
+So `internal/storage/db.go` now does this when opening a DB:
+
+```text
+Open(db)
+  ├─ run InitSQL()                      # fresh installs and idempotent DDL
+  ├─ inspect saved_pages columns        # what shape does this older DB actually have?
+  └─ add missing additive columns       # current examples: h1_count, content_signals_json
+```
+
+Why keep that logic tiny and explicit instead of pretending we already have a
+full migration framework:
+
+- the current need is a tiny additive-column backfill list
+- the failure mode is confusing runtime SQL errors
+- a small explicit helper is easier to trust and debug right now
+
+When a full migration system arrives later, this explanation should still help
+future readers understand why this temporary bridge existed.
+
+Although this doc focuses on JSON payloads, the same SQLite rule also applies to
+scalar extraction facts. `h1_count` is backfilled alongside
+`content_signals_json` because the `multiple_h1` rule needs that stored scalar
+fact and old local databases would otherwise not have the column.
+
+You can verify the bridge with SQLite:
+
+```bash
+sqlite3 ./site-lens-diversio.db "pragma table_info(saved_pages);"
+# look for h1_count and content_signals_json
+```
+
+The rule of thumb:
+
+```text
+new additive saved_pages fact
+  ├─ add it to InitSQL for fresh DBs
+  ├─ add it to the tiny backfill list for old local DBs
+  └─ document why it is safe to add without transforming old rows
+```
+
+## How payloads cross the boundary
+
+Write path:
+
+```text
+extractor returns typed seo.PageExtraction
+      │
+      ▼
+crawl.PageRecord keeps typed rich fields
+      │
+      ▼
+adapter.CrawlStore marshals each rich field by name
+      │
+      ▼
+storage.InsertPages validates JSON before INSERT
+      │
+      ▼
+saved_pages.*_json TEXT columns
+```
+
+Read path:
+
+```text
+saved_pages.*_json TEXT columns
+      │
+      ▼
+storage.ListPages validates JSON while loading
+      │
+      ▼
+page.ExtractionPayloads() decodes typed payloads
+      │
+      ▼
+reports / admin / IssueRunner consume stable Go values
+```
+
+Why the adapter marshals field-by-field:
+
+- an encoding failure can name the exact payload, such as
+  `content_signals_json`
+- storage receives ordinary `SavedPage` strings and keeps one validation gate
+- callers do not pass around loose JSON maps
 
 ## How to use it
 
@@ -139,6 +303,53 @@ if err := page.ValidateExtractionJSON(); err != nil {
 `ListPages` already calls `ValidateExtractionJSON()` before returning pages, so
 most callers can trust listed pages to have valid rich payload shapes.
 
+Example: using deterministic content signals without reparsing HTML
+
+```go
+pages, err := db.ListPages(runID)
+if err != nil {
+    return err
+}
+
+for _, page := range pages {
+    payloads, err := page.ExtractionPayloads()
+    if err != nil {
+        return err
+    }
+    fmt.Println(page.NormalizedURL, payloads.ContentSignals.TopTerms)
+}
+```
+
+That is the main reason this typed boundary exists: issue rules and future
+report/admin/AI code can consume stable payloads directly from storage instead
+of rebuilding them from raw HTML or loose JSON strings.
+
+Visual example:
+
+```text
+extractor sees <img alt="">
+  -> ImagesJSON stores {"alt":"","has_alt":true}
+  -> missing_image_alt does NOT fire
+
+extractor sees <img>
+  -> ImagesJSON stores {"has_alt":false}
+  -> missing_image_alt MAY fire
+
+old DB row has no has_alt field
+  -> ImageReference.HasAlt = nil
+  -> missing_image_alt skips it
+```
+
+For example, the duplicate-content rule uses the same read path:
+
+```text
+IssueRunner
+  └─▶ db.ListPages(run_id)
+        └─▶ page.ExtractionPayloads().ContentSignals
+              └─▶ extract.IssuePage.ContentSignals
+                    └─▶ duplicate_content_normalized
+```
+
 ## Error shape
 
 Errors include the field name first:
@@ -157,7 +368,7 @@ stored column drifted, not just say "invalid JSON".
 Empty SQL strings mean "no payload":
 
 ```text
-"" ──▶ nil slice/map
+"" ──▶ zero-value typed payload
 ```
 
 This keeps optional fields compact in SQLite. Callers should treat nil and empty
@@ -184,6 +395,14 @@ SQLite TEXT ──decode+validate at storage boundary──▶ known Go type
 
 ## Verification commands
 
+Use this quick flow when you add or debug a stored JSON payload:
+
+```text
+go test                     -> typed decode/validation still works
+sqlite3 pragma              -> table shape matches code expectations
+sqlite3 select              -> stored payload shape looks sane by eye
+```
+
 Focused storage checks:
 
 ```bash
@@ -206,5 +425,34 @@ Manual SQLite inspection:
 
 ```bash
 sqlite3 ./site-lens-diversio.db \
-  "select meta_tags_json, images_json from saved_pages where meta_tags_json is not null limit 1;"
+  "select meta_tags_json, content_signals_json from saved_pages where meta_tags_json is not null limit 1;"
+
+sqlite3 ./site-lens-diversio.db \
+  "pragma table_info(saved_pages);"
+```
+
+The second command is especially useful when debugging a local database created
+before a new JSON payload column existed.
+
+A practical migration-debug loop looks like this:
+
+```bash
+# 1. Inspect the table shape before opening it through Site Lens.
+sqlite3 ./site-lens-diversio.db "pragma table_info(saved_pages);"
+
+# 2. Open the DB through any normal Site Lens command.
+# `|| true` is only there so the example still works if run 1 does not exist;
+# the point is to force the Open() + migrate() path to run.
+go run ./cmd/site-lens --db ./site-lens-diversio.db crawl status --run 1 || true
+
+# 3. Inspect the shape again.
+sqlite3 ./site-lens-diversio.db "pragma table_info(saved_pages);"
+```
+
+The goal is simple:
+
+```text
+old local DB file
+   -> open through current code
+   -> missing additive column now exists
 ```

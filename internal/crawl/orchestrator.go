@@ -168,6 +168,7 @@ type PageRecord struct {
 	Title              string
 	MetaDescription    string
 	H1                 string
+	H1Count            int
 	H2                 []string
 	H3                 []string
 	WordCount          int
@@ -182,6 +183,7 @@ type PageRecord struct {
 	Analytics          []seo.AnalyticsMarker
 	Images             []seo.ImageReference
 	Hreflang           []seo.HreflangReference
+	ContentSignals     seo.ContentSignals
 	InternalLinksCount int
 	ExternalLinksCount int
 	TextHash           string
@@ -504,6 +506,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 				Title:              extraction.Title,
 				MetaDescription:    extraction.MetaDescription,
 				H1:                 extraction.H1,
+				H1Count:            extraction.H1Count,
 				H2:                 extraction.H2,
 				H3:                 extraction.H3,
 				WordCount:          extraction.WordCount,
@@ -518,6 +521,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 				Analytics:          extraction.Analytics,
 				Images:             extraction.Images,
 				Hreflang:           extraction.Hreflang,
+				ContentSignals:     extraction.ContentSignals,
 				InternalLinksCount: internalLinksCount,
 				ExternalLinksCount: externalLinksCount,
 				TextHash:           extraction.TextHash,

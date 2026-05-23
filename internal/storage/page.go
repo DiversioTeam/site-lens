@@ -35,26 +35,32 @@ type SavedPage struct {
 	ContentLength int64  `json:"content_length,omitempty"`
 
 	// Extracted metadata
-	Title           string   `json:"title,omitempty"`
-	MetaDescription string   `json:"meta_description,omitempty"`
-	H1              string   `json:"h1,omitempty"`
-	H2              []string `json:"h2,omitempty"`
-	H3              []string `json:"h3,omitempty"`
-	WordCount       int      `json:"word_count,omitempty"`
-	Lang            string   `json:"lang,omitempty"`
-	Charset         string   `json:"charset,omitempty"`
-	Viewport        string   `json:"viewport,omitempty"`
-	RobotsMeta      string   `json:"robots_meta,omitempty"`
+	Title           string `json:"title,omitempty"`
+	MetaDescription string `json:"meta_description,omitempty"`
+	// H1 is the first non-empty H1 text. H1Count is the count of all non-empty
+	// H1 elements seen during extraction. Keeping both lets reports display one
+	// simple heading while issue rules can detect multiple primary headings from
+	// stored facts without reparsing HTML.
+	H1         string   `json:"h1,omitempty"`
+	H1Count    int      `json:"h1_count,omitempty"`
+	H2         []string `json:"h2,omitempty"`
+	H3         []string `json:"h3,omitempty"`
+	WordCount  int      `json:"word_count,omitempty"`
+	Lang       string   `json:"lang,omitempty"`
+	Charset    string   `json:"charset,omitempty"`
+	Viewport   string   `json:"viewport,omitempty"`
+	RobotsMeta string   `json:"robots_meta,omitempty"`
 
-	// Structured data (JSON strings)
-	MetaTagsJSON    string `json:"meta_tags_json,omitempty"`
-	OGTagsJSON      string `json:"og_tags_json,omitempty"`
-	TwitterTagsJSON string `json:"twitter_tags_json,omitempty"`
-	JSONLDJSON      string `json:"json_ld_json,omitempty"`
-	SchemaOrgJSON   string `json:"schema_org_json,omitempty"`
-	AnalyticsJSON   string `json:"analytics_json,omitempty"`
-	ImagesJSON      string `json:"images_json,omitempty"`
-	HreflangJSON    string `json:"hreflang_json,omitempty"`
+	// Rich extracted payloads (JSON strings)
+	MetaTagsJSON       string `json:"meta_tags_json,omitempty"`
+	OGTagsJSON         string `json:"og_tags_json,omitempty"`
+	TwitterTagsJSON    string `json:"twitter_tags_json,omitempty"`
+	JSONLDJSON         string `json:"json_ld_json,omitempty"`
+	SchemaOrgJSON      string `json:"schema_org_json,omitempty"`
+	AnalyticsJSON      string `json:"analytics_json,omitempty"`
+	ImagesJSON         string `json:"images_json,omitempty"`
+	HreflangJSON       string `json:"hreflang_json,omitempty"`
+	ContentSignalsJSON string `json:"content_signals_json,omitempty"`
 
 	// Counts
 	InternalLinksCount int `json:"internal_links_count"`
@@ -144,15 +150,15 @@ func (db *DB) InsertPages(pages []SavedPage) (int, error) {
 		INSERT OR IGNORE INTO saved_pages (
 			run_id, raw_url, normalized_url, canonical_url,
 			status_code, content_type, content_length,
-			title, meta_description, h1, h2, h3, word_count,
+			title, meta_description, h1, h1_count, h2, h3, word_count,
 			lang, charset, viewport, robots_meta,
 			meta_tags_json, og_tags_json, twitter_tags_json,
 			json_ld_json, schema_org_json, analytics_json,
-			images_json, hreflang_json,
+			images_json, hreflang_json, content_signals_json,
 			internal_links_count, external_links_count,
 			text_hash, main_text, main_text_truncated,
 			is_internal, depth, response_time_ms, js_rendered
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`)
 	if err != nil {
 		return 0, err
@@ -192,11 +198,11 @@ func (db *DB) InsertPages(pages []SavedPage) (int, error) {
 			p.RunID, p.RawURL, p.NormalizedURL, nullStr(p.CanonicalURL),
 			p.StatusCode, nullStr(p.ContentType), p.ContentLength,
 			nullStr(p.Title), nullStr(p.MetaDescription),
-			nullStr(p.H1), nullStr(h2JSON), nullStr(h3JSON), p.WordCount,
+			nullStr(p.H1), p.H1Count, nullStr(h2JSON), nullStr(h3JSON), p.WordCount,
 			nullStr(p.Lang), nullStr(p.Charset), nullStr(p.Viewport), nullStr(p.RobotsMeta),
 			nullStr(p.MetaTagsJSON), nullStr(p.OGTagsJSON), nullStr(p.TwitterTagsJSON),
 			nullStr(p.JSONLDJSON), nullStr(p.SchemaOrgJSON), nullStr(p.AnalyticsJSON),
-			nullStr(p.ImagesJSON), nullStr(p.HreflangJSON),
+			nullStr(p.ImagesJSON), nullStr(p.HreflangJSON), nullStr(p.ContentSignalsJSON),
 			p.InternalLinksCount, p.ExternalLinksCount,
 			nullStr(p.TextHash), nullStr(p.MainText), mainTextTruncated,
 			isInternal, p.Depth, p.ResponseTimeMs, jsRendered,
@@ -286,11 +292,11 @@ func (db *DB) ListPages(runID int64) ([]SavedPage, error) {
 		SELECT id, run_id, raw_url, normalized_url, COALESCE(canonical_url,''),
 			status_code, COALESCE(content_type,''), COALESCE(content_length, 0),
 			COALESCE(title,''), COALESCE(meta_description,''),
-			COALESCE(h1,''), COALESCE(h2,''), COALESCE(h3,''), COALESCE(word_count, 0),
+			COALESCE(h1,''), COALESCE(h1_count, 0), COALESCE(h2,''), COALESCE(h3,''), COALESCE(word_count, 0),
 			COALESCE(lang,''), COALESCE(charset,''), COALESCE(viewport,''), COALESCE(robots_meta,''),
 			COALESCE(meta_tags_json,''), COALESCE(og_tags_json,''), COALESCE(twitter_tags_json,''),
 			COALESCE(json_ld_json,''), COALESCE(schema_org_json,''), COALESCE(analytics_json,''),
-			COALESCE(images_json,''), COALESCE(hreflang_json,''),
+			COALESCE(images_json,''), COALESCE(hreflang_json,''), COALESCE(content_signals_json,''),
 			internal_links_count, external_links_count,
 			COALESCE(text_hash,''), COALESCE(main_text,''), main_text_truncated,
 			is_internal, depth, COALESCE(response_time_ms, 0), js_rendered
@@ -309,11 +315,11 @@ func (db *DB) ListPages(runID int64) ([]SavedPage, error) {
 		if err := rows.Scan(
 			&p.ID, &p.RunID, &p.RawURL, &p.NormalizedURL, &p.CanonicalURL,
 			&p.StatusCode, &p.ContentType, &p.ContentLength,
-			&p.Title, &p.MetaDescription, &p.H1, &h2JSON, &h3JSON, &p.WordCount,
+			&p.Title, &p.MetaDescription, &p.H1, &p.H1Count, &h2JSON, &h3JSON, &p.WordCount,
 			&p.Lang, &p.Charset, &p.Viewport, &p.RobotsMeta,
 			&p.MetaTagsJSON, &p.OGTagsJSON, &p.TwitterTagsJSON,
 			&p.JSONLDJSON, &p.SchemaOrgJSON, &p.AnalyticsJSON,
-			&p.ImagesJSON, &p.HreflangJSON,
+			&p.ImagesJSON, &p.HreflangJSON, &p.ContentSignalsJSON,
 			&p.InternalLinksCount, &p.ExternalLinksCount,
 			&p.TextHash, &p.MainText, &mainTextTruncated,
 			&isInternal, &p.Depth, &p.ResponseTimeMs, &jsRendered,

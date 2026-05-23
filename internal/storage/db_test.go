@@ -1,11 +1,28 @@
 package storage
 
 import (
+	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+// testExtractionIssueRuleFamilyPrefix mirrors the production extraction issue
+// family prefix so the atomic family-replace test reads like the real upgrade
+// path engineers care about: older -> current inside one deterministic issue
+// family.
+//
+// Keeping it as a named constant also makes the wildcard-validation test read
+// like a policy check instead of a string puzzle.
+const (
+	testExtractionIssueRuleFamilyPrefix = "extraction-issues-v"
+	testIssueCodeMissingTitle           = "missing_title"
+	testIssueCodeMissingH1              = "missing_h1"
+	testIssueCodeThinContent            = "thin_content"
 )
 
 func TestIntegration_FullLifecycle(t *testing.T) {
@@ -147,10 +164,10 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 
 	// Insert saved pages (only the successful ones)
 	pages := []SavedPage{
-		{RunID: run.ID, RawURL: "https://diversio.com", NormalizedURL: "https://diversio.com", StatusCode: 200, Title: "Home", H2: []string{"Hero", "Features"}, H3: []string{"Nested"}, Depth: 0, IsInternal: true, WordCount: 500},
-		{RunID: run.ID, RawURL: "https://diversio.com/about", NormalizedURL: "https://diversio.com/about", StatusCode: 200, Title: "About", Depth: 1, IsInternal: true, WordCount: 300},
+		{RunID: run.ID, RawURL: "https://diversio.com", NormalizedURL: "https://diversio.com", StatusCode: 200, Title: "Home", H1: "Home Heading", H1Count: 1, H2: []string{"Hero", "Features"}, H3: []string{"Nested"}, Depth: 0, IsInternal: true, WordCount: 500},
+		{RunID: run.ID, RawURL: "https://diversio.com/about", NormalizedURL: "https://diversio.com/about", StatusCode: 200, Title: "About", H1: "About Heading", H1Count: 1, Depth: 1, IsInternal: true, WordCount: 300},
 		// Deliberately try to insert a duplicate (same normalized URL)
-		{RunID: run.ID, RawURL: "https://www.diversio.com", NormalizedURL: "https://diversio.com", StatusCode: 200, Title: "Home (dup)", Depth: 0, IsInternal: true, WordCount: 500},
+		{RunID: run.ID, RawURL: "https://www.diversio.com", NormalizedURL: "https://diversio.com", StatusCode: 200, Title: "Home (dup)", H1: "Duplicate Home Heading", H1Count: 1, Depth: 0, IsInternal: true, WordCount: 500},
 	}
 
 	inserted, err := db.InsertPages(pages)
@@ -179,6 +196,9 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 			t.Error("duplicate page with alternate title should not have been stored")
 		}
 		if p.Title == "Home" {
+			if p.H1Count != 1 {
+				t.Errorf("H1Count = %d, want 1", p.H1Count)
+			}
 			if len(p.H2) != 2 || p.H2[0] != "Hero" || p.H2[1] != "Features" {
 				t.Errorf("H2 JSON round-trip = %#v", p.H2)
 			}
@@ -238,7 +258,7 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 			URL:         storedPages[0].NormalizedURL,
 			Severity:    seo.IssueWarning,
 			Category:    seo.IssueCategorySEO,
-			Code:        "missing_title",
+			Code:        testIssueCodeMissingTitle,
 			Title:       "Missing title tag",
 			Details:     "title is empty",
 			RuleVersion: "rules-v1",
@@ -271,7 +291,7 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 			URL:         storedPages[1].NormalizedURL,
 			Severity:    seo.IssueWarning,
 			Category:    seo.IssueCategorySEO,
-			Code:        "missing_h1",
+			Code:        testIssueCodeMissingH1,
 			Title:       "Missing H1",
 			RuleVersion: "rules-v1",
 		},
@@ -287,7 +307,7 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListIssues replacement: %v", err)
 	}
-	if len(storedIssues) != 1 || storedIssues[0].Code != "missing_h1" {
+	if len(storedIssues) != 1 || storedIssues[0].Code != testIssueCodeMissingH1 {
 		t.Errorf("replacement issues = %#v, want one missing_h1", storedIssues)
 	}
 
@@ -307,11 +327,17 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 	}
 
 	// ── Metrics update ───────────────────────────────────────────
-	checkpointData := map[string]interface{}{
-		"seen":  []string{"https://diversio.com", "https://diversio.com/about"},
-		"queue": []string{},
+	checkpointData := struct {
+		Seen  []string `json:"seen"`
+		Queue []string `json:"queue"`
+	}{
+		Seen:  []string{"https://diversio.com", "https://diversio.com/about"},
+		Queue: []string{},
 	}
-	cpJSON, _ := json.Marshal(checkpointData)
+	cpJSON, err := json.Marshal(checkpointData)
+	if err != nil {
+		t.Fatalf("marshal checkpoint data: %v", err)
+	}
 
 	err = db.UpdateRunMetrics(run.ID, 5, 3, 5, 2, 2, 1, string(cpJSON))
 	if err != nil {
@@ -423,6 +449,260 @@ func TestSavedPage_LegacyHeadingTextRoundTrip(t *testing.T) {
 	}
 }
 
+// TestOpen_MigratesLegacySavedPagesColumns proves the concrete failure mode we
+// are protecting against:
+//
+//	old local DB file
+//	  + new code that expects h1_count and content_signals_json
+//	  -> should open cleanly and gain the missing additive columns
+//
+// The test builds a deliberately older `saved_pages` table shape first, then
+// reopens it through storage.Open so migrate() has to do the backfill work.
+func TestOpen_MigratesLegacySavedPagesColumns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open legacy sqlite: %v", err)
+	}
+	_, err = raw.Exec(`
+		CREATE TABLE saved_pages (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			run_id INTEGER NOT NULL,
+			raw_url TEXT NOT NULL,
+			normalized_url TEXT NOT NULL,
+			canonical_url TEXT,
+			status_code INTEGER NOT NULL,
+			content_type TEXT,
+			content_length INTEGER,
+			title TEXT,
+			meta_description TEXT,
+			h1 TEXT,
+			h2 TEXT,
+			h3 TEXT,
+			word_count INTEGER,
+			lang TEXT,
+			charset TEXT,
+			viewport TEXT,
+			robots_meta TEXT,
+			meta_tags_json TEXT,
+			og_tags_json TEXT,
+			twitter_tags_json TEXT,
+			json_ld_json TEXT,
+			schema_org_json TEXT,
+			analytics_json TEXT,
+			images_json TEXT,
+			hreflang_json TEXT,
+			is_internal INTEGER NOT NULL DEFAULT 1,
+			internal_links_count INTEGER NOT NULL DEFAULT 0,
+			external_links_count INTEGER NOT NULL DEFAULT 0,
+			text_hash TEXT,
+			main_text TEXT,
+			main_text_truncated INTEGER NOT NULL DEFAULT 0,
+			depth INTEGER NOT NULL DEFAULT 0,
+			response_time_ms INTEGER,
+			js_rendered INTEGER NOT NULL DEFAULT 0,
+			saved_at TEXT NOT NULL DEFAULT (datetime('now'))
+		)
+	`)
+	if err != nil {
+		raw.Close()
+		t.Fatalf("create legacy saved_pages: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close legacy sqlite: %v", err)
+	}
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open migrated db: %v", err)
+	}
+	defer db.Close()
+
+	project, err := db.CreateProject("legacy-migrate", "Legacy Migrate", "")
+	if err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	site, err := db.CreateSite(project.ID, "https://example.com", "example.com", "")
+	if err != nil {
+		t.Fatalf("CreateSite: %v", err)
+	}
+	run, err := db.CreateRun(site.ID, `{}`)
+	if err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+
+	normalizedTokenHash := strings.Repeat("a", sha256.Size*2)
+	_, err = db.InsertPages([]SavedPage{{
+		RunID:              run.ID,
+		RawURL:             "https://example.com",
+		NormalizedURL:      "https://example.com",
+		StatusCode:         200,
+		ContentType:        "text/html",
+		H1:                 "Heading",
+		H1Count:            1,
+		ContentSignalsJSON: `{"normalized_token_hash":"` + normalizedTokenHash + `","top_terms":[{"text":"hero","count":2}]}`,
+		IsInternal:         true,
+	}})
+	if err != nil {
+		t.Fatalf("InsertPages after migration: %v", err)
+	}
+
+	pages, err := db.ListPages(run.ID)
+	if err != nil {
+		t.Fatalf("ListPages after migration: %v", err)
+	}
+	if len(pages) != 1 {
+		t.Fatalf("len(pages) = %d, want 1", len(pages))
+	}
+	if pages[0].H1Count != 1 {
+		t.Fatalf("H1Count = %d, want 1 after migration", pages[0].H1Count)
+	}
+	if pages[0].ContentSignalsJSON == "" {
+		t.Fatal("ContentSignalsJSON should round-trip after migration")
+	}
+}
+
+// TestReplaceIssuesForRunVersionFamily_IsAtomic protects the main reason the
+// family-replace helper exists: a failed insert must not leave the run with the
+// old family rows deleted and the new family rows missing.
+func TestReplaceIssuesForRunVersionFamily_IsAtomic(t *testing.T) {
+	db, err := OpenTemp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	project, err := db.CreateProject("atomic-issues", "Atomic Issues", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := db.CreateSite(project.ID, "https://example.com", "example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.CreateRun(site.ID, `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	seedRuleVersion := testExtractionIssueRuleFamilyPrefix + "1"
+	replacementRuleVersion := testExtractionIssueRuleFamilyPrefix + "2"
+	seed := []seo.DetectedIssue{{
+		RunID:       run.ID,
+		URL:         "https://example.com/original",
+		Severity:    seo.IssueWarning,
+		Category:    seo.IssueCategorySEO,
+		Code:        testIssueCodeMissingTitle,
+		Title:       "Missing title tag",
+		RuleVersion: seedRuleVersion,
+	}}
+	_, err = db.ReplaceIssuesForRunVersion(run.ID, seedRuleVersion, seed)
+	if err != nil {
+		t.Fatalf("seed issues: %v", err)
+	}
+
+	_, err = db.ReplaceIssuesForRunVersionFamily(run.ID, testExtractionIssueRuleFamilyPrefix, replacementRuleVersion, []seo.DetectedIssue{{
+		RunID:       run.ID,
+		URL:         "https://example.com/bad",
+		Severity:    seo.IssueWarning,
+		Category:    seo.IssueCategorySEO,
+		Title:       "Missing code",
+		RuleVersion: replacementRuleVersion,
+	}})
+	if err == nil {
+		t.Fatal("expected validation error for invalid replacement issue")
+	}
+
+	issues, err := db.ListIssues(run.ID)
+	if err != nil {
+		t.Fatalf("ListIssues: %v", err)
+	}
+	if len(issues) != 1 || issues[0].RuleVersion != seedRuleVersion || issues[0].Code != testIssueCodeMissingTitle {
+		t.Fatalf("issues after failed atomic replace = %#v, want original seeded issue", issues)
+	}
+}
+
+func TestReplaceIssuesForRunVersionFamilyScope_ReplacesOnlyTargetedEvidence(t *testing.T) {
+	db, err := OpenTemp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	project, err := db.CreateProject("scoped-issues", "Scoped Issues", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := db.CreateSite(project.ID, "https://example.com", "example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.CreateRun(site.ID, `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	oldVersion := testExtractionIssueRuleFamilyPrefix + "3"
+	currentVersion := testExtractionIssueRuleFamilyPrefix + "4"
+	seed := []seo.DetectedIssue{
+		{
+			RunID:       run.ID,
+			URL:         "https://example.com/a",
+			Severity:    seo.IssueWarning,
+			Category:    seo.IssueCategorySEO,
+			Code:        testIssueCodeMissingH1,
+			Title:       "Missing H1",
+			RuleVersion: oldVersion,
+		},
+		{
+			RunID:       run.ID,
+			URL:         "https://example.com/b",
+			Severity:    seo.IssueWarning,
+			Category:    seo.IssueCategorySEO,
+			Code:        testIssueCodeMissingH1,
+			Title:       "Missing H1",
+			RuleVersion: oldVersion,
+		},
+		{
+			RunID:       run.ID,
+			URL:         "https://example.com/a",
+			Severity:    seo.IssueWarning,
+			Category:    seo.IssueCategoryContent,
+			Code:        testIssueCodeThinContent,
+			Title:       "Thin content",
+			RuleVersion: oldVersion,
+		},
+	}
+	if _, err := db.ReplaceIssuesForRunVersion(run.ID, oldVersion, seed); err != nil {
+		t.Fatalf("seed issues: %v", err)
+	}
+
+	inserted, err := db.ReplaceIssuesForRunVersionFamilyScope(run.ID, testExtractionIssueRuleFamilyPrefix, currentVersion, IssueReplacementScope{
+		IssueCodes: []string{testIssueCodeMissingH1},
+		URLs:       []string{"https://example.com/a"},
+	}, nil)
+	if err != nil {
+		t.Fatalf("ReplaceIssuesForRunVersionFamilyScope: %v", err)
+	}
+	if inserted != 0 {
+		t.Fatalf("inserted = %d, want 0 when scoped rerun now passes", inserted)
+	}
+
+	issues, err := db.ListIssues(run.ID)
+	if err != nil {
+		t.Fatalf("ListIssues: %v", err)
+	}
+	if len(issues) != 2 {
+		t.Fatalf("issues = %#v, want two untargeted old issues", issues)
+	}
+	for _, issue := range issues {
+		if issue.Code == testIssueCodeMissingH1 && issue.URL == "https://example.com/a" {
+			t.Fatalf("targeted stale issue should be removed: %#v", issues)
+		}
+	}
+}
+
 func TestIssueStorage_ValidatesRequiredFields(t *testing.T) {
 	db, err := OpenTemp()
 	if err != nil {
@@ -444,6 +724,11 @@ func TestIssueStorage_ValidatesRequiredFields(t *testing.T) {
 	_, err = db.ReplaceIssuesForRunVersion(1, " ", nil)
 	if err == nil || !strings.Contains(err.Error(), "rule version") {
 		t.Fatalf("ReplaceIssuesForRunVersion error = %v, want empty rule version validation", err)
+	}
+
+	_, err = db.ReplaceIssuesForRunVersionFamily(1, "extraction-issues-%", testExtractionIssueRuleFamilyPrefix+"2", nil)
+	if err == nil || !strings.Contains(err.Error(), "wildcards") {
+		t.Fatalf("ReplaceIssuesForRunVersionFamily error = %v, want wildcard prefix validation", err)
 	}
 }
 

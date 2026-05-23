@@ -431,6 +431,7 @@ func TestOrchestrator_FullCrawl(t *testing.T) {
 			Title:             "Extracted title",
 			MetaDescription:   "Extracted description",
 			H1:                "Extracted H1",
+			H1Count:           1,
 			H2:                []string{"Extracted H2"},
 			H3:                []string{"Extracted H3"},
 			CanonicalURL:      "https://example.com/canonical",
@@ -486,7 +487,10 @@ func TestOrchestrator_FullCrawl(t *testing.T) {
 		seen[p.NormalizedURL] = true
 	}
 	firstPage := store.pages[0]
-	if firstPage.Title != "Extracted title" || firstPage.MetaDescription != "Extracted description" || firstPage.H1 != "Extracted H1" {
+	if firstPage.Title != "Extracted title" ||
+		firstPage.MetaDescription != "Extracted description" ||
+		firstPage.H1 != "Extracted H1" ||
+		firstPage.H1Count != 1 {
 		t.Errorf("extracted metadata was not copied to page record: %+v", firstPage)
 	}
 	if len(firstPage.H2) != 1 || firstPage.H2[0] != "Extracted H2" || len(firstPage.H3) != 1 || firstPage.H3[0] != "Extracted H3" {

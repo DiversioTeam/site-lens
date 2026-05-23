@@ -13,7 +13,7 @@
 package storage
 
 // Schema version for migration tracking.
-const SchemaVersion = 1
+const SchemaVersion = 3
 
 // InitSQL returns the complete DDL for the current schema version.
 // Migrations will be applied incrementally in production; this
@@ -146,6 +146,7 @@ CREATE TABLE IF NOT EXISTS saved_pages (
     title           TEXT,
     meta_description TEXT,
     h1              TEXT,
+    h1_count        INTEGER NOT NULL DEFAULT 0, -- count of non-empty H1 elements
     h2              TEXT,                   -- JSON array of H2 text values
     h3              TEXT,                   -- JSON array of H3 text values
     word_count      INTEGER,
@@ -169,6 +170,9 @@ CREATE TABLE IF NOT EXISTS saved_pages (
 
     -- Hreflang
     hreflang_json       TEXT,
+
+    -- Deterministic content-signal payloads
+    content_signals_json TEXT,
 
     -- Classification
     is_internal     INTEGER NOT NULL DEFAULT 1,

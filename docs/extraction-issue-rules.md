@@ -9,6 +9,47 @@ They only answer:
 "Given the facts we already stored for this run, which deterministic issues exist?"
 ```
 
+## How this doc fits with the other extraction docs
+
+Think of the three docs in this area as one mini-guide:
+
+```text
+1. docs/extraction-pipeline.md
+   -> where issue rules sit in the full crawl/extract/store flow
+
+2. docs/extraction-issue-rules.md
+   -> which deterministic findings exist and how reruns behave
+
+3. docs/storage-json-payloads.md
+   -> how stored rich payloads and additive DB backfills work
+```
+
+If a rule uses stored facts you do not recognize yet, jump back to
+`docs/extraction-pipeline.md` first.
+
+## Product model: SEO controls with evidence
+
+Site Lens issue rules should feel like controls in a GRC product such as Vanta,
+Drata, or Secureframe:
+
+```text
+rule definition
+  -> what this control checks
+  -> why it matters
+  -> how to fix it
+  -> which stored facts are evidence
+
+issue row
+  -> this specific page failed this control in this run
+
+rerun
+  -> retest all controls, one control, one page, or one control for one page
+```
+
+That model keeps findings actionable. A report should not just say
+`missing_h1`; it should be able to explain what failed, why it matters, and what
+the user should change before rerunning the control.
+
 ## First principle
 
 A page problem should be reproducible from stored facts.
@@ -40,7 +81,9 @@ cmd/site-lens
           ├─ storage.ListPages(run_id)
           ├─ extract.IssueRuleEngine
           │     └─ []IssuePage ──▶ []seo.DetectedIssue
-          └─ storage.ReplaceIssuesForRunVersion(...)
+          └─ storage replace helper
+                ├─ exact version replace
+                └─ family replace for extraction-issues-v*
                        │
                        ▼
                   issues table
@@ -105,28 +148,63 @@ saved_pages already stored
 adapter.IssueRunner.Run(run_id)
       │
       ├─ load saved pages
-      ├─ run extraction-issues-v1
-      └─ replace issues rows for that rule version
+      ├─ run extraction-issues-v5
+      └─ replace stored deterministic findings
 ```
+
+Inside that final step, the storage behavior is now intentionally split into
+two ideas:
+
+```text
+exact replace
+  ReplaceIssuesForRunVersion(run_id, rule_version, issues)
+  -> good for "rerun this exact version"
+
+family replace
+  ReplaceIssuesForRunVersionFamily(run_id, "extraction-issues-v", current_version, issues)
+  -> good for "show one current extraction issue set for this run"
+```
+
+The `"extraction-issues-v"` input is a literal family prefix, not a raw SQL
+pattern. In other words, callers describe the family in domain language and the
+storage helper adds the SQL wildcard behavior itself.
 
 Why run it automatically:
 
 - A completed crawl immediately has report-facing findings.
 - The issue rows are reproducible from stored facts.
 - Replacing by rule version means reruns do not duplicate rows.
+- When the extraction issue family version changes (for example v4 → v5),
+  the runner replaces the whole `extraction-issues-v*` family atomically for
+  that run so current surfaces do not accumulate stale deterministic
+  duplicates.
 
-To refresh issues for an existing run:
+To refresh all deterministic issues for an existing run:
 
 ```bash
 site-lens crawl issues --run 1
 ```
+
+To retest one control, one page, or one control for one page:
+
+```bash
+site-lens crawl issues --run 1 --rule missing_h1
+site-lens crawl issues --run 1 --rule missing_image_alt
+site-lens crawl issues --run 1 --url https://example.com/about
+site-lens crawl issues --run 1 --rule missing_h1 --url https://example.com/about
+```
+
+Scoped reruns still evaluate stored facts, not live HTML. Re-crawl first if the
+page changed on the site and the saved facts need to be refreshed. A scoped
+`--url` must match a saved page in the run; Site Lens refuses unknown page URLs
+instead of deleting evidence for a typo.
 
 Example output shape:
 
 ```text
 Deterministic issue analysis for run 1
   State:          completed
-  Rule version:   extraction-issues-v1
+  Rule version:   extraction-issues-v5
   Pages scanned:  12
   Issues found:   7
   Rows inserted:  7
@@ -146,6 +224,16 @@ Inspect stored rows directly while developing:
 ```bash
 sqlite3 /tmp/site-lens.db \
   "select url, issue_code, severity, category, rule_version from issues where run_id = 1 order by id;"
+
+sqlite3 /tmp/site-lens.db \
+  "select rule_version, count(*) from issues where run_id = 1 group by rule_version order by rule_version;"
+```
+
+That second query is especially useful after a rule-version bump. It answers a
+very practical question:
+
+```text
+Did this run keep exactly one current extraction-issues-v* family version?
 ```
 
 ## Eligibility gate
@@ -175,25 +263,176 @@ Skipped inputs include:
 
 This avoids noisy findings like "missing title" on a failed URL attempt or a PDF.
 
+## Rule catalog
+
+The rule catalog lives in `internal/extract/issues.go` as typed
+`seo.IssueRuleDefinition` values. Each rule has:
+
+```text
+code             stable identifier stored on issues.issue_code
+title            short human-readable name
+severity/category report grouping fields
+summary          what failed
+why_it_matters   user-facing reason
+how_to_fix       remediation checklist
+evidence_fields  saved facts used to explain/retest the rule
+```
+
+Use the CLI to inspect available controls:
+
+```bash
+site-lens crawl rules
+site-lens crawl rules --rule missing_h1
+```
+
+Why this matters:
+
+```text
+adding a detector without remediation text
+  -> creates an issue users cannot confidently resolve
+
+adding a catalog entry with evidence fields
+  -> creates a control that can be shown, explained, fixed, and rerun
+```
+
 ## Current rule set
 
 Rule version:
 
 ```text
-extraction-issues-v1
+extraction-issues-v5
 ```
 
 | Code | Category | Severity | Why it exists |
 |---|---|---|---|
 | `missing_title` | SEO | warning | Search snippets and browser tabs rely on titles. |
+| `title_too_short` | SEO | warning | Very short titles often under-describe the page topic. |
+| `title_too_long` | SEO | warning | Very long titles are harder to scan and may be truncated in search snippets. |
 | `missing_meta_description` | SEO | warning | Descriptions help search/result summaries and reports. |
+| `meta_description_too_short` | SEO | warning | Very short descriptions often do not summarize the page well. |
+| `meta_description_too_long` | SEO | warning | Very long descriptions are harder to scan and may be truncated in search snippets. |
 | `missing_h1` | SEO | warning | H1 is a simple page-topic signal. |
+| `multiple_h1` | SEO | warning | Multiple primary headings can make the page topic harder to interpret. |
+| `missing_image_alt` | Accessibility | warning | Stored image references that are known to be missing an alt attribute should be reviewed for accessibility. |
 | `noindex_robots_meta` | SEO | warning | A crawlable page marked noindex may be intentionally or accidentally hidden from search. |
 | `canonical_missing` | SEO | warning | Canonical facts are needed for duplicate/variant analysis. |
 | `canonical_invalid` | SEO | warning | Canonical URLs must be absolute HTTP(S) facts. |
 | `thin_content` | Content | warning | Pages with very little extracted text may not answer a search intent. |
 | `duplicate_title` | Content | warning | Reused titles make pages harder to distinguish. |
 | `duplicate_meta_description` | Content | warning | Reused descriptions weaken page-specific summaries. |
+| `duplicate_content_normalized` | Content | warning | Matching normalized content fingerprints identify pages with the same token-level body content. |
+
+Length rules use normalized text length in runes after whitespace cleanup. Empty
+fields are handled by `missing_title` / `missing_meta_description` and do not
+also emit length issues.
+
+Default thresholds:
+
+```text
+DefaultTitleTooShortMin = 12
+DefaultTitleTooLongMax = 60
+DefaultMetaDescriptionTooShortMin = 20
+DefaultMetaDescriptionTooLongMax = 160
+DefaultDuplicateContentMinWordCount = 50
+```
+
+## Image alt rule
+
+`missing_image_alt` uses stored `saved_pages.images_json` facts that already come
+from deterministic extraction.
+
+What it checks:
+
+```text
+image URL present
+  + alt attribute explicitly known to be missing
+  -> missing_image_alt
+```
+
+Why the rule is written that way:
+
+```text
+<img alt="">   -> explicit empty alt, often intentional for decorative images
+<img>          -> alt attribute missing
+old payload    -> unknown whether alt existed at all
+```
+
+A deterministic rule should not guess. So Site Lens stores both:
+
+```text
+image.Alt      -> the extracted alt text value
+image.HasAlt   -> whether the alt attribute was present in HTML
+```
+
+Then the rule becomes simple and reproducible:
+
+```text
+HasAlt=true   -> do not call it missing_image_alt here
+HasAlt=false  -> missing_image_alt
+HasAlt=nil    -> skip legacy/unknown payloads
+```
+
+The finding details include the count of affected images plus a few example
+image URLs so a user can verify the exact stored evidence before rerunning the
+control. Explicit decorative images with `alt=""` are not flagged; older stored
+image payloads without alt-presence metadata also fail closed and are skipped.
+
+Quick inspection commands:
+
+```bash
+sqlite3 /tmp/site-lens.db \
+  "select normalized_url, images_json from saved_pages where run_id = 1 order by id;"
+
+sqlite3 /tmp/site-lens.db \
+  "select url, issue_code, details from issues where run_id = 1 and issue_code = 'missing_image_alt' order by id;"
+```
+
+## H1 rules
+
+H1 rules use two stored facts:
+
+```text
+saved_pages.h1        -> first non-empty H1 text
+saved_pages.h1_count  -> number of non-empty H1 elements found during extraction
+```
+
+Why store both?
+
+```text
+reports need a display heading        -> h1
+rules need to know if there were many -> h1_count
+```
+
+The rules stay separate:
+
+```text
+h1 == ""        ──▶ missing_h1
+h1_count > 1    ──▶ multiple_h1
+h1_count == 0   ──▶ do not infer multiple headings from old/unknown data
+```
+
+Older local databases get `h1_count` through the same small additive backfill
+path used for `content_signals_json`, so current code can read/write the field
+without manual SQLite edits.
+
+Debugging H1 findings is intentionally simple because the rule uses scalar
+stored facts:
+
+```bash
+sqlite3 /tmp/site-lens.db \
+  "select normalized_url, h1, h1_count from saved_pages where run_id = 1 order by id;"
+
+sqlite3 /tmp/site-lens.db \
+  "select url, issue_code, details from issues where run_id = 1 and issue_code in ('missing_h1', 'multiple_h1') order by id;"
+```
+
+Expected mental model:
+
+```text
+h1=""                 -> missing_h1
+h1="Pricing", count=1 -> no H1 issue
+h1="Pricing", count=2 -> multiple_h1 with details h1_count=2
+```
 
 ## Thin-content fallback
 
@@ -232,8 +471,8 @@ an explicit extraction status.
 
 ## Duplicate detection is grouped, not pairwise
 
-Duplicate title/meta-description rules should not compare every page to every
-other page.
+Duplicate title/meta-description/content rules should not compare every page to
+every other page.
 
 Instead, they normalize a comparable key and group pages once:
 
@@ -241,10 +480,40 @@ Instead, they normalize a comparable key and group pages once:
 " Shared   Title " ──▶ "shared title"
 "shared title"     ──▶ "shared title"
 "Unique"           ──▶ "unique"
+
+content_signals_json.normalized_token_hash ──▶ "abc123..."
+```
+
+Visual model:
+
+```text
+eligible saved pages
+      │
+      ├─▶ title key                ─▶ map[key][]pages
+      ├─▶ meta description key     ─▶ map[key][]pages
+      └─▶ normalized content hash  ─▶ map[key][]pages
+                                      │
+                                      ▼
+                             groups with count > 1
+                                      │
+                                      ▼
+                         emit issues back in page order
 ```
 
 Then any group with more than one eligible page emits a duplicate issue for each
 page in that group.
+
+The normalized-content duplicate rule has extra preconditions:
+
+```text
+eligible HTML page
+  + text signal exists (word_count > 0 OR text_hash != "")
+  + word_count >= DefaultDuplicateContentMinWordCount
+  + content_signals_json.normalized_token_hash is a SHA-256 hex value
+```
+
+Those gates keep empty pages, tiny shared boilerplate, and malformed stored
+fingerprints from being reported as full-page duplicate content.
 
 Why this matters:
 
@@ -252,7 +521,30 @@ Why this matters:
 O(n) grouping beats O(n²) pairwise string similarity
 ```
 
-This keeps the first deterministic duplicate pass cheap and predictable.
+This keeps the deterministic duplicate pass cheap and predictable while still
+using the stored content-signal payload produced during extraction.
+
+### Debugging duplicate-content findings
+
+The finding details include the fingerprint and a few example URLs. If you need
+to reproduce a group, inspect the stored page facts directly:
+
+```bash
+sqlite3 /tmp/site-lens.db \
+  "select normalized_url, word_count, text_hash != '', content_signals_json from saved_pages where run_id = 1 order by id;"
+
+sqlite3 /tmp/site-lens.db \
+  "select url, details from issues where run_id = 1 and issue_code = 'duplicate_content_normalized' order by id;"
+```
+
+What you should see conceptually:
+
+```text
+same valid normalized_token_hash
+  + enough words
+  + text_hash or word_count signal
+  -> duplicate_content_normalized rows for every page in the group
+```
 
 ## Storage semantics
 
@@ -271,10 +563,18 @@ issues
   └─ rule_version
 ```
 
-For deterministic reruns, prefer:
+For deterministic reruns, prefer the helper that matches the storage policy
+you want:
 
 ```go
 inserted, err := db.ReplaceIssuesForRunVersion(runID, engine.RuleVersion, issues)
+
+inserted, err := db.ReplaceIssuesForRunVersionFamily(
+    runID,
+    "extraction-issues-v",
+    engine.RuleVersion,
+    issues,
+)
 ```
 
 That operation does this atomically:
@@ -288,8 +588,31 @@ COMMIT
 Why replace by rule version:
 
 - Re-running the same deterministic rules should not duplicate findings.
-- Historical findings from a different rule version can remain comparable.
-- Reports can explain why output changed after a rule-version bump.
+- The storage helper is exact by version and stays reusable for callers that
+  want that behavior.
+- The higher-level `adapter.IssueRunner` upgrades that to a family-level
+  replace for `extraction-issues-v*`, because current CLI/admin/report surfaces
+  are meant to show one current deterministic issue set per run.
+- The family-level replace is atomic, so a failed insert does not leave the run
+  with both the old family rows deleted and the new rows missing.
+
+Visual summary:
+
+```text
+ReplaceIssuesForRunVersion
+  -> exact key replacement
+  -> useful when multiple versions should coexist intentionally
+
+ReplaceIssuesForRunVersionFamily
+  -> family replacement
+  -> useful when one current family version should own the run view
+  -> family prefix is literal application text, not a caller-supplied SQL pattern
+
+ReplaceIssuesForRunVersionFamilyScope
+  -> scoped family replacement
+  -> useful when a user reruns one control/page after a fix
+  -> deletes only matching issue_code and/or url evidence before inserting results
+```
 
 ## Storage validation
 
@@ -335,28 +658,56 @@ grouping or eligibility logic.
 Use this checklist:
 
 1. Decide eligibility first.
-2. Add or reuse a stable issue code.
-3. Pick `severity` and `category` from typed constants in `pkg/seo`.
-4. Make the detail string specific and measurement-based.
-5. Add tests for:
+2. Add or reuse a stable issue-code constant in `internal/extract/issues.go`.
+3. Add a `seo.IssueRuleDefinition` catalog entry with:
+   - severity/category
+   - plain-language summary
+   - why it matters
+   - remediation steps
+   - evidence fields
+4. Add or map the stored facts needed by the detector (`IssuePage`, adapter
+   mapping, storage/backfill if needed).
+5. Make the issue detail string specific and measurement-based.
+6. Add tests for:
+   - catalog metadata exists
    - rule fires
    - rule does not fire
    - non-eligible pages are skipped
-6. Update this doc and `docs/extraction-pipeline.md` if behavior changes.
-7. Bump `DefaultIssueRuleVersion` if reports would change meaningfully.
+   - scoped reruns behave correctly if the rule has special grouping behavior
+7. Update this doc and `docs/extraction-pipeline.md` if behavior changes.
+8. Bump `DefaultIssueRuleVersion` if reports would change meaningfully.
 
 Example shape:
 
 ```go
-if precondition && page.SomeFact == "" {
-    issues = append(issues, e.issue(page,
-        seo.IssueWarning,
-        seo.IssueCategorySEO,
-        "stable_issue_code",
-        "Human-readable title",
-        "measurement=value",
-    ))
+const IssueCodeStableCheck = "stable_check"
+
+var issueRuleDefinitions = []seo.IssueRuleDefinition{
+    {
+        Code:         IssueCodeStableCheck,
+        Title:        "Stable check failed",
+        Severity:     seo.IssueWarning,
+        Category:     seo.IssueCategorySEO,
+        Summary:      "The page failed the stable check.",
+        WhyItMatters: "Explain the user/search/AI visibility impact.",
+        HowToFix:     []string{"Give one concrete remediation step."},
+        EvidenceFields: []string{"saved_pages.some_fact"},
+    },
 }
+
+if precondition && page.SomeFact == "" {
+    issues = append(issues, e.issue(page, IssueCodeStableCheck, "some_fact=empty"))
+}
+```
+
+And if the new rule changes the meaning of the extraction issue family in a way
+reviewers will notice, the storage/update story should also be explicit:
+
+```text
+rule logic changed meaningfully
+   ├─ bump DefaultIssueRuleVersion
+   ├─ update this doc and docs/extraction-pipeline.md
+   └─ let IssueRunner replace the current extraction-issues-v* family for future runs/reruns
 ```
 
 Avoid rules that:
@@ -368,6 +719,14 @@ Avoid rules that:
 - need O(n²) whole-corpus comparisons
 
 ## How to verify changes
+
+Use this quick flow when you add or change a rule:
+
+```text
+fixture / inline IssuePage test   -> does the rule fire when expected?
+storage rerun                     -> does issue replacement behave correctly?
+sqlite3 inspection                -> do the stored rows and rule_version look right?
+```
 
 Focused checks:
 

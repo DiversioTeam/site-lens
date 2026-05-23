@@ -19,6 +19,23 @@ The issue-rule engine answers:
 Those facts and issues become the input for reports, duplicate detection, and
 future AI/GEO analysis.
 
+## How this doc fits with the other extraction docs
+
+Think of the three docs in this area as one mini-guide:
+
+```text
+1. docs/extraction-pipeline.md
+   -> end-to-end flow: fetch -> extract -> store -> issue rules
+
+2. docs/extraction-issue-rules.md
+   -> which deterministic findings exist and why
+
+3. docs/storage-json-payloads.md
+   -> how rich extracted payloads cross the SQLite boundary safely
+```
+
+If you are new to this code, read them in that order.
+
 ## First principle
 
 A crawler fetches bytes. A report needs facts.
@@ -109,7 +126,7 @@ even if extraction returns partial facts.
 
 | Fact group | Examples | Stored on |
 |---|---|---|
-| Basic metadata | title, meta description, h1, h2, h3 | `saved_pages` |
+| Basic metadata | title, meta description, first H1, H1 count, h2, h3 | `saved_pages` |
 | URL metadata | canonical URL, robots meta | `saved_pages` |
 | Document metadata | lang, charset, viewport | `saved_pages` |
 | Social metadata | Open Graph and Twitter tags | JSON fields on `saved_pages` |
@@ -118,6 +135,7 @@ even if extraction returns partial facts.
 | Images | resolved image URL, alt, title | `images_json` |
 | Hreflang | language + resolved alternate URL | `hreflang_json` |
 | Text signals | word count, SHA-256 text hash, main text | `saved_pages` |
+| Content-signal payloads | normalized token hash, top terms, top bigrams | `content_signals_json` |
 | Links | URL, anchor text, target domain, placement | `links` |
 
 ## Typed JSON storage validation
@@ -134,6 +152,7 @@ JSON-LD records
 analytics markers
 images
 hreflang alternates
+content-signal payloads
 ```
 
 SQLite stores those fields as JSON text on `saved_pages`, but Go code should not
@@ -155,6 +174,7 @@ schema_org_json   # validated as an array of raw JSON until microdata/RDFa gets 
 analytics_json
 images_json
 hreflang_json
+content_signals_json
 ```
 
 Why use the Go standard library here:
@@ -171,7 +191,55 @@ validates them again when reading existing databases. If a stored page contains
 malformed JSON or the wrong shape, callers get a field-specific error instead of
 an ambiguous string downstream.
 
-## H2/H3 are arrays
+There is one extra practical detail behind the scenes:
+
+```text
+new payload column added to code
+        ≠
+old local SQLite table automatically gains that column
+```
+
+So `internal/storage/db.go` now backfills small additive saved-page columns
+such as `h1_count` and `content_signals_json` when opening an older local
+database. See `docs/storage-json-payloads.md` for the first-principles
+explanation.
+
+## H1 count and H2/H3 arrays
+
+H1 is stored in two complementary forms:
+
+```text
+h1          -> first non-empty H1 text, for simple page-topic display
+h1_count    -> count of all non-empty H1 elements, for multiple_h1 rules
+```
+
+Why not infer `h1_count` later from `h1`?
+
+```text
+stored h1 = "Pricing"
+
+could mean:
+  one <h1>Pricing</h1>
+  or
+  <h1>Pricing</h1><h1>FAQ</h1>
+```
+
+So extraction preserves the count while the HTML is still available. Issue rules
+can later run from stored facts only and still detect `multiple_h1`.
+
+Storage flow:
+
+```text
+HTML parser sees H1 elements
+      │
+      ├─ first non-empty text ─▶ PageExtraction.H1 ─▶ saved_pages.h1
+      └─ non-empty count      ─▶ PageExtraction.H1Count ─▶ saved_pages.h1_count
+                                                        │
+                                                        ▼
+                                             multiple_h1 issue rule
+```
+
+For H2/H3, arrays preserve repeated section headings:
 
 Pages commonly have many section headings:
 
@@ -196,7 +264,21 @@ one-item array. That lets early development databases keep loading cleanly.
 Deterministic issue rules run over saved page facts, not raw HTML. The first
 rule engine lives in `internal/extract` and produces versioned
 `seo.DetectedIssue` records. See `docs/extraction-issue-rules.md` for the
-full first-principles guide, add-a-rule checklist, and storage workflow.
+full first-principles guide, add-a-rule checklist, rule catalog, remediation
+metadata, and storage workflow.
+
+Mental model:
+
+```text
+seo.IssueRuleDefinition
+  -> control catalog entry: meaning, evidence fields, remediation
+
+seo.DetectedIssue
+  -> evidence row: this page failed this control in this run
+
+adapter.IssueRunner
+  -> rerun all controls, one control, one page, or one control for one page
+```
 
 Eligibility is explicit:
 
@@ -207,19 +289,26 @@ successful 2xx saved page + HTML content type + stored extraction facts
 That means failed attempts, robots-denied URLs, and non-HTML attempts are not
 fed through metadata/content rules.
 
-Initial rules:
+Current rules:
 
 | Code | When it fires |
 |---|---|
 | `missing_title` | HTML page has no extracted title. |
+| `title_too_short` | title is present but below the default normalized-length threshold. |
+| `title_too_long` | title is present but above the default normalized-length threshold. |
 | `missing_meta_description` | HTML page has no meta description. |
+| `meta_description_too_short` | meta description is present but below the default normalized-length threshold. |
+| `meta_description_too_long` | meta description is present but above the default normalized-length threshold. |
 | `missing_h1` | HTML page has no extracted H1. |
+| `multiple_h1` | HTML page has more than one non-empty H1 element. |
+| `missing_image_alt` | one or more stored image references are known to be missing an alt attribute. |
 | `noindex_robots_meta` | robots meta contains `noindex` or `none`. |
 | `canonical_missing` | canonical URL is empty. |
 | `canonical_invalid` | canonical URL is present but not an absolute HTTP(S) URL. |
 | `thin_content` | text extraction produced a signal and word count is below the configured threshold. |
 | `duplicate_title` | normalized non-empty title appears on multiple eligible pages in the run. |
 | `duplicate_meta_description` | normalized non-empty meta description appears on multiple eligible pages in the run. |
+| `duplicate_content_normalized` | valid SHA-256 `content_signals_json.normalized_token_hash` appears on multiple eligible pages that have a text signal and meet the duplicate-content word-count floor. |
 
 Thin-content rules deliberately require a text signal (`word_count > 0` or a
 text hash). If main-text extraction returns no usable text, downstream logic does
@@ -227,10 +316,45 @@ not assume the page is thin; future rules can distinguish "empty page" from
 "text extraction unavailable" once richer extraction status is stored.
 
 `issues.rule_version` records the rule set version (currently
-`extraction-issues-v1`) so future report comparisons can explain why a finding
-changed. `adapter.IssueRunner` replaces all issues for a run/rule-version when
-the same deterministic rule set is re-run. The CLI refreshes these rules after a
-successful crawl and exposes reruns with `site-lens crawl issues --run <id>`.
+`extraction-issues-v5`) so future report comparisons can explain why a finding
+changed.
+
+The deterministic extraction issue refresh now follows this model:
+
+```text
+same exact rule_version rerun
+  -> replace that exact stored version
+
+new extraction-issues-v* version
+  -> replace the whole extraction issue family for that run
+```
+
+Why the stronger family behavior exists:
+
+- current CLI/admin/report surfaces want one current deterministic extraction
+  issue set per run
+- mixing old and current extraction issue versions in the same run would create
+  noisy duplicate rows
+- the family replace is atomic, so a failed update does not leave the run empty
+
+The CLI refreshes these rules after a successful crawl and exposes reruns with
+`site-lens crawl issues --run <id>`.
+
+Useful verification commands:
+
+```bash
+site-lens crawl issues --run 1
+
+sqlite3 /tmp/site-lens.db \
+  "select rule_version, count(*) from issues where run_id = 1 group by rule_version order by rule_version;"
+```
+
+Those commands make the new model visible:
+
+```text
+one current extraction-issues-v* family per run
+not a stack of old and new deterministic extraction versions mixed together
+```
 
 ## Main text and truncation
 
@@ -244,11 +368,106 @@ visible body text ─▶ cleaned whitespace ─▶ word_count
 
 Important details:
 
-- `word_count` and `text_hash` use the full extracted text.
+- `word_count`, `text_hash`, and `content_signals_json.normalized_token_hash`
+  use the full extracted text.
 - `main_text` may be truncated for storage safety.
 - `main_text_truncated=true` tells downstream code not to assume the text is
   complete.
 - Script, style, SVG, template, head, and noscript text are ignored.
+
+## Deterministic content signals
+
+Site Lens now stores a small typed payload for deterministic duplicate-content
+heuristics, reports, and AI/GEO prompts without re-extracting HTML:
+
+```text
+visible text ──▶ lowercase/tokenize ──▶ remove basic stop words ──▶ count terms/bigrams
+                                                             └────▶ normalized_token_hash
+```
+
+Stored shape:
+
+```text
+content_signals_json
+  ├─ normalized_token_hash   # SHA-256 of the normalized token stream
+  ├─ top_terms               # sorted by count desc, term asc
+  └─ top_bigrams             # sorted by count desc, phrase asc
+```
+
+The same stored extraction payload boundary also powers image-alt rules:
+
+```text
+images_json
+  └─▶ IssueRunner maps []seo.ImageReference into IssuePage.Images
+        └─▶ missing_image_alt checks known-missing alt attributes from stored image facts
+```
+
+The important first-principles detail is that image rules need two different
+facts:
+
+```text
+alt text value     -> "Hero", "", ...
+alt attribute seen -> yes / no / unknown(legacy payload)
+```
+
+Why that extra fact exists:
+
+```text
+<img alt="">   -> explicit empty alt, often decorative and valid
+<img>          -> alt attribute missing
+```
+
+If Site Lens stored only the alt string, both cases would look like `""` on a
+rerun. So extraction stores alt-presence at crawl time and rule evaluation uses
+that stored fact later without reparsing HTML.
+
+Where it flows next:
+
+```text
+HTML body text
+  └─▶ extractor builds seo.ContentSignals
+        └─▶ adapter writes content_signals_json
+              └─▶ storage validates typed JSON on read
+                    └─▶ IssueRunner maps ContentSignals into IssuePage
+                          └─▶ duplicate_content_normalized groups by hash
+```
+
+Why this is separate from `text_hash`:
+
+- `text_hash` is an exact hash of cleaned visible text.
+- `normalized_token_hash` is more stable across case, punctuation, and stop-word
+  differences.
+- top terms / bigrams give future reports and AI prompts reusable topic inputs
+  without having to scan `main_text` every time.
+
+In other words:
+
+```text
+text_hash               -> exact cleaned text identity
+normalized_token_hash   -> normalized topic-token identity
+top_terms/top_bigrams   -> quick human/prompt summary
+```
+
+The `duplicate_content_normalized` rule groups pages by a valid SHA-256
+`normalized_token_hash` in O(n) time. It deliberately skips pages without a text
+signal, pages below `DefaultDuplicateContentMinWordCount`, and malformed stored
+fingerprints so tiny shared boilerplate or bad payloads do not get reported as
+duplicate page content.
+
+The important idea is that duplicate-content analysis is now a stored-facts
+operation:
+
+```text
+rerun issue rules
+  -> read saved_pages
+  -> decode content_signals_json
+  -> group matching normalized_token_hash values
+  -> write issues
+
+no refetch
+no HTML parse
+no pairwise string similarity sweep
+```
 
 ## Link extraction and scheduling
 
@@ -378,6 +597,15 @@ Why fixtures instead of large inline strings:
 - malformed/dynamic edge cases can still stay inline when they are tiny
 
 ## Verify after changes
+
+Use this quick flow when you change extraction, storage wiring, or issue-rule
+trigger conditions:
+
+```text
+go test                     -> behavior still works
+sqlite3 inspection          -> stored facts/rule versions look right
+crawl issues rerun          -> deterministic refresh still behaves predictably
+```
 
 Run the focused extraction and crawl checks:
 

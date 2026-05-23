@@ -49,9 +49,25 @@ package adapter
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/DiversioTeam/site-lens/internal/crawl"
 	"github.com/DiversioTeam/site-lens/internal/storage"
+)
+
+// Saved-page JSON field names are duplicated here as adapter-local error
+// labels. The storage package owns the actual SQLite columns; the adapter only
+// needs stable names for field-specific marshal failures before values cross the
+// storage boundary.
+const (
+	savedPageJSONFieldMetaTags       = "meta_tags_json"
+	savedPageJSONFieldOGTags         = "og_tags_json"
+	savedPageJSONFieldTwitterTags    = "twitter_tags_json"
+	savedPageJSONFieldJSONLD         = "json_ld_json"
+	savedPageJSONFieldAnalytics      = "analytics_json"
+	savedPageJSONFieldImages         = "images_json"
+	savedPageJSONFieldHreflang       = "hreflang_json"
+	savedPageJSONFieldContentSignals = "content_signals_json"
 )
 
 // CrawlStore implements crawl.Store backed by a *storage.DB.
@@ -135,6 +151,46 @@ func (s *CrawlStore) SaveLinks(ctx context.Context, links []crawl.LinkRecord) er
 // to decide whether to increment the savedPages counter. If the page
 // was a duplicate, we don't double-count it.
 func (s *CrawlStore) SavePage(ctx context.Context, p crawl.PageRecord) (bool, error) {
+	// Rich extraction payloads stay typed until this adapter boundary:
+	//
+	//	seo.PageExtraction typed fields ─▶ crawl.PageRecord ─▶ JSON TEXT for SQLite
+	//
+	// Do the JSON work before calling storage.InsertPages so marshal failures are
+	// reported with a specific saved_pages field name and no partial page row is
+	// attempted.
+	metaTagsJSON, err := jsonPayloadString(savedPageJSONFieldMetaTags, p.MetaTags)
+	if err != nil {
+		return false, err
+	}
+	ogTagsJSON, err := jsonPayloadString(savedPageJSONFieldOGTags, p.OGTags)
+	if err != nil {
+		return false, err
+	}
+	twitterTagsJSON, err := jsonPayloadString(savedPageJSONFieldTwitterTags, p.TwitterTags)
+	if err != nil {
+		return false, err
+	}
+	jsonLDJSON, err := jsonPayloadString(savedPageJSONFieldJSONLD, p.JSONLD)
+	if err != nil {
+		return false, err
+	}
+	analyticsJSON, err := jsonPayloadString(savedPageJSONFieldAnalytics, p.Analytics)
+	if err != nil {
+		return false, err
+	}
+	imagesJSON, err := jsonPayloadString(savedPageJSONFieldImages, p.Images)
+	if err != nil {
+		return false, err
+	}
+	hreflangJSON, err := jsonPayloadString(savedPageJSONFieldHreflang, p.Hreflang)
+	if err != nil {
+		return false, err
+	}
+	contentSignalsJSON, err := jsonPayloadString(savedPageJSONFieldContentSignals, p.ContentSignals)
+	if err != nil {
+		return false, err
+	}
+
 	inserted, err := s.db.InsertPages([]storage.SavedPage{{
 		RunID:              p.RunID,
 		RawURL:             p.RawURL,
@@ -146,6 +202,7 @@ func (s *CrawlStore) SavePage(ctx context.Context, p crawl.PageRecord) (bool, er
 		Title:              p.Title,
 		MetaDescription:    p.MetaDescription,
 		H1:                 p.H1,
+		H1Count:            p.H1Count,
 		H2:                 p.H2,
 		H3:                 p.H3,
 		WordCount:          p.WordCount,
@@ -153,13 +210,14 @@ func (s *CrawlStore) SavePage(ctx context.Context, p crawl.PageRecord) (bool, er
 		Charset:            p.Charset,
 		Viewport:           p.Viewport,
 		RobotsMeta:         p.RobotsMeta,
-		MetaTagsJSON:       jsonString(p.MetaTags),
-		OGTagsJSON:         jsonString(p.OGTags),
-		TwitterTagsJSON:    jsonString(p.TwitterTags),
-		JSONLDJSON:         jsonString(p.JSONLD),
-		AnalyticsJSON:      jsonString(p.Analytics),
-		ImagesJSON:         jsonString(p.Images),
-		HreflangJSON:       jsonString(p.Hreflang),
+		MetaTagsJSON:       metaTagsJSON,
+		OGTagsJSON:         ogTagsJSON,
+		TwitterTagsJSON:    twitterTagsJSON,
+		JSONLDJSON:         jsonLDJSON,
+		AnalyticsJSON:      analyticsJSON,
+		ImagesJSON:         imagesJSON,
+		HreflangJSON:       hreflangJSON,
+		ContentSignalsJSON: contentSignalsJSON,
 		InternalLinksCount: p.InternalLinksCount,
 		ExternalLinksCount: p.ExternalLinksCount,
 		TextHash:           p.TextHash,
@@ -172,20 +230,24 @@ func (s *CrawlStore) SavePage(ctx context.Context, p crawl.PageRecord) (bool, er
 	return inserted > 0, err
 }
 
-// jsonString serializes typed extraction payloads at the storage boundary.
-// Empty slices/maps become SQL NULL through storage.nullStr so optional JSON
-// fields stay compact.
-func jsonString[T any](value T) string {
+// jsonPayloadString serializes typed extraction payloads at the storage
+// boundary. Empty slices/maps become SQL NULL through storage.nullStr so
+// optional JSON fields stay compact.
+//
+// First principle: JSON is only the wire format into SQLite. Callers should pass
+// typed Go values, and if encoding ever fails the error should name the payload
+// field a future maintainer needs to inspect.
+func jsonPayloadString[T any](fieldName string, value T) (string, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("marshal %s: %w", fieldName, err)
 	}
 	encoded := string(data)
 	switch encoded {
 	case "null", "{}", "[]":
-		return ""
+		return "", nil
 	default:
-		return encoded
+		return encoded, nil
 	}
 }
 

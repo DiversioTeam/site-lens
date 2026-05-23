@@ -2,12 +2,18 @@ package adapter
 
 import (
 	"context"
+	"crypto/sha256"
+	"strings"
 	"testing"
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
 	"github.com/DiversioTeam/site-lens/internal/storage"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
+
+// testStaleExtractionIssueRuleVersion gives the runner test a readable old-rule
+// identity without repeating the production family prefix string inline.
+const testStaleExtractionIssueRuleVersion = extractionIssueRuleVersionPrefix + "3"
 
 func TestIssueRunnerRunReplacesVersionedIssues(t *testing.T) {
 	db, runID := setupIssueRunnerDB(t)
@@ -38,7 +44,7 @@ func TestIssueRunnerRunReplacesVersionedIssues(t *testing.T) {
 	if result.CategoryCounts[seo.IssueCategorySEO] != 5 || result.CategoryCounts[seo.IssueCategoryContent] != 1 {
 		t.Errorf("category counts = %#v, want SEO=5 Content=1", result.CategoryCounts)
 	}
-	if result.CodeCounts["missing_title"] != 1 || result.CodeCounts["thin_content"] != 1 {
+	if result.CodeCounts[extract.IssueCodeMissingTitle] != 1 || result.CodeCounts[extract.IssueCodeThinContent] != 1 {
 		t.Errorf("code counts = %#v", result.CodeCounts)
 	}
 
@@ -63,6 +69,213 @@ func TestIssueRunnerRunReplacesVersionedIssues(t *testing.T) {
 	}
 	if len(storedIssues) != 6 {
 		t.Fatalf("stored issues after rerun = %d, want 6 (replace, not append)", len(storedIssues))
+	}
+}
+
+// TestIssueRunnerRemovesStaleExtractionIssueVersions proves the high-level
+// operator-facing behavior:
+//
+//	older extraction issue family rows exist
+//	current runner executes
+//	=> one current extraction issue family remains for the run
+//
+// This is intentionally an adapter-level test because the behavior is not just
+// storage or just rules; it is the boundary policy IssueRunner applies when it
+// chooses family replace for extraction-issues-v*.
+func TestIssueRunnerRemovesStaleExtractionIssueVersions(t *testing.T) {
+	db, runID := setupIssueRunnerDB(t)
+	defer db.Close()
+
+	_, err := db.ReplaceIssuesForRunVersion(runID, testStaleExtractionIssueRuleVersion, []seo.DetectedIssue{{
+		RunID:       runID,
+		URL:         "https://example.com/stale",
+		Severity:    seo.IssueWarning,
+		Category:    seo.IssueCategorySEO,
+		Code:        extract.IssueCodeMissingTitle,
+		Title:       "Missing title tag",
+		RuleVersion: testStaleExtractionIssueRuleVersion,
+	}})
+	if err != nil {
+		t.Fatalf("seed stale issues: %v", err)
+	}
+
+	result, err := NewIssueRunner(db).Run(context.Background(), runID)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.RuleVersion != extract.DefaultIssueRuleVersion {
+		t.Fatalf("RuleVersion = %q, want %q", result.RuleVersion, extract.DefaultIssueRuleVersion)
+	}
+
+	storedIssues, err := db.ListIssues(runID)
+	if err != nil {
+		t.Fatalf("ListIssues: %v", err)
+	}
+	for _, issue := range storedIssues {
+		if issue.RuleVersion == testStaleExtractionIssueRuleVersion {
+			t.Fatalf("stale issue version should be removed: %#v", storedIssues)
+		}
+	}
+}
+
+func TestIssueRunnerMapsStoredContentSignalsForDuplicateContentRule(t *testing.T) {
+	db, runID := setupContentSignalIssueRunnerDB(t)
+	defer db.Close()
+
+	runner := NewIssueRunnerWithEngine(db, extract.IssueRuleEngine{
+		RuleVersion:                  "test-rules-v1",
+		ThinContentWordThreshold:     10,
+		DuplicateContentMinWordCount: 50,
+	})
+	result, err := runner.Run(context.Background(), runID)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.IssuesFound != 2 || result.IssuesInserted != 2 {
+		t.Fatalf("issues found/inserted = %d/%d, want 2/2", result.IssuesFound, result.IssuesInserted)
+	}
+	if result.CodeCounts[extract.IssueCodeDuplicateContentNormalized] != 2 {
+		t.Fatalf("code counts = %#v, want two duplicate_content_normalized", result.CodeCounts)
+	}
+
+	storedIssues, err := db.ListIssues(runID)
+	if err != nil {
+		t.Fatalf("ListIssues: %v", err)
+	}
+	if len(storedIssues) != 2 {
+		t.Fatalf("stored issues = %#v, want two", storedIssues)
+	}
+	if storedIssues[0].URL != "https://example.com/b" || storedIssues[1].URL != "https://example.com/a" {
+		t.Fatalf("stored duplicate content issues should follow saved-page order: %#v", storedIssues)
+	}
+}
+
+func TestIssueRunnerMapsStoredImagesForMissingImageAltRule(t *testing.T) {
+	db, runID := setupImageAltIssueRunnerDB(t)
+	defer db.Close()
+
+	result, err := NewIssueRunnerWithEngine(db, extract.IssueRuleEngine{RuleVersion: "test-rules-v1", ThinContentWordThreshold: 10}).Run(context.Background(), runID)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.IssuesFound != 1 || result.IssuesInserted != 1 {
+		t.Fatalf("issues found/inserted = %d/%d, want 1/1", result.IssuesFound, result.IssuesInserted)
+	}
+	if result.CodeCounts[extract.IssueCodeMissingImageAlt] != 1 {
+		t.Fatalf("code counts = %#v, want one missing_image_alt", result.CodeCounts)
+	}
+
+	storedIssues, err := db.ListIssues(runID)
+	if err != nil {
+		t.Fatalf("ListIssues: %v", err)
+	}
+	if len(storedIssues) != 1 || storedIssues[0].Code != extract.IssueCodeMissingImageAlt {
+		t.Fatalf("stored issues = %#v, want one missing_image_alt", storedIssues)
+	}
+}
+
+func TestIssueRunnerRunWithOptionsScopesRuleReplacement(t *testing.T) {
+	db, runID := setupIssueRunnerDB(t)
+	defer db.Close()
+
+	_, err := db.ReplaceIssuesForRunVersion(runID, testStaleExtractionIssueRuleVersion, []seo.DetectedIssue{
+		{
+			RunID:       runID,
+			URL:         "https://example.com/missing",
+			Severity:    seo.IssueWarning,
+			Category:    seo.IssueCategorySEO,
+			Code:        extract.IssueCodeMissingTitle,
+			Title:       "Missing title tag",
+			RuleVersion: testStaleExtractionIssueRuleVersion,
+		},
+		{
+			RunID:       runID,
+			URL:         "https://example.com/missing",
+			Severity:    seo.IssueWarning,
+			Category:    seo.IssueCategorySEO,
+			Code:        extract.IssueCodeMissingH1,
+			Title:       "Missing H1",
+			RuleVersion: testStaleExtractionIssueRuleVersion,
+		},
+	})
+	if err != nil {
+		t.Fatalf("seed stale issues: %v", err)
+	}
+
+	result, err := NewIssueRunner(db).RunWithOptions(context.Background(), runID, IssueRunOptions{
+		RuleCodes: []string{extract.IssueCodeMissingTitle},
+		PageURLs:  []string{"https://example.com/missing"},
+	})
+	if err != nil {
+		t.Fatalf("RunWithOptions: %v", err)
+	}
+	if result.IssuesFound != 1 || result.CodeCounts[extract.IssueCodeMissingTitle] != 1 {
+		t.Fatalf("result = %+v, want one scoped missing_title issue", result)
+	}
+
+	storedIssues, err := db.ListIssues(runID)
+	if err != nil {
+		t.Fatalf("ListIssues: %v", err)
+	}
+	foundCurrentMissingTitle := false
+	foundStaleMissingH1 := false
+	for _, issue := range storedIssues {
+		if issue.Code == extract.IssueCodeMissingTitle && issue.URL == "https://example.com/missing" {
+			if issue.RuleVersion != extract.DefaultIssueRuleVersion {
+				t.Fatalf("scoped issue version = %q, want current", issue.RuleVersion)
+			}
+			foundCurrentMissingTitle = true
+		}
+		if issue.Code == extract.IssueCodeMissingH1 && issue.RuleVersion == testStaleExtractionIssueRuleVersion {
+			foundStaleMissingH1 = true
+		}
+	}
+	if !foundCurrentMissingTitle || !foundStaleMissingH1 {
+		t.Fatalf("stored issues = %#v, want current missing_title and untouched stale missing_h1", storedIssues)
+	}
+}
+
+func TestIssueRunnerRunWithOptionsRejectsUnknownRule(t *testing.T) {
+	db, runID := setupIssueRunnerDB(t)
+	defer db.Close()
+
+	_, err := NewIssueRunner(db).RunWithOptions(context.Background(), runID, IssueRunOptions{RuleCodes: []string{"not_a_rule"}})
+	if err == nil || !strings.Contains(err.Error(), "unknown issue rule") {
+		t.Fatalf("RunWithOptions error = %v, want unknown rule", err)
+	}
+}
+
+func TestIssueRunnerRunWithOptionsRejectsUnknownPageURLWithoutDeletingEvidence(t *testing.T) {
+	db, runID := setupIssueRunnerDB(t)
+	defer db.Close()
+
+	_, err := db.ReplaceIssuesForRunVersion(runID, testStaleExtractionIssueRuleVersion, []seo.DetectedIssue{{
+		RunID:       runID,
+		URL:         "https://example.com/typo",
+		Severity:    seo.IssueWarning,
+		Category:    seo.IssueCategorySEO,
+		Code:        extract.IssueCodeMissingTitle,
+		Title:       "Missing title tag",
+		RuleVersion: testStaleExtractionIssueRuleVersion,
+	}})
+	if err != nil {
+		t.Fatalf("seed stale typo issue: %v", err)
+	}
+
+	_, err = NewIssueRunner(db).RunWithOptions(context.Background(), runID, IssueRunOptions{
+		RuleCodes: []string{extract.IssueCodeMissingTitle},
+		PageURLs:  []string{"https://example.com/typo"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "not a saved page") {
+		t.Fatalf("RunWithOptions error = %v, want unknown page URL", err)
+	}
+
+	storedIssues, err := db.ListIssues(runID)
+	if err != nil {
+		t.Fatalf("ListIssues: %v", err)
+	}
+	if len(storedIssues) != 1 || storedIssues[0].URL != "https://example.com/typo" {
+		t.Fatalf("scoped typo rerun should not delete evidence: %#v", storedIssues)
 	}
 }
 
@@ -112,27 +325,10 @@ func TestIssueRunnerHonorsContextCancellation(t *testing.T) {
 func setupIssueRunnerDB(t *testing.T) (*storage.DB, int64) {
 	t.Helper()
 
-	db, err := storage.OpenTemp()
-	if err != nil {
-		t.Fatalf("OpenTemp: %v", err)
-	}
-
-	project, err := db.CreateProject("issues", "Issues", "")
-	if err != nil {
-		t.Fatalf("CreateProject: %v", err)
-	}
-	site, err := db.CreateSite(project.ID, "https://example.com", "example.com", "")
-	if err != nil {
-		t.Fatalf("CreateSite: %v", err)
-	}
-	run, err := db.CreateRun(site.ID, `{}`)
-	if err != nil {
-		t.Fatalf("CreateRun: %v", err)
-	}
-
+	db, runID := setupIssueRunnerRun(t, "issues")
 	inserted, err := db.InsertPages([]storage.SavedPage{
 		{
-			RunID:         run.ID,
+			RunID:         runID,
 			RawURL:        "https://example.com/missing",
 			NormalizedURL: "https://example.com/missing",
 			StatusCode:    200,
@@ -143,7 +339,7 @@ func setupIssueRunnerDB(t *testing.T) (*storage.DB, int64) {
 			IsInternal:    true,
 		},
 		{
-			RunID:           run.ID,
+			RunID:           runID,
 			RawURL:          "https://example.com/file.pdf",
 			NormalizedURL:   "https://example.com/file.pdf",
 			StatusCode:      200,
@@ -151,6 +347,7 @@ func setupIssueRunnerDB(t *testing.T) (*storage.DB, int64) {
 			Title:           "PDF",
 			MetaDescription: "PDF",
 			H1:              "PDF",
+			H1Count:         1,
 			CanonicalURL:    "https://example.com/file.pdf",
 			WordCount:       500,
 			TextHash:        "hash",
@@ -164,5 +361,106 @@ func setupIssueRunnerDB(t *testing.T) (*storage.DB, int64) {
 		t.Fatalf("InsertPages inserted = %d, want 2", inserted)
 	}
 
+	return db, runID
+}
+
+func setupContentSignalIssueRunnerDB(t *testing.T) (*storage.DB, int64) {
+	t.Helper()
+
+	sharedHash := testSHA256Hex("a")
+	db, runID := setupIssueRunnerRun(t, "content-signals")
+	inserted, err := db.InsertPages([]storage.SavedPage{
+		contentSignalSavedPage(runID, "https://example.com/b", "Stored Content Page B", "Meta description for stored content page B", sharedHash, 120, "exact-b"),
+		contentSignalSavedPage(runID, "https://example.com/unique", "Unique Stored Content Page", "Meta description for unique stored content page", testSHA256Hex("b"), 120, "exact-unique"),
+		contentSignalSavedPage(runID, "https://example.com/a", "Stored Content Page A", "Meta description for stored content page A", sharedHash, 120, "exact-a"),
+	})
+	if err != nil {
+		t.Fatalf("InsertPages: %v", err)
+	}
+	if inserted != 3 {
+		t.Fatalf("InsertPages inserted = %d, want 3", inserted)
+	}
+	return db, runID
+}
+
+func setupImageAltIssueRunnerDB(t *testing.T) (*storage.DB, int64) {
+	t.Helper()
+
+	db, runID := setupIssueRunnerRun(t, "image-alt")
+	inserted, err := db.InsertPages([]storage.SavedPage{imageAltSavedPage(runID, "https://example.com/images")})
+	if err != nil {
+		t.Fatalf("InsertPages: %v", err)
+	}
+	if inserted != 1 {
+		t.Fatalf("InsertPages inserted = %d, want 1", inserted)
+	}
+	return db, runID
+}
+
+func setupIssueRunnerRun(t *testing.T, slug string) (*storage.DB, int64) {
+	t.Helper()
+
+	db, err := storage.OpenTemp()
+	if err != nil {
+		t.Fatalf("OpenTemp: %v", err)
+	}
+
+	project, err := db.CreateProject(slug, slug, "")
+	if err != nil {
+		db.Close()
+		t.Fatalf("CreateProject: %v", err)
+	}
+	site, err := db.CreateSite(project.ID, "https://example.com", "example.com", "")
+	if err != nil {
+		db.Close()
+		t.Fatalf("CreateSite: %v", err)
+	}
+	run, err := db.CreateRun(site.ID, `{}`)
+	if err != nil {
+		db.Close()
+		t.Fatalf("CreateRun: %v", err)
+	}
 	return db, run.ID
+}
+
+func testSHA256Hex(fill string) string {
+	return strings.Repeat(fill, sha256.Size*2)
+}
+
+func contentSignalSavedPage(runID int64, pageURL, title, description, normalizedTokenHash string, wordCount int, textHash string) storage.SavedPage {
+	return storage.SavedPage{
+		RunID:              runID,
+		RawURL:             pageURL,
+		NormalizedURL:      pageURL,
+		StatusCode:         200,
+		ContentType:        "text/html",
+		Title:              title,
+		MetaDescription:    description,
+		H1:                 "Heading",
+		H1Count:            1,
+		CanonicalURL:       pageURL,
+		WordCount:          wordCount,
+		TextHash:           textHash,
+		ContentSignalsJSON: `{"normalized_token_hash":"` + normalizedTokenHash + `"}`,
+		IsInternal:         true,
+	}
+}
+
+func imageAltSavedPage(runID int64, pageURL string) storage.SavedPage {
+	return storage.SavedPage{
+		RunID:           runID,
+		RawURL:          pageURL,
+		NormalizedURL:   pageURL,
+		StatusCode:      200,
+		ContentType:     "text/html",
+		Title:           "Image Accessibility Page",
+		MetaDescription: "Description for image accessibility page",
+		H1:              "Heading",
+		H1Count:         1,
+		CanonicalURL:    pageURL,
+		WordCount:       500,
+		TextHash:        "hash",
+		ImagesJSON:      `[{"url":"https://example.com/hero.jpg","alt":"Company hero","has_alt":true},{"url":"https://example.com/logo.jpg","has_alt":false}]`,
+		IsInternal:      true,
+	}
 }

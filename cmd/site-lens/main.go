@@ -56,6 +56,7 @@ import (
 	"github.com/DiversioTeam/site-lens/internal/config"
 	"github.com/DiversioTeam/site-lens/internal/crawl"
 	"github.com/DiversioTeam/site-lens/internal/extract"
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/internal/storage"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -233,7 +234,8 @@ Project commands:
 
 Crawl commands:
   crawl run       <url> [--project <slug>] [--max-urls <n>] [--depth <n>] [--delay <s>] [--sitemap <url>[,<url>...]]
-  crawl issues    --run <id>
+  crawl issues    --run <id> [--rule <code>] [--url <page-url>]
+  crawl rules     [--rule <code>]
   crawl status    --run <id>
   crawl list      --project <slug>
 
@@ -244,6 +246,8 @@ Examples:
   site-lens crawl run --sitemap https://example.com/sitemap.xml --sitemap https://example.com/blog-sitemap.xml https://example.com
   site-lens --db /tmp/crawl.db crawl run --project my-site --max-urls 100 https://example.com
   site-lens crawl issues --run 1
+  site-lens crawl issues --run 1 --rule missing_h1 --url https://example.com/about
+  site-lens crawl rules --rule missing_h1
   site-lens crawl status --run 1
 `)
 }
@@ -508,7 +512,7 @@ func cmdProjectList(flags map[string]string, globalFlags map[string]string) erro
 
 func cmdCrawl(args []string, globalFlags map[string]string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("crawl: expected subcommand (run, issues, status, list)")
+		return fmt.Errorf("crawl: expected subcommand (run, issues, rules, status, list)")
 	}
 
 	fl, positional := parseFlags(args)
@@ -522,12 +526,14 @@ func cmdCrawl(args []string, globalFlags map[string]string) error {
 		return cmdCrawlRun(fl, positional[1:], globalFlags)
 	case "issues":
 		return cmdCrawlIssues(fl, globalFlags)
+	case "rules":
+		return cmdCrawlRules(fl)
 	case "status":
 		return cmdCrawlStatus(fl, globalFlags)
 	case "list":
 		return cmdCrawlList(fl, globalFlags)
 	default:
-		return fmt.Errorf("crawl: unknown subcommand %q (try run, issues, status, list)", sub)
+		return fmt.Errorf("crawl: unknown subcommand %q (try run, issues, rules, status, list)", sub)
 	}
 }
 
@@ -545,6 +551,53 @@ var issueCategoryPrintOrder = []seo.IssueCategory{
 	seo.IssueCategoryAccessibility,
 	seo.IssueCategorySocial,
 	seo.IssueCategoryPerformance,
+}
+
+// cmdCrawlRules prints the deterministic rule catalog.
+//
+// This is the CLI version of a GRC controls page: users can list controls, open
+// one control, read why it matters, see evidence fields, and follow remediation
+// steps before rerunning `crawl issues --rule ...`.
+func cmdCrawlRules(flags map[string]string) error {
+	if rawRule := strings.TrimSpace(flags["rule"]); rawRule != "" {
+		if rawRule == flagValueTrue {
+			return fmt.Errorf("crawl rules: --rule requires an issue code")
+		}
+		definition, ok := extract.IssueRuleDefinition(rawRule)
+		if !ok {
+			return fmt.Errorf("crawl rules: unknown issue rule %q", rawRule)
+		}
+		printIssueRuleDefinition(definition)
+		return nil
+	}
+
+	definitions := extract.IssueRuleDefinitions()
+	fmt.Println("Deterministic extraction rules")
+	fmt.Println("Use `site-lens crawl rules --rule <code>` to see remediation guidance.")
+	fmt.Println()
+	fmt.Printf("%-34s %-12s %-15s %s\n", "Code", "Severity", "Category", "Title")
+	for _, definition := range definitions {
+		fmt.Printf("%-34s %-12s %-15s %s\n", definition.Code, definition.Severity, definition.Category, definition.Title)
+	}
+	return nil
+}
+
+func printIssueRuleDefinition(definition seo.IssueRuleDefinition) {
+	fmt.Printf("Rule:        %s\n", definition.Code)
+	fmt.Printf("Title:       %s\n", definition.Title)
+	fmt.Printf("Severity:    %s\n", definition.Severity)
+	fmt.Printf("Category:    %s\n", definition.Category)
+	fmt.Printf("Summary:     %s\n", definition.Summary)
+	fmt.Printf("Why:         %s\n", definition.WhyItMatters)
+	if len(definition.EvidenceFields) > 0 {
+		fmt.Printf("Evidence:    %s\n", strings.Join(definition.EvidenceFields, ", "))
+	}
+	if len(definition.HowToFix) > 0 {
+		fmt.Println("How to fix:")
+		for _, step := range definition.HowToFix {
+			fmt.Printf("  - %s\n", step)
+		}
+	}
 }
 
 func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[string]string) error {
@@ -743,15 +796,69 @@ func cmdCrawlIssues(flags map[string]string, globalFlags map[string]string) erro
 		return fmt.Errorf("run %d not found", runID)
 	}
 
-	result, err := adapter.NewIssueRunner(db).Run(context.Background(), runID)
+	options, err := issueRunOptionsFromFlags(flags)
+	if err != nil {
+		return err
+	}
+
+	result, err := adapter.NewIssueRunner(db).RunWithOptions(context.Background(), runID, options)
 	if err != nil {
 		return fmt.Errorf("analyze issues for run %d: %w", runID, err)
 	}
 
 	fmt.Printf("Deterministic issue analysis for run %d\n", runID)
 	fmt.Printf("  State:          %s\n", run.State)
+	if len(options.RuleCodes) > 0 || len(options.PageURLs) > 0 {
+		fmt.Printf("  Scope:          %s\n", issueScopeLabel(options))
+	}
 	printIssueAnalysisResult(result)
 	return nil
+}
+
+// issueRunOptionsFromFlags converts CLI scope flags into runner options.
+//
+// The CLI accepts friendly page URLs, but the issue runner operates on saved
+// normalized URLs. Normalize here so storage and scoped replacement compare the
+// same key that saved_pages.normalized_url uses.
+func issueRunOptionsFromFlags(flags map[string]string) (adapter.IssueRunOptions, error) {
+	var options adapter.IssueRunOptions
+	if rawRule := strings.TrimSpace(flags["rule"]); rawRule != "" {
+		if rawRule == flagValueTrue {
+			return options, fmt.Errorf("crawl issues: --rule requires an issue code")
+		}
+		for _, code := range strings.Split(rawRule, ",") {
+			code = strings.TrimSpace(code)
+			if code != "" {
+				options.RuleCodes = append(options.RuleCodes, code)
+			}
+		}
+	}
+	if rawURL := strings.TrimSpace(flags["url"]); rawURL != "" {
+		if rawURL == flagValueTrue {
+			return options, fmt.Errorf("crawl issues: --url requires a page URL")
+		}
+		fetchableURL, _, err := ensureHTTPURL(rawURL)
+		if err != nil {
+			return options, fmt.Errorf("crawl issues: invalid --url %q: %w", rawURL, err)
+		}
+		normalizedURL, err := normalize.Normalize(fetchableURL)
+		if err != nil {
+			return options, fmt.Errorf("crawl issues: normalize --url %q: %w", rawURL, err)
+		}
+		options.PageURLs = append(options.PageURLs, normalizedURL)
+	}
+	return options, nil
+}
+
+func issueScopeLabel(options adapter.IssueRunOptions) string {
+	parts := make([]string, 0, 2)
+	if len(options.RuleCodes) > 0 {
+		parts = append(parts, "rule="+strings.Join(options.RuleCodes, ","))
+	}
+	if len(options.PageURLs) > 0 {
+		parts = append(parts, "url="+strings.Join(options.PageURLs, ","))
+	}
+	return strings.Join(parts, " ")
 }
 
 func requiredRunID(command string, flags map[string]string) (int64, error) {

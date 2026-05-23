@@ -10,14 +10,15 @@ import (
 )
 
 const (
-	extractionJSONFieldMetaTags    = "meta_tags_json"
-	extractionJSONFieldOGTags      = "og_tags_json"
-	extractionJSONFieldTwitterTags = "twitter_tags_json"
-	extractionJSONFieldJSONLD      = "json_ld_json"
-	extractionJSONFieldSchemaOrg   = "schema_org_json"
-	extractionJSONFieldAnalytics   = "analytics_json"
-	extractionJSONFieldImages      = "images_json"
-	extractionJSONFieldHreflang    = "hreflang_json"
+	extractionJSONFieldMetaTags       = "meta_tags_json"
+	extractionJSONFieldOGTags         = "og_tags_json"
+	extractionJSONFieldTwitterTags    = "twitter_tags_json"
+	extractionJSONFieldJSONLD         = "json_ld_json"
+	extractionJSONFieldSchemaOrg      = "schema_org_json"
+	extractionJSONFieldAnalytics      = "analytics_json"
+	extractionJSONFieldImages         = "images_json"
+	extractionJSONFieldHreflang       = "hreflang_json"
+	extractionJSONFieldContentSignals = "content_signals_json"
 )
 
 // ExtractionPayloads is the typed form of the JSON columns stored on
@@ -39,15 +40,16 @@ type ExtractionPayloads struct {
 	// emit schema.org microdata/RDFa records, but validating this column as an
 	// array of JSON values prevents completely untyped drift until that payload
 	// gets a first-class seo type.
-	SchemaOrg []json.RawMessage
-	Analytics []seo.AnalyticsMarker
-	Images    []seo.ImageReference
-	Hreflang  []seo.HreflangReference
+	SchemaOrg      []json.RawMessage
+	Analytics      []seo.AnalyticsMarker
+	Images         []seo.ImageReference
+	Hreflang       []seo.HreflangReference
+	ContentSignals seo.ContentSignals
 }
 
 // ExtractionPayloads decodes rich extraction JSON fields into typed payloads.
-// Empty SQL values return zero-value slices/maps, which callers can treat as no
-// payload present.
+// Empty SQL values return zero-value typed payloads, which callers can treat as
+// no payload present.
 func (p SavedPage) ExtractionPayloads() (ExtractionPayloads, error) {
 	metaTags, err := decodeExtractionJSON[[]seo.MetaTag](extractionJSONFieldMetaTags, p.MetaTagsJSON)
 	if err != nil {
@@ -81,16 +83,21 @@ func (p SavedPage) ExtractionPayloads() (ExtractionPayloads, error) {
 	if err != nil {
 		return ExtractionPayloads{}, err
 	}
+	contentSignals, err := decodeExtractionJSON[seo.ContentSignals](extractionJSONFieldContentSignals, p.ContentSignalsJSON)
+	if err != nil {
+		return ExtractionPayloads{}, err
+	}
 
 	return ExtractionPayloads{
-		MetaTags:    metaTags,
-		OGTags:      ogTags,
-		TwitterTags: twitterTags,
-		JSONLD:      jsonLD,
-		SchemaOrg:   schemaOrg,
-		Analytics:   analytics,
-		Images:      images,
-		Hreflang:    hreflang,
+		MetaTags:       metaTags,
+		OGTags:         ogTags,
+		TwitterTags:    twitterTags,
+		JSONLD:         jsonLD,
+		SchemaOrg:      schemaOrg,
+		Analytics:      analytics,
+		Images:         images,
+		Hreflang:       hreflang,
+		ContentSignals: contentSignals,
 	}, nil
 }
 
@@ -124,7 +131,7 @@ func decodeExtractionJSON[T any](fieldName, raw string) (T, error) {
 		return value, fmt.Errorf("%s: decode JSON: %w", fieldName, err)
 	}
 
-	var extra any
+	var extra json.RawMessage
 	if err := decoder.Decode(&extra); err != io.EOF {
 		if err == nil {
 			return value, fmt.Errorf("%s: trailing JSON value", fieldName)

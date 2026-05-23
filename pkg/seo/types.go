@@ -86,6 +86,24 @@ const (
 	IssueCategoryPerformance   IssueCategory = "Performance"
 )
 
+// IssueRuleDefinition describes one deterministic or AI-backed rule like a
+// control in a GRC system.
+//
+// DetectedIssue says "this page failed this rule." IssueRuleDefinition says
+// "what this rule means, why it matters, and how to fix it." Keeping that
+// metadata typed lets CLI/admin/report surfaces explain findings without
+// hardcoding remediation text in every view.
+type IssueRuleDefinition struct {
+	Code           string        `json:"code"`
+	Title          string        `json:"title"`
+	Severity       IssueSeverity `json:"severity"`
+	Category       IssueCategory `json:"category"`
+	Summary        string        `json:"summary"`
+	WhyItMatters   string        `json:"why_it_matters"`
+	HowToFix       []string      `json:"how_to_fix"`
+	EvidenceFields []string      `json:"evidence_fields"`
+}
+
 // DetectedIssue is one deterministic or AI-backed finding associated with a
 // crawl run and, when available, a saved page.
 type DetectedIssue struct {
@@ -152,6 +170,7 @@ type PageExtraction struct {
 	Title              string              `json:"title,omitempty"`
 	MetaDescription    string              `json:"meta_description,omitempty"`
 	H1                 string              `json:"h1,omitempty"`
+	H1Count            int                 `json:"h1_count,omitempty"`
 	H2                 []string            `json:"h2,omitempty"`
 	H3                 []string            `json:"h3,omitempty"`
 	CanonicalURL       string              `json:"canonical_url,omitempty"`
@@ -166,6 +185,7 @@ type PageExtraction struct {
 	Analytics          []AnalyticsMarker   `json:"analytics,omitempty"`
 	Images             []ImageReference    `json:"images,omitempty"`
 	Hreflang           []HreflangReference `json:"hreflang,omitempty"`
+	ContentSignals     ContentSignals      `json:"content_signals,omitempty"`
 	WordCount          int                 `json:"word_count,omitempty"`
 	TextHash           string              `json:"text_hash,omitempty"`
 	MainText           string              `json:"main_text,omitempty"`
@@ -173,6 +193,36 @@ type PageExtraction struct {
 	Links              []ExtractedLink     `json:"links,omitempty"`
 	InternalLinksCount int                 `json:"internal_links_count,omitempty"`
 	ExternalLinksCount int                 `json:"external_links_count,omitempty"`
+}
+
+// ContentSignals are the lightweight reusable content summary derived from
+// visible page text.
+//
+// First principle:
+//
+//	store the expensive, reusable deterministic summary once
+//	so later code does not need to reparse HTML or rescan full text every time
+//
+// Mental model:
+//
+//	NormalizedTokenHash -> normalized topic-token fingerprint
+//	TopTerms            -> quick unigram summary
+//	TopBigrams          -> quick two-word phrase summary
+//
+// This intentionally complements, rather than replaces, PageExtraction.TextHash:
+// `TextHash` is an exact cleaned-text hash, while `NormalizedTokenHash` is a
+// more normalization-friendly fingerprint for topic-level reuse.
+type ContentSignals struct {
+	NormalizedTokenHash string             `json:"normalized_token_hash,omitempty"`
+	TopTerms            []ContentFrequency `json:"top_terms,omitempty"`
+	TopBigrams          []ContentFrequency `json:"top_bigrams,omitempty"`
+}
+
+// ContentFrequency is one normalized term or n-gram and its deterministic
+// occurrence count.
+type ContentFrequency struct {
+	Text  string `json:"text"`
+	Count int    `json:"count"`
 }
 
 // MetaTag is one HTML <meta> element represented as typed data before the
@@ -192,10 +242,28 @@ type JSONLDRecord struct {
 }
 
 // ImageReference is one resolved HTML image reference.
+//
+// First principle: store the smallest set of facts that lets later rules make
+// a correct claim without seeing the raw HTML again.
+//
+// For image-alt analysis, the value alone is not enough:
+//
+//	Alt="Hero" -> image had alt text
+//	Alt=""     -> could be decorative and valid
+//	Alt=""     -> or could mean the attribute was omitted entirely
+//
+// So HasAlt is tri-state on purpose:
+//   - true  => the HTML had an alt attribute
+//   - false => the HTML image was extracted and known to be missing alt
+//   - nil   => unknown / legacy stored payload without this fact
+//
+// That lets issue rules fail closed for older saved payloads instead of
+// overclaiming that every legacy image with Alt="" was definitely missing alt.
 type ImageReference struct {
-	URL   string `json:"url"`
-	Alt   string `json:"alt,omitempty"`
-	Title string `json:"title,omitempty"`
+	URL    string `json:"url"`
+	Alt    string `json:"alt,omitempty"`
+	HasAlt *bool  `json:"has_alt,omitempty"`
+	Title  string `json:"title,omitempty"`
 }
 
 // HreflangReference is one rel=alternate hreflang target.

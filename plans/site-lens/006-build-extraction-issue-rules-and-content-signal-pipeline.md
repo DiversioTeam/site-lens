@@ -28,11 +28,11 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 - [x] Define how main text extraction is stored for later AI analysis.
 - [x] Define fallback behavior when main-text extraction fails or returns partial data; downstream AI and issue logic must not assume extracted text always exists.
 - [x] Add typed JSON storage validation for rich extraction payloads before admin/report code depends on those shapes.
-- [ ] Add content hashes and lightweight deterministic signals such as n-grams or topic inputs inspired by python-seo-analyzer.
+- [x] Add content hashes and lightweight deterministic signals such as n-grams or topic inputs inspired by python-seo-analyzer.
 - [x] Build a versioned issue-rule engine with explicit severities, categories, eligibility rules, and preconditions.
 - [ ] Define how broken-image detection, link issues, canonical issues, and metadata issues are produced without hidden side effects.
 - [x] Ensure issue rules explicitly restrict which page/result types they apply to (for example, HTML pages only, successful pages only, or canonical candidates only).
-- [ ] Define duplication heuristics that combine extracted signals without relying on shallow O(n²) string similarity across the whole corpus.
+- [x] Define duplication heuristics that combine extracted signals without relying on shallow O(n²) string similarity across the whole corpus.
 
 ## Tests
 
@@ -41,13 +41,13 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 - [ ] Validate issue rules on known problem pages from the Diversio crawl package.
 - [x] Validate issue eligibility so non-HTML pages and known failure pages are not incorrectly passed through rules meant for successful HTML pages.
 - [x] Add representative HTML fixtures for metadata, noindex, canonical safety, missing-title, and base-link extraction cases.
-- [ ] Validate that content hashes and deterministic signals can be reused by later AI analysis without re-fetching pages.
+- [x] Validate that content hashes and deterministic signals can be reused by later AI analysis without re-fetching pages.
 
 ## Completion Criteria
 
 - [ ] The extraction layer is reusable and side-effect-light.
 - [ ] Issue detection is rule-versioned, explainable, and explicit about eligibility.
-- [ ] Content signals needed for AI/GEO analysis are available even when no LLM provider is configured.
+- [x] Content signals needed for AI/GEO analysis are available even when no LLM provider is configured.
 
 ## Implementation Progress
 
@@ -60,13 +60,17 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 - [x] Extended extractor/storage wiring for typed meta tags, OG/Twitter tags, JSON-LD records, analytics markers, image references, and hreflang alternates. The adapter serializes these typed payloads only at the storage boundary.
 - [x] Added `docs/extraction-pipeline.md` with first-principles flow diagrams, boundary rules, field mapping, depth semantics, issue-rule entry points, and verification commands.
 - [x] Added `docs/extraction-issue-rules.md` with visual rule-flow diagrams, eligibility gates, current rule semantics, storage behavior, extension checklist, and verification commands.
-- [ ] Remaining extraction surface: optional schema.org microdata/RDFa beyond JSON-LD, richer image/srcset metadata, and any issue-rule-specific fields discovered during rule implementation.
-- [x] Added initial versioned issue-rule engine in `internal/extract/issues.go` with explicit eligibility, severities, categories, preconditions, thin-content fallback behavior, canonical/metadata/noindex rules, and duplicate title/meta-description grouping without O(n²) similarity.
+- [ ] Remaining extraction surface: optional schema.org microdata/RDFa beyond JSON-LD, richer image/srcset metadata, and any additional issue-rule-specific fields discovered during rule implementation.
+- [x] Added versioned issue-rule engine in `internal/extract/issues.go` with explicit eligibility, severities, categories, preconditions, metadata length rules, thin-content fallback behavior, canonical/metadata/noindex rules, duplicate title/meta-description grouping, and normalized content-fingerprint grouping without O(n²) similarity.
 - [x] Added storage helpers for persisted `seo.DetectedIssue` rows, including replace-by-run/rule-version semantics for deterministic re-runs.
 - [x] Added `adapter.IssueRunner`, automatic post-crawl deterministic issue refresh, and `site-lens crawl issues --run <id>` for rerunning/viewing issue summaries.
 - [x] Moved large extractor HTML cases into reusable `testdata/html/` fixtures and added fixture-backed issue-rule coverage.
 - [x] Added `storage.ExtractionPayloads()` and `ValidateExtractionJSON()` so `saved_pages` JSON columns decode into typed Go payloads (or raw JSON arrays for not-yet-modeled schema.org records) and `ListPages` rejects malformed or drifted shapes.
 - [x] Added `docs/storage-json-payloads.md` to explain the typed JSON storage boundary, why the standard library is enough, error shapes, and how to add new JSON payload columns.
+- [x] Added deterministic `content_signals_json` storage with a normalized token hash plus capped top-term/top-bigram payloads derived from visible text, validated through the same typed storage boundary.
+- [x] Added `duplicate_content_normalized` issue detection using stored `content_signals_json.normalized_token_hash`, with text-signal/minimum-word preconditions and stable page-order output.
+- [x] Added H1 counting through extraction/storage/adapter wiring plus the `multiple_h1` deterministic issue rule.
+- [x] Added a typed rule catalog with remediation guidance/evidence fields plus scoped rerun support for a specific rule, page, or rule+page.
 - [ ] Remaining issue-rule work: broken-image/link issue hydration, canonical comparison helpers, richer robots directive parsing, fixtures from known problem pages, and admin/report workflows that present stored issues.
 
 ## Notes

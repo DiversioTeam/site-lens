@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/net/html"
@@ -25,6 +27,10 @@ const (
 	// MaxStoredHeadings bounds repeated heading arrays so one pathological page
 	// cannot create unbounded metadata payloads.
 	MaxStoredHeadings = 10
+
+	// DefaultContentSignalLimit caps stored top-term and top-bigram payloads so
+	// content signals stay lightweight and deterministic.
+	DefaultContentSignalLimit = 25
 )
 
 var skippedTextElements = map[string]bool{
@@ -43,6 +49,25 @@ var analyticsPatterns = []struct {
 	{provider: "google_analytics_4", re: regexp.MustCompile(`\bG-[A-Z0-9]{4,}\b`)},
 	{provider: "universal_analytics", re: regexp.MustCompile(`\bUA-\d+-\d+\b`)},
 	{provider: "google_tag_manager", re: regexp.MustCompile(`\bGTM-[A-Z0-9]{4,}\b`)},
+}
+
+// contentSignalStopWords is the intentionally small baseline filter for
+// lightweight deterministic topic signals.
+//
+// First principle: these signals are not trying to be a full NLP system. They
+// are just trying to avoid obvious noise such as "the", "and", or "of" so the
+// stored top-term payload is useful for reports and later AI/GEO prompts.
+var contentSignalStopWords = map[string]bool{
+	"a": true, "an": true, "and": true, "are": true, "as": true,
+	"at": true, "be": true, "but": true, "by": true, "for": true,
+	"from": true, "has": true, "have": true, "he": true, "her": true,
+	"his": true, "if": true, "in": true, "into": true, "is": true,
+	"it": true, "its": true, "no": true, "not": true, "of": true,
+	"on": true, "or": true, "our": true, "she": true, "that": true,
+	"the": true, "their": true, "them": true, "there": true,
+	"these": true, "they": true, "this": true, "to": true,
+	"us": true, "was": true, "we": true, "were": true, "will": true,
+	"with": true, "you": true, "your": true,
 }
 
 // HTMLExtractor extracts deterministic SEO metadata and content signals from
@@ -168,15 +193,44 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 				}
 			case "img":
 				if imageURL, _, ok := resolveHTTPLinkMustParse(baseURL, attr(n, "src")); ok {
+					// Store two related facts, not one:
+					//
+					//	alt text value      -> Alt
+					//	alt attribute seen? -> HasAlt
+					//
+					// Why both matter:
+					//
+					//	<img alt="Hero">  -> HasAlt=true,  Alt="Hero"
+					//	<img alt="">      -> HasAlt=true,  Alt=""
+					//	<img>             -> HasAlt=false, Alt=""
+					//
+					// That lets issue rules distinguish a decorative image with an
+					// explicit empty alt from an image that omitted alt entirely.
+					// We store this at extraction time because later rule reruns work
+					// from saved facts only and should not need the raw HTML again.
+					hasAlt := hasAttr(n, "alt")
 					images = append(images, seo.ImageReference{
-						URL:   imageURL,
-						Alt:   strings.TrimSpace(attr(n, "alt")),
-						Title: strings.TrimSpace(attr(n, "title")),
+						URL:    imageURL,
+						Alt:    strings.TrimSpace(attr(n, "alt")),
+						HasAlt: boolPtr(hasAlt),
+						Title:  strings.TrimSpace(attr(n, "title")),
 					})
 				}
 			case "h1":
-				if out.H1 == "" {
-					out.H1 = cleanText(textContent(n))
+				// H1 is both a display fact and a rule fact:
+				//
+				//	<h1>Pricing</h1><h1>FAQ</h1>
+				//	        │              │
+				//	        ├─ first text ─┘  -> out.H1 = "Pricing"
+				//	        └─ count both    -> out.H1Count = 2
+				//
+				// Reports can show one simple heading, while issue rules can still
+				// detect multiple primary headings later from stored facts only.
+				if h := cleanText(textContent(n)); h != "" {
+					out.H1Count++
+					if out.H1 == "" {
+						out.H1 = h
+					}
 				}
 			case "h2":
 				if h := cleanText(textContent(n)); h != "" && len(out.H2) < MaxStoredHeadings {
@@ -422,6 +476,7 @@ func extractDocumentText(root *html.Node, limit int, out *seo.PageExtraction) {
 	out.WordCount = len(strings.Fields(mainText))
 	sum := sha256.Sum256([]byte(mainText))
 	out.TextHash = hex.EncodeToString(sum[:])
+	out.ContentSignals = buildContentSignals(mainText, DefaultContentSignalLimit)
 
 	if len(mainText) > limit {
 		out.MainText = truncateUTF8(mainText, limit)
@@ -492,6 +547,19 @@ func attr(n *html.Node, name string) string {
 	return ""
 }
 
+func hasAttr(n *html.Node, name string) bool {
+	for _, a := range n.Attr {
+		if strings.EqualFold(a.Key, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func boolPtr(v bool) *bool {
+	return &v
+}
+
 func hasRel(n *html.Node, token string) bool {
 	for _, field := range strings.Fields(strings.ToLower(attr(n, "rel"))) {
 		if field == token {
@@ -538,6 +606,119 @@ func detectAnalytics(body []byte) []seo.AnalyticsMarker {
 		}
 	}
 	return markers
+}
+
+// buildContentSignals derives the lightweight reusable topic/fingerprint bundle
+// stored on each saved page.
+//
+// Mental model:
+//
+//	clean visible text
+//	  -> normalize tokens
+//	  -> drop basic stop words
+//	  -> count terms and bigrams
+//	  -> keep a stable top-N summary
+//	  -> hash the normalized token stream
+//
+// Why store this separately from the exact text hash:
+//
+//   - `text_hash` answers "is the cleaned visible text byte-for-byte the same?"
+//   - `normalized_token_hash` answers "is the normalized topic token stream the same?"
+//   - `top_terms` / `top_bigrams` give humans and future prompts quick content
+//     hints without rescanning all page text.
+func buildContentSignals(text string, limit int) seo.ContentSignals {
+	if limit <= 0 {
+		limit = DefaultContentSignalLimit
+	}
+
+	tokens := tokenizeContentText(text)
+	if len(tokens) == 0 {
+		return seo.ContentSignals{}
+	}
+
+	termCounts := make(map[string]int, len(tokens))
+	for _, token := range tokens {
+		termCounts[token]++
+	}
+
+	bigramCounts := make(map[string]int)
+	for i := 0; i < len(tokens)-1; i++ {
+		bigramCounts[tokens[i]+" "+tokens[i+1]]++
+	}
+
+	return seo.ContentSignals{
+		NormalizedTokenHash: normalizedTokenHash(tokens),
+		TopTerms:            topContentFrequencies(termCounts, limit),
+		TopBigrams:          topContentFrequencies(bigramCounts, limit),
+	}
+}
+
+// tokenizeContentText converts cleaned visible text into the normalized token
+// stream used by deterministic content signals.
+//
+// The rules are deliberately simple and explainable:
+//
+// - lowercase
+// - split on non letters/numbers
+// - keep apostrophes only long enough to normalize contractions/possessives
+// - remove a small stop-word list
+//
+// This is intentionally not language-aware stemming or lemmatization. The goal
+// is stable, cheap, debuggable signals.
+func tokenizeContentText(text string) []string {
+	rawTokens := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && r != '\'' && r != '’'
+	})
+	if len(rawTokens) == 0 {
+		return nil
+	}
+
+	tokens := make([]string, 0, len(rawTokens))
+	for _, token := range rawTokens {
+		token = strings.Trim(token, "'’")
+		token = strings.ReplaceAll(token, "'", "")
+		token = strings.ReplaceAll(token, "’", "")
+		if token == "" || contentSignalStopWords[token] {
+			continue
+		}
+		tokens = append(tokens, token)
+	}
+	return tokens
+}
+
+// normalizedTokenHash fingerprints the final normalized token stream instead
+// of the original text surface form. That makes the value more stable across
+// punctuation and casing differences than `text_hash`.
+func normalizedTokenHash(tokens []string) string {
+	sum := sha256.Sum256([]byte(strings.Join(tokens, " ")))
+	return hex.EncodeToString(sum[:])
+}
+
+// topContentFrequencies turns raw counts into the stored deterministic summary
+// order used by JSON payloads and tests: count descending, then text ascending.
+//
+// That second tie-breaker matters because Go map iteration is random. Without a
+// stable alphabetical tie-break, two equivalent runs could store the same counts
+// in a different order and create noisy diffs.
+func topContentFrequencies(counts map[string]int, limit int) []seo.ContentFrequency {
+	if len(counts) == 0 {
+		return nil
+	}
+
+	frequencies := make([]seo.ContentFrequency, 0, len(counts))
+	for text, count := range counts {
+		frequencies = append(frequencies, seo.ContentFrequency{Text: text, Count: count})
+	}
+	sort.Slice(frequencies, func(i, j int) bool {
+		if frequencies[i].Count != frequencies[j].Count {
+			return frequencies[i].Count > frequencies[j].Count
+		}
+		return frequencies[i].Text < frequencies[j].Text
+	})
+	if limit > 0 && len(frequencies) > limit {
+		frequencies = frequencies[:limit]
+	}
+	return frequencies
 }
 
 func charsetFromContentType(content string) string {

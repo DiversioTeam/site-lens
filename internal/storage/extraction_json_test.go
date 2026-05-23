@@ -9,14 +9,15 @@ import (
 
 func TestSavedPageExtractionPayloadsDecodesTypedJSON(t *testing.T) {
 	page := SavedPage{
-		MetaTagsJSON:    `[{"name":"description","content":"Description"}]`,
-		OGTagsJSON:      `{"og:title":["Title"]}`,
-		TwitterTagsJSON: `{"twitter:card":["summary"]}`,
-		JSONLDJSON:      `[{"raw":"{\"@type\":\"WebPage\"}","valid":true}]`,
-		SchemaOrgJSON:   `[{"@type":"Organization","name":"Example"}]`,
-		AnalyticsJSON:   `[{"provider":"google_analytics_4","id":"G-ABC1234"}]`,
-		ImagesJSON:      `[{"url":"https://example.com/hero.png","alt":"Hero"}]`,
-		HreflangJSON:    `[{"lang":"fr","url":"https://example.com/fr"}]`,
+		MetaTagsJSON:       `[{"name":"description","content":"Description"}]`,
+		OGTagsJSON:         `{"og:title":["Title"]}`,
+		TwitterTagsJSON:    `{"twitter:card":["summary"]}`,
+		JSONLDJSON:         `[{"raw":"{\"@type\":\"WebPage\"}","valid":true}]`,
+		SchemaOrgJSON:      `[{"@type":"Organization","name":"Example"}]`,
+		AnalyticsJSON:      `[{"provider":"google_analytics_4","id":"G-ABC1234"}]`,
+		ImagesJSON:         `[{"url":"https://example.com/hero.png","alt":"Hero","has_alt":true}]`,
+		HreflangJSON:       `[{"lang":"fr","url":"https://example.com/fr"}]`,
+		ContentSignalsJSON: `{"normalized_token_hash":"abc123","top_terms":[{"text":"hero","count":2}],"top_bigrams":[{"text":"hero image","count":1}]}`,
 	}
 
 	payloads, err := page.ExtractionPayloads()
@@ -45,8 +46,20 @@ func TestSavedPageExtractionPayloadsDecodesTypedJSON(t *testing.T) {
 	if len(payloads.Images) != 1 || payloads.Images[0].Alt != "Hero" {
 		t.Errorf("Images = %#v", payloads.Images)
 	}
+	if len(payloads.Images) == 1 && (payloads.Images[0].HasAlt == nil || !*payloads.Images[0].HasAlt) {
+		t.Errorf("Images missing expected alt-presence fact: %#v", payloads.Images)
+	}
 	if len(payloads.Hreflang) != 1 || payloads.Hreflang[0].Lang != "fr" {
 		t.Errorf("Hreflang = %#v", payloads.Hreflang)
+	}
+	if payloads.ContentSignals.NormalizedTokenHash != "abc123" {
+		t.Errorf("ContentSignals.NormalizedTokenHash = %q", payloads.ContentSignals.NormalizedTokenHash)
+	}
+	if len(payloads.ContentSignals.TopTerms) != 1 || payloads.ContentSignals.TopTerms[0].Text != "hero" || payloads.ContentSignals.TopTerms[0].Count != 2 {
+		t.Errorf("ContentSignals.TopTerms = %#v", payloads.ContentSignals.TopTerms)
+	}
+	if len(payloads.ContentSignals.TopBigrams) != 1 || payloads.ContentSignals.TopBigrams[0].Text != "hero image" {
+		t.Errorf("ContentSignals.TopBigrams = %#v", payloads.ContentSignals.TopBigrams)
 	}
 }
 
@@ -57,6 +70,9 @@ func TestSavedPageExtractionPayloadsAllowsEmptyJSONFields(t *testing.T) {
 	}
 	if payloads.MetaTags != nil || payloads.OGTags != nil || payloads.Images != nil {
 		t.Fatalf("payloads = %#v, want zero-value typed payloads", payloads)
+	}
+	if payloads.ContentSignals.NormalizedTokenHash != "" || payloads.ContentSignals.TopTerms != nil {
+		t.Fatalf("ContentSignals = %#v, want zero value", payloads.ContentSignals)
 	}
 }
 
@@ -96,6 +112,15 @@ func TestSavedPageExtractionPayloadsRejectsWrongSchemaOrgShape(t *testing.T) {
 	}
 }
 
+func TestSavedPageExtractionPayloadsRejectsUnknownContentSignalsField(t *testing.T) {
+	page := SavedPage{ContentSignalsJSON: `{"unexpected":true}`}
+
+	_, err := page.ExtractionPayloads()
+	if err == nil || !strings.Contains(err.Error(), extractionJSONFieldContentSignals) {
+		t.Fatalf("ExtractionPayloads error = %v, want content_signals_json validation error", err)
+	}
+}
+
 func TestSavedPageExtractionPayloadsRejectsTrailingJSON(t *testing.T) {
 	page := SavedPage{AnalyticsJSON: `[{"provider":"google_analytics_4","id":"G-ABC1234"}] []`}
 
@@ -123,18 +148,37 @@ func TestInsertPagesValidatesExtractionJSON(t *testing.T) {
 	}
 }
 
+func TestInsertPagesValidatesContentSignalsJSON(t *testing.T) {
+	db, runID := setupExtractionJSONRun(t)
+	defer db.Close()
+
+	_, err := db.InsertPages([]SavedPage{{
+		RunID:              runID,
+		RawURL:             "https://example.com/invalid-signals",
+		NormalizedURL:      "https://example.com/invalid-signals",
+		StatusCode:         200,
+		ContentType:        "text/html",
+		ContentSignalsJSON: `{"unexpected":true}`,
+		IsInternal:         true,
+	}})
+	if err == nil || !strings.Contains(err.Error(), extractionJSONFieldContentSignals) {
+		t.Fatalf("InsertPages invalid content signals error = %v, want content_signals_json validation error", err)
+	}
+}
+
 func TestListPagesValidatesExtractionJSON(t *testing.T) {
 	db, runID := setupExtractionJSONRun(t)
 	defer db.Close()
 
 	_, err := db.InsertPages([]SavedPage{{
-		RunID:         runID,
-		RawURL:        "https://example.com",
-		NormalizedURL: "https://example.com",
-		StatusCode:    200,
-		ContentType:   "text/html",
-		MetaTagsJSON:  `[{"name":"description","content":"Description"}]`,
-		IsInternal:    true,
+		RunID:              runID,
+		RawURL:             "https://example.com",
+		NormalizedURL:      "https://example.com",
+		StatusCode:         200,
+		ContentType:        "text/html",
+		MetaTagsJSON:       `[{"name":"description","content":"Description"}]`,
+		ContentSignalsJSON: `{"normalized_token_hash":"abc123","top_terms":[{"text":"hero","count":2}]}`,
+		IsInternal:         true,
 	}})
 	if err != nil {
 		t.Fatalf("InsertPages: %v", err)
@@ -153,6 +197,9 @@ func TestListPagesValidatesExtractionJSON(t *testing.T) {
 	}
 	if len(payloads.MetaTags) != 1 {
 		t.Fatalf("MetaTags = %#v, want one", payloads.MetaTags)
+	}
+	if payloads.ContentSignals.NormalizedTokenHash != "abc123" || len(payloads.ContentSignals.TopTerms) != 1 {
+		t.Fatalf("ContentSignals = %#v, want persisted payload", payloads.ContentSignals)
 	}
 
 	_, err = db.Conn().Exec(`UPDATE saved_pages SET meta_tags_json = ? WHERE run_id = ?`, `[{"unknown":"field"}]`, runID)

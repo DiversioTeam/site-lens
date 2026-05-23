@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/DiversioTeam/site-lens/internal/extract"
 )
 
 func TestEnsureHTTPURLAddsDefaultScheme(t *testing.T) {
@@ -101,6 +103,40 @@ func TestCmdCrawlIssuesRequiresRunFlagBeforeOpeningDB(t *testing.T) {
 	}
 }
 
+func TestCmdCrawlRulesRejectsUnknownRule(t *testing.T) {
+	err := cmdCrawl([]string{"rules", "--rule", "not_a_rule"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "unknown issue rule") {
+		t.Fatalf("cmdCrawl rules error = %v, want unknown rule", err)
+	}
+}
+
+func TestIssueRunOptionsFromFlags(t *testing.T) {
+	options, err := issueRunOptionsFromFlags(map[string]string{
+		"rule": "missing_h1, multiple_h1",
+		"url":  "Example.com/About#section",
+	})
+	if err != nil {
+		t.Fatalf("issueRunOptionsFromFlags: %v", err)
+	}
+	wantRules := []string{extract.IssueCodeMissingH1, extract.IssueCodeMultipleH1}
+	if !reflect.DeepEqual(options.RuleCodes, wantRules) {
+		t.Fatalf("RuleCodes = %#v, want %#v", options.RuleCodes, wantRules)
+	}
+	if !reflect.DeepEqual(options.PageURLs, []string{"https://example.com/About"}) {
+		t.Fatalf("PageURLs = %#v, want normalized URL", options.PageURLs)
+	}
+
+	_, err = issueRunOptionsFromFlags(map[string]string{"rule": flagValueTrue})
+	if err == nil || !strings.Contains(err.Error(), "--rule requires") {
+		t.Fatalf("missing rule value error = %v", err)
+	}
+
+	_, err = issueRunOptionsFromFlags(map[string]string{"url": flagValueTrue})
+	if err == nil || !strings.Contains(err.Error(), "--url requires") {
+		t.Fatalf("missing url value error = %v", err)
+	}
+}
+
 func TestRequiredRunID(t *testing.T) {
 	runID, err := requiredRunID("crawl issues", map[string]string{"run": "42"})
 	if err != nil {
@@ -123,11 +159,11 @@ func TestRequiredRunID(t *testing.T) {
 
 func TestSortedIssueCodes(t *testing.T) {
 	got := sortedIssueCodes(map[string]int{
-		"missing_h1":    2,
-		"missing_title": 1,
-		"zero_count":    0,
+		extract.IssueCodeMissingH1:    2,
+		extract.IssueCodeMissingTitle: 1,
+		"zero_count":                  0,
 	})
-	want := []string{"missing_h1", "missing_title"}
+	want := []string{extract.IssueCodeMissingH1, extract.IssueCodeMissingTitle}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("sortedIssueCodes = %#v, want %#v", got, want)
 	}
