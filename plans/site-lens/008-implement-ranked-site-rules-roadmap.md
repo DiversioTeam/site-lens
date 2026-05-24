@@ -39,6 +39,27 @@ Live-researched source families used in that ranking:
 - web.dev
   - LCP and performance guidance
 
+## How to use this roadmap
+
+This file is the **engineering batching** layer.
+
+```text
+research ranking (007)
+  -> pick the next deterministic wave
+  -> identify required stored facts and joins
+  -> ship one coherent slice
+  -> update docs/tests/rule version
+```
+
+Use it like this:
+
+1. pick the next wave
+2. confirm the required facts already exist in storage
+3. if not, add the smallest new fact shape first
+4. implement the rule batch
+5. bump the rule version if report output changes
+6. update docs and tests in the same slice
+
 ## Planning principles
 
 ### 1. Build deterministic before heuristic
@@ -73,6 +94,20 @@ A good slice adds one or more of:
 - reusable CLI/report explainability
 - reusable scoped rerun semantics
 
+Visual model:
+
+```text
+bad slice
+  -> adds many rules
+  -> adds little reusable infrastructure
+  -> hard to explain later
+
+good slice
+  -> adds a few rules
+  -> adds reusable stored facts / joins / report language
+  -> makes future rules cheaper and safer
+```
+
 ### 3. Avoid overclaiming
 
 If a rule sounds appealing but the stored facts do not support a strong claim,
@@ -94,6 +129,14 @@ implemented as info/review instead of warning/error
 
 Ship a tight rule batch with high value, low controversy, and little or no new
 schema work.
+
+Mental model:
+
+```text
+we already extracted these facts
+  -> now expose them to IssuePage
+  -> then let deterministic rules read them
+```
 
 ### Rules
 
@@ -122,7 +165,8 @@ facts already extracted
 - `internal/extract/issues.go`
 - `internal/extract/issues_test.go`
 - `internal/adapter/issue_runner.go`
-- `pkg/seo/types.go` only if IssuePage needs a new shared fact shape
+- `internal/storage/extraction_json.go` only if a new typed payload decode/helper is needed
+- `pkg/seo/types.go` only if a new extracted payload type must cross package boundaries
 - `docs/extraction-issue-rules.md`
 - `docs/extraction-pipeline.md`
 
@@ -137,8 +181,22 @@ Any meaningful addition to report-visible issue output should bump
 
 - all seven rules cataloged with remediation/evidence fields
 - IssuePage and adapter mapping updated so rules read stored facts rather than raw JSON strings
+- social-tag rules use typed payloads from `storage.ExtractionPayloads()` instead of ad-hoc map access in the rule engine
 - fixture or inline coverage for fire / no-fire cases
 - docs updated with examples and rerun behavior
+
+Verification commands:
+
+```bash
+gofmt -w $(find . -name '*.go' -not -path './.git/*')
+go test ./... -count=1
+go vet ./...
+go build ./...
+go test -race ./... -count=1
+go mod tidy
+git diff --check
+ruff check .
+```
 
 ---
 
@@ -196,6 +254,16 @@ Do this wave as **two sub-slices**:
 - `important_page_low_internal_link_count`
 - `page_depth_too_high`
 - `orphan_page_candidate`
+
+Why split the wave:
+
+```text
+2A = target-state/link-edge checks
+2B = run-wide graph/discoverability judgments
+```
+
+That keeps the first link-health slice smaller and reduces the chance that a
+noisy orphan/importance definition blocks the cleaner edge-based rules.
 
 ---
 
