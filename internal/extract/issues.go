@@ -23,7 +23,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v7"
+	DefaultIssueRuleVersion = "extraction-issues-v8"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little
@@ -52,6 +52,13 @@ const (
 	IssueCodeMetaDescriptionTooLong     = "meta_description_too_long"
 	IssueCodeMissingH1                  = "missing_h1"
 	IssueCodeMultipleH1                 = "multiple_h1"
+	IssueCodeHTMLLangMissing            = "html_lang_missing"
+	IssueCodeViewportMissing            = "viewport_missing"
+	IssueCodeCharsetMissing             = "charset_missing"
+	IssueCodeOGTitleMissing             = "og_title_missing"
+	IssueCodeOGDescriptionMissing       = "og_description_missing"
+	IssueCodeOGImageMissing             = "og_image_missing"
+	IssueCodeTwitterCardMissing         = "twitter_card_missing"
 	IssueCodeMissingImageAlt            = "missing_image_alt"
 	IssueCodeNoindexRobotsMeta          = "noindex_robots_meta"
 	IssueCodeCanonicalMissing           = "canonical_missing"
@@ -179,6 +186,97 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 			"Change secondary primary-looking headings to H2 or lower-level headings.",
 		},
 		EvidenceFields: []string{"saved_pages.h1", "saved_pages.h1_count"},
+	},
+	{
+		Code:         IssueCodeHTMLLangMissing,
+		Title:        "HTML lang attribute is missing",
+		Severity:     seo.IssueWarning,
+		Category:     seo.IssueCategoryAccessibility,
+		Summary:      "The page does not have a stored HTML language value.",
+		WhyItMatters: "The HTML lang attribute helps browsers, assistive technology, and search systems interpret the page language correctly.",
+		HowToFix: []string{
+			"Add a lang attribute to the root <html> element.",
+			"Use the page's primary language code, such as en or en-CA.",
+		},
+		EvidenceFields: []string{"saved_pages.lang"},
+	},
+	{
+		Code:         IssueCodeViewportMissing,
+		Title:        "Viewport meta tag is missing",
+		Severity:     seo.IssueWarning,
+		Category:     seo.IssueCategoryMobile,
+		Summary:      "The page does not have a stored viewport meta tag.",
+		WhyItMatters: "Missing viewport configuration can hurt mobile rendering and usability on smaller screens.",
+		HowToFix: []string{
+			"Add a viewport meta tag in the document head.",
+			"Use a responsive value such as width=device-width, initial-scale=1.",
+		},
+		EvidenceFields: []string{"saved_pages.viewport"},
+	},
+	{
+		Code:         IssueCodeCharsetMissing,
+		Title:        "Character encoding is missing",
+		Severity:     seo.IssueWarning,
+		Category:     seo.IssueCategoryTechnical,
+		Summary:      "The page does not have a stored character encoding value.",
+		WhyItMatters: "Missing charset information can create decoding ambiguity for browsers, crawlers, and downstream text processing.",
+		HowToFix: []string{
+			"Declare a character encoding in the document head.",
+			"Prefer UTF-8 unless the page has a specific encoding requirement.",
+		},
+		EvidenceFields: []string{"saved_pages.charset"},
+	},
+	{
+		Code:         IssueCodeOGTitleMissing,
+		Title:        "Open Graph title is missing",
+		Severity:     seo.IssueInfo,
+		Category:     seo.IssueCategorySocial,
+		Summary:      "The page does not have a stored Open Graph title value.",
+		WhyItMatters: "Open Graph titles improve how links are presented on social and messaging platforms.",
+		HowToFix: []string{
+			"Add an og:title meta tag in the document head.",
+			"Make the value concise and aligned with the page topic.",
+		},
+		EvidenceFields: []string{"saved_pages.og_tags_json"},
+	},
+	{
+		Code:         IssueCodeOGDescriptionMissing,
+		Title:        "Open Graph description is missing",
+		Severity:     seo.IssueInfo,
+		Category:     seo.IssueCategorySocial,
+		Summary:      "The page does not have a stored Open Graph description value.",
+		WhyItMatters: "Open Graph descriptions improve link previews on social and messaging platforms.",
+		HowToFix: []string{
+			"Add an og:description meta tag in the document head.",
+			"Summarize the page in one clear social-preview sentence.",
+		},
+		EvidenceFields: []string{"saved_pages.og_tags_json"},
+	},
+	{
+		Code:         IssueCodeOGImageMissing,
+		Title:        "Open Graph image is missing",
+		Severity:     seo.IssueInfo,
+		Category:     seo.IssueCategorySocial,
+		Summary:      "The page does not have a stored Open Graph image value.",
+		WhyItMatters: "Open Graph images strongly influence social-card visibility and clickability.",
+		HowToFix: []string{
+			"Add an og:image meta tag in the document head.",
+			"Use an absolute image URL that matches the page's preferred social preview.",
+		},
+		EvidenceFields: []string{"saved_pages.og_tags_json"},
+	},
+	{
+		Code:         IssueCodeTwitterCardMissing,
+		Title:        "Twitter card is missing",
+		Severity:     seo.IssueInfo,
+		Category:     seo.IssueCategorySocial,
+		Summary:      "The page does not have a stored Twitter card value.",
+		WhyItMatters: "Twitter card metadata improves link rendering on platforms that read Twitter-style social tags.",
+		HowToFix: []string{
+			"Add a twitter:card meta tag in the document head.",
+			"Use a value that matches the page's intended social-card presentation, such as summary or summary_large_image.",
+		},
+		EvidenceFields: []string{"saved_pages.twitter_tags_json"},
 	},
 	{
 		Code:         IssueCodeMissingImageAlt,
@@ -362,7 +460,23 @@ type IssuePage struct {
 	RobotsMeta      string
 	WordCount       int
 	TextHash        string
-	ContentSignals  seo.ContentSignals
+	Lang            string
+	Charset         string
+	Viewport        string
+	// OGTags and TwitterTags are already-normalized typed payloads decoded at
+	// the storage boundary. Rules should read these maps as stored facts, not as
+	// raw JSON strings, so reruns stay deterministic and easy to test.
+	//
+	// These maps intentionally keep all values because social metadata can repeat:
+	//
+	//	og:image         -> many values possible
+	//	twitter:card    -> usually one value, but still stored as typed payload data
+	//
+	// Presence rules should therefore ask "does this key have at least one
+	// meaningful value?" instead of assuming a single scalar field.
+	OGTags         map[string][]string
+	TwitterTags    map[string][]string
+	ContentSignals seo.ContentSignals
 	// Images carries the stored image facts needed by deterministic image rules.
 	//
 	// First principle:
@@ -527,7 +641,7 @@ func (e IssueRuleEngine) withDefaults() IssueRuleEngine {
 }
 
 func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
-	issues := make([]seo.DetectedIssue, 0, 11)
+	issues := make([]seo.DetectedIssue, 0, 18)
 
 	if strings.TrimSpace(page.Title) == "" {
 		issues = append(issues, e.issue(page, IssueCodeMissingTitle, "title is empty"))
@@ -559,6 +673,27 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	} else if page.H1Count > 1 {
 		issues = append(issues, e.issue(page, IssueCodeMultipleH1,
 			fmt.Sprintf("h1_count=%d", page.H1Count)))
+	}
+	if strings.TrimSpace(page.Lang) == "" {
+		issues = append(issues, e.issue(page, IssueCodeHTMLLangMissing, "lang is empty"))
+	}
+	if strings.TrimSpace(page.Viewport) == "" {
+		issues = append(issues, e.issue(page, IssueCodeViewportMissing, "viewport is empty"))
+	}
+	if strings.TrimSpace(page.Charset) == "" {
+		issues = append(issues, e.issue(page, IssueCodeCharsetMissing, "charset is empty"))
+	}
+	if !hasComparableMetaValue(page.OGTags, "og:title") {
+		issues = append(issues, e.issue(page, IssueCodeOGTitleMissing, "og:title is empty"))
+	}
+	if !hasComparableMetaValue(page.OGTags, "og:description") {
+		issues = append(issues, e.issue(page, IssueCodeOGDescriptionMissing, "og:description is empty"))
+	}
+	if !hasComparableMetaValue(page.OGTags, "og:image") {
+		issues = append(issues, e.issue(page, IssueCodeOGImageMissing, "og:image is empty"))
+	}
+	if !hasComparableMetaValue(page.TwitterTags, "twitter:card") {
+		issues = append(issues, e.issue(page, IssueCodeTwitterCardMissing, "twitter:card is empty"))
 	}
 	if missingAltImages := imagesMissingAlt(page.Images); len(missingAltImages) > 0 {
 		issues = append(issues, e.issue(page, IssueCodeMissingImageAlt,
@@ -745,6 +880,24 @@ func canonicalHostDiffers(pageURL, canonicalURL string) bool {
 
 func comparableText(raw string) string {
 	return strings.ToLower(strings.Join(strings.Fields(raw), " "))
+}
+
+// hasComparableMetaValue answers the exact question the Wave-1 social rules
+// care about:
+//
+//	does this stored meta key have at least one meaningful value?
+//
+// Why this helper exists:
+//   - social payloads are stored as map[string][]string, not one scalar field
+//   - callers should not repeat trim/lower/empty logic in every rule
+//   - rules should stay focused on semantics, not payload plumbing
+func hasComparableMetaValue(values map[string][]string, key string) bool {
+	for _, value := range values[strings.ToLower(strings.TrimSpace(key))] {
+		if comparableText(value) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // comparableContentHash normalizes the stored normalized_token_hash into the

@@ -301,6 +301,13 @@ Current rules:
 | `meta_description_too_long` | meta description is present but above the default normalized-length threshold. |
 | `missing_h1` | HTML page has no extracted H1. |
 | `multiple_h1` | HTML page has more than one non-empty H1 element. |
+| `html_lang_missing` | HTML page has no extracted document language. |
+| `viewport_missing` | HTML page has no extracted viewport meta tag. |
+| `charset_missing` | HTML page has no extracted character encoding fact. |
+| `og_title_missing` | stored Open Graph tags do not contain a meaningful `og:title`. |
+| `og_description_missing` | stored Open Graph tags do not contain a meaningful `og:description`. |
+| `og_image_missing` | stored Open Graph tags do not contain a meaningful `og:image`. |
+| `twitter_card_missing` | stored Twitter tags do not contain a meaningful `twitter:card`. |
 | `missing_image_alt` | one or more stored image references are known to be missing an alt attribute. |
 | `noindex_robots_meta` | robots meta contains `noindex` or `none`. |
 | `canonical_missing` | canonical URL is empty. |
@@ -318,7 +325,7 @@ not assume the page is thin; future rules can distinguish "empty page" from
 "text extraction unavailable" once richer extraction status is stored.
 
 `issues.rule_version` records the rule set version (currently
-`extraction-issues-v7`) so future report comparisons can explain why a finding
+`extraction-issues-v8`) so future report comparisons can explain why a finding
 changed.
 
 The deterministic extraction issue refresh now follows this model:
@@ -396,9 +403,19 @@ content_signals_json
   └─ top_bigrams             # sorted by count desc, phrase asc
 ```
 
-The same stored extraction payload boundary also powers image-alt rules:
+The same stored extraction payload boundary also powers metadata/social rules
+and image-alt rules:
 
 ```text
+saved_pages.lang / charset / viewport
+  └─▶ IssueRunner maps scalar stored facts into IssuePage
+        └─▶ html_lang_missing / charset_missing / viewport_missing
+
+og_tags_json / twitter_tags_json
+  └─▶ storage validates typed map payloads
+        └─▶ IssueRunner maps typed social facts into IssuePage
+              └─▶ og_*_missing / twitter_card_missing
+
 images_json
   └─▶ IssueRunner maps []seo.ImageReference into IssuePage.Images
         └─▶ missing_image_alt checks known-missing alt attributes from stored image facts

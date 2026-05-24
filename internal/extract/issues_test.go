@@ -66,6 +66,13 @@ func TestIssueRuleEngine_PageLocalRules(t *testing.T) {
 		IssueCodeMissingTitle,
 		IssueCodeMissingMetaDescription,
 		IssueCodeMissingH1,
+		IssueCodeHTMLLangMissing,
+		IssueCodeViewportMissing,
+		IssueCodeCharsetMissing,
+		IssueCodeOGTitleMissing,
+		IssueCodeOGDescriptionMissing,
+		IssueCodeOGImageMissing,
+		IssueCodeTwitterCardMissing,
 		IssueCodeNoindexRobotsMeta,
 		IssueCodeCanonicalMissing,
 		IssueCodeThinContent,
@@ -83,8 +90,12 @@ func TestIssueRuleEngine_PageLocalRules(t *testing.T) {
 		if issue.RuleVersion != DefaultIssueRuleVersion {
 			t.Errorf("RuleVersion = %q", issue.RuleVersion)
 		}
-		if issue.Severity != seo.IssueWarning {
-			t.Errorf("Severity = %q, want warning", issue.Severity)
+		definition, ok := IssueRuleDefinition(issue.Code)
+		if !ok {
+			t.Fatalf("IssueRuleDefinition(%q) not found", issue.Code)
+		}
+		if issue.Severity != definition.Severity {
+			t.Errorf("Severity for %q = %q, want %q", issue.Code, issue.Severity, definition.Severity)
 		}
 	}
 }
@@ -124,6 +135,11 @@ func TestIssueRuleEngine_CanonicalInvalid(t *testing.T) {
 		MetaDescription: strings.Repeat("D", DefaultMetaDescriptionTooShortMin),
 		H1:              "Heading",
 		CanonicalURL:    "javascript:alert(1)",
+		Lang:            "en",
+		Charset:         "utf-8",
+		Viewport:        "width=device-width, initial-scale=1",
+		OGTags:          defaultTestOGTags(),
+		TwitterTags:     defaultTestTwitterTags(),
 		WordCount:       500,
 		TextHash:        "hash",
 	}})
@@ -143,6 +159,11 @@ func TestIssueRuleEngine_CanonicalPointsToDifferentURL(t *testing.T) {
 		MetaDescription: strings.Repeat("D", DefaultMetaDescriptionTooShortMin),
 		H1:              "Heading",
 		CanonicalURL:    "https://example.com/other-page",
+		Lang:            "en",
+		Charset:         "utf-8",
+		Viewport:        "width=device-width, initial-scale=1",
+		OGTags:          defaultTestOGTags(),
+		TwitterTags:     defaultTestTwitterTags(),
 		WordCount:       500,
 		TextHash:        "hash",
 	}})
@@ -165,6 +186,11 @@ func TestIssueRuleEngine_CanonicalHostDiffers(t *testing.T) {
 		MetaDescription: strings.Repeat("D", DefaultMetaDescriptionTooShortMin),
 		H1:              "Heading",
 		CanonicalURL:    "https://docs.example.com/other-page",
+		Lang:            "en",
+		Charset:         "utf-8",
+		Viewport:        "width=device-width, initial-scale=1",
+		OGTags:          defaultTestOGTags(),
+		TwitterTags:     defaultTestTwitterTags(),
 		WordCount:       500,
 		TextHash:        "hash",
 	}})
@@ -184,12 +210,40 @@ func TestIssueRuleEngine_CanonicalDifferenceNormalizationIgnoresEquivalentURLs(t
 		MetaDescription: strings.Repeat("D", DefaultMetaDescriptionTooShortMin),
 		H1:              "Heading",
 		CanonicalURL:    "https://WWW.EXAMPLE.com/page?b=2&a=1#fragment",
+		Lang:            "en",
+		Charset:         "utf-8",
+		Viewport:        "width=device-width, initial-scale=1",
+		OGTags:          defaultTestOGTags(),
+		TwitterTags:     defaultTestTwitterTags(),
 		WordCount:       500,
 		TextHash:        "hash",
 	}})
 
 	if len(issues) != 0 {
 		t.Fatalf("issues = %#v, want none for normalized-equivalent canonical", issues)
+	}
+}
+
+// TestIssueRuleEngine_MetadataAndSocialPresenceRules covers the clean happy
+// path for the new Wave-1 page-local controls.
+//
+// The page fixture includes all scalar metadata facts plus one meaningful value
+// for each social key. The rule engine should therefore emit nothing.
+func TestIssueRuleEngine_MetadataAndSocialPresenceRules(t *testing.T) {
+	page := completeIssuePage(1, "https://example.com/meta", "Metadata Ready Page", "Description for metadata ready page")
+	page.Lang = "en"
+	page.Charset = "utf-8"
+	page.Viewport = "width=device-width, initial-scale=1"
+	page.OGTags = map[string][]string{
+		"og:title":       {"Open Graph Title"},
+		"og:description": {"Open Graph Description"},
+		"og:image":       {"https://example.com/hero.jpg"},
+	}
+	page.TwitterTags = map[string][]string{"twitter:card": {"summary"}}
+
+	issues := NewIssueRuleEngine().AnalyzePages([]IssuePage{page})
+	if len(issues) != 0 {
+		t.Fatalf("issues = %#v, want none when metadata/social facts are present", issues)
 	}
 }
 
@@ -241,54 +295,10 @@ func TestIssueRuleEngine_MissingImageAltSkipsImagesWithAltAndLegacyUnknownState(
 
 func TestIssueRuleEngine_MetadataLengthRules(t *testing.T) {
 	issues := NewIssueRuleEngine().AnalyzePages([]IssuePage{
-		{
-			RunID:           1,
-			URL:             "https://example.com/title-short",
-			StatusCode:      200,
-			ContentType:     "text/html",
-			Title:           strings.Repeat("A", DefaultTitleTooShortMin-1),
-			MetaDescription: strings.Repeat("D", DefaultMetaDescriptionTooShortMin) + " one",
-			H1:              "Heading",
-			CanonicalURL:    "https://example.com/title-short",
-			WordCount:       500,
-			TextHash:        "hash",
-		},
-		{
-			RunID:           1,
-			URL:             "https://example.com/title-long",
-			StatusCode:      200,
-			ContentType:     "text/html",
-			Title:           strings.Repeat("B", DefaultTitleTooLongMax+1),
-			MetaDescription: strings.Repeat("D", DefaultMetaDescriptionTooShortMin) + " two",
-			H1:              "Heading",
-			CanonicalURL:    "https://example.com/title-long",
-			WordCount:       500,
-			TextHash:        "hash",
-		},
-		{
-			RunID:           1,
-			URL:             "https://example.com/meta-short",
-			StatusCode:      200,
-			ContentType:     "text/html",
-			Title:           strings.Repeat("C", DefaultTitleTooShortMin),
-			MetaDescription: strings.Repeat("E", DefaultMetaDescriptionTooShortMin-1),
-			H1:              "Heading",
-			CanonicalURL:    "https://example.com/meta-short",
-			WordCount:       500,
-			TextHash:        "hash",
-		},
-		{
-			RunID:           1,
-			URL:             "https://example.com/meta-long",
-			StatusCode:      200,
-			ContentType:     "text/html",
-			Title:           strings.Repeat("F", DefaultTitleTooShortMin),
-			MetaDescription: strings.Repeat("G", DefaultMetaDescriptionTooLongMax+1),
-			H1:              "Heading",
-			CanonicalURL:    "https://example.com/meta-long",
-			WordCount:       500,
-			TextHash:        "hash",
-		},
+		completeMetadataReadyPage("https://example.com/title-short", strings.Repeat("A", DefaultTitleTooShortMin-1), strings.Repeat("D", DefaultMetaDescriptionTooShortMin)+" one"),
+		completeMetadataReadyPage("https://example.com/title-long", strings.Repeat("B", DefaultTitleTooLongMax+1), strings.Repeat("D", DefaultMetaDescriptionTooShortMin)+" two"),
+		completeMetadataReadyPage("https://example.com/meta-short", strings.Repeat("C", DefaultTitleTooShortMin), strings.Repeat("E", DefaultMetaDescriptionTooShortMin-1)),
+		completeMetadataReadyPage("https://example.com/meta-long", strings.Repeat("F", DefaultTitleTooShortMin), strings.Repeat("G", DefaultMetaDescriptionTooLongMax+1)),
 	})
 
 	wantCodes := []string{
@@ -303,7 +313,7 @@ func TestIssueRuleEngine_MetadataLengthRules(t *testing.T) {
 }
 
 func TestIssueRuleEngine_EligibilitySkipsFailedAndNonHTMLPages(t *testing.T) {
-	issues := NewIssueRuleEngine().AnalyzePages([]IssuePage{
+	pages := []IssuePage{
 		{
 			RunID:       1,
 			URL:         "https://example.com/missing",
@@ -316,20 +326,12 @@ func TestIssueRuleEngine_EligibilitySkipsFailedAndNonHTMLPages(t *testing.T) {
 			StatusCode:  200,
 			ContentType: "application/pdf",
 		},
-		{
-			RunID:           1,
-			URL:             "https://example.com/empty-text",
-			StatusCode:      200,
-			ContentType:     "text/html",
-			Title:           "Long enough page title",
-			MetaDescription: "Long enough description",
-			H1:              "Heading",
-			CanonicalURL:    "https://example.com/empty-text",
-			WordCount:       0,
-			TextHash:        "",
-		},
-	})
+		completeMetadataReadyPage("https://example.com/empty-text", "Long enough page title", "Long enough description"),
+	}
+	pages[2].WordCount = 0
+	pages[2].TextHash = ""
 
+	issues := NewIssueRuleEngine().AnalyzePages(pages)
 	if len(issues) != 0 {
 		t.Fatalf("issues = %#v, want none", issues)
 	}
@@ -343,21 +345,42 @@ func TestIssueRuleEngine_HTMLFixtures(t *testing.T) {
 		codes []string
 	}{
 		{
-			name:  fixtureMissingTitle,
-			url:   "https://example.com/missing-title",
-			codes: []string{IssueCodeMissingTitle},
+			name: fixtureMissingTitle,
+			url:  "https://example.com/missing-title",
+			codes: []string{
+				IssueCodeMissingTitle,
+				IssueCodeViewportMissing,
+				IssueCodeOGTitleMissing,
+				IssueCodeOGDescriptionMissing,
+				IssueCodeOGImageMissing,
+				IssueCodeTwitterCardMissing,
+			},
 		},
 		{
-			name:  fixtureNoindex,
-			url:   "https://example.com/noindex",
-			codes: []string{IssueCodeNoindexRobotsMeta},
+			name: fixtureNoindex,
+			url:  "https://example.com/noindex",
+			codes: []string{
+				IssueCodeViewportMissing,
+				IssueCodeOGTitleMissing,
+				IssueCodeOGDescriptionMissing,
+				IssueCodeOGImageMissing,
+				IssueCodeTwitterCardMissing,
+				IssueCodeNoindexRobotsMeta,
+			},
 		},
 		{
 			// The extractor intentionally refuses to persist unsafe canonical URLs.
 			// Issue rules therefore see this fixture as a missing canonical fact,
 			// not as a stored invalid canonical URL.
 			name: fixtureCanonicalInvalid, url: "https://example.com/canonical-invalid",
-			codes: []string{IssueCodeCanonicalMissing},
+			codes: []string{
+				IssueCodeViewportMissing,
+				IssueCodeOGTitleMissing,
+				IssueCodeOGDescriptionMissing,
+				IssueCodeOGImageMissing,
+				IssueCodeTwitterCardMissing,
+				IssueCodeCanonicalMissing,
+			},
 		},
 	}
 
@@ -472,14 +495,24 @@ func issuePageFromHTMLFixture(t *testing.T, fixtureName, pageURL string) IssuePa
 		RobotsMeta:      extraction.RobotsMeta,
 		WordCount:       extraction.WordCount,
 		TextHash:        extraction.TextHash,
+		Lang:            extraction.Lang,
+		Charset:         extraction.Charset,
+		Viewport:        extraction.Viewport,
+		OGTags:          extraction.OGTags,
+		TwitterTags:     extraction.TwitterTags,
 		ContentSignals:  extraction.ContentSignals,
 		Images:          extraction.Images,
 	}
 }
 
 func completeIssuePage(id int64, pageURL, title, description string) IssuePage {
+	page := completeMetadataReadyPage(pageURL, title, description)
+	page.ID = id
+	return page
+}
+
+func completeMetadataReadyPage(pageURL, title, description string) IssuePage {
 	return IssuePage{
-		ID:              id,
 		RunID:           1,
 		URL:             pageURL,
 		StatusCode:      200,
@@ -491,7 +524,24 @@ func completeIssuePage(id int64, pageURL, title, description string) IssuePage {
 		CanonicalURL:    pageURL,
 		WordCount:       500,
 		TextHash:        "hash",
+		Lang:            "en",
+		Charset:         "utf-8",
+		Viewport:        "width=device-width, initial-scale=1",
+		OGTags:          defaultTestOGTags(),
+		TwitterTags:     defaultTestTwitterTags(),
 	}
+}
+
+func defaultTestOGTags() map[string][]string {
+	return map[string][]string{
+		"og:title":       {"Open Graph Title"},
+		"og:description": {"Open Graph Description"},
+		"og:image":       {"https://example.com/hero.jpg"},
+	}
+}
+
+func defaultTestTwitterTags() map[string][]string {
+	return map[string][]string{"twitter:card": {"summary"}}
 }
 
 func contentSignalIssuePage(id int64, pageURL, title, description, normalizedTokenHash string, wordCount int, textHash string) IssuePage {

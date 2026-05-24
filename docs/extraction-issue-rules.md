@@ -148,7 +148,7 @@ saved_pages already stored
 adapter.IssueRunner.Run(run_id)
       │
       ├─ load saved pages
-      ├─ run extraction-issues-v7
+      ├─ run extraction-issues-v8
       └─ replace stored deterministic findings
 ```
 
@@ -190,6 +190,7 @@ To retest one control, one page, or one control for one page:
 ```bash
 site-lens crawl issues --run 1 --rule missing_h1
 site-lens crawl issues --run 1 --rule missing_image_alt
+site-lens crawl issues --run 1 --rule html_lang_missing
 site-lens crawl issues --run 1 --url https://example.com/about
 site-lens crawl issues --run 1 --rule missing_h1 --url https://example.com/about
 ```
@@ -204,7 +205,7 @@ Example output shape:
 ```text
 Deterministic issue analysis for run 1
   State:          completed
-  Rule version:   extraction-issues-v7
+  Rule version:   extraction-issues-v8
   Pages scanned:  12
   Issues found:   7
   Rows inserted:  7
@@ -300,7 +301,7 @@ adding a catalog entry with evidence fields
 Rule version:
 
 ```text
-extraction-issues-v7
+extraction-issues-v8
 ```
 
 | Code | Category | Severity | Why it exists |
@@ -313,6 +314,13 @@ extraction-issues-v7
 | `meta_description_too_long` | SEO | warning | Very long descriptions are harder to scan and may be truncated in search snippets. |
 | `missing_h1` | SEO | warning | H1 is a simple page-topic signal. |
 | `multiple_h1` | SEO | warning | Multiple primary headings can make the page topic harder to interpret. |
+| `html_lang_missing` | Accessibility | warning | Missing page language makes browser, accessibility, and localization behavior less reliable. |
+| `viewport_missing` | Mobile | warning | Missing viewport configuration can hurt mobile rendering. |
+| `charset_missing` | Technical | warning | Missing character encoding can create text-decoding ambiguity. |
+| `og_title_missing` | Social | info | Missing Open Graph title weakens social link previews. |
+| `og_description_missing` | Social | info | Missing Open Graph description weakens social link previews. |
+| `og_image_missing` | Social | info | Missing Open Graph image weakens social-card visibility. |
+| `twitter_card_missing` | Social | info | Missing Twitter card weakens social-card rendering on platforms that read it. |
 | `missing_image_alt` | Accessibility | warning | Stored image references that are known to be missing an alt attribute should be reviewed for accessibility. |
 | `noindex_robots_meta` | SEO | warning | A crawlable page marked noindex may be intentionally or accidentally hidden from search. |
 | `canonical_missing` | SEO | warning | Canonical facts are needed for duplicate/variant analysis. |
@@ -336,6 +344,57 @@ DefaultTitleTooLongMax = 60
 DefaultMetaDescriptionTooShortMin = 20
 DefaultMetaDescriptionTooLongMax = 160
 DefaultDuplicateContentMinWordCount = 50
+```
+
+## Metadata and social presence rules
+
+The newest Wave-1 rules follow a simple first principle:
+
+```text
+if the extractor already stored a page-level fact
+  -> the rule should evaluate that stored fact directly
+  -> not reparse HTML
+  -> not read loose JSON inside the rule engine
+```
+
+Current examples:
+
+```text
+saved_pages.lang              -> html_lang_missing
+saved_pages.viewport          -> viewport_missing
+saved_pages.charset           -> charset_missing
+saved_pages.og_tags_json      -> og_title_missing / og_description_missing / og_image_missing
+saved_pages.twitter_tags_json -> twitter_card_missing
+```
+
+Why these rules are good early controls:
+
+- high value across almost every site
+- easy to explain to non-technical users
+- deterministic from stored facts
+- easy to rerun after a page fix
+
+The social rules intentionally ask one simple question:
+
+```text
+does this stored key have at least one meaningful value?
+```
+
+That matters because social payloads are stored as typed maps of string arrays,
+not one scalar string per key. For example:
+
+```text
+og:image -> may contain more than one value
+```
+
+Quick inspection commands:
+
+```bash
+sqlite3 /tmp/site-lens.db \
+  "select normalized_url, lang, charset, viewport, og_tags_json, twitter_tags_json from saved_pages where run_id = 1 order by id;"
+
+sqlite3 /tmp/site-lens.db \
+  "select url, issue_code, severity, details from issues where run_id = 1 and issue_code in ('html_lang_missing','viewport_missing','charset_missing','og_title_missing','og_description_missing','og_image_missing','twitter_card_missing') order by id;"
 ```
 
 ## Image alt rule

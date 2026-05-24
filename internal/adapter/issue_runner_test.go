@@ -150,16 +150,51 @@ func TestIssueRunnerMapsStoredContentSignalsForDuplicateContentRule(t *testing.T
 	}
 }
 
-// TestIssueRunnerMapsStoredImagesForMissingImageAltRule covers the happy path
-// for the adapter boundary:
+// TestIssueRunnerMapsStoredMetadataAndSocialFactsForIssueRules covers the new
+// Wave-1 metadata/social mapping path:
 //
-//	saved_pages.images_json
-//	        -> typed storage payloads
-//	        -> extract.IssuePage.Images
-//	        -> missing_image_alt finding
+//	saved_pages scalar facts + typed social payloads
+//	        -> extract.IssuePage metadata/social facts
+//	        -> html_lang_missing / charset_missing / viewport_missing / og_* / twitter_card_missing
 //
-// This test exists because the rule is only correct when the storage-to-rules
-// mapping preserves the alt-presence fact (`has_alt`), not just the alt string.
+// This test exists because the extractor/storage layers already had these
+// facts, but the issue runner must still map them explicitly before the rule
+// engine can evaluate them deterministically from stored evidence.
+func TestIssueRunnerMapsStoredMetadataAndSocialFactsForIssueRules(t *testing.T) {
+	db, runID := setupMetadataIssueRunnerDB(t)
+	defer db.Close()
+
+	result, err := NewIssueRunnerWithEngine(db, extract.IssueRuleEngine{RuleVersion: "test-rules-v1", ThinContentWordThreshold: 10}).Run(context.Background(), runID)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	// The saved page fixture intentionally omits both scalar metadata facts and
+	// typed social payloads. That should yield one finding per missing control,
+	// proving the adapter mapped those stored facts into the rule engine.
+	wantCodes := []string{
+		extract.IssueCodeHTMLLangMissing,
+		extract.IssueCodeViewportMissing,
+		extract.IssueCodeCharsetMissing,
+		extract.IssueCodeOGTitleMissing,
+		extract.IssueCodeOGDescriptionMissing,
+		extract.IssueCodeOGImageMissing,
+		extract.IssueCodeTwitterCardMissing,
+	}
+	if result.IssuesFound != len(wantCodes) || result.IssuesInserted != len(wantCodes) {
+		t.Fatalf("issues found/inserted = %d/%d, want %d/%d", result.IssuesFound, result.IssuesInserted, len(wantCodes), len(wantCodes))
+	}
+	for _, code := range wantCodes {
+		if result.CodeCounts[code] != 1 {
+			t.Fatalf("code counts = %#v, want one %s", result.CodeCounts, code)
+		}
+	}
+}
+
+// TestIssueRunnerMapsStoredImagesForMissingImageAltRule covers the image-alt
+// happy path for the adapter boundary.
+//
+// The rule is only correct when the storage-to-rules mapping preserves the
+// alt-presence fact (`has_alt`), not just the alt string.
 func TestIssueRunnerMapsStoredImagesForMissingImageAltRule(t *testing.T) {
 	db, runID := setupImageAltIssueRunnerDB(t)
 	defer db.Close()
@@ -385,15 +420,20 @@ func setupIssueRunnerDB(t *testing.T) (*storage.DB, int64) {
 	db, runID := setupIssueRunnerRun(t, "issues")
 	inserted, err := db.InsertPages([]storage.SavedPage{
 		{
-			RunID:         runID,
-			RawURL:        "https://example.com/missing",
-			NormalizedURL: "https://example.com/missing",
-			StatusCode:    200,
-			ContentType:   "text/html",
-			RobotsMeta:    "noindex,nofollow",
-			WordCount:     42,
-			TextHash:      "hash",
-			IsInternal:    true,
+			RunID:           runID,
+			RawURL:          "https://example.com/missing",
+			NormalizedURL:   "https://example.com/missing",
+			StatusCode:      200,
+			ContentType:     "text/html",
+			Lang:            "en",
+			Charset:         "utf-8",
+			Viewport:        "width=device-width, initial-scale=1",
+			OGTagsJSON:      `{"og:title":["Missing Page"],"og:description":["Description for missing page"],"og:image":["https://example.com/hero.jpg"]}`,
+			TwitterTagsJSON: `{"twitter:card":["summary"]}`,
+			RobotsMeta:      "noindex,nofollow",
+			WordCount:       42,
+			TextHash:        "hash",
+			IsInternal:      true,
 		},
 		{
 			RunID:           runID,
@@ -436,6 +476,34 @@ func setupContentSignalIssueRunnerDB(t *testing.T) (*storage.DB, int64) {
 	}
 	if inserted != 3 {
 		t.Fatalf("InsertPages inserted = %d, want 3", inserted)
+	}
+	return db, runID
+}
+
+func setupMetadataIssueRunnerDB(t *testing.T) (*storage.DB, int64) {
+	t.Helper()
+
+	db, runID := setupIssueRunnerRun(t, "metadata")
+	inserted, err := db.InsertPages([]storage.SavedPage{{
+		RunID:           runID,
+		RawURL:          "https://example.com/meta",
+		NormalizedURL:   "https://example.com/meta",
+		StatusCode:      200,
+		ContentType:     "text/html",
+		Title:           "Metadata Page",
+		MetaDescription: "Description for metadata page",
+		H1:              "Heading",
+		H1Count:         1,
+		CanonicalURL:    "https://example.com/meta",
+		WordCount:       500,
+		TextHash:        "hash",
+		IsInternal:      true,
+	}})
+	if err != nil {
+		t.Fatalf("InsertPages: %v", err)
+	}
+	if inserted != 1 {
+		t.Fatalf("InsertPages inserted = %d, want 1", inserted)
 	}
 	return db, runID
 }
@@ -514,6 +582,11 @@ func contentSignalSavedPage(runID int64, pageURL, title, description, normalized
 		H1:                 "Heading",
 		H1Count:            1,
 		CanonicalURL:       pageURL,
+		Lang:               "en",
+		Charset:            "utf-8",
+		Viewport:           "width=device-width, initial-scale=1",
+		OGTagsJSON:         `{"og:title":["` + title + `"],"og:description":["` + description + `"],"og:image":["https://example.com/hero.jpg"]}`,
+		TwitterTagsJSON:    `{"twitter:card":["summary"]}`,
 		WordCount:          wordCount,
 		TextHash:           textHash,
 		ContentSignalsJSON: `{"normalized_token_hash":"` + normalizedTokenHash + `"}`,
@@ -533,6 +606,11 @@ func imageAltSavedPage(runID int64, pageURL string) storage.SavedPage {
 		H1:              "Heading",
 		H1Count:         1,
 		CanonicalURL:    pageURL,
+		Lang:            "en",
+		Charset:         "utf-8",
+		Viewport:        "width=device-width, initial-scale=1",
+		OGTagsJSON:      `{"og:title":["Image Accessibility Page"],"og:description":["Description for image accessibility page"],"og:image":["https://example.com/hero.jpg"]}`,
+		TwitterTagsJSON: `{"twitter:card":["summary"]}`,
 		WordCount:       500,
 		TextHash:        "hash",
 		ImagesJSON:      `[{"url":"https://example.com/hero.jpg","alt":"Company hero","has_alt":true},{"url":"https://example.com/logo.jpg","has_alt":false}]`,
@@ -555,6 +633,11 @@ func legacyImageAltSavedPage(runID int64, pageURL string) storage.SavedPage {
 		H1:              "Heading",
 		H1Count:         1,
 		CanonicalURL:    pageURL,
+		Lang:            "en",
+		Charset:         "utf-8",
+		Viewport:        "width=device-width, initial-scale=1",
+		OGTagsJSON:      `{"og:title":["Legacy Image Accessibility Page"],"og:description":["Description for legacy image accessibility page"],"og:image":["https://example.com/hero.jpg"]}`,
+		TwitterTagsJSON: `{"twitter:card":["summary"]}`,
 		WordCount:       500,
 		TextHash:        "hash",
 		ImagesJSON:      `[{"url":"https://example.com/legacy.jpg","alt":""}]`,

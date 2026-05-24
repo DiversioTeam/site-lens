@@ -72,6 +72,15 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 - [x] Added `duplicate_content_normalized` issue detection using stored `content_signals_json.normalized_token_hash`, with text-signal/minimum-word preconditions and stable page-order output.
 - [x] Added H1 counting through extraction/storage/adapter wiring plus the `multiple_h1` deterministic issue rule.
 - [x] Added image-alt extraction/state tracking via `seo.ImageReference.HasAlt` so deterministic issue reruns can distinguish `alt=""` from a missing alt attribute without reparsing HTML; older payloads remain readable and fail closed.
+- [x] Added Wave-1 metadata/social presence rules for stored page facts and typed social payloads:
+  - `html_lang_missing`
+  - `viewport_missing`
+  - `charset_missing`
+  - `og_title_missing`
+  - `og_description_missing`
+  - `og_image_missing`
+  - `twitter_card_missing`
+  with explicit adapter mapping into `extract.IssuePage` so rules evaluate stored facts instead of raw JSON strings.
 - [x] Added a typed rule catalog with remediation guidance/evidence fields plus scoped rerun support for a specific rule, page, or rule+page.
 - [x] Added conservative canonical comparison helpers for:
   - `canonical_points_to_different_url`

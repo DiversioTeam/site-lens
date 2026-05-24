@@ -525,7 +525,7 @@ ruff check .
 
 - [x] Ranked top-100 research completed
 - [x] Implementation roadmap created
-- [ ] Task 009A metadata/social slice implemented
+- [x] Task 009A metadata/social slice implemented
 - [ ] Task 009B internal-link health slice implemented
 - [ ] Task 009C sitemap consistency slice implemented
 - [ ] Task 009D hreflang reconciliation slice implemented

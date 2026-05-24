@@ -315,6 +315,22 @@ func normalizeIssueEngine(engine extract.IssueRuleEngine) extract.IssueRuleEngin
 //	        ▼
 //	missing_image_alt
 //
+//	saved_pages.lang / charset / viewport + og/tw payloads
+//	        │ copy/decode at the adapter boundary
+//	        ▼
+//	extract.IssuePage metadata/social facts
+//	        │ checked by page-local rules
+//	        ▼
+//	html_lang_missing / viewport_missing / charset_missing / og_* / twitter_card_missing
+//
+// Why this mapping lives here:
+//
+//	extractor/storage own how facts are captured and persisted
+//	rule engine owns how facts are judged
+//	adapter owns how stored facts become rule inputs
+//
+// That keeps the rule engine deterministic and SQLite-free.
+//
 // If stored JSON has drifted, this function returns an error before rules run.
 // That is intentional: reports should not be produced from facts with an
 // unknown shape.
@@ -339,6 +355,11 @@ func issuePagesFromSavedPages(pages []storage.SavedPage) ([]extract.IssuePage, e
 			RobotsMeta:      page.RobotsMeta,
 			WordCount:       page.WordCount,
 			TextHash:        page.TextHash,
+			Lang:            page.Lang,
+			Charset:         page.Charset,
+			Viewport:        page.Viewport,
+			OGTags:          payloads.OGTags,
+			TwitterTags:     payloads.TwitterTags,
 			ContentSignals:  payloads.ContentSignals,
 			Images:          payloads.Images,
 		})
