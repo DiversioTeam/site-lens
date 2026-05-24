@@ -133,6 +133,67 @@ func TestIssueRuleEngine_CanonicalInvalid(t *testing.T) {
 	}
 }
 
+func TestIssueRuleEngine_CanonicalPointsToDifferentURL(t *testing.T) {
+	issues := NewIssueRuleEngine().AnalyzePages([]IssuePage{{
+		RunID:           1,
+		URL:             "https://example.com/page",
+		StatusCode:      200,
+		ContentType:     "text/html",
+		Title:           strings.Repeat("A", DefaultTitleTooShortMin),
+		MetaDescription: strings.Repeat("D", DefaultMetaDescriptionTooShortMin),
+		H1:              "Heading",
+		CanonicalURL:    "https://example.com/other-page",
+		WordCount:       500,
+		TextHash:        "hash",
+	}})
+
+	if got := issueCodes(issues); !reflect.DeepEqual(got, []string{IssueCodeCanonicalDiffers}) {
+		t.Fatalf("issue codes = %#v, want canonical_points_to_different_url", got)
+	}
+	if issues[0].Severity != seo.IssueInfo {
+		t.Fatalf("Severity = %q, want info", issues[0].Severity)
+	}
+}
+
+func TestIssueRuleEngine_CanonicalHostDiffers(t *testing.T) {
+	issues := NewIssueRuleEngine().AnalyzePages([]IssuePage{{
+		RunID:           1,
+		URL:             "https://example.com/page",
+		StatusCode:      200,
+		ContentType:     "text/html",
+		Title:           strings.Repeat("A", DefaultTitleTooShortMin),
+		MetaDescription: strings.Repeat("D", DefaultMetaDescriptionTooShortMin),
+		H1:              "Heading",
+		CanonicalURL:    "https://docs.example.com/other-page",
+		WordCount:       500,
+		TextHash:        "hash",
+	}})
+
+	wantCodes := []string{IssueCodeCanonicalDiffers, IssueCodeCanonicalHostDiffers}
+	if got := issueCodes(issues); !reflect.DeepEqual(got, wantCodes) {
+		t.Fatalf("issue codes = %#v, want %#v", got, wantCodes)
+	}
+}
+
+func TestIssueRuleEngine_CanonicalDifferenceNormalizationIgnoresEquivalentURLs(t *testing.T) {
+	issues := NewIssueRuleEngine().AnalyzePages([]IssuePage{{
+		RunID:           1,
+		URL:             "https://example.com/page?a=1&b=2",
+		StatusCode:      200,
+		ContentType:     "text/html",
+		Title:           strings.Repeat("A", DefaultTitleTooShortMin),
+		MetaDescription: strings.Repeat("D", DefaultMetaDescriptionTooShortMin),
+		H1:              "Heading",
+		CanonicalURL:    "https://WWW.EXAMPLE.com/page?b=2&a=1#fragment",
+		WordCount:       500,
+		TextHash:        "hash",
+	}})
+
+	if len(issues) != 0 {
+		t.Fatalf("issues = %#v, want none for normalized-equivalent canonical", issues)
+	}
+}
+
 func TestIssueRuleEngine_MultipleH1(t *testing.T) {
 	page := completeIssuePage(1, "https://example.com/multiple-h1", "Multiple Heading Page", "Description for multiple heading page")
 	page.H1Count = 2

@@ -148,7 +148,7 @@ saved_pages already stored
 adapter.IssueRunner.Run(run_id)
       │
       ├─ load saved pages
-      ├─ run extraction-issues-v5
+      ├─ run extraction-issues-v7
       └─ replace stored deterministic findings
 ```
 
@@ -204,7 +204,7 @@ Example output shape:
 ```text
 Deterministic issue analysis for run 1
   State:          completed
-  Rule version:   extraction-issues-v5
+  Rule version:   extraction-issues-v7
   Pages scanned:  12
   Issues found:   7
   Rows inserted:  7
@@ -300,7 +300,7 @@ adding a catalog entry with evidence fields
 Rule version:
 
 ```text
-extraction-issues-v5
+extraction-issues-v7
 ```
 
 | Code | Category | Severity | Why it exists |
@@ -317,6 +317,8 @@ extraction-issues-v5
 | `noindex_robots_meta` | SEO | warning | A crawlable page marked noindex may be intentionally or accidentally hidden from search. |
 | `canonical_missing` | SEO | warning | Canonical facts are needed for duplicate/variant analysis. |
 | `canonical_invalid` | SEO | warning | Canonical URLs must be absolute HTTP(S) facts. |
+| `canonical_points_to_different_url` | SEO | info | A different canonical may be intentional, but it changes which URL is treated as preferred. |
+| `canonical_host_differs` | SEO | info | A canonical on a different host or subdomain is a bigger preference signal and should be reviewed explicitly. |
 | `thin_content` | Content | warning | Pages with very little extracted text may not answer a search intent. |
 | `duplicate_title` | Content | warning | Reused titles make pages harder to distinguish. |
 | `duplicate_meta_description` | Content | warning | Reused descriptions weaken page-specific summaries. |
@@ -385,6 +387,62 @@ sqlite3 /tmp/site-lens.db \
 
 sqlite3 /tmp/site-lens.db \
   "select url, issue_code, details from issues where run_id = 1 and issue_code = 'missing_image_alt' order by id;"
+```
+
+## Canonical comparison rule
+
+`canonical_points_to_different_url` is intentionally conservative.
+
+It does **not** say the canonical is wrong. It says:
+
+```text
+stored page URL != stored canonical URL
+after shared normalization
+```
+
+Normalization removes noise such as:
+
+```text
+host case differences
+www vs non-www
+fragment differences
+query parameter order differences
+```
+
+So this rule is best read as:
+
+```text
+"Review this canonical choice; it points to a different preferred URL."
+```
+
+That keeps the rule explainable without overclaiming on cases such as deliberate
+canonicalization, syndicated content, or variant pages.
+
+There is also a narrower companion rule:
+
+```text
+canonical_host_differs
+  -> page URL host != canonical URL host
+  -> after shared normalization
+```
+
+Why split it out:
+
+```text
+different path on same host     -> useful review signal
+same path on different host     -> bigger ownership/preference signal
+```
+
+That separation makes future reporting and prioritization clearer.
+
+Quick inspection commands:
+
+```bash
+sqlite3 /tmp/site-lens.db \
+  "select normalized_url, canonical_url from saved_pages where run_id = 1 order by id;"
+
+sqlite3 /tmp/site-lens.db \
+  "select url, issue_code, severity, details from issues where run_id = 1 and issue_code = 'canonical_points_to_different_url' order by id;"
 ```
 
 ## H1 rules

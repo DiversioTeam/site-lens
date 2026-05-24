@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -22,7 +23,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v5"
+	DefaultIssueRuleVersion = "extraction-issues-v7"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little
@@ -55,6 +56,8 @@ const (
 	IssueCodeNoindexRobotsMeta          = "noindex_robots_meta"
 	IssueCodeCanonicalMissing           = "canonical_missing"
 	IssueCodeCanonicalInvalid           = "canonical_invalid"
+	IssueCodeCanonicalDiffers           = "canonical_points_to_different_url"
+	IssueCodeCanonicalHostDiffers       = "canonical_host_differs"
 	IssueCodeThinContent                = "thin_content"
 	IssueCodeDuplicateTitle             = "duplicate_title"
 	IssueCodeDuplicateMetaDescription   = "duplicate_meta_description"
@@ -228,6 +231,32 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 			"Avoid javascript:, mailto:, relative-only, or malformed canonical URLs.",
 		},
 		EvidenceFields: []string{"saved_pages.canonical_url"},
+	},
+	{
+		Code:         IssueCodeCanonicalDiffers,
+		Title:        "Canonical URL points to a different page URL",
+		Severity:     seo.IssueInfo,
+		Category:     seo.IssueCategorySEO,
+		Summary:      "The stored canonical URL differs from the saved page URL after normalization.",
+		WhyItMatters: "A different canonical may be intentional, but it changes which URL Site Lens should treat as the preferred version when reviewing duplicates and variants.",
+		HowToFix: []string{
+			"Review whether the canonical should intentionally point away from this page.",
+			"If this page is the preferred version, update the canonical to match the page URL.",
+		},
+		EvidenceFields: []string{"saved_pages.normalized_url", "saved_pages.canonical_url"},
+	},
+	{
+		Code:         IssueCodeCanonicalHostDiffers,
+		Title:        "Canonical URL uses a different host",
+		Severity:     seo.IssueInfo,
+		Category:     seo.IssueCategorySEO,
+		Summary:      "The stored canonical URL resolves to a different host than the saved page URL.",
+		WhyItMatters: "A host-level canonical difference may be intentional, but it changes which site or subdomain is being declared as the preferred owner of this content.",
+		HowToFix: []string{
+			"Review whether the canonical should intentionally point to another host or subdomain.",
+			"If this host should own the page, update the canonical to use the same preferred host.",
+		},
+		EvidenceFields: []string{"saved_pages.normalized_url", "saved_pages.canonical_url"},
 	},
 	{
 		Code:         IssueCodeThinContent,
@@ -544,6 +573,15 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	} else if !validHTTPCanonicalURL(page.CanonicalURL) {
 		issues = append(issues, e.issue(page, IssueCodeCanonicalInvalid,
 			fmt.Sprintf("canonical_url=%q", strings.TrimSpace(page.CanonicalURL))))
+	} else {
+		if canonicalPointsToDifferentURL(page.URL, page.CanonicalURL) {
+			issues = append(issues, e.issue(page, IssueCodeCanonicalDiffers,
+				fmt.Sprintf("page_url=%q canonical_url=%q", strings.TrimSpace(page.URL), strings.TrimSpace(page.CanonicalURL))))
+		}
+		if canonicalHostDiffers(page.URL, page.CanonicalURL) {
+			issues = append(issues, e.issue(page, IssueCodeCanonicalHostDiffers,
+				fmt.Sprintf("page_url=%q canonical_url=%q", strings.TrimSpace(page.URL), strings.TrimSpace(page.CanonicalURL))))
+		}
 	}
 	if page.hasTextSignal() && page.WordCount < e.ThinContentWordThreshold {
 		issues = append(issues, e.issue(page, IssueCodeThinContent,
@@ -650,6 +688,54 @@ func validHTTPCanonicalURL(raw string) bool {
 	}
 	scheme := strings.ToLower(u.Scheme)
 	return scheme == "http" || scheme == "https"
+}
+
+// canonicalPointsToDifferentURL compares the saved page URL and canonical URL
+// after shared normalization.
+//
+// Why normalize both sides:
+//   - host case should not matter
+//   - www. prefix differences should not matter
+//   - query parameter order should not matter
+//   - fragments should not matter
+//
+// This rule is intentionally informational, not accusatory. A different
+// canonical may be correct, but it is a meaningful stored fact worth surfacing.
+func canonicalPointsToDifferentURL(pageURL, canonicalURL string) bool {
+	normalizedPageURL, err := normalize.Normalize(strings.TrimSpace(pageURL))
+	if err != nil {
+		return false
+	}
+	normalizedCanonicalURL, err := normalize.Normalize(strings.TrimSpace(canonicalURL))
+	if err != nil {
+		return false
+	}
+	return normalizedPageURL != normalizedCanonicalURL
+}
+
+// canonicalHostDiffers compares only the normalized hosts.
+//
+// This narrower companion rule exists because a different canonical can be a
+// small path/query choice or a bigger cross-host declaration. Splitting the
+// host case out keeps the finding more explainable for reports and future UI.
+func canonicalHostDiffers(pageURL, canonicalURL string) bool {
+	normalizedPageURL, err := normalize.Normalize(strings.TrimSpace(pageURL))
+	if err != nil {
+		return false
+	}
+	normalizedCanonicalURL, err := normalize.Normalize(strings.TrimSpace(canonicalURL))
+	if err != nil {
+		return false
+	}
+	pageParsed, err := url.Parse(normalizedPageURL)
+	if err != nil || pageParsed == nil || pageParsed.Host == "" {
+		return false
+	}
+	canonicalParsed, err := url.Parse(normalizedCanonicalURL)
+	if err != nil || canonicalParsed == nil || canonicalParsed.Host == "" {
+		return false
+	}
+	return !strings.EqualFold(pageParsed.Host, canonicalParsed.Host)
 }
 
 func comparableText(raw string) string {

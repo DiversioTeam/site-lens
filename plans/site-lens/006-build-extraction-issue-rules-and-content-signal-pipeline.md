@@ -30,7 +30,7 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 - [x] Add typed JSON storage validation for rich extraction payloads before admin/report code depends on those shapes.
 - [x] Add content hashes and lightweight deterministic signals such as n-grams or topic inputs inspired by python-seo-analyzer.
 - [x] Build a versioned issue-rule engine with explicit severities, categories, eligibility rules, and preconditions.
-- [ ] Define how broken-image detection, link issues, canonical issues, and metadata issues are produced without hidden side effects.
+- [ ] Define how broken-image detection, link issues, and any remaining canonical helpers are produced without hidden side effects.
 - [x] Ensure issue rules explicitly restrict which page/result types they apply to (for example, HTML pages only, successful pages only, or canonical candidates only).
 - [x] Define duplication heuristics that combine extracted signals without relying on shallow O(n²) string similarity across the whole corpus.
 
@@ -40,6 +40,7 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 - [x] Validate main-text extraction failure cases and ensure downstream analysis degrades gracefully.
 - [ ] Validate issue rules on known problem pages from the Diversio crawl package.
 - [x] Validate issue eligibility so non-HTML pages and known failure pages are not incorrectly passed through rules meant for successful HTML pages.
+- [x] Validate backward-compatible image payload decoding so older local DB rows without `has_alt` still load and deterministic rules fail closed instead of over-reporting.
 - [x] Add representative HTML fixtures for metadata, noindex, canonical safety, missing-title, and base-link extraction cases.
 - [x] Validate that content hashes and deterministic signals can be reused by later AI analysis without re-fetching pages.
 
@@ -70,8 +71,13 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 - [x] Added deterministic `content_signals_json` storage with a normalized token hash plus capped top-term/top-bigram payloads derived from visible text, validated through the same typed storage boundary.
 - [x] Added `duplicate_content_normalized` issue detection using stored `content_signals_json.normalized_token_hash`, with text-signal/minimum-word preconditions and stable page-order output.
 - [x] Added H1 counting through extraction/storage/adapter wiring plus the `multiple_h1` deterministic issue rule.
+- [x] Added image-alt extraction/state tracking via `seo.ImageReference.HasAlt` so deterministic issue reruns can distinguish `alt=""` from a missing alt attribute without reparsing HTML; older payloads remain readable and fail closed.
 - [x] Added a typed rule catalog with remediation guidance/evidence fields plus scoped rerun support for a specific rule, page, or rule+page.
-- [ ] Remaining issue-rule work: broken-image/link issue hydration, canonical comparison helpers, richer robots directive parsing, fixtures from known problem pages, and admin/report workflows that present stored issues.
+- [x] Added conservative canonical comparison helpers for:
+  - `canonical_points_to_different_url`
+  - `canonical_host_differs`
+  using shared normalization so host case, `www`, fragments, and query-order noise do not create false positives.
+- [ ] Remaining issue-rule work: broken-image/link issue hydration, additional canonical comparison helpers beyond URL/host differences (for example path-only semantics if they can be explained safely), richer robots directive parsing, fixtures from known problem pages, and admin/report workflows that present stored issues.
 
 ## Notes
 

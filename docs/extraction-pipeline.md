@@ -305,6 +305,8 @@ Current rules:
 | `noindex_robots_meta` | robots meta contains `noindex` or `none`. |
 | `canonical_missing` | canonical URL is empty. |
 | `canonical_invalid` | canonical URL is present but not an absolute HTTP(S) URL. |
+| `canonical_points_to_different_url` | canonical URL is valid but normalizes to a different URL than the saved page URL. |
+| `canonical_host_differs` | canonical URL is valid but normalizes to a different host than the saved page URL. |
 | `thin_content` | text extraction produced a signal and word count is below the configured threshold. |
 | `duplicate_title` | normalized non-empty title appears on multiple eligible pages in the run. |
 | `duplicate_meta_description` | normalized non-empty meta description appears on multiple eligible pages in the run. |
@@ -316,7 +318,7 @@ not assume the page is thin; future rules can distinguish "empty page" from
 "text extraction unavailable" once richer extraction status is stored.
 
 `issues.rule_version` records the rule set version (currently
-`extraction-issues-v5`) so future report comparisons can explain why a finding
+`extraction-issues-v7`) so future report comparisons can explain why a finding
 changed.
 
 The deterministic extraction issue refresh now follows this model:
