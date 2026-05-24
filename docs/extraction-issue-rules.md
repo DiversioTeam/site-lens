@@ -387,6 +387,35 @@ not one scalar string per key. For example:
 og:image -> may contain more than one value
 ```
 
+The lookup is intentionally case-insensitive:
+
+```text
+og:title
+OG:TITLE
+Og:Title
+  -> all count as the same stored key for presence checks
+```
+
+Why do that at all if the extractor already lowercases keys?
+
+```text
+current extractor payloads are normalized
+but older local DB rows or imported payloads may drift
+```
+
+A deterministic presence rule should still answer the user-facing question
+correctly:
+
+```text
+"Is there a meaningful stored value for this social key?"
+```
+
+not:
+
+```text
+"Did the payload use the exact preferred key casing?"
+```
+
 Quick inspection commands:
 
 ```bash

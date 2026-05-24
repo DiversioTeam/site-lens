@@ -247,6 +247,27 @@ func TestIssueRuleEngine_MetadataAndSocialPresenceRules(t *testing.T) {
 	}
 }
 
+// TestIssueRuleEngine_MetadataAndSocialPresenceRulesIgnoreKeyCase protects the
+// typed-social-payload read path from case-only drift.
+//
+// First principle: if the stored fact is semantically present, a deterministic
+// presence rule should not fail just because one payload producer wrote
+// `OG:TITLE` and another wrote `og:title`.
+func TestIssueRuleEngine_MetadataAndSocialPresenceRulesIgnoreKeyCase(t *testing.T) {
+	page := completeIssuePage(1, "https://example.com/meta-case", "Metadata Ready Page", "Description for metadata ready page")
+	page.OGTags = map[string][]string{
+		"OG:TITLE":       {"Open Graph Title"},
+		"OG:DESCRIPTION": {"Open Graph Description"},
+		"OG:IMAGE":       {"https://example.com/hero.jpg"},
+	}
+	page.TwitterTags = map[string][]string{"TWITTER:CARD": {"summary"}}
+
+	issues := NewIssueRuleEngine().AnalyzePages([]IssuePage{page})
+	if len(issues) != 0 {
+		t.Fatalf("issues = %#v, want none when metadata/social keys differ only by case", issues)
+	}
+}
+
 func TestIssueRuleEngine_MultipleH1(t *testing.T) {
 	page := completeIssuePage(1, "https://example.com/multiple-h1", "Multiple Heading Page", "Description for multiple heading page")
 	page.H1Count = 2

@@ -416,6 +416,21 @@ og_tags_json / twitter_tags_json
         └─▶ IssueRunner maps typed social facts into IssuePage
               └─▶ og_*_missing / twitter_card_missing
 
+The social presence rules intentionally treat key matching as case-insensitive:
+
+```text
+og:title
+OG:TITLE
+Og:Title
+  -> same semantic social key
+```
+
+Why this matters:
+
+- current extractor output is normalized to lowercase
+- older local DB rows or imported payloads may not be
+- deterministic rules should judge meaning, not casing accidents
+
 images_json
   └─▶ IssueRunner maps []seo.ImageReference into IssuePage.Images
         └─▶ missing_image_alt checks known-missing alt attributes from stored image facts

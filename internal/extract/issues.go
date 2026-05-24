@@ -674,6 +674,14 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 		issues = append(issues, e.issue(page, IssueCodeMultipleH1,
 			fmt.Sprintf("h1_count=%d", page.H1Count)))
 	}
+	// Wave-1 metadata/social rules are intentionally straightforward:
+	//
+	//	scalar page fact missing     -> emit scalar-control finding
+	//	typed social key has no value -> emit social-control finding
+	//
+	// They do not try to infer whether a missing field is acceptable for a
+	// particular template yet. The first goal is to expose clean, rerunnable page-
+	// level controls from stored facts only.
 	if strings.TrimSpace(page.Lang) == "" {
 		issues = append(issues, e.issue(page, IssueCodeHTMLLangMissing, "lang is empty"))
 	}
@@ -892,9 +900,15 @@ func comparableText(raw string) string {
 //   - callers should not repeat trim/lower/empty logic in every rule
 //   - rules should stay focused on semantics, not payload plumbing
 func hasComparableMetaValue(values map[string][]string, key string) bool {
-	for _, value := range values[strings.ToLower(strings.TrimSpace(key))] {
-		if comparableText(value) != "" {
-			return true
+	wantedKey := strings.ToLower(strings.TrimSpace(key))
+	for candidateKey, candidateValues := range values {
+		if strings.ToLower(strings.TrimSpace(candidateKey)) != wantedKey {
+			continue
+		}
+		for _, value := range candidateValues {
+			if comparableText(value) != "" {
+				return true
+			}
 		}
 	}
 	return false
