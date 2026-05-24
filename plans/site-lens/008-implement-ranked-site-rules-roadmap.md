@@ -250,6 +250,16 @@ Do this wave as **two sub-slices**:
 - `empty_anchor_text`
 - `internal_link_to_noncanonical_url`
 
+Status: implemented.
+
+Implementation note:
+
+```text
+adapter hydrates exact target-state facts from links + attempts + saved pages
+  -> rule engine reads IssuePage.OutboundLinks only
+  -> unknown targets fail closed instead of being called broken
+```
+
 #### Wave 2B
 - `important_page_low_internal_link_count`
 - `page_depth_too_high`

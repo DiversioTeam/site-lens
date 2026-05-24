@@ -148,7 +148,7 @@ saved_pages already stored
 adapter.IssueRunner.Run(run_id)
       │
       ├─ load saved pages
-      ├─ run extraction-issues-v8
+      ├─ run extraction-issues-v9
       └─ replace stored deterministic findings
 ```
 
@@ -205,7 +205,7 @@ Example output shape:
 ```text
 Deterministic issue analysis for run 1
   State:          completed
-  Rule version:   extraction-issues-v8
+  Rule version:   extraction-issues-v9
   Pages scanned:  12
   Issues found:   7
   Rows inserted:  7
@@ -301,7 +301,7 @@ adding a catalog entry with evidence fields
 Rule version:
 
 ```text
-extraction-issues-v8
+extraction-issues-v9
 ```
 
 | Code | Category | Severity | Why it exists |
@@ -321,6 +321,10 @@ extraction-issues-v8
 | `og_description_missing` | Social | info | Missing Open Graph description weakens social link previews. |
 | `og_image_missing` | Social | info | Missing Open Graph image weakens social-card visibility. |
 | `twitter_card_missing` | Social | info | Missing Twitter card weakens social-card rendering on platforms that read it. |
+| `broken_internal_link` | SEO | warning | Known-broken internal targets should be fixed or removed so users and crawlers can reach intended pages. |
+| `internal_link_to_redirect` | SEO | info | Internal links should usually point directly to the final preferred URL, not an intermediate redirect. |
+| `empty_anchor_text` | Accessibility | warning | Non-image internal links without meaningful anchor text weaken navigation clarity and link context. |
+| `internal_link_to_noncanonical_url` | SEO | info | Internal links should usually reinforce the target page's preferred canonical URL. |
 | `missing_image_alt` | Accessibility | warning | Stored image references that are known to be missing an alt attribute should be reviewed for accessibility. |
 | `noindex_robots_meta` | SEO | warning | A crawlable page marked noindex may be intentionally or accidentally hidden from search. |
 | `canonical_missing` | SEO | warning | Canonical facts are needed for duplicate/variant analysis. |
@@ -365,6 +369,8 @@ saved_pages.viewport          -> viewport_missing
 saved_pages.charset           -> charset_missing
 saved_pages.og_tags_json      -> og_title_missing / og_description_missing / og_image_missing
 saved_pages.twitter_tags_json -> twitter_card_missing
+links + url_attempts + saved_pages.canonical_url
+                            -> broken_internal_link / internal_link_to_redirect / empty_anchor_text / internal_link_to_noncanonical_url
 ```
 
 Why these rules are good early controls:
@@ -424,6 +430,58 @@ sqlite3 /tmp/site-lens.db \
 
 sqlite3 /tmp/site-lens.db \
   "select url, issue_code, severity, details from issues where run_id = 1 and issue_code in ('html_lang_missing','viewport_missing','charset_missing','og_title_missing','og_description_missing','og_image_missing','twitter_card_missing') order by id;"
+```
+
+## Wave 2A link-health rules
+
+The first link-health slice is still deterministic, but it is not page-local in
+storage shape. The adapter now hydrates link edges with exact target-state facts
+before the rule engine runs:
+
+```text
+links.target_url
+  + latest exact url_attempts outcome for that target URL
+  + exact saved_pages.canonical_url for that target URL when present
+  -> IssuePage.OutboundLinks
+  -> page-level link-health findings on the source page
+```
+
+Current Wave 2A rules:
+
+```text
+broken_internal_link
+  -> internal target has a known broken exact-target outcome in this run
+     (HTTP 4xx/5xx or stored fetch error)
+
+internal_link_to_redirect
+  -> internal target's exact target URL returned 3xx in this run
+
+empty_anchor_text
+  -> non-image internal link has no meaningful stored anchor text
+
+internal_link_to_noncanonical_url
+  -> exact target saved page exists and its own canonical points elsewhere
+```
+
+Important fail-closed semantics:
+
+- unknown/unattempted internal targets are not called broken yet
+- image-placement links are excluded from `empty_anchor_text` until richer
+  image-link accessibility evidence exists
+- noncanonical-link checks compare normalized URLs, so host case, `www`, query
+  order, and fragments do not create false positives
+
+Quick inspection commands:
+
+```bash
+sqlite3 /tmp/site-lens.db \
+  "select source_url, target_url, anchor_text, placement, is_internal from links where run_id = 1 order by id;"
+
+sqlite3 /tmp/site-lens.db \
+  "select normalized_url, status_code, error_type, redirect_chain_json from url_attempts where run_id = 1 order by id;"
+
+sqlite3 /tmp/site-lens.db \
+  "select url, issue_code, severity, details from issues where run_id = 1 and issue_code in ('broken_internal_link','internal_link_to_redirect','empty_anchor_text','internal_link_to_noncanonical_url') order by id;"
 ```
 
 ## Image alt rule

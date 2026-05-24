@@ -195,6 +195,38 @@ func TestIssueRunnerMapsStoredMetadataAndSocialFactsForIssueRules(t *testing.T) 
 //
 // The rule is only correct when the storage-to-rules mapping preserves the
 // alt-presence fact (`has_alt`), not just the alt string.
+func TestIssueRunnerMapsStoredLinkFactsForWave2ALinkHealthRules(t *testing.T) {
+	db, runID := setupLinkHealthIssueRunnerDB(t)
+	defer db.Close()
+
+	result, err := NewIssueRunnerWithEngine(db, extract.IssueRuleEngine{RuleVersion: extract.DefaultIssueRuleVersion, ThinContentWordThreshold: 10}).RunWithOptions(context.Background(), runID, IssueRunOptions{PageURLs: []string{"https://example.com/source"}})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	wantCodes := []string{
+		extract.IssueCodeBrokenInternalLink,
+		extract.IssueCodeInternalLinkToRedirect,
+		extract.IssueCodeEmptyAnchorText,
+		extract.IssueCodeInternalLinkToNoncanonical,
+	}
+	if result.IssuesFound != len(wantCodes) || result.IssuesInserted != len(wantCodes) {
+		t.Fatalf("issues found/inserted = %d/%d, want %d/%d", result.IssuesFound, result.IssuesInserted, len(wantCodes), len(wantCodes))
+	}
+	for _, code := range wantCodes {
+		if result.CodeCounts[code] != 1 {
+			t.Fatalf("code counts = %#v, want one %s", result.CodeCounts, code)
+		}
+	}
+
+	storedIssues, err := db.ListIssues(runID)
+	if err != nil {
+		t.Fatalf("ListIssues: %v", err)
+	}
+	if len(storedIssues) != len(wantCodes) {
+		t.Fatalf("stored issues = %#v, want %d issues", storedIssues, len(wantCodes))
+	}
+}
+
 func TestIssueRunnerMapsStoredImagesForMissingImageAltRule(t *testing.T) {
 	db, runID := setupImageAltIssueRunnerDB(t)
 	defer db.Close()
@@ -508,6 +540,43 @@ func setupMetadataIssueRunnerDB(t *testing.T) (*storage.DB, int64) {
 	return db, runID
 }
 
+func setupLinkHealthIssueRunnerDB(t *testing.T) (*storage.DB, int64) {
+	t.Helper()
+
+	db, runID := setupIssueRunnerRun(t, "link-health")
+	inserted, err := db.InsertPages([]storage.SavedPage{
+		contentSignalSavedPage(runID, "https://example.com/source", "Source Landing Page", "Meta description for source page", testSHA256Hex("s"), 120, "source-hash"),
+		contentSignalSavedPage(runID, "https://example.com/noncanonical", "Variant Landing Page", "Meta description for variant page", testSHA256Hex("n"), 120, "variant-hash"),
+	})
+	if err != nil {
+		t.Fatalf("InsertPages: %v", err)
+	}
+	if inserted != 2 {
+		t.Fatalf("InsertPages inserted = %d, want 2", inserted)
+	}
+	_, err = db.Conn().Exec(`UPDATE saved_pages SET canonical_url = ? WHERE run_id = ? AND normalized_url = ?`, "https://example.com/preferred", runID, "https://example.com/noncanonical")
+	if err != nil {
+		t.Fatalf("update canonical url: %v", err)
+	}
+	if err := db.InsertAttempts([]storage.URLAttempt{
+		{RunID: runID, RawURL: "https://example.com/redirect", NormalizedURL: "https://example.com/redirect", AttemptNumber: 1, StatusCode: intPtr(301), ContentType: "text/html", RedirectChainJSON: `["https://example.com/redirect","https://example.com/final"]`},
+		{RunID: runID, RawURL: "https://example.com/missing", NormalizedURL: "https://example.com/missing", AttemptNumber: 1, StatusCode: intPtr(404), ContentType: "text/html"},
+	}); err != nil {
+		t.Fatalf("InsertAttempts: %v", err)
+	}
+	_, err = db.InsertLinks([]storage.Link{
+		{RunID: runID, SourceURL: "https://example.com/source", TargetURL: "https://example.com/redirect", AnchorText: "Redirect target", IsInternal: true, TargetDomain: "example.com", Placement: "body"},
+		{RunID: runID, SourceURL: "https://example.com/source", TargetURL: "https://example.com/missing", AnchorText: "Broken target", IsInternal: true, TargetDomain: "example.com", Placement: "body"},
+		{RunID: runID, SourceURL: "https://example.com/source", TargetURL: "https://example.com/empty-anchor", AnchorText: "   ", IsInternal: true, TargetDomain: "example.com", Placement: "navigation"},
+		{RunID: runID, SourceURL: "https://example.com/source", TargetURL: "https://example.com/noncanonical", AnchorText: "Variant page", IsInternal: true, TargetDomain: "example.com", Placement: "body"},
+		{RunID: runID, SourceURL: "https://example.com/source", TargetURL: "https://example.com/image-link", AnchorText: "", IsInternal: true, TargetDomain: "example.com", Placement: "image"},
+	})
+	if err != nil {
+		t.Fatalf("InsertLinks: %v", err)
+	}
+	return db, runID
+}
+
 func setupImageAltIssueRunnerDB(t *testing.T) (*storage.DB, int64) {
 	t.Helper()
 
@@ -568,6 +637,10 @@ func setupIssueRunnerRun(t *testing.T, slug string) (*storage.DB, int64) {
 
 func testSHA256Hex(fill string) string {
 	return strings.Repeat(fill, sha256.Size*2)
+}
+
+func intPtr(v int) *int {
+	return &v
 }
 
 func contentSignalSavedPage(runID int64, pageURL, title, description, normalizedTokenHash string, wordCount int, textHash string) storage.SavedPage {

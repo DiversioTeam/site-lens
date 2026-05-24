@@ -152,14 +152,22 @@ func (r *IssueRunner) RunWithOptions(ctx context.Context, runID int64, options I
 	if err != nil {
 		return IssueAnalysisResult{}, fmt.Errorf("list saved pages for run %d: %w", runID, err)
 	}
+	links, err := r.db.ListLinks(runID)
+	if err != nil {
+		return IssueAnalysisResult{}, fmt.Errorf("list links for run %d: %w", runID, err)
+	}
+	attempts, err := r.db.ListAttempts(runID)
+	if err != nil {
+		return IssueAnalysisResult{}, fmt.Errorf("list attempts for run %d: %w", runID, err)
+	}
 	select {
 	case <-ctx.Done():
 		return IssueAnalysisResult{}, ctx.Err()
 	default:
 	}
-	inputs, err := issuePagesFromSavedPages(pages)
+	inputs, err := issuePagesFromRunData(pages, links, attempts)
 	if err != nil {
-		return IssueAnalysisResult{}, fmt.Errorf("map saved pages to issue inputs for run %d: %w", runID, err)
+		return IssueAnalysisResult{}, fmt.Errorf("map run facts to issue inputs for run %d: %w", runID, err)
 	}
 	if err := ensureScopedPageURLsExist(inputs, options.PageURLs); err != nil {
 		return IssueAnalysisResult{}, err
@@ -277,7 +285,7 @@ func normalizeIssueEngine(engine extract.IssueRuleEngine) extract.IssueRuleEngin
 	return engine
 }
 
-// issuePagesFromSavedPages is the explicit storage-to-rules mapping.
+// issuePagesFromRunData is the explicit storage-to-rules mapping.
 //
 // Keep this boring. If a rule needs a new stored fact, add it to IssuePage and
 // map that field here instead of letting the rule engine import storage or read
@@ -334,8 +342,10 @@ func normalizeIssueEngine(engine extract.IssueRuleEngine) extract.IssueRuleEngin
 // If stored JSON has drifted, this function returns an error before rules run.
 // That is intentional: reports should not be produced from facts with an
 // unknown shape.
-func issuePagesFromSavedPages(pages []storage.SavedPage) ([]extract.IssuePage, error) {
+func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, attempts []storage.URLAttempt) ([]extract.IssuePage, error) {
 	inputs := make([]extract.IssuePage, 0, len(pages))
+	inputByURL := make(map[string]*extract.IssuePage, len(pages))
+	canonicalByURL := make(map[string]string, len(pages))
 	for _, page := range pages {
 		payloads, err := page.ExtractionPayloads()
 		if err != nil {
@@ -362,6 +372,37 @@ func issuePagesFromSavedPages(pages []storage.SavedPage) ([]extract.IssuePage, e
 			TwitterTags:     payloads.TwitterTags,
 			ContentSignals:  payloads.ContentSignals,
 			Images:          payloads.Images,
+		})
+		inputByURL[page.NormalizedURL] = &inputs[len(inputs)-1]
+		canonicalByURL[page.NormalizedURL] = page.CanonicalURL
+	}
+
+	type attemptTargetState struct {
+		statusCode *int
+		errorType  string
+	}
+	attemptStateByURL := make(map[string]attemptTargetState, len(attempts))
+	for _, attempt := range attempts {
+		attemptStateByURL[attempt.NormalizedURL] = attemptTargetState{
+			statusCode: attempt.StatusCode,
+			errorType:  attempt.ErrorType,
+		}
+	}
+
+	for _, link := range links {
+		source := inputByURL[link.SourceURL]
+		if source == nil {
+			continue
+		}
+		state := attemptStateByURL[link.TargetURL]
+		source.OutboundLinks = append(source.OutboundLinks, extract.IssueLink{
+			TargetURL:          link.TargetURL,
+			AnchorText:         link.AnchorText,
+			Placement:          link.Placement,
+			IsInternal:         link.IsInternal,
+			TargetStatusCode:   state.statusCode,
+			TargetErrorType:    state.errorType,
+			TargetCanonicalURL: canonicalByURL[link.TargetURL],
 		})
 	}
 	return inputs, nil

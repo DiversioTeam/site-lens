@@ -308,6 +308,10 @@ Current rules:
 | `og_description_missing` | stored Open Graph tags do not contain a meaningful `og:description`. |
 | `og_image_missing` | stored Open Graph tags do not contain a meaningful `og:image`. |
 | `twitter_card_missing` | stored Twitter tags do not contain a meaningful `twitter:card`. |
+| `broken_internal_link` | one or more internal links point to a target URL with a known broken exact-target outcome in this run. |
+| `internal_link_to_redirect` | one or more internal links point to a target URL that returned 3xx in this run. |
+| `empty_anchor_text` | one or more non-image internal links have no meaningful stored anchor text. |
+| `internal_link_to_noncanonical_url` | one or more internal links point to a saved target URL whose own canonical points elsewhere. |
 | `missing_image_alt` | one or more stored image references are known to be missing an alt attribute. |
 | `noindex_robots_meta` | robots meta contains `noindex` or `none`. |
 | `canonical_missing` | canonical URL is empty. |
@@ -325,7 +329,7 @@ not assume the page is thin; future rules can distinguish "empty page" from
 "text extraction unavailable" once richer extraction status is stored.
 
 `issues.rule_version` records the rule set version (currently
-`extraction-issues-v8`) so future report comparisons can explain why a finding
+`extraction-issues-v9`) so future report comparisons can explain why a finding
 changed.
 
 The deterministic extraction issue refresh now follows this model:
@@ -416,6 +420,10 @@ og_tags_json / twitter_tags_json
         └─▶ IssueRunner maps typed social facts into IssuePage
               └─▶ og_*_missing / twitter_card_missing
 
+links + url_attempts + target saved_pages.canonical_url
+  └─▶ IssueRunner hydrates exact target-state facts into IssuePage.OutboundLinks
+        └─▶ broken_internal_link / internal_link_to_redirect / empty_anchor_text / internal_link_to_noncanonical_url
+
 The social presence rules intentionally treat key matching as case-insensitive:
 
 ```text
@@ -430,6 +438,13 @@ Why this matters:
 - current extractor output is normalized to lowercase
 - older local DB rows or imported payloads may not be
 - deterministic rules should judge meaning, not casing accidents
+
+The Wave-2A link rules also fail closed by design:
+
+- unknown/unattempted internal targets are not called broken
+- redirect checks use the exact target URL's stored attempt outcome
+- image-placement links are excluded from `empty_anchor_text`
+- noncanonical-link checks compare normalized URLs before deciding the target points elsewhere
 
 images_json
   └─▶ IssueRunner maps []seo.ImageReference into IssuePage.Images

@@ -268,6 +268,58 @@ func TestIssueRuleEngine_MetadataAndSocialPresenceRulesIgnoreKeyCase(t *testing.
 	}
 }
 
+func TestIssueRuleEngine_Wave2ALinkHealthRules(t *testing.T) {
+	page := completeIssuePage(1, "https://example.com/links", "Link Health Page", "Description for link health page")
+	status301 := 301
+	status404 := 404
+	page.OutboundLinks = []IssueLink{
+		{TargetURL: "https://example.com/redirect", AnchorText: "Redirect target", Placement: "body", IsInternal: true, TargetStatusCode: &status301},
+		{TargetURL: "https://example.com/missing", AnchorText: "Broken target", Placement: "body", IsInternal: true, TargetStatusCode: &status404},
+		{TargetURL: "https://example.com/empty-anchor", AnchorText: "   ", Placement: "navigation", IsInternal: true},
+		{TargetURL: "https://example.com/noncanonical", AnchorText: "Variant page", Placement: "body", IsInternal: true, TargetCanonicalURL: "https://example.com/preferred"},
+		{TargetURL: "https://example.com/image-link", AnchorText: "", Placement: "image", IsInternal: true},
+		{TargetURL: "https://external.example/", AnchorText: "", Placement: "body", IsInternal: false, TargetStatusCode: &status404},
+	}
+
+	issues := NewIssueRuleEngine().AnalyzePages([]IssuePage{page})
+	wantCodes := []string{
+		IssueCodeBrokenInternalLink,
+		IssueCodeInternalLinkToRedirect,
+		IssueCodeEmptyAnchorText,
+		IssueCodeInternalLinkToNoncanonical,
+	}
+	if got := issueCodes(issues); !reflect.DeepEqual(got, wantCodes) {
+		t.Fatalf("issue codes = %#v, want %#v", got, wantCodes)
+	}
+	if !strings.Contains(issues[0].Details, "missing") || !strings.Contains(issues[0].Details, "404") {
+		t.Fatalf("broken link details = %q, want target url and status", issues[0].Details)
+	}
+	if !strings.Contains(issues[1].Details, "redirect") || !strings.Contains(issues[1].Details, "301") {
+		t.Fatalf("redirect link details = %q, want target url and status", issues[1].Details)
+	}
+	if !strings.Contains(issues[2].Details, "empty-anchor") || !strings.Contains(issues[2].Details, "navigation") {
+		t.Fatalf("empty anchor details = %q, want target url and placement", issues[2].Details)
+	}
+	if !strings.Contains(issues[3].Details, "noncanonical") || !strings.Contains(issues[3].Details, "preferred") {
+		t.Fatalf("noncanonical link details = %q, want target and canonical urls", issues[3].Details)
+	}
+}
+
+func TestIssueRuleEngine_Wave2ALinkHealthRulesSkipUnknownAndEquivalentTargets(t *testing.T) {
+	page := completeIssuePage(1, "https://example.com/links-safe", "Link Safe Page", "Description for link safe page")
+	status200 := 200
+	page.OutboundLinks = []IssueLink{
+		{TargetURL: "https://example.com/unknown", AnchorText: "Unknown target", Placement: "body", IsInternal: true},
+		{TargetURL: "https://example.com/canonical-ok?a=1&b=2", AnchorText: "Canonicalized", Placement: "body", IsInternal: true, TargetCanonicalURL: "https://www.example.com/canonical-ok?b=2&a=1#fragment"},
+		{TargetURL: "https://example.com/image-link", AnchorText: "", Placement: "image", IsInternal: true, TargetStatusCode: &status200},
+	}
+
+	issues := NewIssueRuleEngine().AnalyzePages([]IssuePage{page})
+	if len(issues) != 0 {
+		t.Fatalf("issues = %#v, want none for unknown, normalized-equivalent, and image-placement links", issues)
+	}
+}
+
 func TestIssueRuleEngine_MultipleH1(t *testing.T) {
 	page := completeIssuePage(1, "https://example.com/multiple-h1", "Multiple Heading Page", "Description for multiple heading page")
 	page.H1Count = 2

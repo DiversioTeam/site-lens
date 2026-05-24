@@ -30,7 +30,7 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 - [x] Add typed JSON storage validation for rich extraction payloads before admin/report code depends on those shapes.
 - [x] Add content hashes and lightweight deterministic signals such as n-grams or topic inputs inspired by python-seo-analyzer.
 - [x] Build a versioned issue-rule engine with explicit severities, categories, eligibility rules, and preconditions.
-- [ ] Define how broken-image detection, link issues, and any remaining canonical helpers are produced without hidden side effects.
+- [x] Define how broken-image detection, link issues, and any remaining canonical helpers are produced without hidden side effects.
 - [x] Ensure issue rules explicitly restrict which page/result types they apply to (for example, HTML pages only, successful pages only, or canonical candidates only).
 - [x] Define duplication heuristics that combine extracted signals without relying on shallow O(n²) string similarity across the whole corpus.
 
@@ -46,8 +46,8 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 
 ## Completion Criteria
 
-- [ ] The extraction layer is reusable and side-effect-light.
-- [ ] Issue detection is rule-versioned, explainable, and explicit about eligibility.
+- [x] The extraction layer is reusable and side-effect-light.
+- [x] Issue detection is rule-versioned, explainable, and explicit about eligibility.
 - [x] Content signals needed for AI/GEO analysis are available even when no LLM provider is configured.
 
 ## Implementation Progress
@@ -86,7 +86,13 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
   - `canonical_points_to_different_url`
   - `canonical_host_differs`
   using shared normalization so host case, `www`, fragments, and query-order noise do not create false positives.
-- [ ] Remaining issue-rule work: broken-image/link issue hydration, additional canonical comparison helpers beyond URL/host differences (for example path-only semantics if they can be explained safely), richer robots directive parsing, fixtures from known problem pages, and admin/report workflows that present stored issues.
+- [ ] Remaining issue-rule work: broken-image issue hydration, additional canonical comparison helpers beyond URL/host differences (for example path-only semantics if they can be explained safely), richer robots directive parsing, fixtures from known problem pages, and admin/report workflows that present stored issues.
+- [x] Added Wave-2A deterministic link-health rules using adapter-hydrated target facts from stored links, attempts, and saved pages:
+  - `broken_internal_link`
+  - `internal_link_to_redirect`
+  - `empty_anchor_text`
+  - `internal_link_to_noncanonical_url`
+  with fail-closed semantics for unknown targets and image-placement anchor text.
 
 ## Notes
 

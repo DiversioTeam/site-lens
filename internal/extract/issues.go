@@ -23,7 +23,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v8"
+	DefaultIssueRuleVersion = "extraction-issues-v9"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little
@@ -59,6 +59,10 @@ const (
 	IssueCodeOGDescriptionMissing       = "og_description_missing"
 	IssueCodeOGImageMissing             = "og_image_missing"
 	IssueCodeTwitterCardMissing         = "twitter_card_missing"
+	IssueCodeBrokenInternalLink         = "broken_internal_link"
+	IssueCodeInternalLinkToRedirect     = "internal_link_to_redirect"
+	IssueCodeEmptyAnchorText            = "empty_anchor_text"
+	IssueCodeInternalLinkToNoncanonical = "internal_link_to_noncanonical_url"
 	IssueCodeMissingImageAlt            = "missing_image_alt"
 	IssueCodeNoindexRobotsMeta          = "noindex_robots_meta"
 	IssueCodeCanonicalMissing           = "canonical_missing"
@@ -279,6 +283,58 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.twitter_tags_json"},
 	},
 	{
+		Code:         IssueCodeBrokenInternalLink,
+		Title:        "Broken internal link",
+		Severity:     seo.IssueWarning,
+		Category:     seo.IssueCategorySEO,
+		Summary:      "One or more stored internal links point to a target URL with a known broken fetch outcome in this run.",
+		WhyItMatters: "Broken internal links waste crawl paths, weaken user navigation, and can block search engines from reaching intended content.",
+		HowToFix: []string{
+			"Update the link target to a working internal URL or restore the missing page.",
+			"If the target was removed intentionally, remove or replace the stale internal link.",
+		},
+		EvidenceFields: []string{"links.target_url", "url_attempts.status_code", "url_attempts.error_type"},
+	},
+	{
+		Code:         IssueCodeInternalLinkToRedirect,
+		Title:        "Internal link points to a redirecting URL",
+		Severity:     seo.IssueInfo,
+		Category:     seo.IssueCategorySEO,
+		Summary:      "One or more stored internal links point to a URL that returned a redirect in this run.",
+		WhyItMatters: "Linking directly to the preferred destination avoids unnecessary hops for users, crawlers, and future link-graph analysis.",
+		HowToFix: []string{
+			"Update internal links to point directly to the final preferred destination URL.",
+			"If the redirect is temporary or accidental, review the redirect rule and target URL choice.",
+		},
+		EvidenceFields: []string{"links.target_url", "url_attempts.status_code", "url_attempts.redirect_chain_json"},
+	},
+	{
+		Code:         IssueCodeEmptyAnchorText,
+		Title:        "Internal link has empty anchor text",
+		Severity:     seo.IssueWarning,
+		Category:     seo.IssueCategoryAccessibility,
+		Summary:      "One or more stored non-image internal links have no meaningful anchor text.",
+		WhyItMatters: "Empty anchor text weakens navigation clarity for users, assistive technology, and search engines trying to interpret link context.",
+		HowToFix: []string{
+			"Add visible descriptive anchor text to the internal link.",
+			"If the link is image-only or icon-only, make sure accessibility text is exposed through the markup and store richer evidence before enforcing it here.",
+		},
+		EvidenceFields: []string{"links.target_url", "links.anchor_text", "links.placement"},
+	},
+	{
+		Code:         IssueCodeInternalLinkToNoncanonical,
+		Title:        "Internal link points to a non-canonical URL",
+		Severity:     seo.IssueInfo,
+		Category:     seo.IssueCategorySEO,
+		Summary:      "One or more stored internal links point to a page URL whose own stored canonical points somewhere else.",
+		WhyItMatters: "Internal links should usually reinforce the preferred canonical URL instead of repeatedly sending crawlers to a non-preferred variant first.",
+		HowToFix: []string{
+			"Update internal links to use the target page's preferred canonical URL when that canonical is intentional and valid.",
+			"If the current target URL should be canonical, fix the page's canonical declaration instead.",
+		},
+		EvidenceFields: []string{"links.target_url", "saved_pages.normalized_url", "saved_pages.canonical_url"},
+	},
+	{
 		Code:         IssueCodeMissingImageAlt,
 		Title:        "Image alt attribute is missing",
 		Severity:     seo.IssueWarning,
@@ -488,6 +544,23 @@ type IssuePage struct {
 	// whether the alt attribute was present at all. seo.ImageReference.HasAlt
 	// preserves that extraction-time fact across storage and reruns.
 	Images []seo.ImageReference
+	// OutboundLinks carries stored internal/external link edges plus adapter-
+	// hydrated target facts needed by deterministic Wave-2A link-health rules.
+	//
+	// The rule engine still does not query storage directly; callers are expected
+	// to join links/pages/attempts first and pass the resulting target state in
+	// here as plain facts.
+	OutboundLinks []IssueLink
+}
+
+type IssueLink struct {
+	TargetURL          string
+	AnchorText         string
+	Placement          string
+	IsInternal         bool
+	TargetStatusCode   *int
+	TargetErrorType    string
+	TargetCanonicalURL string
 }
 
 // IssueRuleEngine evaluates versioned deterministic SEO/content rules over a
@@ -641,7 +714,7 @@ func (e IssueRuleEngine) withDefaults() IssueRuleEngine {
 }
 
 func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
-	issues := make([]seo.DetectedIssue, 0, 18)
+	issues := make([]seo.DetectedIssue, 0, 22)
 
 	if strings.TrimSpace(page.Title) == "" {
 		issues = append(issues, e.issue(page, IssueCodeMissingTitle, "title is empty"))
@@ -702,6 +775,18 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	}
 	if !hasComparableMetaValue(page.TwitterTags, "twitter:card") {
 		issues = append(issues, e.issue(page, IssueCodeTwitterCardMissing, "twitter:card is empty"))
+	}
+	if brokenLinks := brokenInternalLinks(page.OutboundLinks); len(brokenLinks) > 0 {
+		issues = append(issues, e.issue(page, IssueCodeBrokenInternalLink, brokenInternalLinkDetails(brokenLinks)))
+	}
+	if redirectLinks := internalLinksToRedirect(page.OutboundLinks); len(redirectLinks) > 0 {
+		issues = append(issues, e.issue(page, IssueCodeInternalLinkToRedirect, internalLinkToRedirectDetails(redirectLinks)))
+	}
+	if emptyAnchorLinks := internalLinksWithEmptyAnchorText(page.OutboundLinks); len(emptyAnchorLinks) > 0 {
+		issues = append(issues, e.issue(page, IssueCodeEmptyAnchorText, emptyAnchorTextDetails(emptyAnchorLinks)))
+	}
+	if noncanonicalLinks := internalLinksToNoncanonicalTargets(page.OutboundLinks); len(noncanonicalLinks) > 0 {
+		issues = append(issues, e.issue(page, IssueCodeInternalLinkToNoncanonical, internalLinkToNoncanonicalDetails(noncanonicalLinks)))
 	}
 	if missingAltImages := imagesMissingAlt(page.Images); len(missingAltImages) > 0 {
 		issues = append(issues, e.issue(page, IssueCodeMissingImageAlt,
@@ -1022,4 +1107,128 @@ func missingImageAltDetails(images []seo.ImageReference) string {
 		return fmt.Sprintf("images_missing_alt_attribute=%d", len(images))
 	}
 	return fmt.Sprintf("images_missing_alt_attribute=%d examples=%s", len(images), strings.Join(examples, ", "))
+}
+
+func brokenInternalLinks(links []IssueLink) []IssueLink {
+	broken := make([]IssueLink, 0)
+	for _, link := range links {
+		if !link.IsInternal {
+			continue
+		}
+		if link.TargetStatusCode != nil {
+			status := *link.TargetStatusCode
+			if status >= 400 {
+				broken = append(broken, link)
+			}
+			continue
+		}
+		if strings.TrimSpace(link.TargetErrorType) != "" {
+			broken = append(broken, link)
+		}
+	}
+	return broken
+}
+
+func internalLinksToRedirect(links []IssueLink) []IssueLink {
+	redirects := make([]IssueLink, 0)
+	for _, link := range links {
+		if !link.IsInternal || link.TargetStatusCode == nil {
+			continue
+		}
+		if status := *link.TargetStatusCode; status >= 300 && status < 400 {
+			redirects = append(redirects, link)
+		}
+	}
+	return redirects
+}
+
+func internalLinksWithEmptyAnchorText(links []IssueLink) []IssueLink {
+	empty := make([]IssueLink, 0)
+	for _, link := range links {
+		if !link.IsInternal {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(link.Placement), "image") {
+			continue
+		}
+		if comparableText(link.AnchorText) == "" {
+			empty = append(empty, link)
+		}
+	}
+	return empty
+}
+
+func internalLinksToNoncanonicalTargets(links []IssueLink) []IssueLink {
+	noncanonical := make([]IssueLink, 0)
+	for _, link := range links {
+		if !link.IsInternal {
+			continue
+		}
+		canonicalURL := strings.TrimSpace(link.TargetCanonicalURL)
+		if canonicalURL == "" || !validHTTPCanonicalURL(canonicalURL) {
+			continue
+		}
+		if canonicalPointsToDifferentURL(link.TargetURL, canonicalURL) {
+			noncanonical = append(noncanonical, link)
+		}
+	}
+	return noncanonical
+}
+
+func brokenInternalLinkDetails(links []IssueLink) string {
+	return issueLinkDetails("broken_internal_links", links, func(link IssueLink) string {
+		if link.TargetStatusCode != nil {
+			return fmt.Sprintf("%s (%d)", strings.TrimSpace(link.TargetURL), *link.TargetStatusCode)
+		}
+		if errorType := strings.TrimSpace(link.TargetErrorType); errorType != "" {
+			return fmt.Sprintf("%s (%s)", strings.TrimSpace(link.TargetURL), errorType)
+		}
+		return strings.TrimSpace(link.TargetURL)
+	})
+}
+
+func internalLinkToRedirectDetails(links []IssueLink) string {
+	return issueLinkDetails("internal_links_to_redirect", links, func(link IssueLink) string {
+		if link.TargetStatusCode == nil {
+			return strings.TrimSpace(link.TargetURL)
+		}
+		return fmt.Sprintf("%s (%d)", strings.TrimSpace(link.TargetURL), *link.TargetStatusCode)
+	})
+}
+
+func emptyAnchorTextDetails(links []IssueLink) string {
+	return issueLinkDetails("internal_links_with_empty_anchor_text", links, func(link IssueLink) string {
+		placement := strings.TrimSpace(link.Placement)
+		if placement == "" {
+			return strings.TrimSpace(link.TargetURL)
+		}
+		return fmt.Sprintf("%s (%s)", strings.TrimSpace(link.TargetURL), placement)
+	})
+}
+
+func internalLinkToNoncanonicalDetails(links []IssueLink) string {
+	return issueLinkDetails("internal_links_to_noncanonical_url", links, func(link IssueLink) string {
+		canonicalURL := strings.TrimSpace(link.TargetCanonicalURL)
+		if canonicalURL == "" {
+			return strings.TrimSpace(link.TargetURL)
+		}
+		return fmt.Sprintf("%s -> %s", strings.TrimSpace(link.TargetURL), canonicalURL)
+	})
+}
+
+func issueLinkDetails(label string, links []IssueLink, example func(IssueLink) string) string {
+	examples := make([]string, 0, maxDuplicateIssueExampleURLs)
+	for _, link := range links {
+		if len(examples) >= maxDuplicateIssueExampleURLs {
+			break
+		}
+		entry := strings.TrimSpace(example(link))
+		if entry != "" {
+			examples = append(examples, entry)
+		}
+	}
+	if len(examples) == 0 {
+		return fmt.Sprintf("%s=%d", label, len(links))
+	}
+	return fmt.Sprintf("%s=%d examples=%s", label, len(links), strings.Join(examples, ", "))
 }
