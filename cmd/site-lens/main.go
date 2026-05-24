@@ -774,8 +774,39 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 }
 
 // cmdCrawlIssues re-runs deterministic issue analysis for an existing crawl.
-// It is safe to run repeatedly because IssueRunner replaces rows for the same
-// (run_id, rule_version) instead of appending duplicates.
+// It is safe to run repeatedly because IssueRunner replaces the current stored
+// deterministic issue output instead of appending duplicate rows.
+//
+// Mental model:
+//
+//	site-lens crawl issues --run 1
+//	    -> read saved_pages for run 1
+//	    -> rebuild deterministic findings from stored facts
+//	    -> replace the current extraction-issues-v* output
+//
+//	site-lens crawl issues --run 1 --rule missing_h1 --url https://example.com/about
+//	    -> read saved_pages for run 1
+//	    -> rebuild findings from stored facts
+//	    -> replace only that scoped rule/page evidence
+//
+// That means this command is a retest, not a second crawler pass. If the live
+// site changed, re-crawl first so saved facts reflect the new HTML. If only the
+// deterministic rules changed, rerunning this command is enough to refresh the
+// stored findings.
+//
+// Practical examples:
+//
+//	site-lens crawl issues --run 1
+//	    -> refresh every deterministic extraction rule for the run
+//
+//	site-lens crawl issues --run 1 --rule missing_image_alt
+//	    -> retest one control across the run's saved pages
+//
+//	site-lens crawl issues --run 1 --rule missing_h1 --url https://example.com/about
+//	    -> retest one control for one saved page only
+//
+// The runner validates scoped URLs against saved_pages before replacing
+// evidence, so a typo in --url fails safely instead of deleting stored findings.
 func cmdCrawlIssues(flags map[string]string, globalFlags map[string]string) error {
 	runID, err := requiredRunID("crawl issues", flags)
 	if err != nil {

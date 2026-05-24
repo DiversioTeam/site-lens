@@ -150,6 +150,16 @@ func TestIssueRunnerMapsStoredContentSignalsForDuplicateContentRule(t *testing.T
 	}
 }
 
+// TestIssueRunnerMapsStoredImagesForMissingImageAltRule covers the happy path
+// for the adapter boundary:
+//
+//	saved_pages.images_json
+//	        -> typed storage payloads
+//	        -> extract.IssuePage.Images
+//	        -> missing_image_alt finding
+//
+// This test exists because the rule is only correct when the storage-to-rules
+// mapping preserves the alt-presence fact (`has_alt`), not just the alt string.
 func TestIssueRunnerMapsStoredImagesForMissingImageAltRule(t *testing.T) {
 	db, runID := setupImageAltIssueRunnerDB(t)
 	defer db.Close()
@@ -174,6 +184,47 @@ func TestIssueRunnerMapsStoredImagesForMissingImageAltRule(t *testing.T) {
 	}
 }
 
+// TestIssueRunnerSkipsLegacyImagesWithoutAltPresenceFact protects the fail-
+// closed behavior for older local DB rows.
+//
+// Older payloads may contain:
+//
+//	{"url":"...","alt":""}
+//
+// without the newer `has_alt` fact. In that case the issue runner should not
+// guess whether alt was intentionally empty or missing entirely. The correct
+// behavior is to skip the rule for that image until the page is re-crawled with
+// the newer extractor payload shape.
+func TestIssueRunnerSkipsLegacyImagesWithoutAltPresenceFact(t *testing.T) {
+	db, runID := setupLegacyImageAltIssueRunnerDB(t)
+	defer db.Close()
+
+	result, err := NewIssueRunnerWithEngine(db, extract.IssueRuleEngine{RuleVersion: "test-rules-v1", ThinContentWordThreshold: 10}).Run(context.Background(), runID)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.IssuesFound != 0 || result.IssuesInserted != 0 {
+		t.Fatalf("issues found/inserted = %d/%d, want 0/0 for legacy unknown image payload", result.IssuesFound, result.IssuesInserted)
+	}
+
+	storedIssues, err := db.ListIssues(runID)
+	if err != nil {
+		t.Fatalf("ListIssues: %v", err)
+	}
+	if len(storedIssues) != 0 {
+		t.Fatalf("stored issues = %#v, want none for legacy unknown image payload", storedIssues)
+	}
+}
+
+// TestIssueRunnerRunWithOptionsScopesRuleReplacement proves the core retest
+// safety model:
+//
+//	full family rerun          -> replace the whole extraction-issues-v* output
+//	scoped rule/page rerun     -> replace only that targeted evidence
+//
+// Here we seed two stale findings for the same page, rerun only one control,
+// and verify the untouched control still remains in storage. That keeps the
+// rule/page retest workflow explainable for future UI/report actions.
 func TestIssueRunnerRunWithOptionsScopesRuleReplacement(t *testing.T) {
 	db, runID := setupIssueRunnerDB(t)
 	defer db.Close()
@@ -245,6 +296,12 @@ func TestIssueRunnerRunWithOptionsRejectsUnknownRule(t *testing.T) {
 	}
 }
 
+// TestIssueRunnerRunWithOptionsRejectsUnknownPageURLWithoutDeletingEvidence
+// covers the operator-typo safety case.
+//
+// If a caller scopes a rerun to a URL that is not one of the run's saved pages,
+// the runner must fail before any delete step happens. Otherwise a mistyped URL
+// could silently remove real stored evidence.
 func TestIssueRunnerRunWithOptionsRejectsUnknownPageURLWithoutDeletingEvidence(t *testing.T) {
 	db, runID := setupIssueRunnerDB(t)
 	defer db.Close()
@@ -397,6 +454,24 @@ func setupImageAltIssueRunnerDB(t *testing.T) (*storage.DB, int64) {
 	return db, runID
 }
 
+// setupLegacyImageAltIssueRunnerDB seeds a page row that mimics an older
+// saved_images payload from before `has_alt` existed. Keeping this separate
+// from the current fixture makes the test intent obvious: we are verifying a
+// compatibility edge, not the normal modern extractor output.
+func setupLegacyImageAltIssueRunnerDB(t *testing.T) (*storage.DB, int64) {
+	t.Helper()
+
+	db, runID := setupIssueRunnerRun(t, "legacy-image-alt")
+	inserted, err := db.InsertPages([]storage.SavedPage{legacyImageAltSavedPage(runID, "https://example.com/legacy-images")})
+	if err != nil {
+		t.Fatalf("InsertPages: %v", err)
+	}
+	if inserted != 1 {
+		t.Fatalf("InsertPages inserted = %d, want 1", inserted)
+	}
+	return db, runID
+}
+
 func setupIssueRunnerRun(t *testing.T, slug string) (*storage.DB, int64) {
 	t.Helper()
 
@@ -461,6 +536,28 @@ func imageAltSavedPage(runID int64, pageURL string) storage.SavedPage {
 		WordCount:       500,
 		TextHash:        "hash",
 		ImagesJSON:      `[{"url":"https://example.com/hero.jpg","alt":"Company hero","has_alt":true},{"url":"https://example.com/logo.jpg","has_alt":false}]`,
+		IsInternal:      true,
+	}
+}
+
+// legacyImageAltSavedPage intentionally omits `has_alt` to simulate a local DB
+// row produced by older code. That gives the adapter/rule tests a concrete,
+// readable fixture for the fail-closed legacy path.
+func legacyImageAltSavedPage(runID int64, pageURL string) storage.SavedPage {
+	return storage.SavedPage{
+		RunID:           runID,
+		RawURL:          pageURL,
+		NormalizedURL:   pageURL,
+		StatusCode:      200,
+		ContentType:     "text/html",
+		Title:           "Legacy Image Accessibility Page",
+		MetaDescription: "Description for legacy image accessibility page",
+		H1:              "Heading",
+		H1Count:         1,
+		CanonicalURL:    pageURL,
+		WordCount:       500,
+		TextHash:        "hash",
+		ImagesJSON:      `[{"url":"https://example.com/legacy.jpg","alt":""}]`,
 		IsInternal:      true,
 	}
 }

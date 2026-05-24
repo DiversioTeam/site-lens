@@ -76,6 +76,11 @@ func TestSavedPageExtractionPayloadsAllowsEmptyJSONFields(t *testing.T) {
 	}
 }
 
+// TestSavedPageExtractionPayloadsRejectsMalformedJSON keeps the storage error
+// shape human-debuggable.
+//
+// We do not just want "bad JSON"; we want an error that points directly at the
+// drifting column so a developer can inspect the right saved_pages payload.
 func TestSavedPageExtractionPayloadsRejectsMalformedJSON(t *testing.T) {
 	page := SavedPage{ImagesJSON: `[{"url":"https://example.com/hero.png"}`}
 
@@ -85,6 +90,33 @@ func TestSavedPageExtractionPayloadsRejectsMalformedJSON(t *testing.T) {
 	}
 }
 
+// TestSavedPageExtractionPayloadsAllowsLegacyImagesWithoutHasAlt documents the
+// backward-compatibility contract for older local DB rows.
+//
+// First principle: additive payload evolution should not make old rows unreadable.
+// A legacy image payload that only stored `alt` should still decode, but the
+// newer `HasAlt` fact should come back as nil so downstream rules can fail
+// closed instead of guessing.
+func TestSavedPageExtractionPayloadsAllowsLegacyImagesWithoutHasAlt(t *testing.T) {
+	page := SavedPage{ImagesJSON: `[{"url":"https://example.com/hero.png","alt":""}]`}
+
+	payloads, err := page.ExtractionPayloads()
+	if err != nil {
+		t.Fatalf("ExtractionPayloads: %v", err)
+	}
+	if len(payloads.Images) != 1 {
+		t.Fatalf("Images = %#v, want one legacy image", payloads.Images)
+	}
+	if payloads.Images[0].HasAlt != nil {
+		t.Fatalf("HasAlt = %#v, want nil for legacy image payload", payloads.Images[0].HasAlt)
+	}
+}
+
+// TestSavedPageExtractionPayloadsRejectsWrongJSONShape protects the typed
+// storage boundary.
+//
+// Valid JSON is not enough. The stored payload must also match the expected Go
+// shape so reports and issue rules can rely on stable typed facts.
 func TestSavedPageExtractionPayloadsRejectsWrongJSONShape(t *testing.T) {
 	page := SavedPage{OGTagsJSON: `{"og:title":"Title"}`}
 
