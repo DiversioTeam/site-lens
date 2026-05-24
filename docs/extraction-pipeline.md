@@ -305,7 +305,7 @@ Current rules:
 | `noindex_robots_meta` | robots meta contains `noindex` or `none`. |
 | `canonical_missing` | canonical URL is empty. |
 | `canonical_invalid` | canonical URL is present but not an absolute HTTP(S) URL. |
-| `canonical_points_to_different_url` | canonical URL is valid but normalizes to a different URL than the saved page URL. |
+| `canonical_points_to_different_url` | canonical URL is valid, stays on the same host, and normalizes to a different URL than the saved page URL. |
 | `canonical_host_differs` | canonical URL is valid but normalizes to a different host than the saved page URL. |
 | `thin_content` | text extraction produced a signal and word count is below the configured threshold. |
 | `duplicate_title` | normalized non-empty title appears on multiple eligible pages in the run. |

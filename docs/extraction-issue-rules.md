@@ -317,7 +317,7 @@ extraction-issues-v7
 | `noindex_robots_meta` | SEO | warning | A crawlable page marked noindex may be intentionally or accidentally hidden from search. |
 | `canonical_missing` | SEO | warning | Canonical facts are needed for duplicate/variant analysis. |
 | `canonical_invalid` | SEO | warning | Canonical URLs must be absolute HTTP(S) facts. |
-| `canonical_points_to_different_url` | SEO | info | A different canonical may be intentional, but it changes which URL is treated as preferred. |
+| `canonical_points_to_different_url` | SEO | info | A same-host canonical that points to a different URL may be intentional, but it changes which URL is treated as preferred. |
 | `canonical_host_differs` | SEO | info | A canonical on a different host or subdomain is a bigger preference signal and should be reviewed explicitly. |
 | `thin_content` | Content | warning | Pages with very little extracted text may not answer a search intent. |
 | `duplicate_title` | Content | warning | Reused titles make pages harder to distinguish. |
@@ -398,6 +398,7 @@ It does **not** say the canonical is wrong. It says:
 ```text
 stored page URL != stored canonical URL
 after shared normalization
+on the same host
 ```
 
 Normalization removes noise such as:
@@ -432,6 +433,9 @@ Why split it out:
 different path on same host     -> useful review signal
 same path on different host     -> bigger ownership/preference signal
 ```
+
+So Site Lens emits these as separate informational findings instead of stacking
+both controls on the cross-host case.
 
 That separation makes future reporting and prioritization clearer.
 

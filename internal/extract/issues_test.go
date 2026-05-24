@@ -169,9 +169,8 @@ func TestIssueRuleEngine_CanonicalHostDiffers(t *testing.T) {
 		TextHash:        "hash",
 	}})
 
-	wantCodes := []string{IssueCodeCanonicalDiffers, IssueCodeCanonicalHostDiffers}
-	if got := issueCodes(issues); !reflect.DeepEqual(got, wantCodes) {
-		t.Fatalf("issue codes = %#v, want %#v", got, wantCodes)
+	if got := issueCodes(issues); !reflect.DeepEqual(got, []string{IssueCodeCanonicalHostDiffers}) {
+		t.Fatalf("issue codes = %#v, want canonical_host_differs only", got)
 	}
 }
 

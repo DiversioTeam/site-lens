@@ -237,7 +237,7 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Title:        "Canonical URL points to a different page URL",
 		Severity:     seo.IssueInfo,
 		Category:     seo.IssueCategorySEO,
-		Summary:      "The stored canonical URL differs from the saved page URL after normalization.",
+		Summary:      "The stored canonical URL differs from the saved page URL after normalization on the same host.",
 		WhyItMatters: "A different canonical may be intentional, but it changes which URL Site Lens should treat as the preferred version when reviewing duplicates and variants.",
 		HowToFix: []string{
 			"Review whether the canonical should intentionally point away from this page.",
@@ -574,11 +574,12 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 		issues = append(issues, e.issue(page, IssueCodeCanonicalInvalid,
 			fmt.Sprintf("canonical_url=%q", strings.TrimSpace(page.CanonicalURL))))
 	} else {
-		if canonicalPointsToDifferentURL(page.URL, page.CanonicalURL) {
+		hostDiffers := canonicalHostDiffers(page.URL, page.CanonicalURL)
+		if canonicalPointsToDifferentURL(page.URL, page.CanonicalURL) && !hostDiffers {
 			issues = append(issues, e.issue(page, IssueCodeCanonicalDiffers,
 				fmt.Sprintf("page_url=%q canonical_url=%q", strings.TrimSpace(page.URL), strings.TrimSpace(page.CanonicalURL))))
 		}
-		if canonicalHostDiffers(page.URL, page.CanonicalURL) {
+		if hostDiffers {
 			issues = append(issues, e.issue(page, IssueCodeCanonicalHostDiffers,
 				fmt.Sprintf("page_url=%q canonical_url=%q", strings.TrimSpace(page.URL), strings.TrimSpace(page.CanonicalURL))))
 		}
@@ -718,6 +719,10 @@ func canonicalPointsToDifferentURL(pageURL, canonicalURL string) bool {
 // This narrower companion rule exists because a different canonical can be a
 // small path/query choice or a bigger cross-host declaration. Splitting the
 // host case out keeps the finding more explainable for reports and future UI.
+//
+// It also lets the generic canonical_points_to_different_url rule stay focused
+// on same-host URL differences instead of emitting redundant evidence for the
+// stronger cross-host case.
 func canonicalHostDiffers(pageURL, canonicalURL string) bool {
 	normalizedPageURL, err := normalize.Normalize(strings.TrimSpace(pageURL))
 	if err != nil {
