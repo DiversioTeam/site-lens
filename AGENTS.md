@@ -1,82 +1,69 @@
-# Site Lens — Agent Harness
+# AGENTS.md
 
-## Repo
+Canonical entrypoint and routing map for Site Lens.
 
-Site Lens: Go-based website/search visibility intelligence tool. CLI-first with web admin UI, SQLite-backed persistence, BAML-backed AI/GEO analysis, dated project-local report packages, and modular local SEO layer.
+## What This Repo Is
 
-## Layout
+Site Lens is a Go-based, company-agnostic SEO, accessibility, technical hygiene, and AI/GEO site intelligence CLI backed by pure-Go SQLite (`modernc.org/sqlite`). It produces deterministic issue findings, longitudinal run diffs, analytics summaries, and self-contained offline report packages.
 
-```
-cmd/site-lens/        # CLI binary entry point
-internal/crawl/       # Crawler core: scheduler, fetcher, robots, backoff, resume
-internal/extract/     # Extraction pipeline: metadata, content signals, issue rules
-internal/storage/     # SQLite persistence, migrations, query layer
-internal/analysis/    # AI/GEO async job orchestration
-internal/ai/          # BAML client wrappers, prompt execution
-internal/report/      # Report generation, packaging, publishing
-internal/cli/         # CLI commands (cobra)
-internal/admin/       # Admin web server, handlers, templates
-internal/local/       # Local SEO module (deferred)
-internal/config/      # Configuration loading, profiles
-internal/scheduler/   # Recurring run scheduler
-internal/normalize/   # URL normalization (shared across crawl/storage)
-pkg/seo/              # Public types: URL, page, run, project
-pkg/filter/           # Filter DSL: include/exclude patterns, glob, regex
-web/                  # Admin UI static assets and templates
-baml/                 # BAML prompt function definitions (.baml files)
-migrations/           # SQL migration files (numbered)
-testdata/             # Test fixtures
-docs/                 # Generated documentation
-plans/                # Planning documents (canonical source of truth)
-```
-
-## Boundaries
-
-- `cmd/site-lens` wires everything; nothing imports from it.
-- `internal/` packages are private; `pkg/` is the public API surface.
-- `internal/cli` does not import `internal/admin` and vice versa.
-- `internal/analysis` calls `internal/ai` but not the reverse.
-- `internal/crawl` depends on `internal/normalize`, `pkg/filter`, and `pkg/seo`; it does NOT import extract/analysis/ai/report/storage.
-- `internal/storage` imports `pkg/seo`; it does NOT import crawl/extract/analysis/ai/report.
-- `internal/adapter` is the only package that imports both `internal/crawl` and `internal/storage`.
-- `baml/` definitions are source of truth; generated Go code lives in `internal/ai/gen/`.
-
-## Local coding standards
-
-- Run `gofmt` on all touched Go files.
-- Keep imports package-based; never use relative/local Go imports such as `./foo` or `../foo`.
-- Preserve the crawl/storage dependency inversion: add methods to `crawl.Store` and implement them in `internal/adapter` instead of importing storage from crawl.
-- Prefer named constants for tuning values, timeouts, limits, and repeated sentinel strings.
-- Keep tests deterministic: avoid assertions that depend on random jitter or wall-clock timing unless bounded carefully.
-- Treat scheduler metadata as shared state: protect maps/counters that can be touched by queue producers, consumers, metrics, or resume snapshots.
-- Verify with `go test ./...`, `go test -race ./...`, `go vet ./...`, and `go build ./...` before handoff.
-
-## Local docs
-
-- `docs/crawler-scheduler.md` explains scheduler counts, locks, resume state, and verification commands.
-- `docs/crawler-sitemaps.md` explains sitemap discovery, sitemap indexes, loop bounds, and how sitemap URLs feed `AddSeed`.
-- `docs/crawler-filtering.md` explains why filters are a scheduling gate and how path/query/domain/ext matching works.
-- `docs/crawler-robots.md` explains robots.txt fetching, cache scope, fail-open behavior, and crawl-delay.
-- `docs/extraction-pipeline.md` explains deterministic HTML extraction, typed payloads, typed JSON storage validation, link discovery, storage mapping, issue-rule entry points, and verification commands.
-- `docs/storage-json-payloads.md` explains saved-page JSON columns, typed decode/validation, and how to add new JSON payload fields.
-- `docs/extraction-issue-rules.md` explains versioned deterministic issue rules, eligibility gates, storage semantics, and how to add new rules.
-- `testdata/html/README.md` explains HTML extraction/issue fixtures and when to add new fixture pages.
-
-## Build
+## Commands
 
 ```bash
-go build ./cmd/site-lens          # CLI binary
-go test ./...                     # All tests
-go run ./cmd/site-lens serve      # Admin UI dev server
+# Full local verification suite (fmt, vet, test -race, build, scripts, constraints)
+local-ci run --no-github          # dirty worktree (local only)
+local-ci run                      # clean commit (posts local/* statuses to GitHub)
+
+# Direct Go checks
+gofmt -w cmd internal pkg
+go vet ./...
+go test -race ./...
+go build -o /dev/null ./cmd/site-lens
+bash scripts/check-constraints.sh
+
+# Release artifacts (local build only, no tag or upload)
+scripts/release.sh --build-only
 ```
 
-## Key decisions (locked)
+For an authorized code or docs change, run `local-ci run --no-github` (or the affected Go test/check commands), fix related failures, and rerun affected checks without asking at each step. All Go tests use temporary in-process SQLite databases and synthetic HTTP fixtures with no external credentials or live network writes. Stop before pushing, publishing GitHub commit statuses (`local-ci run`), tagging, or cutting a release unless explicitly authorized.
 
-- Go implementation language
-- SQLite-first (Postgres later)
-- BAML for AI/GEO prompt functions (async, traceable, provider-agnostic)
-- Dated project-local report packages with `current` pointer
-- Separate URL attempts / saved pages / error-only attempts
-- Explicit run states (queued, running, paused, stopping, stopped, failed, completed)
-- JS rendering optional in v1, sidecar model
-- Local SEO is a modular subsystem, not in crawler core
+## Task Routes
+
+Load only the doc relevant to the task:
+
+- Package layout, dependency inversion, and locked design decisions: [docs/architecture/overview.md](docs/architecture/overview.md)
+- Verification steps, `.local-ci.toml`, and mechanical constraints: [docs/quality/gates.md](docs/quality/gates.md)
+- Cutting releases, cross-compilation, and installer verification: [docs/runbooks/release.md](docs/runbooks/release.md)
+- Crawler internals: [docs/crawler-scheduler.md](docs/crawler-scheduler.md), [docs/crawler-sitemaps.md](docs/crawler-sitemaps.md), [docs/crawler-filtering.md](docs/crawler-filtering.md), [docs/crawler-robots.md](docs/crawler-robots.md)
+- Extraction, JSON payloads, and issue rules: [docs/extraction-pipeline.md](docs/extraction-pipeline.md), [docs/storage-json-payloads.md](docs/storage-json-payloads.md), [docs/extraction-issue-rules.md](docs/extraction-issue-rules.md), [testdata/html/README.md](testdata/html/README.md)
+- Reporting, longitudinal diffs, analytics ingestion, and CLI automation contract: [docs/reporting-and-longitudinal-tracking.md](docs/reporting-and-longitudinal-tracking.md), [docs/analytics-and-agent-integration.md](docs/analytics-and-agent-integration.md)
+
+## Repo Layout
+
+```text
+cmd/site-lens/        CLI entrypoint, flags, version ldflags hook, command handlers
+internal/crawl/       Crawler core: scheduler, fetcher, robots, sitemaps, backoff, AI readiness
+internal/extract/     Deterministic HTML extraction, content signals, versioned issue rules
+internal/storage/     SQLite persistence, additive migrations, typed JSON validation
+internal/adapter/     Dependency-inversion bridges (crawl.Store, IssueRunner, ReportLoader)
+internal/report/      Health scoring, run diffs, JSON/Markdown/HTML report rendering
+internal/analytics/   Provider-agnostic GSC, GA4, and AI/LLM referral snapshot types & loader
+internal/config/      Configuration defaults and JSON config loading
+internal/normalize/   URL normalization shared across crawl and storage
+pkg/seo/              Public domain types (URL, page, run, issue, rule definition)
+pkg/filter/           Filter DSL (include/exclude patterns, glob, regex)
+scripts/              check-constraints.sh, release.sh, install.sh
+docs/                 Architecture, quality gates, runbooks, and subsystem guides
+plans/                Design and roadmap planning documents
+```
+
+## Non-Negotiable Boundaries
+
+- Keep 100% of code, tests, scripts, and tool docs company-agnostic (no employer brand names, internal URLs, or private crawl data).
+- Never commit local SQLite databases (`*.db`, `*.db-shm`, `*.db-wal`) or AI attribution in commits or tracked files.
+- `cmd/site-lens` wires packages together; nothing imports from `cmd/site-lens`.
+- `internal/crawl` must NOT import `internal/storage`, `internal/extract`, `internal/analysis`, `internal/ai`, `internal/report`, or `internal/adapter`. Add methods to `crawl.Store` and implement them in `internal/adapter`.
+- `internal/storage` must NOT import `internal/crawl`, `internal/extract`, `internal/analysis`, `internal/ai`, `internal/report`, or `internal/adapter`.
+- `internal/cli` and `internal/admin` must not import each other; `internal/ai` must not import `internal/analysis`.
+- Keep imports package-based (no relative `./` or `../` Go imports) and format all touched Go files with `gofmt`.
+- Keep tests deterministic and isolated (no wall-clock flakes, no live internet dependencies).
+- Mechanical enforcement for these invariants lives in `scripts/check-constraints.sh` and `.local-ci.toml`.

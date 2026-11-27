@@ -3,6 +3,8 @@
 *.db-shm
 *.db-wal
 
-# Local binaries and coverage output
+# Local binaries, release builds, local-ci artifacts, and coverage output
 /site-lens
-coverage.out
+dist/
+.local-ci/
+*.out

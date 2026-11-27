@@ -1,0 +1,48 @@
+# Checks `local-ci run` runs before a change is pushed (see docs/quality/gates.md).
+version = 1
+max_parallel = 3
+
+[github]
+enabled = true
+aggregate_context = "local/verify"
+
+[[steps]]
+id = "fmt"
+name = "gofmt"
+# gofmt -l only lists; the emptiness check makes unformatted code fail.
+command = ["sh", "-c", "test -z \"$(gofmt -l cmd internal pkg)\""]
+github_context = "local/fmt"
+
+[[steps]]
+id = "vet"
+name = "go vet"
+command = ["go", "vet", "./..."]
+needs = ["fmt"]
+github_context = "local/vet"
+
+[[steps]]
+id = "test"
+name = "go test"
+command = ["go", "test", "-race", "./..."]
+needs = ["fmt"]
+github_context = "local/test"
+
+[[steps]]
+id = "build"
+name = "go build"
+# Discard the binary so a verification run never dirties the worktree.
+command = ["go", "build", "-o", "/dev/null", "./cmd/site-lens"]
+needs = ["fmt"]
+github_context = "local/build"
+
+[[steps]]
+id = "scripts"
+name = "scripts"
+command = ["sh", "-c", "bash -n scripts/release.sh scripts/check-constraints.sh && sh -n scripts/install.sh"]
+github_context = "local/scripts"
+
+[[steps]]
+id = "constraints"
+name = "constraints"
+command = ["bash", "scripts/check-constraints.sh"]
+github_context = "local/constraints"
