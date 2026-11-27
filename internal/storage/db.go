@@ -31,6 +31,7 @@ const (
 
 	addSavedPagesH1CountSQL        = "ALTER TABLE " + savedPagesTableName + " ADD COLUMN " + savedPagesH1CountColumn + " INTEGER NOT NULL DEFAULT 0"
 	addSavedPagesContentSignalsSQL = "ALTER TABLE " + savedPagesTableName + " ADD COLUMN " + extractionJSONFieldContentSignals + " TEXT"
+	addSavedPagesAccessibilitySQL  = "ALTER TABLE " + savedPagesTableName + " ADD COLUMN " + extractionJSONFieldAccessibility + " TEXT"
 )
 
 type savedPagesAdditiveColumn struct {
@@ -48,6 +49,7 @@ type savedPagesAdditiveColumn struct {
 var savedPagesAdditiveColumns = []savedPagesAdditiveColumn{
 	{Name: savedPagesH1CountColumn, SQL: addSavedPagesH1CountSQL},
 	{Name: extractionJSONFieldContentSignals, SQL: addSavedPagesContentSignalsSQL},
+	{Name: extractionJSONFieldAccessibility, SQL: addSavedPagesAccessibilitySQL},
 }
 
 // DB wraps a SQLite connection with application-specific operations.

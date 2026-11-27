@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -23,7 +24,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v9"
+	DefaultIssueRuleVersion = "extraction-issues-v10"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little
@@ -73,6 +74,17 @@ const (
 	IssueCodeDuplicateTitle             = "duplicate_title"
 	IssueCodeDuplicateMetaDescription   = "duplicate_meta_description"
 	IssueCodeDuplicateContentNormalized = "duplicate_content_normalized"
+	IssueCodeStructuredDataMissing      = "structured_data_missing"
+	IssueCodeJSONLDInvalid              = "jsonld_invalid"
+	IssueCodeRawMarkupPollution         = "raw_markup_pollution"
+	IssueCodeAnswerReadinessWeak        = "answer_readiness_weak"
+	IssueCodeMainLandmarkMissing        = "main_landmark_missing"
+	IssueCodeMultipleMainLandmarks      = "multiple_main_landmarks"
+	IssueCodeHeadingLevelSkip           = "heading_level_skip"
+	IssueCodeUnlabelledLink             = "unlabelled_link_element"
+	IssueCodeAISearchCrawlerBlocked     = "ai_search_crawler_blocked"
+	IssueCodeAITrainingCrawlerBlocked   = "ai_training_crawler_blocked"
+	IssueCodeLLMSTxtMissing             = "llms_txt_missing"
 )
 
 // issueRuleDefinitions is the deterministic extraction rule catalog.
@@ -464,6 +476,149 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		},
 		EvidenceFields: []string{"saved_pages.word_count", "saved_pages.text_hash", "saved_pages.content_signals_json"},
 	},
+	{
+		Code:         IssueCodeStructuredDataMissing,
+		Title:        "Structured data (JSON-LD) is missing",
+		Severity:     seo.IssueInfo,
+		Category:     seo.IssueCategoryAIGEO,
+		Summary:      "The page has no extracted JSON-LD or Schema.org structured data blocks.",
+		WhyItMatters: "Structured Schema.org markup helps search engines and AI answer engines ground entities, authorship, pricing, FAQs, and citations reliably.",
+		HowToFix: []string{
+			"Add valid JSON-LD (<script type=\"application/ld+json\">) matching the page template (e.g., Organization, Article, Product, FAQPage, BreadcrumbList).",
+			"Keep structured data synchronized with visible page facts.",
+		},
+		EvidenceFields: []string{"saved_pages.json_ld_json", "saved_pages.schema_org_json"},
+	},
+	{
+		Code:         IssueCodeJSONLDInvalid,
+		Title:        "Invalid JSON-LD structured data",
+		Severity:     seo.IssueWarning,
+		Category:     seo.IssueCategoryAIGEO,
+		Summary:      "One or more <script type=\"application/ld+json\"> blocks failed JSON parsing.",
+		WhyItMatters: "Malformed JSON-LD is ignored by search and AI crawlers, silently breaking entity and rich-result extraction.",
+		HowToFix: []string{
+			"Validate every JSON-LD script block for valid JSON syntax (escaped quotes, trailing commas, encoding).",
+			"Re-crawl the page and verify all JSON-LD blocks parse cleanly.",
+		},
+		EvidenceFields: []string{"saved_pages.json_ld_json"},
+	},
+	{
+		Code:         IssueCodeRawMarkupPollution,
+		Title:        "Unrendered shortcode or encoded markup in visible text",
+		Severity:     seo.IssueWarning,
+		Category:     seo.IssueCategoryAIGEO,
+		Summary:      "Extracted visible page text contains raw CMS/page-builder shortcodes or base64-encoded HTML payloads.",
+		WhyItMatters: "Unrendered builder tokens (such as [vc_row] or encoded HTML blobs) pollute topical signals, waste token budgets, and degrade search and AI answer-engine relevance.",
+		HowToFix: []string{
+			"Audit page-builder widgets, popups, and templates that emit literal shortcodes or encoded HTML into the DOM.",
+			"Remove inactive builder shortcodes or render clean semantic HTML instead.",
+		},
+		EvidenceFields: []string{"saved_pages.main_text", "saved_pages.content_signals_json"},
+	},
+	{
+		Code:         IssueCodeAnswerReadinessWeak,
+		Title:        "Weak answer-engine structure",
+		Severity:     seo.IssueInfo,
+		Category:     seo.IssueCategoryAIGEO,
+		Summary:      "An indexable content page with substantial text has neither H2/H3 subheadings nor valid structured data.",
+		WhyItMatters: "AI answer engines retrieve and cite passages more accurately when long-form pages use clear heading hierarchy and machine-readable Schema.org markup.",
+		HowToFix: []string{
+			"Break long body copy into clear H2/H3 sections that directly answer reader questions.",
+			"Add valid JSON-LD structured data describing the page entity and content type.",
+		},
+		EvidenceFields: []string{"saved_pages.word_count", "saved_pages.h2", "saved_pages.h3", "saved_pages.json_ld_json", "saved_pages.robots_meta"},
+	},
+	{
+		Code:         IssueCodeMainLandmarkMissing,
+		Title:        "Main landmark is missing",
+		Severity:     seo.IssueWarning,
+		Category:     seo.IssueCategoryAccessibility,
+		Summary:      "The HTML document does not expose a <main> element or role=\"main\" landmark.",
+		WhyItMatters: "Screen-reader users rely on landmarks to skip repeated navigation and jump directly to primary page content; crawlers also use main landmarks to isolate primary copy.",
+		HowToFix: []string{
+			"Wrap the page's primary content area in a single <main> element.",
+			"Keep sitewide header, navigation, and footer chrome outside <main>.",
+		},
+		EvidenceFields: []string{"saved_pages.accessibility_json"},
+	},
+	{
+		Code:         IssueCodeMultipleMainLandmarks,
+		Title:        "Multiple main landmarks",
+		Severity:     seo.IssueWarning,
+		Category:     seo.IssueCategoryAccessibility,
+		Summary:      "The HTML document exposes more than one <main> or role=\"main\" landmark.",
+		WhyItMatters: "Multiple visible main landmarks create ambiguity for assistive technologies trying to locate the primary content region.",
+		HowToFix: []string{
+			"Keep only one visible <main> landmark per page.",
+			"Use <section>, <article>, or <aside> for secondary content regions.",
+		},
+		EvidenceFields: []string{"saved_pages.accessibility_json"},
+	},
+	{
+		Code:         IssueCodeHeadingLevelSkip,
+		Title:        "Heading hierarchy skips a level",
+		Severity:     seo.IssueWarning,
+		Category:     seo.IssueCategoryAccessibility,
+		Summary:      "The document heading outline jumps across heading levels (for example, H1 directly to H3).",
+		WhyItMatters: "Skipped heading levels confuse screen-reader outline navigation and weaken semantic section structure for crawlers and AI parsers.",
+		HowToFix: []string{
+			"Order headings sequentially (H1 -> H2 -> H3) without skipping intermediate levels.",
+			"Use CSS classes for visual sizing instead of choosing heading tags by font size.",
+		},
+		EvidenceFields: []string{"saved_pages.accessibility_json"},
+	},
+	{
+		Code:         IssueCodeUnlabelledLink,
+		Title:        "Link element has no accessible name",
+		Severity:     seo.IssueWarning,
+		Category:     seo.IssueCategoryAccessibility,
+		Summary:      "One or more <a href> elements have no visible text, image alt text, aria-label, aria-labelledby, title, or nested SVG title.",
+		WhyItMatters: "Unlabelled icon or placeholder links announce only 'link' or a raw URL to screen-reader users and provide no semantic context.",
+		HowToFix: []string{
+			"Add visible link text or an aria-label describing the link destination.",
+			"If an anchor wraps an image or SVG icon, provide meaningful alt text or an aria-label on the anchor.",
+		},
+		EvidenceFields: []string{"saved_pages.accessibility_json"},
+	},
+	{
+		Code:         IssueCodeAISearchCrawlerBlocked,
+		Title:        "AI search crawler blocked by robots.txt",
+		Severity:     seo.IssueWarning,
+		Category:     seo.IssueCategoryAIGEO,
+		Summary:      "The site's robots.txt disallows one or more AI search/retrieval crawlers from indexing the root site.",
+		WhyItMatters: "Blocking AI search crawlers (such as OAI-SearchBot, PerplexityBot, ChatGPT-User, or Claude-SearchBot) prevents live citation and referral traffic from AI answer engines.",
+		HowToFix: []string{
+			"Review /robots.txt directives for AI search user agents.",
+			"Explicitly allow AI search/retrieval crawlers if you want your pages cited in AI answers, while keeping private paths disallowed.",
+		},
+		EvidenceFields: []string{"site_ai_checks.robots_url", "site_ai_checks.crawlers_json"},
+	},
+	{
+		Code:         IssueCodeAITrainingCrawlerBlocked,
+		Title:        "AI training crawler blocked by robots.txt",
+		Severity:     seo.IssueInfo,
+		Category:     seo.IssueCategoryAIGEO,
+		Summary:      "The site's robots.txt disallows one or more AI model-training crawlers.",
+		WhyItMatters: "Blocking training crawlers (such as GPTBot, ClaudeBot, or Google-Extended) may be an intentional content-governance policy, but teams should confirm it aligns with their AI visibility strategy.",
+		HowToFix: []string{
+			"Confirm with marketing and legal stakeholders whether blocking AI training crawlers is intentional.",
+			"Ensure search/retrieval crawlers remain distinct from training-only crawlers in /robots.txt.",
+		},
+		EvidenceFields: []string{"site_ai_checks.robots_url", "site_ai_checks.crawlers_json"},
+	},
+	{
+		Code:         IssueCodeLLMSTxtMissing,
+		Title:        "/llms.txt file is missing",
+		Severity:     seo.IssueInfo,
+		Category:     seo.IssueCategoryAIGEO,
+		Summary:      "The site does not serve a non-empty /llms.txt guide at the origin root.",
+		WhyItMatters: "Providing a concise /llms.txt index helps LLM agents and answer engines discover canonical product, documentation, and pricing URLs quickly.",
+		HowToFix: []string{
+			"Publish a clean Markdown /llms.txt file at the site root summarizing the organization and linking to priority canonical pages.",
+			"Keep /llms.txt aligned with canonical URLs and updated when key pages move.",
+		},
+		EvidenceFields: []string{"site_ai_checks.llms_txt_url", "site_ai_checks.llms_txt_status"},
+	},
 }
 
 var issueRuleDefinitionByCode = func() map[string]seo.IssueRuleDefinition {
@@ -512,10 +667,13 @@ type IssuePage struct {
 	MetaDescription string
 	H1              string
 	H1Count         int
+	H2              []string
+	H3              []string
 	CanonicalURL    string
 	RobotsMeta      string
 	WordCount       int
 	TextHash        string
+	MainText        string
 	Lang            string
 	Charset         string
 	Viewport        string
@@ -532,7 +690,10 @@ type IssuePage struct {
 	// meaningful value?" instead of assuming a single scalar field.
 	OGTags         map[string][]string
 	TwitterTags    map[string][]string
+	JSONLD         []seo.JSONLDRecord
+	SchemaOrgCount int
 	ContentSignals seo.ContentSignals
+	Accessibility  seo.AccessibilitySignals
 	// Images carries the stored image facts needed by deterministic image rules.
 	//
 	// First principle:
@@ -817,6 +978,88 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 			fmt.Sprintf("word_count=%d threshold=%d", page.WordCount, e.ThinContentWordThreshold)))
 	}
 
+	// Deterministic AI/GEO readiness controls.
+	if len(page.JSONLD) == 0 && page.SchemaOrgCount == 0 {
+		issues = append(issues, e.issue(page, IssueCodeStructuredDataMissing, "json_ld=0 schema_org=0"))
+	} else if invalidCount := invalidJSONLDCount(page.JSONLD); invalidCount > 0 {
+		issues = append(issues, e.issue(page, IssueCodeJSONLDInvalid,
+			fmt.Sprintf("invalid_jsonld_blocks=%d total=%d", invalidCount, len(page.JSONLD))))
+	}
+	if markers := detectRawMarkupPollution(page.MainText, page.ContentSignals); len(markers) > 0 {
+		issues = append(issues, e.issue(page, IssueCodeRawMarkupPollution,
+			fmt.Sprintf("markers=%s", strings.Join(markers, ", "))))
+	}
+	if page.hasTextSignal() && !robotsNoindex(page.RobotsMeta) && page.WordCount >= e.ThinContentWordThreshold &&
+		len(page.H2) == 0 && len(page.H3) == 0 && !page.hasValidStructuredData() {
+		issues = append(issues, e.issue(page, IssueCodeAnswerReadinessWeak,
+			fmt.Sprintf("word_count=%d h2=0 h3=0 valid_structured_data=false", page.WordCount)))
+	}
+
+	// Deterministic HTML accessibility controls (fail-closed for legacy rows).
+	if page.Accessibility.HasMainLandmark != nil {
+		if !*page.Accessibility.HasMainLandmark {
+			issues = append(issues, e.issue(page, IssueCodeMainLandmarkMissing, "main_landmark_count=0"))
+		} else if page.Accessibility.MainLandmarkCount > 1 {
+			issues = append(issues, e.issue(page, IssueCodeMultipleMainLandmarks,
+				fmt.Sprintf("main_landmark_count=%d", page.Accessibility.MainLandmarkCount)))
+		}
+	}
+	if page.Accessibility.HeadingOutlineEvaluated && len(page.Accessibility.HeadingLevelSkips) > 0 {
+		issues = append(issues, e.issue(page, IssueCodeHeadingLevelSkip,
+			fmt.Sprintf("skips=%s", strings.Join(page.Accessibility.HeadingLevelSkips, ", "))))
+	}
+	if page.Accessibility.UnlabelledLinksEvaluated && page.Accessibility.UnlabelledLinksCount > 0 {
+		details := fmt.Sprintf("unlabelled_links=%d", page.Accessibility.UnlabelledLinksCount)
+		if len(page.Accessibility.UnlabelledLinkExamples) > 0 {
+			details += " examples=" + strings.Join(page.Accessibility.UnlabelledLinkExamples, ", ")
+		}
+		issues = append(issues, e.issue(page, IssueCodeUnlabelledLink, details))
+	}
+
+	return issues
+}
+
+// EvaluateSiteAIReadiness converts site-level robots.txt AI crawler checks and
+// /llms.txt discovery results into deterministic, versioned DetectedIssue rows.
+func (e IssueRuleEngine) EvaluateSiteAIReadiness(runID int64, check seo.SiteAIReadiness) []seo.DetectedIssue {
+	e = e.withDefaults()
+	baseURL := strings.TrimSpace(check.BaseURL)
+	if runID <= 0 || baseURL == "" {
+		return nil
+	}
+
+	sitePage := IssuePage{
+		RunID: runID,
+		URL:   baseURL,
+	}
+
+	var blockedSearch []string
+	var blockedTraining []string
+	for _, policy := range check.Crawlers {
+		if policy.Allowed {
+			continue
+		}
+		switch policy.Role {
+		case seo.AICrawlerRoleSearch:
+			blockedSearch = append(blockedSearch, policy.UserAgent)
+		case seo.AICrawlerRoleTraining:
+			blockedTraining = append(blockedTraining, policy.UserAgent)
+		}
+	}
+
+	issues := make([]seo.DetectedIssue, 0, 3)
+	if len(blockedSearch) > 0 {
+		issues = append(issues, e.issue(sitePage, IssueCodeAISearchCrawlerBlocked,
+			fmt.Sprintf("robots_url=%s blocked=%s", strings.TrimSpace(check.RobotsURL), strings.Join(blockedSearch, ", "))))
+	}
+	if len(blockedTraining) > 0 {
+		issues = append(issues, e.issue(sitePage, IssueCodeAITrainingCrawlerBlocked,
+			fmt.Sprintf("robots_url=%s blocked=%s", strings.TrimSpace(check.RobotsURL), strings.Join(blockedTraining, ", "))))
+	}
+	if check.LLMSTxtStatus < 200 || check.LLMSTxtStatus >= 300 || check.LLMSTxtBytes <= 0 {
+		issues = append(issues, e.issue(sitePage, IssueCodeLLMSTxtMissing,
+			fmt.Sprintf("llms_txt_url=%s status=%d bytes=%d", strings.TrimSpace(check.LLMSTxtURL), check.LLMSTxtStatus, check.LLMSTxtBytes)))
+	}
 	return issues
 }
 
@@ -1231,4 +1474,71 @@ func issueLinkDetails(label string, links []IssueLink, example func(IssueLink) s
 		return fmt.Sprintf("%s=%d", label, len(links))
 	}
 	return fmt.Sprintf("%s=%d examples=%s", label, len(links), strings.Join(examples, ", "))
+}
+
+var (
+	rawShortcodePattern   = regexp.MustCompile(`(?i)\[(?:/)?(?:vc_[a-z0-9_]+|et_pb_[a-z0-9_]+|fusion_[a-z0-9_]+|elementor-[a-z0-9_-]+)\b`)
+	encodedHTMLTokenRegex = regexp.MustCompile(`\b(?:JTND[A-Za-z0-9+/=]{6,}|(?:PGRpdi|PHNjcmlwd|PGZvcm0|PHN0eWxl)[A-Za-z0-9+/=]{4,})`)
+)
+
+func (page IssuePage) hasValidStructuredData() bool {
+	if page.SchemaOrgCount > 0 {
+		return true
+	}
+	for _, rec := range page.JSONLD {
+		if rec.Valid && strings.TrimSpace(rec.Raw) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func invalidJSONLDCount(records []seo.JSONLDRecord) int {
+	invalid := 0
+	for _, rec := range records {
+		if !rec.Valid {
+			invalid++
+		}
+	}
+	return invalid
+}
+
+// detectRawMarkupPollution scans extracted visible text and top content terms
+// for common CMS/page-builder shortcode leaks and base64-encoded HTML payloads
+// that should never appear in human- or AI-readable copy.
+func detectRawMarkupPollution(mainText string, signals seo.ContentSignals) []string {
+	seen := make(map[string]bool)
+	markers := make([]string, 0, maxDuplicateIssueExampleURLs)
+	addMarker := func(marker string) {
+		marker = strings.TrimSpace(marker)
+		if marker == "" || seen[marker] || len(markers) >= maxDuplicateIssueExampleURLs {
+			return
+		}
+		seen[marker] = true
+		markers = append(markers, marker)
+	}
+
+	if mainText != "" {
+		for _, match := range rawShortcodePattern.FindAllString(mainText, maxDuplicateIssueExampleURLs) {
+			addMarker(strings.ToLower(match))
+		}
+		for _, match := range encodedHTMLTokenRegex.FindAllString(mainText, maxDuplicateIssueExampleURLs) {
+			if len(match) > 16 {
+				match = match[:16] + "..."
+			}
+			addMarker(match)
+		}
+	}
+
+	for _, term := range signals.TopTerms {
+		lower := strings.ToLower(strings.TrimSpace(term.Text))
+		if strings.HasPrefix(lower, "vc_") ||
+			strings.HasPrefix(lower, "et_pb_") ||
+			strings.HasPrefix(lower, "fusion_builder") ||
+			strings.HasPrefix(lower, "jtnd") {
+			addMarker(lower)
+		}
+	}
+
+	return markers
 }

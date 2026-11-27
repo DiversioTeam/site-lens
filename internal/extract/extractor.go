@@ -31,6 +31,9 @@ const (
 	// DefaultContentSignalLimit caps stored top-term and top-bigram payloads so
 	// content signals stay lightweight and deterministic.
 	DefaultContentSignalLimit = 25
+
+	maxStoredHeadingSkips    = 10
+	maxStoredUnlabelledLinks = 5
 )
 
 var skippedTextElements = map[string]bool{
@@ -117,6 +120,7 @@ func (e *HTMLExtractor) Extract(ctx context.Context, pageURL string, body []byte
 	out := seo.PageExtraction{}
 	extractDocumentMetadata(root, baseURL, body, &out)
 	extractDocumentLinks(root, pageURL, baseURL, &out)
+	extractDocumentAccessibility(root, &out)
 	extractDocumentText(root, limit, &out)
 	return out, nil
 }
@@ -455,6 +459,131 @@ func linkTextContent(n *html.Node) string {
 	}
 	walk(n)
 	return b.String()
+}
+
+// extractDocumentAccessibility captures deterministic HTML accessibility facts
+// in one pass over the parsed DOM:
+//   - presence and count of <main> / role="main" landmarks
+//   - heading-level skips (e.g. h1 -> h3) across non-empty headings
+//   - links (<a href=...>) that lack any accessible name (visible text, img alt,
+//     aria-label, aria-labelledby, title, or nested svg title/aria-label)
+func extractDocumentAccessibility(root *html.Node, out *seo.PageExtraction) {
+	mainCount := 0
+	prevHeadingLevel := 0
+	headingSkips := make([]string, 0)
+	seenSkips := make(map[string]bool)
+	unlabelledCount := 0
+	unlabelledExamples := make([]string, 0, maxStoredUnlabelledLinks)
+
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode {
+			tag := strings.ToLower(n.Data)
+			if skippedTextElements[tag] {
+				return
+			}
+			if tag == "main" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "main") {
+				mainCount++
+			}
+			if level := headingLevel(tag); level > 0 {
+				if cleanText(textContent(n)) != "" {
+					if prevHeadingLevel > 0 && level > prevHeadingLevel+1 {
+						skip := fmt.Sprintf("h%d->h%d", prevHeadingLevel, level)
+						if !seenSkips[skip] && len(headingSkips) < maxStoredHeadingSkips {
+							seenSkips[skip] = true
+							headingSkips = append(headingSkips, skip)
+						}
+					}
+					prevHeadingLevel = level
+				}
+			}
+			if tag == "a" && hasAttr(n, "href") {
+				rawHref := strings.TrimSpace(attr(n, "href"))
+				if rawHref != "" && !anchorHasAccessibleName(n) {
+					unlabelledCount++
+					if len(unlabelledExamples) < maxStoredUnlabelledLinks {
+						unlabelledExamples = append(unlabelledExamples, rawHref)
+					}
+				}
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(root)
+
+	hasMain := mainCount > 0
+	out.Accessibility = seo.AccessibilitySignals{
+		HasMainLandmark:          boolPtr(hasMain),
+		MainLandmarkCount:        mainCount,
+		HeadingOutlineEvaluated:  true,
+		HeadingLevelSkips:        headingSkips,
+		UnlabelledLinksEvaluated: true,
+		UnlabelledLinksCount:     unlabelledCount,
+		UnlabelledLinkExamples:   unlabelledExamples,
+	}
+}
+
+func headingLevel(tag string) int {
+	switch tag {
+	case "h1":
+		return 1
+	case "h2":
+		return 2
+	case "h3":
+		return 3
+	case "h4":
+		return 4
+	case "h5":
+		return 5
+	case "h6":
+		return 6
+	default:
+		return 0
+	}
+}
+
+func anchorHasAccessibleName(n *html.Node) bool {
+	if cleanText(linkTextContent(n)) != "" {
+		return true
+	}
+	if strings.TrimSpace(attr(n, "aria-label")) != "" ||
+		strings.TrimSpace(attr(n, "aria-labelledby")) != "" ||
+		strings.TrimSpace(attr(n, "title")) != "" {
+		return true
+	}
+	return descendantHasAccessibleLabel(n)
+}
+
+func descendantHasAccessibleLabel(n *html.Node) bool {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode {
+			if strings.TrimSpace(attr(c, "aria-label")) != "" ||
+				strings.TrimSpace(attr(c, "aria-labelledby")) != "" ||
+				strings.TrimSpace(attr(c, "title")) != "" {
+				return true
+			}
+			if strings.EqualFold(c.Data, "svg") && svgHasTitle(c) {
+				return true
+			}
+		}
+		if descendantHasAccessibleLabel(c) {
+			return true
+		}
+	}
+	return false
+}
+
+func svgHasTitle(svg *html.Node) bool {
+	for c := svg.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode && strings.EqualFold(c.Data, "title") {
+			if cleanText(textContent(c)) != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // extractDocumentText produces bounded text signals. Word count and text hash

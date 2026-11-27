@@ -174,6 +174,9 @@ CREATE TABLE IF NOT EXISTS saved_pages (
     -- Deterministic content-signal payloads
     content_signals_json TEXT,
 
+    -- Deterministic accessibility signals
+    accessibility_json  TEXT,
+
     -- Classification
     is_internal     INTEGER NOT NULL DEFAULT 1,
 
@@ -352,6 +355,45 @@ CREATE TABLE IF NOT EXISTS report_packages (
 
 CREATE INDEX IF NOT EXISTS idx_reports_project ON report_packages(project_id);
 CREATE INDEX IF NOT EXISTS idx_reports_date ON report_packages(project_id, report_date);
+
+-- ────────────────────────────────────────────────────────────────
+-- Site AI Readiness Checks: robots.txt AI crawler policies & /llms.txt
+-- ────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS site_ai_checks (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    site_id             INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+    run_id              INTEGER REFERENCES runs(id) ON DELETE SET NULL,
+    base_url            TEXT NOT NULL,
+    robots_url          TEXT NOT NULL,
+    robots_status       INTEGER NOT NULL DEFAULT 0,
+    llms_txt_url        TEXT NOT NULL,
+    llms_txt_status     INTEGER NOT NULL DEFAULT 0,
+    llms_txt_bytes      INTEGER NOT NULL DEFAULT 0,
+    crawlers_json       TEXT,
+    checked_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_site_ai_checks_site ON site_ai_checks(site_id);
+CREATE INDEX IF NOT EXISTS idx_site_ai_checks_run ON site_ai_checks(run_id);
+
+-- ────────────────────────────────────────────────────────────────
+-- Analytics Snapshots: longitudinal GSC / GA4 / AI referral windows
+-- ────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS analytics_snapshots (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    site_id             INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+    source              TEXT NOT NULL,          -- gsc | ga4 | ai_referrals | combined
+    property_id         TEXT,
+    period_start        TEXT NOT NULL,          -- YYYY-MM-DD
+    period_end          TEXT NOT NULL,          -- YYYY-MM-DD
+    metrics_json        TEXT NOT NULL,
+    top_pages_json      TEXT,
+    ai_engines_json     TEXT,
+    collected_at        TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_analytics_site_period ON analytics_snapshots(site_id, period_end DESC);
+CREATE INDEX IF NOT EXISTS idx_analytics_source ON analytics_snapshots(site_id, source);
 
 -- ────────────────────────────────────────────────────────────────
 -- Future: local SEO tables (deferred, schema placeholders)

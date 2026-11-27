@@ -222,7 +222,7 @@ fact and old local databases would otherwise not have the column.
 You can verify the bridge with SQLite:
 
 ```bash
-sqlite3 ./site-lens-diversio.db "pragma table_info(saved_pages);"
+sqlite3 ./site-lens.db "pragma table_info(saved_pages);"
 # look for h1_count and content_signals_json
 ```
 
@@ -424,10 +424,10 @@ git diff --check
 Manual SQLite inspection:
 
 ```bash
-sqlite3 ./site-lens-diversio.db \
+sqlite3 ./site-lens.db \
   "select meta_tags_json, content_signals_json from saved_pages where meta_tags_json is not null limit 1;"
 
-sqlite3 ./site-lens-diversio.db \
+sqlite3 ./site-lens.db \
   "pragma table_info(saved_pages);"
 ```
 
@@ -438,15 +438,15 @@ A practical migration-debug loop looks like this:
 
 ```bash
 # 1. Inspect the table shape before opening it through Site Lens.
-sqlite3 ./site-lens-diversio.db "pragma table_info(saved_pages);"
+sqlite3 ./site-lens.db "pragma table_info(saved_pages);"
 
 # 2. Open the DB through any normal Site Lens command.
 # `|| true` is only there so the example still works if run 1 does not exist;
 # the point is to force the Open() + migrate() path to run.
-go run ./cmd/site-lens --db ./site-lens-diversio.db crawl status --run 1 || true
+go run ./cmd/site-lens --db ./site-lens.db crawl status --run 1 || true
 
 # 3. Inspect the shape again.
-sqlite3 ./site-lens-diversio.db "pragma table_info(saved_pages);"
+sqlite3 ./site-lens.db "pragma table_info(saved_pages);"
 ```
 
 The goal is simple:

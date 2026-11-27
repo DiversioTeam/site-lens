@@ -1,0 +1,101 @@
+package analytics
+
+import (
+	"testing"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+func TestClassifyAIReferrer(t *testing.T) {
+	tests := []struct {
+		source string
+		custom map[string]string
+		want   string
+		ok     bool
+	}{
+		{source: "chatgpt.com", want: "ChatGPT", ok: true},
+		{source: "https://chat.openai.com/c/123", want: "ChatGPT", ok: true},
+		{source: "www.perplexity.ai", want: "Perplexity", ok: true},
+		{source: "claude.ai", want: "Claude", ok: true},
+		{source: "gemini.google.com", want: "Gemini", ok: true},
+		{source: "copilot.microsoft.com", want: "Copilot", ok: true},
+		{source: "google", want: "", ok: false},
+		{source: "linkedin.com", want: "", ok: false},
+		{source: "custom.ai-answer.example", custom: map[string]string{"ai-answer.example": "CustomAI"}, want: "CustomAI", ok: true},
+	}
+
+	for _, tt := range tests {
+		got, ok := ClassifyAIReferrer(tt.source, tt.custom)
+		if ok != tt.ok || got != tt.want {
+			t.Errorf("ClassifyAIReferrer(%q) = (%q, %v), want (%q, %v)", tt.source, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+func TestAggregateAIReferrals(t *testing.T) {
+	rows := []ReferrerRow{
+		{Source: "chatgpt.com", LandingPage: "/pricing/", Sessions: 40, Users: 35, KeyEvents: 2},
+		{Source: "perplexity.ai", LandingPage: "/pricing/", Sessions: 10, Users: 9, KeyEvents: 1},
+		{Source: "claude.ai", LandingPage: "/docs/guide/", Sessions: 25, Users: 20, KeyEvents: 0},
+		{Source: "google", LandingPage: "/pricing/", Sessions: 500, Users: 450, KeyEvents: 1},
+	}
+
+	metrics, engines, pages := AggregateAIReferrals(rows, nil)
+	if metrics.AIReferralSessions != 75 || metrics.AIReferralKeyEvents != 3 {
+		t.Fatalf("metrics = %+v, want 75 sessions and 3 key events", metrics)
+	}
+	if metrics.AIUniqueLandingURLs != 2 {
+		t.Fatalf("AIUniqueLandingURLs = %d, want 2", metrics.AIUniqueLandingURLs)
+	}
+	if len(engines) != 3 || engines[0].Engine != "ChatGPT" || engines[0].Sessions != 40 {
+		t.Fatalf("engines = %+v, want ChatGPT first with 40 sessions", engines)
+	}
+	if len(pages) != 2 || pages[0].URL != "/pricing/" || pages[0].AIReferralSessions != 50 {
+		t.Fatalf("pages = %+v, want /pricing/ first with 50 sessions", pages)
+	}
+}
+
+func TestParseSnapshotJSONAndLongitudinalSummary(t *testing.T) {
+	snap1, err := ParseSnapshotJSON([]byte(`{
+		"source": "combined",
+		"property_id": "sc-domain:example.com",
+		"period_start": "2026-01-01",
+		"period_end": "2026-01-31",
+		"metrics": {
+			"clicks": 1000,
+			"impressions": 50000,
+			"external_backlinks": 120,
+			"views": 4000,
+			"key_events": 12,
+			"ai_referral_sessions": 80,
+			"ai_referral_key_events": 1
+		}
+	}`), "")
+	if err != nil {
+		t.Fatalf("ParseSnapshotJSON 1: %v", err)
+	}
+	snap2, err := ParseSnapshotJSON([]byte(`{
+		"period_start": "2026-02-01",
+		"period_end": "2026-02-28",
+		"metrics": {
+			"clicks": 1350,
+			"impressions": 62000,
+			"external_backlinks": 145,
+			"views": 5100,
+			"key_events": 18,
+			"ai_referral_sessions": 140,
+			"ai_referral_key_events": 3
+		}
+	}`), seo.AnalyticsSourceCombined)
+	if err != nil {
+		t.Fatalf("ParseSnapshotJSON 2: %v", err)
+	}
+
+	summary := SummarizeLongitudinal([]seo.AnalyticsSnapshot{snap2, snap1})
+	if summary == nil || summary.SnapshotCount != 2 || summary.Deltas == nil {
+		t.Fatalf("summary = %+v, want 2 snapshots with deltas", summary)
+	}
+	if summary.Deltas.Clicks != 350 || summary.Deltas.AIReferralSessions != 60 || summary.Deltas.AIReferralEvents != 2 {
+		t.Fatalf("deltas = %+v, unexpected values", summary.Deltas)
+	}
+}

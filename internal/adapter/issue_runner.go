@@ -344,7 +344,7 @@ func normalizeIssueEngine(engine extract.IssueRuleEngine) extract.IssueRuleEngin
 // unknown shape.
 func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, attempts []storage.URLAttempt) ([]extract.IssuePage, error) {
 	inputs := make([]extract.IssuePage, 0, len(pages))
-	inputByURL := make(map[string]*extract.IssuePage, len(pages))
+	inputIndexByURL := make(map[string]int, len(pages))
 	canonicalByURL := make(map[string]string, len(pages))
 	for _, page := range pages {
 		payloads, err := page.ExtractionPayloads()
@@ -361,41 +361,37 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 			MetaDescription: page.MetaDescription,
 			H1:              page.H1,
 			H1Count:         page.H1Count,
+			H2:              page.H2,
+			H3:              page.H3,
 			CanonicalURL:    page.CanonicalURL,
 			RobotsMeta:      page.RobotsMeta,
 			WordCount:       page.WordCount,
 			TextHash:        page.TextHash,
+			MainText:        page.MainText,
 			Lang:            page.Lang,
 			Charset:         page.Charset,
 			Viewport:        page.Viewport,
 			OGTags:          payloads.OGTags,
 			TwitterTags:     payloads.TwitterTags,
+			JSONLD:          payloads.JSONLD,
+			SchemaOrgCount:  len(payloads.SchemaOrg),
 			ContentSignals:  payloads.ContentSignals,
+			Accessibility:   payloads.Accessibility,
 			Images:          payloads.Images,
 		})
-		inputByURL[page.NormalizedURL] = &inputs[len(inputs)-1]
+		inputIndexByURL[page.NormalizedURL] = len(inputs) - 1
 		canonicalByURL[page.NormalizedURL] = page.CanonicalURL
 	}
 
-	type attemptTargetState struct {
-		statusCode *int
-		errorType  string
-	}
-	attemptStateByURL := make(map[string]attemptTargetState, len(attempts))
-	for _, attempt := range attempts {
-		attemptStateByURL[attempt.NormalizedURL] = attemptTargetState{
-			statusCode: attempt.StatusCode,
-			errorType:  attempt.ErrorType,
-		}
-	}
+	attemptStateByURL := latestAttemptByURL(attempts)
 
 	for _, link := range links {
-		source := inputByURL[link.SourceURL]
-		if source == nil {
+		sourceIdx, ok := inputIndexByURL[link.SourceURL]
+		if !ok {
 			continue
 		}
 		state := attemptStateByURL[link.TargetURL]
-		source.OutboundLinks = append(source.OutboundLinks, extract.IssueLink{
+		inputs[sourceIdx].OutboundLinks = append(inputs[sourceIdx].OutboundLinks, extract.IssueLink{
 			TargetURL:          link.TargetURL,
 			AnchorText:         link.AnchorText,
 			Placement:          link.Placement,
@@ -406,6 +402,25 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 		})
 	}
 	return inputs, nil
+}
+
+type attemptTargetState struct {
+	statusCode *int
+	errorType  string
+}
+
+// latestAttemptByURL selects the final recorded attempt per normalized target
+// URL in insertion order, keeping target-status hydration explicit and
+// deterministic even when retries occur.
+func latestAttemptByURL(attempts []storage.URLAttempt) map[string]attemptTargetState {
+	attemptStateByURL := make(map[string]attemptTargetState, len(attempts))
+	for _, attempt := range attempts {
+		attemptStateByURL[attempt.NormalizedURL] = attemptTargetState{
+			statusCode: attempt.StatusCode,
+			errorType:  attempt.ErrorType,
+		}
+	}
+	return attemptStateByURL
 }
 
 // summarizeIssues builds the compact status payload used by the CLI, tests,

@@ -184,6 +184,7 @@ type PageRecord struct {
 	Images             []seo.ImageReference
 	Hreflang           []seo.HreflangReference
 	ContentSignals     seo.ContentSignals
+	Accessibility      seo.AccessibilitySignals
 	InternalLinksCount int
 	ExternalLinksCount int
 	TextHash           string
@@ -522,6 +523,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 				Images:             extraction.Images,
 				Hreflang:           extraction.Hreflang,
 				ContentSignals:     extraction.ContentSignals,
+				Accessibility:      extraction.Accessibility,
 				InternalLinksCount: internalLinksCount,
 				ExternalLinksCount: externalLinksCount,
 				TextHash:           extraction.TextHash,

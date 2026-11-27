@@ -1,0 +1,300 @@
+// Package analytics provides provider-agnostic contracts, AI/LLM referral
+// classification, JSON snapshot ingestion, and longitudinal trend aggregation
+// for search-console and web-analytics data (such as GSC and GA4).
+//
+// Design boundary:
+//   - No direct SQLite imports; callers persist returned seo.AnalyticsSnapshot
+//     values via internal/storage.
+//   - No hardcoded company domains, credentials, or property IDs.
+//   - Live API clients implement GSCProvider / GA4Provider behind explicit
+//     context-aware interfaces so offline imports and tests need zero secrets.
+package analytics
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"sort"
+	"strings"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+// DateRange defines an inclusive reporting window in YYYY-MM-DD format.
+type DateRange struct {
+	Start string `json:"start"`
+	End   string `json:"end"`
+}
+
+// GSCProvider defines the read-only Search Console ingestion contract.
+// Implementations query Google Search Console searchAnalytics (clicks,
+// impressions, CTR, position) and external link totals for a configured property.
+type GSCProvider interface {
+	FetchGSCSnapshot(ctx context.Context, property string, window DateRange) (seo.AnalyticsSnapshot, error)
+}
+
+// GA4Provider defines the read-only GA4 ingestion contract.
+// Implementations query Google Analytics Data API (views, sessions, active
+// users, key events, plus sessionSource/landingPage breakdowns classified via
+// ClassifyAIReferrer).
+type GA4Provider interface {
+	FetchGA4Snapshot(ctx context.Context, propertyID string, window DateRange) (seo.AnalyticsSnapshot, error)
+}
+
+// DefaultAIReferrerHosts maps normalized referrer host substrings to canonical
+// AI answer-engine names. Callers may extend or override this map via config.
+var DefaultAIReferrerHosts = map[string]string{
+	"chatgpt.com":           "ChatGPT",
+	"chat.openai.com":       "ChatGPT",
+	"openai.com":            "ChatGPT",
+	"perplexity.ai":         "Perplexity",
+	"claude.ai":             "Claude",
+	"gemini.google.com":     "Gemini",
+	"bard.google.com":       "Gemini",
+	"copilot.microsoft.com": "Copilot",
+	"edgeservices.bing.com": "Copilot",
+	"meta.ai":               "Meta AI",
+	"chat.deepseek.com":     "DeepSeek",
+	"deepseek.com":          "DeepSeek",
+	"grok.com":              "Grok",
+	"you.com":               "You.com",
+	"phind.com":             "Phind",
+	"kagi.com":              "Kagi",
+}
+
+// ClassifyAIReferrer determines whether a GA4 sessionSource / referrer value
+// represents an AI/LLM answer engine. Custom host->label overrides take
+// precedence over DefaultAIReferrerHosts.
+func ClassifyAIReferrer(rawSource string, customHosts map[string]string) (engine string, ok bool) {
+	source := normalizeReferrerHost(rawSource)
+	if source == "" {
+		return "", false
+	}
+
+	if label, matched := matchHostMap(source, customHosts); matched {
+		return label, true
+	}
+	if label, matched := matchHostMap(source, DefaultAIReferrerHosts); matched {
+		return label, true
+	}
+	return "", false
+}
+
+func normalizeReferrerHost(raw string) string {
+	raw = strings.TrimSpace(strings.ToLower(raw))
+	if raw == "" {
+		return ""
+	}
+	if strings.Contains(raw, "://") {
+		if u, err := url.Parse(raw); err == nil && u.Host != "" {
+			raw = u.Hostname()
+		}
+	}
+	// Strip optional path or port fragments if a caller passed "chatgpt.com/c/123".
+	if idx := strings.IndexAny(raw, "/:?#"); idx >= 0 {
+		raw = raw[:idx]
+	}
+	return strings.TrimPrefix(strings.TrimSpace(raw), "www.")
+}
+
+func matchHostMap(host string, hostLabels map[string]string) (string, bool) {
+	if len(hostLabels) == 0 {
+		return "", false
+	}
+	// Sort keys for deterministic matching when multiple suffixes could apply.
+	keys := make([]string, 0, len(hostLabels))
+	for k := range hostLabels {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if len(keys[i]) != len(keys[j]) {
+			return len(keys[i]) > len(keys[j])
+		}
+		return keys[i] < keys[j]
+	})
+	for _, pattern := range keys {
+		normPattern := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(pattern)), "www.")
+		if normPattern == "" {
+			continue
+		}
+		if host == normPattern || strings.HasSuffix(host, "."+normPattern) {
+			return hostLabels[pattern], true
+		}
+	}
+	return "", false
+}
+
+// ReferrerRow represents one raw analytics row (for example from GA4
+// sessionSource + landingPage) to aggregate into AI referral totals.
+type ReferrerRow struct {
+	Source      string `json:"source"`
+	LandingPage string `json:"landing_page"`
+	Sessions    int64  `json:"sessions"`
+	Users       int64  `json:"users,omitempty"`
+	KeyEvents   int64  `json:"key_events,omitempty"`
+}
+
+// AggregateAIReferrals classifies raw traffic rows into per-engine and
+// per-landing-page AI referral summaries.
+func AggregateAIReferrals(rows []ReferrerRow, customHosts map[string]string) (seo.AnalyticsSnapshotMetrics, []seo.AIEngineMetric, []seo.AnalyticsPageMetric) {
+	engineMap := make(map[string]*seo.AIEngineMetric)
+	pageMap := make(map[string]*seo.AnalyticsPageMetric)
+	pageEngineSet := make(map[string]map[string]bool)
+
+	var metrics seo.AnalyticsSnapshotMetrics
+	for _, row := range rows {
+		engine, isAI := ClassifyAIReferrer(row.Source, customHosts)
+		if !isAI {
+			continue
+		}
+		metrics.AIReferralSessions += row.Sessions
+		metrics.AIReferralKeyEvents += row.KeyEvents
+
+		em := engineMap[engine]
+		if em == nil {
+			em = &seo.AIEngineMetric{Engine: engine}
+			engineMap[engine] = em
+		}
+		em.Sessions += row.Sessions
+		em.Users += row.Users
+		em.KeyEvents += row.KeyEvents
+
+		pageURL := strings.TrimSpace(row.LandingPage)
+		if pageURL != "" {
+			pm := pageMap[pageURL]
+			if pm == nil {
+				pm = &seo.AnalyticsPageMetric{URL: pageURL}
+				pageMap[pageURL] = pm
+				pageEngineSet[pageURL] = make(map[string]bool)
+			}
+			pm.AIReferralSessions += row.Sessions
+			pm.AIKeyEvents += row.KeyEvents
+			pageEngineSet[pageURL][engine] = true
+		}
+	}
+
+	if metrics.AIReferralSessions > 0 {
+		metrics.AIReferralConvRate = float64(metrics.AIReferralKeyEvents) / float64(metrics.AIReferralSessions)
+	}
+	metrics.AIUniqueLandingURLs = int64(len(pageMap))
+
+	engines := make([]seo.AIEngineMetric, 0, len(engineMap))
+	for _, em := range engineMap {
+		if em.Sessions > 0 {
+			em.ConvRate = float64(em.KeyEvents) / float64(em.Sessions)
+		}
+		engines = append(engines, *em)
+	}
+	sort.Slice(engines, func(i, j int) bool {
+		if engines[i].Sessions != engines[j].Sessions {
+			return engines[i].Sessions > engines[j].Sessions
+		}
+		return engines[i].Engine < engines[j].Engine
+	})
+
+	pages := make([]seo.AnalyticsPageMetric, 0, len(pageMap))
+	for urlKey, pm := range pageMap {
+		engList := make([]string, 0, len(pageEngineSet[urlKey]))
+		for eng := range pageEngineSet[urlKey] {
+			engList = append(engList, eng)
+		}
+		sort.Strings(engList)
+		pm.TopAIEngines = engList
+		pages = append(pages, *pm)
+	}
+	sort.Slice(pages, func(i, j int) bool {
+		if pages[i].AIReferralSessions != pages[j].AIReferralSessions {
+			return pages[i].AIReferralSessions > pages[j].AIReferralSessions
+		}
+		return pages[i].URL < pages[j].URL
+	})
+
+	return metrics, engines, pages
+}
+
+// ParseSnapshotJSON decodes and validates a normalized analytics snapshot JSON
+// payload (for CLI `analytics import` or external connectors).
+func ParseSnapshotJSON(data []byte, fallbackSource seo.AnalyticsSource) (seo.AnalyticsSnapshot, error) {
+	var snap seo.AnalyticsSnapshot
+	if err := json.Unmarshal(data, &snap); err != nil {
+		return seo.AnalyticsSnapshot{}, fmt.Errorf("parse analytics snapshot JSON: %w", err)
+	}
+	if strings.TrimSpace(string(snap.Source)) == "" {
+		snap.Source = fallbackSource
+	}
+	switch snap.Source {
+	case seo.AnalyticsSourceGSC, seo.AnalyticsSourceGA4, seo.AnalyticsSourceAIReferrals, seo.AnalyticsSourceCombined:
+	default:
+		return seo.AnalyticsSnapshot{}, fmt.Errorf("unsupported analytics source %q (expected gsc, ga4, ai_referrals, or combined)", snap.Source)
+	}
+	if strings.TrimSpace(snap.PeriodStart) == "" || strings.TrimSpace(snap.PeriodEnd) == "" {
+		return seo.AnalyticsSnapshot{}, fmt.Errorf("analytics snapshot requires period_start and period_end (YYYY-MM-DD)")
+	}
+	if snap.Metrics.AIReferralSessions > 0 && snap.Metrics.AIReferralConvRate == 0 && snap.Metrics.AIReferralKeyEvents > 0 {
+		snap.Metrics.AIReferralConvRate = float64(snap.Metrics.AIReferralKeyEvents) / float64(snap.Metrics.AIReferralSessions)
+	}
+	if snap.Metrics.OrganicSessions > 0 && snap.Metrics.OrganicConvRate == 0 && snap.Metrics.OrganicKeyEvents > 0 {
+		snap.Metrics.OrganicConvRate = float64(snap.Metrics.OrganicKeyEvents) / float64(snap.Metrics.OrganicSessions)
+	}
+	return snap, nil
+}
+
+// LongitudinalSummary aggregates chronological analytics snapshots so reports
+// and CLI summaries can show both the latest period and period-over-period
+// deltas across the year.
+type LongitudinalSummary struct {
+	SnapshotCount int                     `json:"snapshot_count"`
+	Latest        *seo.AnalyticsSnapshot  `json:"latest,omitempty"`
+	Previous      *seo.AnalyticsSnapshot  `json:"previous,omitempty"`
+	Deltas        *AnalyticsMetricDeltas  `json:"deltas,omitempty"`
+	Timeline      []seo.AnalyticsSnapshot `json:"timeline,omitempty"`
+}
+
+// AnalyticsMetricDeltas captures change from previous to latest snapshot.
+type AnalyticsMetricDeltas struct {
+	Clicks             int64 `json:"clicks_delta"`
+	Impressions        int64 `json:"impressions_delta"`
+	ExternalBacklinks  int64 `json:"external_backlinks_delta"`
+	Views              int64 `json:"views_delta"`
+	KeyEvents          int64 `json:"key_events_delta"`
+	AIReferralSessions int64 `json:"ai_referral_sessions_delta"`
+	AIReferralEvents   int64 `json:"ai_referral_key_events_delta"`
+}
+
+// SummarizeLongitudinal merges snapshots ordered by period_end ascending into
+// a longitudinal summary with latest vs previous deltas.
+func SummarizeLongitudinal(snapshots []seo.AnalyticsSnapshot) *LongitudinalSummary {
+	if len(snapshots) == 0 {
+		return nil
+	}
+	ordered := make([]seo.AnalyticsSnapshot, len(snapshots))
+	copy(ordered, snapshots)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if ordered[i].PeriodEnd != ordered[j].PeriodEnd {
+			return ordered[i].PeriodEnd < ordered[j].PeriodEnd
+		}
+		return ordered[i].ID < ordered[j].ID
+	})
+
+	latest := ordered[len(ordered)-1]
+	summary := &LongitudinalSummary{
+		SnapshotCount: len(ordered),
+		Latest:        &latest,
+		Timeline:      ordered,
+	}
+	if len(ordered) >= 2 {
+		prev := ordered[len(ordered)-2]
+		summary.Previous = &prev
+		summary.Deltas = &AnalyticsMetricDeltas{
+			Clicks:             latest.Metrics.Clicks - prev.Metrics.Clicks,
+			Impressions:        latest.Metrics.Impressions - prev.Metrics.Impressions,
+			ExternalBacklinks:  latest.Metrics.ExternalBacklinks - prev.Metrics.ExternalBacklinks,
+			Views:              latest.Metrics.Views - prev.Metrics.Views,
+			KeyEvents:          latest.Metrics.KeyEvents - prev.Metrics.KeyEvents,
+			AIReferralSessions: latest.Metrics.AIReferralSessions - prev.Metrics.AIReferralSessions,
+			AIReferralEvents:   latest.Metrics.AIReferralKeyEvents - prev.Metrics.AIReferralKeyEvents,
+		}
+	}
+	return summary
+}

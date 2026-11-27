@@ -260,6 +260,30 @@ adapter hydrates exact target-state facts from links + attempts + saved pages
   -> unknown targets fail closed instead of being called broken
 ```
 
+Fresh-eyes follow-up notes:
+
+- current hydration is **exact-target URL** based; it does not yet reconcile a
+  link target against redirect-final destinations before judging canonical or
+  preferred-target semantics
+- current target-state selection effectively uses the latest stored attempt for
+  that normalized URL in run order; if attempt semantics become more complex, a
+  dedicated "latest attempt for target" helper should make that rule explicit
+- `empty_anchor_text` intentionally skips `placement=image`, but icon-only or
+  CSS-only links outside that placement can still be noisy until richer link
+  accessibility facts are stored
+- **important implementation correctness follow-up:** the current adapter
+  hydration shape should avoid storing pointers to append-backed slice elements
+  while still growing the slice. Future Wave 2 work should first make the
+  source-page lookup use stable indexes (or a two-pass build) so outbound-link
+  facts cannot be attached to detached slice storage after reallocation
+
+Recommended immediate follow-up before more Wave 2 expansion:
+
+```text
+make IssuePage source lookup reallocation-safe
+  -> then keep building on OutboundLinks hydration
+```
+
 #### Wave 2B
 - `important_page_low_internal_link_count`
 - `page_depth_too_high`

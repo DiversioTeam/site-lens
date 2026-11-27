@@ -76,6 +76,7 @@ func TestIssueRuleEngine_PageLocalRules(t *testing.T) {
 		IssueCodeNoindexRobotsMeta,
 		IssueCodeCanonicalMissing,
 		IssueCodeThinContent,
+		IssueCodeStructuredDataMissing,
 	}
 	if got := issueCodes(issues); !reflect.DeepEqual(got, wantCodes) {
 		t.Fatalf("issue codes = %#v, want %#v", got, wantCodes)
@@ -140,6 +141,7 @@ func TestIssueRuleEngine_CanonicalInvalid(t *testing.T) {
 		Viewport:        "width=device-width, initial-scale=1",
 		OGTags:          defaultTestOGTags(),
 		TwitterTags:     defaultTestTwitterTags(),
+		JSONLD:          defaultTestJSONLD(),
 		WordCount:       500,
 		TextHash:        "hash",
 	}})
@@ -164,6 +166,7 @@ func TestIssueRuleEngine_CanonicalPointsToDifferentURL(t *testing.T) {
 		Viewport:        "width=device-width, initial-scale=1",
 		OGTags:          defaultTestOGTags(),
 		TwitterTags:     defaultTestTwitterTags(),
+		JSONLD:          defaultTestJSONLD(),
 		WordCount:       500,
 		TextHash:        "hash",
 	}})
@@ -191,6 +194,7 @@ func TestIssueRuleEngine_CanonicalHostDiffers(t *testing.T) {
 		Viewport:        "width=device-width, initial-scale=1",
 		OGTags:          defaultTestOGTags(),
 		TwitterTags:     defaultTestTwitterTags(),
+		JSONLD:          defaultTestJSONLD(),
 		WordCount:       500,
 		TextHash:        "hash",
 	}})
@@ -215,6 +219,7 @@ func TestIssueRuleEngine_CanonicalDifferenceNormalizationIgnoresEquivalentURLs(t
 		Viewport:        "width=device-width, initial-scale=1",
 		OGTags:          defaultTestOGTags(),
 		TwitterTags:     defaultTestTwitterTags(),
+		JSONLD:          defaultTestJSONLD(),
 		WordCount:       500,
 		TextHash:        "hash",
 	}})
@@ -427,6 +432,9 @@ func TestIssueRuleEngine_HTMLFixtures(t *testing.T) {
 				IssueCodeOGDescriptionMissing,
 				IssueCodeOGImageMissing,
 				IssueCodeTwitterCardMissing,
+				IssueCodeStructuredDataMissing,
+				IssueCodeAnswerReadinessWeak,
+				IssueCodeMainLandmarkMissing,
 			},
 		},
 		{
@@ -439,6 +447,8 @@ func TestIssueRuleEngine_HTMLFixtures(t *testing.T) {
 				IssueCodeOGImageMissing,
 				IssueCodeTwitterCardMissing,
 				IssueCodeNoindexRobotsMeta,
+				IssueCodeStructuredDataMissing,
+				IssueCodeMainLandmarkMissing,
 			},
 		},
 		{
@@ -453,6 +463,9 @@ func TestIssueRuleEngine_HTMLFixtures(t *testing.T) {
 				IssueCodeOGImageMissing,
 				IssueCodeTwitterCardMissing,
 				IssueCodeCanonicalMissing,
+				IssueCodeStructuredDataMissing,
+				IssueCodeAnswerReadinessWeak,
+				IssueCodeMainLandmarkMissing,
 			},
 		},
 	}
@@ -564,16 +577,21 @@ func issuePageFromHTMLFixture(t *testing.T, fixtureName, pageURL string) IssuePa
 		MetaDescription: extraction.MetaDescription,
 		H1:              extraction.H1,
 		H1Count:         extraction.H1Count,
+		H2:              extraction.H2,
+		H3:              extraction.H3,
 		CanonicalURL:    extraction.CanonicalURL,
 		RobotsMeta:      extraction.RobotsMeta,
 		WordCount:       extraction.WordCount,
 		TextHash:        extraction.TextHash,
+		MainText:        extraction.MainText,
 		Lang:            extraction.Lang,
 		Charset:         extraction.Charset,
 		Viewport:        extraction.Viewport,
 		OGTags:          extraction.OGTags,
 		TwitterTags:     extraction.TwitterTags,
+		JSONLD:          extraction.JSONLD,
 		ContentSignals:  extraction.ContentSignals,
+		Accessibility:   extraction.Accessibility,
 		Images:          extraction.Images,
 	}
 }
@@ -602,6 +620,13 @@ func completeMetadataReadyPage(pageURL, title, description string) IssuePage {
 		Viewport:        "width=device-width, initial-scale=1",
 		OGTags:          defaultTestOGTags(),
 		TwitterTags:     defaultTestTwitterTags(),
+		JSONLD:          defaultTestJSONLD(),
+	}
+}
+
+func defaultTestJSONLD() []seo.JSONLDRecord {
+	return []seo.JSONLDRecord{
+		{Raw: `{"@context":"https://schema.org","@type":"WebPage","name":"Example"}`, Valid: true},
 	}
 }
 

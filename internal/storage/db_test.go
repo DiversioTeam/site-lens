@@ -33,16 +33,16 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 	defer db.Close()
 
 	// ── Project ──────────────────────────────────────────────────
-	proj, err := db.CreateProject("diversio", "Diversio Audit", "Test project")
+	proj, err := db.CreateProject("example", "Example Audit", "Test project")
 	if err != nil {
 		t.Fatalf("CreateProject: %v", err)
 	}
-	if proj.Slug != "diversio" {
-		t.Errorf("slug = %q, want %q", proj.Slug, "diversio")
+	if proj.Slug != "example" {
+		t.Errorf("slug = %q, want %q", proj.Slug, "example")
 	}
 
 	// Get by slug
-	proj2, err := db.GetProjectBySlug("diversio")
+	proj2, err := db.GetProjectBySlug("example")
 	if err != nil {
 		t.Fatalf("GetProjectBySlug: %v", err)
 	}
@@ -60,12 +60,12 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 	}
 
 	// ── Site ─────────────────────────────────────────────────────
-	site, err := db.CreateSite(proj.ID, "https://diversio.com", "diversio.com", "main")
+	site, err := db.CreateSite(proj.ID, "https://example.com", "example.com", "main")
 	if err != nil {
 		t.Fatalf("CreateSite: %v", err)
 	}
-	if site.BaseDomain != "diversio.com" {
-		t.Errorf("BaseDomain = %q, want %q", site.BaseDomain, "diversio.com")
+	if site.BaseDomain != "example.com" {
+		t.Errorf("BaseDomain = %q, want %q", site.BaseDomain, "example.com")
 	}
 
 	sites, err := db.ListSites(proj.ID)
@@ -140,13 +140,13 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 
 	// ── Attempts & Pages ─────────────────────────────────────────
 	attempts := []URLAttempt{
-		{RunID: run.ID, RawURL: "https://diversio.com", NormalizedURL: "https://diversio.com", AttemptNumber: 1, StatusCode: intPtr(200), ContentType: "text/html", ResponseTimeMs: 150},
-		{RunID: run.ID, RawURL: "https://diversio.com/about", NormalizedURL: "https://diversio.com/about", AttemptNumber: 1, StatusCode: intPtr(200), ContentType: "text/html", ResponseTimeMs: 200},
-		{RunID: run.ID, RawURL: "https://diversio.com/broken", NormalizedURL: "https://diversio.com/broken", AttemptNumber: 1, StatusCode: intPtr(404), ContentType: "text/html", ResponseTimeMs: 100},
+		{RunID: run.ID, RawURL: "https://example.com", NormalizedURL: "https://example.com", AttemptNumber: 1, StatusCode: intPtr(200), ContentType: "text/html", ResponseTimeMs: 150},
+		{RunID: run.ID, RawURL: "https://example.com/about", NormalizedURL: "https://example.com/about", AttemptNumber: 1, StatusCode: intPtr(200), ContentType: "text/html", ResponseTimeMs: 200},
+		{RunID: run.ID, RawURL: "https://example.com/broken", NormalizedURL: "https://example.com/broken", AttemptNumber: 1, StatusCode: intPtr(404), ContentType: "text/html", ResponseTimeMs: 100},
 		// DNS error attempt (no status code)
 		{RunID: run.ID, RawURL: "https://dead.example.com", NormalizedURL: "https://dead.example.com", AttemptNumber: 1, ErrorType: "dns_not_found", ErrorMessage: "no such host"},
 		// Duplicate attempt (same normalized URL, retry)
-		{RunID: run.ID, RawURL: "https://diversio.com", NormalizedURL: "https://diversio.com", AttemptNumber: 2, StatusCode: intPtr(200), ContentType: "text/html", ResponseTimeMs: 120},
+		{RunID: run.ID, RawURL: "https://example.com", NormalizedURL: "https://example.com", AttemptNumber: 2, StatusCode: intPtr(200), ContentType: "text/html", ResponseTimeMs: 120},
 	}
 
 	if err := db.InsertAttempts(attempts); err != nil {
@@ -164,10 +164,10 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 
 	// Insert saved pages (only the successful ones)
 	pages := []SavedPage{
-		{RunID: run.ID, RawURL: "https://diversio.com", NormalizedURL: "https://diversio.com", StatusCode: 200, Title: "Home", H1: "Home Heading", H1Count: 1, H2: []string{"Hero", "Features"}, H3: []string{"Nested"}, Depth: 0, IsInternal: true, WordCount: 500},
-		{RunID: run.ID, RawURL: "https://diversio.com/about", NormalizedURL: "https://diversio.com/about", StatusCode: 200, Title: "About", H1: "About Heading", H1Count: 1, Depth: 1, IsInternal: true, WordCount: 300},
+		{RunID: run.ID, RawURL: "https://example.com", NormalizedURL: "https://example.com", StatusCode: 200, Title: "Home", H1: "Home Heading", H1Count: 1, H2: []string{"Hero", "Features"}, H3: []string{"Nested"}, Depth: 0, IsInternal: true, WordCount: 500},
+		{RunID: run.ID, RawURL: "https://example.com/about", NormalizedURL: "https://example.com/about", StatusCode: 200, Title: "About", H1: "About Heading", H1Count: 1, Depth: 1, IsInternal: true, WordCount: 300},
 		// Deliberately try to insert a duplicate (same normalized URL)
-		{RunID: run.ID, RawURL: "https://www.diversio.com", NormalizedURL: "https://diversio.com", StatusCode: 200, Title: "Home (dup)", H1: "Duplicate Home Heading", H1Count: 1, Depth: 0, IsInternal: true, WordCount: 500},
+		{RunID: run.ID, RawURL: "https://www.example.com", NormalizedURL: "https://example.com", StatusCode: 200, Title: "Home (dup)", H1: "Duplicate Home Heading", H1Count: 1, Depth: 0, IsInternal: true, WordCount: 500},
 	}
 
 	inserted, err := db.InsertPages(pages)
@@ -210,10 +210,10 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 
 	// ── Links ─────────────────────────────────────────────────────
 	links := []Link{
-		{RunID: run.ID, SourceURL: "https://diversio.com", TargetURL: "https://diversio.com/about", AnchorText: "About", IsInternal: true, TargetDomain: "diversio.com", Placement: "navigation"},
-		{RunID: run.ID, SourceURL: "https://diversio.com", TargetURL: "https://external.example/", AnchorText: "External", IsInternal: false, TargetDomain: "external.example", Placement: "body"},
+		{RunID: run.ID, SourceURL: "https://example.com", TargetURL: "https://example.com/about", AnchorText: "About", IsInternal: true, TargetDomain: "example.com", Placement: "navigation"},
+		{RunID: run.ID, SourceURL: "https://example.com", TargetURL: "https://external.example/", AnchorText: "External", IsInternal: false, TargetDomain: "external.example", Placement: "body"},
 		// Duplicate edge: same run/source/target/placement, different anchor text.
-		{RunID: run.ID, SourceURL: "https://diversio.com", TargetURL: "https://diversio.com/about", AnchorText: "About again", IsInternal: true, TargetDomain: "diversio.com", Placement: "navigation"},
+		{RunID: run.ID, SourceURL: "https://example.com", TargetURL: "https://example.com/about", AnchorText: "About again", IsInternal: true, TargetDomain: "example.com", Placement: "navigation"},
 	}
 	insertedLinks, err := db.InsertLinks(links)
 	if err != nil {
@@ -331,7 +331,7 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 		Seen  []string `json:"seen"`
 		Queue []string `json:"queue"`
 	}{
-		Seen:  []string{"https://diversio.com", "https://diversio.com/about"},
+		Seen:  []string{"https://example.com", "https://example.com/about"},
 		Queue: []string{},
 	}
 	cpJSON, err := json.Marshal(checkpointData)

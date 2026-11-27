@@ -464,7 +464,8 @@ func validIssueCategory(category seo.IssueCategory) bool {
 		seo.IssueCategoryMobile,
 		seo.IssueCategoryAccessibility,
 		seo.IssueCategorySocial,
-		seo.IssueCategoryPerformance:
+		seo.IssueCategoryPerformance,
+		seo.IssueCategoryAIGEO:
 		return true
 	default:
 		return false

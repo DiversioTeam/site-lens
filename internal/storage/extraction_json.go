@@ -19,6 +19,7 @@ const (
 	extractionJSONFieldImages         = "images_json"
 	extractionJSONFieldHreflang       = "hreflang_json"
 	extractionJSONFieldContentSignals = "content_signals_json"
+	extractionJSONFieldAccessibility  = "accessibility_json"
 )
 
 // ExtractionPayloads is the typed form of the JSON columns stored on
@@ -45,6 +46,7 @@ type ExtractionPayloads struct {
 	Images         []seo.ImageReference
 	Hreflang       []seo.HreflangReference
 	ContentSignals seo.ContentSignals
+	Accessibility  seo.AccessibilitySignals
 }
 
 // ExtractionPayloads decodes rich extraction JSON fields into typed payloads.
@@ -87,6 +89,10 @@ func (p SavedPage) ExtractionPayloads() (ExtractionPayloads, error) {
 	if err != nil {
 		return ExtractionPayloads{}, err
 	}
+	accessibility, err := decodeExtractionJSON[seo.AccessibilitySignals](extractionJSONFieldAccessibility, p.AccessibilityJSON)
+	if err != nil {
+		return ExtractionPayloads{}, err
+	}
 
 	return ExtractionPayloads{
 		MetaTags:       metaTags,
@@ -98,6 +104,7 @@ func (p SavedPage) ExtractionPayloads() (ExtractionPayloads, error) {
 		Images:         images,
 		Hreflang:       hreflang,
 		ContentSignals: contentSignals,
+		Accessibility:  accessibility,
 	}, nil
 }
 

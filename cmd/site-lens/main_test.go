@@ -168,3 +168,15 @@ func TestSortedIssueCodes(t *testing.T) {
 		t.Fatalf("sortedIssueCodes = %#v, want %#v", got, want)
 	}
 }
+
+func TestVersionCommand(t *testing.T) {
+	if err := run([]string{"version"}); err != nil {
+		t.Fatalf("run version: %v", err)
+	}
+	if err := run([]string{"--version"}); err != nil {
+		t.Fatalf("run --version: %v", err)
+	}
+	if err := run([]string{"-v"}); err != nil {
+		t.Fatalf("run -v: %v", err)
+	}
+}

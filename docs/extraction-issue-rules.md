@@ -301,7 +301,7 @@ adding a catalog entry with evidence fields
 Rule version:
 
 ```text
-extraction-issues-v9
+extraction-issues-v10
 ```
 
 | Code | Category | Severity | Why it exists |
@@ -315,6 +315,10 @@ extraction-issues-v9
 | `missing_h1` | SEO | warning | H1 is a simple page-topic signal. |
 | `multiple_h1` | SEO | warning | Multiple primary headings can make the page topic harder to interpret. |
 | `html_lang_missing` | Accessibility | warning | Missing page language makes browser, accessibility, and localization behavior less reliable. |
+| `main_landmark_missing` | Accessibility | warning | Missing `<main>` or `role="main"` landmark hinders screen-reader navigation and primary-content isolation. |
+| `multiple_main_landmarks` | Accessibility | warning | Multiple main landmarks create ambiguity for assistive technologies. |
+| `heading_level_skip` | Accessibility | warning | Skipping heading levels (for example `h1 -> h3`) weakens document outline accessibility and semantic chunking. |
+| `unlabelled_link_element` | Accessibility | warning | Anchor elements without visible text, image alt, `aria-label`, `aria-labelledby`, `title`, or SVG title have no accessible name. |
 | `viewport_missing` | Mobile | warning | Missing viewport configuration can hurt mobile rendering. |
 | `charset_missing` | Technical | warning | Missing character encoding can create text-decoding ambiguity. |
 | `og_title_missing` | Social | info | Missing Open Graph title weakens social link previews. |
@@ -335,6 +339,13 @@ extraction-issues-v9
 | `duplicate_title` | Content | warning | Reused titles make pages harder to distinguish. |
 | `duplicate_meta_description` | Content | warning | Reused descriptions weaken page-specific summaries. |
 | `duplicate_content_normalized` | Content | warning | Matching normalized content fingerprints identify pages with the same token-level body content. |
+| `structured_data_missing` | AI/GEO | info | Pages without JSON-LD or Schema.org markup give search and AI answer engines less machine-readable entity context. |
+| `jsonld_invalid` | AI/GEO | warning | Malformed `application/ld+json` blocks are ignored by search and AI crawlers. |
+| `raw_markup_pollution` | AI/GEO | warning | Unrendered CMS/page-builder shortcodes (`[vc_row]`, `[et_pb_*]`, etc.) or base64-encoded HTML payloads in visible text dilute topical relevance. |
+| `answer_readiness_weak` | AI/GEO | info | Substantial indexable pages lacking both `<h2>`/`<h3>` subheadings and valid JSON-LD are harder for answer engines to chunk and cite. |
+| `ai_search_crawler_blocked` | AI/GEO | warning | Site-level `robots.txt` blocks one or more AI search/retrieval crawlers (`OAI-SearchBot`, `ChatGPT-User`, `PerplexityBot`, `Claude-SearchBot`). |
+| `ai_training_crawler_blocked` | AI/GEO | info | Site-level `robots.txt` blocks one or more AI model-training crawlers (`GPTBot`, `ClaudeBot`, `Google-Extended`, `Applebot-Extended`, `CCBot`). |
+| `llms_txt_missing` | AI/GEO | info | Site root does not serve a non-empty `/llms.txt` index for LLM agents. |
 
 Length rules use normalized text length in runes after whitespace cleanup. Empty
 fields are handled by `missing_title` / `missing_meta_description` and do not

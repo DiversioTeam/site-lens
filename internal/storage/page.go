@@ -61,6 +61,7 @@ type SavedPage struct {
 	ImagesJSON         string `json:"images_json,omitempty"`
 	HreflangJSON       string `json:"hreflang_json,omitempty"`
 	ContentSignalsJSON string `json:"content_signals_json,omitempty"`
+	AccessibilityJSON  string `json:"accessibility_json,omitempty"`
 
 	// Counts
 	InternalLinksCount int `json:"internal_links_count"`
@@ -154,11 +155,11 @@ func (db *DB) InsertPages(pages []SavedPage) (int, error) {
 			lang, charset, viewport, robots_meta,
 			meta_tags_json, og_tags_json, twitter_tags_json,
 			json_ld_json, schema_org_json, analytics_json,
-			images_json, hreflang_json, content_signals_json,
+			images_json, hreflang_json, content_signals_json, accessibility_json,
 			internal_links_count, external_links_count,
 			text_hash, main_text, main_text_truncated,
 			is_internal, depth, response_time_ms, js_rendered
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`)
 	if err != nil {
 		return 0, err
@@ -202,7 +203,7 @@ func (db *DB) InsertPages(pages []SavedPage) (int, error) {
 			nullStr(p.Lang), nullStr(p.Charset), nullStr(p.Viewport), nullStr(p.RobotsMeta),
 			nullStr(p.MetaTagsJSON), nullStr(p.OGTagsJSON), nullStr(p.TwitterTagsJSON),
 			nullStr(p.JSONLDJSON), nullStr(p.SchemaOrgJSON), nullStr(p.AnalyticsJSON),
-			nullStr(p.ImagesJSON), nullStr(p.HreflangJSON), nullStr(p.ContentSignalsJSON),
+			nullStr(p.ImagesJSON), nullStr(p.HreflangJSON), nullStr(p.ContentSignalsJSON), nullStr(p.AccessibilityJSON),
 			p.InternalLinksCount, p.ExternalLinksCount,
 			nullStr(p.TextHash), nullStr(p.MainText), mainTextTruncated,
 			isInternal, p.Depth, p.ResponseTimeMs, jsRendered,
@@ -287,21 +288,53 @@ func (db *DB) ListAttempts(runID int64) ([]URLAttempt, error) {
 }
 
 // ListPages returns all saved pages for a run.
+//
+// It gracefully handles legacy read-only databases that predate additive
+// saved_pages columns (h1_count, content_signals_json, accessibility_json) by
+// substituting SQL defaults when those columns are absent.
 func (db *DB) ListPages(runID int64) ([]SavedPage, error) {
-	rows, err := db.conn.Query(`
+	hasH1Count, err := db.savedPagesHasColumn(savedPagesH1CountColumn)
+	if err != nil {
+		return nil, err
+	}
+	hasContentSignals, err := db.savedPagesHasColumn(extractionJSONFieldContentSignals)
+	if err != nil {
+		return nil, err
+	}
+	hasAccessibility, err := db.savedPagesHasColumn(extractionJSONFieldAccessibility)
+	if err != nil {
+		return nil, err
+	}
+
+	h1CountExpr := "0"
+	if hasH1Count {
+		h1CountExpr = "COALESCE(h1_count, 0)"
+	}
+	contentSignalsExpr := "''"
+	if hasContentSignals {
+		contentSignalsExpr = "COALESCE(content_signals_json,'')"
+	}
+	accessibilityExpr := "''"
+	if hasAccessibility {
+		accessibilityExpr = "COALESCE(accessibility_json,'')"
+	}
+
+	query := fmt.Sprintf(`
 		SELECT id, run_id, raw_url, normalized_url, COALESCE(canonical_url,''),
 			status_code, COALESCE(content_type,''), COALESCE(content_length, 0),
 			COALESCE(title,''), COALESCE(meta_description,''),
-			COALESCE(h1,''), COALESCE(h1_count, 0), COALESCE(h2,''), COALESCE(h3,''), COALESCE(word_count, 0),
+			COALESCE(h1,''), %s, COALESCE(h2,''), COALESCE(h3,''), COALESCE(word_count, 0),
 			COALESCE(lang,''), COALESCE(charset,''), COALESCE(viewport,''), COALESCE(robots_meta,''),
 			COALESCE(meta_tags_json,''), COALESCE(og_tags_json,''), COALESCE(twitter_tags_json,''),
 			COALESCE(json_ld_json,''), COALESCE(schema_org_json,''), COALESCE(analytics_json,''),
-			COALESCE(images_json,''), COALESCE(hreflang_json,''), COALESCE(content_signals_json,''),
+			COALESCE(images_json,''), COALESCE(hreflang_json,''), %s, %s,
 			internal_links_count, external_links_count,
 			COALESCE(text_hash,''), COALESCE(main_text,''), main_text_truncated,
 			is_internal, depth, COALESCE(response_time_ms, 0), js_rendered
 		FROM saved_pages WHERE run_id = ? ORDER BY id
-	`, runID)
+	`, h1CountExpr, contentSignalsExpr, accessibilityExpr)
+
+	rows, err := db.conn.Query(query, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +352,7 @@ func (db *DB) ListPages(runID int64) ([]SavedPage, error) {
 			&p.Lang, &p.Charset, &p.Viewport, &p.RobotsMeta,
 			&p.MetaTagsJSON, &p.OGTagsJSON, &p.TwitterTagsJSON,
 			&p.JSONLDJSON, &p.SchemaOrgJSON, &p.AnalyticsJSON,
-			&p.ImagesJSON, &p.HreflangJSON, &p.ContentSignalsJSON,
+			&p.ImagesJSON, &p.HreflangJSON, &p.ContentSignalsJSON, &p.AccessibilityJSON,
 			&p.InternalLinksCount, &p.ExternalLinksCount,
 			&p.TextHash, &p.MainText, &mainTextTruncated,
 			&isInternal, &p.Depth, &p.ResponseTimeMs, &jsRendered,

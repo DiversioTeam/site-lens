@@ -38,7 +38,7 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
 
 - [x] Validate extraction on representative HTML pages with expected metadata and structured data.
 - [x] Validate main-text extraction failure cases and ensure downstream analysis degrades gracefully.
-- [ ] Validate issue rules on known problem pages from the Diversio crawl package.
+- [ ] Validate issue rules on known problem pages from a real-world crawl package.
 - [x] Validate issue eligibility so non-HTML pages and known failure pages are not incorrectly passed through rules meant for successful HTML pages.
 - [x] Validate backward-compatible image payload decoding so older local DB rows without `has_alt` still load and deterministic rules fail closed instead of over-reporting.
 - [x] Add representative HTML fixtures for metadata, noindex, canonical safety, missing-title, and base-link extraction cases.
@@ -93,6 +93,10 @@ Create a clean extraction and issue-analysis subsystem that powers technical SEO
   - `empty_anchor_text`
   - `internal_link_to_noncanonical_url`
   with fail-closed semantics for unknown targets and image-placement anchor text.
+- [ ] Fresh-eyes follow-up: make the adapter's "latest target attempt" selection rule explicit in a named helper if/when URL-attempt semantics get more complex, so link-health rules do not silently depend on row-order assumptions.
+- [ ] Fresh-eyes follow-up: keep `internal_link_to_noncanonical_url` documented as an exact-target check for now; redirect-final canonical reconciliation is a later refinement, not current behavior.
+- [ ] Fresh-eyes follow-up: consider richer stored link accessibility facts before tightening `empty_anchor_text` beyond the current `placement=image` exclusion.
+- [ ] Fresh-eyes follow-up: fix the `issuePagesFromRunData` source-page lookup to use stable indexes or a two-pass build instead of pointers to append-backed slice elements; otherwise Wave-2 link hydration can attach outbound-link facts to stale slice storage after reallocation.
 
 ## Notes
 

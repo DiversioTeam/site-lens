@@ -61,9 +61,10 @@ import (
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
-const (
-	cliVersion = "0.1.0"
+// version is injected at build time via -ldflags "-X main.version=X.Y.Z".
+var version = "dev"
 
+const (
 	// defaultScheme makes CLI input forgiving. Operators often type
 	// "example.com"; the crawler/fetcher need "https://example.com".
 	defaultScheme = "https"
@@ -105,14 +106,22 @@ func run(args []string) error {
 	case "help", "-h", "--help":
 		printUsage()
 		return nil
-	case "version", "--version":
-		fmt.Printf("site-lens version %s\n", cliVersion)
+	case "version", "--version", "-v":
+		fmt.Printf("site-lens %s\n", version)
 		return nil
 	case "project":
 		return cmdProject(rest, globalFlags)
 	case "crawl":
 		return cmdCrawl(rest, globalFlags)
-	case "compare", "report", "serve", "schedule", "ai":
+	case "report":
+		return cmdReport(rest, globalFlags)
+	case "compare":
+		return cmdCompare(rest, globalFlags)
+	case "query":
+		return cmdQuery(rest, globalFlags)
+	case "analytics":
+		return cmdAnalytics(rest, globalFlags)
+	case "serve", "schedule", "ai":
 		return fmt.Errorf("%s command not yet implemented", command)
 	default:
 		return fmt.Errorf("unknown command: %s (try --help)", command)
@@ -227,28 +236,41 @@ Usage:
 Commands:
   project     Manage projects
   crawl       Run and manage crawls
+  report      Generate stakeholder, technical, JSON, and Markdown reports
+  compare     Compare two crawl runs longitudinally
+  query       Query stored issues and URL statuses for automation/Q&A
+  analytics   Import and summarize GSC, GA4, and AI/LLM referral snapshots
+  version     Print the binary version
 
 Project commands:
   project init    --slug <slug> [--name <name>] [--url <url>]
   project list
 
 Crawl commands:
-  crawl run       <url> [--project <slug>] [--max-urls <n>] [--depth <n>] [--delay <s>] [--sitemap <url>[,<url>...]]
-  crawl issues    --run <id> [--rule <code>] [--url <page-url>]
-  crawl rules     [--rule <code>]
-  crawl status    --run <id>
-  crawl list      --project <slug>
+  crawl run           <url> [--project <slug>] [--max-urls <n>] [--depth <n>] [--delay <s>] [--sitemap <url>[,<url>...]]
+  crawl ai-readiness  <url> [--format text|json]
+  crawl issues        --run <id> [--rule <code>] [--url <page-url>]
+  crawl rules         [--rule <code>]
+  crawl status        --run <id>
+  crawl list          --project <slug>
+
+Report, Compare, Query & Analytics commands:
+  report generate --run <id> [--compare <base-id>] [--out <dir>] [--format all|json|markdown|stakeholder|technical] [--read-only] [--re-eval]
+  compare         --base <id> --target <id> [--format markdown|json] [--read-only] [--re-eval]
+  query           --run <id> [--issue <code>] [--category <cat>] [--severity <sev>] [--url-contains <substr>] [--status <code|4xx|5xx|broken>] [--limit <n>] [--format text|markdown|json] [--read-only] [--re-eval]
+  analytics import  --site <domain-or-id> --file <snapshot.json> [--source gsc|ga4|ai_referrals|combined]
+  analytics summary --site <domain-or-id> [--format text|markdown|json] [--read-only]
 
 Examples:
   site-lens project init --slug my-site --name "My Site" --url https://example.com
   site-lens crawl run https://example.com
-  site-lens crawl run --sitemap https://example.com/sitemap.xml https://example.com
-  site-lens crawl run --sitemap https://example.com/sitemap.xml --sitemap https://example.com/blog-sitemap.xml https://example.com
-  site-lens --db /tmp/crawl.db crawl run --project my-site --max-urls 100 https://example.com
+  site-lens crawl ai-readiness https://example.com
   site-lens crawl issues --run 1
-  site-lens crawl issues --run 1 --rule missing_h1 --url https://example.com/about
-  site-lens crawl rules --rule missing_h1
-  site-lens crawl status --run 1
+  site-lens report generate --run 1 --format markdown --read-only --re-eval
+  site-lens report generate --run 2 --compare 1 --out ./reports/2026-06-01
+  site-lens compare --base 1 --target 2 --format markdown
+  site-lens query --run 1 --category AI/GEO --format json --read-only
+  site-lens analytics import --site example.com --file ./analytics-snapshot.json
 `)
 }
 
@@ -524,6 +546,8 @@ func cmdCrawl(args []string, globalFlags map[string]string) error {
 	switch sub {
 	case "run":
 		return cmdCrawlRun(fl, positional[1:], globalFlags)
+	case "ai-readiness":
+		return cmdCrawlAIReadiness(fl, positional[1:])
 	case "issues":
 		return cmdCrawlIssues(fl, globalFlags)
 	case "rules":
@@ -533,7 +557,7 @@ func cmdCrawl(args []string, globalFlags map[string]string) error {
 	case "list":
 		return cmdCrawlList(fl, globalFlags)
 	default:
-		return fmt.Errorf("crawl: unknown subcommand %q (try run, issues, rules, status, list)", sub)
+		return fmt.Errorf("crawl: unknown subcommand %q (try run, ai-readiness, issues, rules, status, list)", sub)
 	}
 }
 
@@ -545,10 +569,11 @@ var issueSeverityPrintOrder = []seo.IssueSeverity{
 
 var issueCategoryPrintOrder = []seo.IssueCategory{
 	seo.IssueCategorySEO,
+	seo.IssueCategoryAIGEO,
+	seo.IssueCategoryAccessibility,
 	seo.IssueCategoryTechnical,
 	seo.IssueCategoryContent,
 	seo.IssueCategoryMobile,
-	seo.IssueCategoryAccessibility,
 	seo.IssueCategorySocial,
 	seo.IssueCategoryPerformance,
 }
@@ -758,6 +783,15 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	}
 
 	if err == nil {
+		// Record site-level AI crawler & /llms.txt readiness (best-effort so a
+		// transient robots/llms timeout never fails a completed crawl).
+		if aiCheck, aiErr := crawl.CheckSiteAIReadiness(ctx, rawURL, nil); aiErr == nil {
+			aiCheck.SiteID = site.ID
+			runIDCopy := run.ID
+			aiCheck.RunID = &runIDCopy
+			_, _ = db.SaveSiteAIReadiness(aiCheck)
+		}
+
 		// A completed crawl has stored facts, but reports need findings. Refresh
 		// deterministic issues immediately so a new run is useful without a
 		// second command. The same refresh remains available as `crawl issues`.

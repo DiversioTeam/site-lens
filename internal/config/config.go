@@ -25,6 +25,20 @@ type Config struct {
 
 	// AI / BAML settings
 	AI AIConfig `json:"ai"`
+
+	// External analytics connectors (GSC, GA4, AI referral classification)
+	Analytics AnalyticsConfig `json:"analytics"`
+}
+
+// AnalyticsConfig holds optional, provider-agnostic configuration for pulling
+// Search Console, GA4, and AI/LLM referral snapshots on a recurring schedule.
+// All fields default to empty so Site Lens works without any external accounts.
+type AnalyticsConfig struct {
+	GSCProperty          string            `json:"gsc_property,omitempty"`
+	GA4PropertyID        string            `json:"ga4_property_id,omitempty"`
+	CredentialsEnv       string            `json:"credentials_env,omitempty"`
+	ScheduleCron         string            `json:"schedule_cron,omitempty"`
+	AIReferrerHostLabels map[string]string `json:"ai_referrer_host_labels,omitempty"`
 }
 
 // ServerConfig holds admin UI server settings.

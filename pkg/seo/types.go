@@ -84,6 +84,7 @@ const (
 	IssueCategoryAccessibility IssueCategory = "Accessibility"
 	IssueCategorySocial        IssueCategory = "Social"
 	IssueCategoryPerformance   IssueCategory = "Performance"
+	IssueCategoryAIGEO         IssueCategory = "AI/GEO"
 )
 
 // IssueRuleDefinition describes one deterministic or AI-backed rule like a
@@ -167,32 +168,33 @@ type RuntimeConfig struct {
 // shared payload typed makes extraction tests clearer and prevents silent JSON
 // shape drift before data reaches SQLite.
 type PageExtraction struct {
-	Title              string              `json:"title,omitempty"`
-	MetaDescription    string              `json:"meta_description,omitempty"`
-	H1                 string              `json:"h1,omitempty"`
-	H1Count            int                 `json:"h1_count,omitempty"`
-	H2                 []string            `json:"h2,omitempty"`
-	H3                 []string            `json:"h3,omitempty"`
-	CanonicalURL       string              `json:"canonical_url,omitempty"`
-	RobotsMeta         string              `json:"robots_meta,omitempty"`
-	Lang               string              `json:"lang,omitempty"`
-	Charset            string              `json:"charset,omitempty"`
-	Viewport           string              `json:"viewport,omitempty"`
-	MetaTags           []MetaTag           `json:"meta_tags,omitempty"`
-	OGTags             map[string][]string `json:"og_tags,omitempty"`
-	TwitterTags        map[string][]string `json:"twitter_tags,omitempty"`
-	JSONLD             []JSONLDRecord      `json:"json_ld,omitempty"`
-	Analytics          []AnalyticsMarker   `json:"analytics,omitempty"`
-	Images             []ImageReference    `json:"images,omitempty"`
-	Hreflang           []HreflangReference `json:"hreflang,omitempty"`
-	ContentSignals     ContentSignals      `json:"content_signals,omitempty"`
-	WordCount          int                 `json:"word_count,omitempty"`
-	TextHash           string              `json:"text_hash,omitempty"`
-	MainText           string              `json:"main_text,omitempty"`
-	MainTextTruncated  bool                `json:"main_text_truncated,omitempty"`
-	Links              []ExtractedLink     `json:"links,omitempty"`
-	InternalLinksCount int                 `json:"internal_links_count,omitempty"`
-	ExternalLinksCount int                 `json:"external_links_count,omitempty"`
+	Title              string               `json:"title,omitempty"`
+	MetaDescription    string               `json:"meta_description,omitempty"`
+	H1                 string               `json:"h1,omitempty"`
+	H1Count            int                  `json:"h1_count,omitempty"`
+	H2                 []string             `json:"h2,omitempty"`
+	H3                 []string             `json:"h3,omitempty"`
+	CanonicalURL       string               `json:"canonical_url,omitempty"`
+	RobotsMeta         string               `json:"robots_meta,omitempty"`
+	Lang               string               `json:"lang,omitempty"`
+	Charset            string               `json:"charset,omitempty"`
+	Viewport           string               `json:"viewport,omitempty"`
+	MetaTags           []MetaTag            `json:"meta_tags,omitempty"`
+	OGTags             map[string][]string  `json:"og_tags,omitempty"`
+	TwitterTags        map[string][]string  `json:"twitter_tags,omitempty"`
+	JSONLD             []JSONLDRecord       `json:"json_ld,omitempty"`
+	Analytics          []AnalyticsMarker    `json:"analytics,omitempty"`
+	Images             []ImageReference     `json:"images,omitempty"`
+	Hreflang           []HreflangReference  `json:"hreflang,omitempty"`
+	ContentSignals     ContentSignals       `json:"content_signals,omitempty"`
+	Accessibility      AccessibilitySignals `json:"accessibility,omitempty"`
+	WordCount          int                  `json:"word_count,omitempty"`
+	TextHash           string               `json:"text_hash,omitempty"`
+	MainText           string               `json:"main_text,omitempty"`
+	MainTextTruncated  bool                 `json:"main_text_truncated,omitempty"`
+	Links              []ExtractedLink      `json:"links,omitempty"`
+	InternalLinksCount int                  `json:"internal_links_count,omitempty"`
+	ExternalLinksCount int                  `json:"external_links_count,omitempty"`
 }
 
 // ContentSignals are the lightweight reusable content summary derived from
@@ -287,4 +289,130 @@ type ExtractedLink struct {
 	IsInternal   bool          `json:"is_internal"`
 	TargetDomain string        `json:"target_domain,omitempty"`
 	Placement    LinkPlacement `json:"placement"`
+}
+
+// AccessibilitySignals stores deterministic HTML accessibility facts captured
+// during extraction so issue rules can evaluate landmarks, heading hierarchy,
+// and unlabelled link controls without reparsing HTML.
+//
+// Pointer/evaluated flags preserve fail-closed semantics for older SQLite rows
+// created before these fields existed.
+type AccessibilitySignals struct {
+	HasMainLandmark          *bool    `json:"has_main_landmark,omitempty"`
+	MainLandmarkCount        int      `json:"main_landmark_count,omitempty"`
+	HeadingOutlineEvaluated  bool     `json:"heading_outline_evaluated,omitempty"`
+	HeadingLevelSkips        []string `json:"heading_level_skips,omitempty"`
+	UnlabelledLinksEvaluated bool     `json:"unlabelled_links_evaluated,omitempty"`
+	UnlabelledLinksCount     int      `json:"unlabelled_links_count,omitempty"`
+	UnlabelledLinkExamples   []string `json:"unlabelled_link_examples,omitempty"`
+}
+
+// AICrawlerRole classifies an AI crawler user-agent by its primary function.
+type AICrawlerRole string
+
+const (
+	AICrawlerRoleSearch   AICrawlerRole = "search"
+	AICrawlerRoleTraining AICrawlerRole = "training"
+)
+
+// AICrawlerPolicy captures whether a site's robots.txt allows a specific AI
+// user agent to crawl the site root.
+type AICrawlerPolicy struct {
+	UserAgent string        `json:"user_agent"`
+	Role      AICrawlerRole `json:"role"`
+	Allowed   bool          `json:"allowed"`
+}
+
+// SiteAIReadiness captures site-level AI/GEO discovery facts from robots.txt
+// and /llms.txt for a target origin.
+type SiteAIReadiness struct {
+	ID            int64             `json:"id,omitempty"`
+	SiteID        int64             `json:"site_id,omitempty"`
+	RunID         *int64            `json:"run_id,omitempty"`
+	BaseURL       string            `json:"base_url"`
+	RobotsURL     string            `json:"robots_url"`
+	RobotsStatus  int               `json:"robots_status"`
+	LLMSTxtURL    string            `json:"llms_txt_url"`
+	LLMSTxtStatus int               `json:"llms_txt_status"`
+	LLMSTxtBytes  int               `json:"llms_txt_bytes"`
+	Crawlers      []AICrawlerPolicy `json:"crawlers,omitempty"`
+	CheckedAt     string            `json:"checked_at,omitempty"`
+}
+
+// AnalyticsSource identifies the origin of a stored analytics snapshot.
+type AnalyticsSource string
+
+const (
+	AnalyticsSourceGSC         AnalyticsSource = "gsc"
+	AnalyticsSourceGA4         AnalyticsSource = "ga4"
+	AnalyticsSourceAIReferrals AnalyticsSource = "ai_referrals"
+	AnalyticsSourceCombined    AnalyticsSource = "combined"
+)
+
+// AnalyticsSnapshotMetrics stores normalized, provider-agnostic KPI totals for
+// a reporting window so Site Lens can track search, engagement, and AI/LLM
+// referral performance longitudinally across the year.
+type AnalyticsSnapshotMetrics struct {
+	// Search Console metrics
+	Clicks            int64   `json:"clicks,omitempty"`
+	Impressions       int64   `json:"impressions,omitempty"`
+	AverageCTR        float64 `json:"average_ctr,omitempty"`
+	AveragePosition   float64 `json:"average_position,omitempty"`
+	ExternalBacklinks int64   `json:"external_backlinks,omitempty"`
+	ReferringDomains  int64   `json:"referring_domains,omitempty"`
+
+	// GA4 / web analytics metrics
+	Views               int64   `json:"views,omitempty"`
+	Sessions            int64   `json:"sessions,omitempty"`
+	ActiveUsers         int64   `json:"active_users,omitempty"`
+	KeyEvents           int64   `json:"key_events,omitempty"`
+	OrganicSessions     int64   `json:"organic_sessions,omitempty"`
+	OrganicKeyEvents    int64   `json:"organic_key_events,omitempty"`
+	OrganicConvRate     float64 `json:"organic_conversion_rate,omitempty"`
+	AIReferralSessions  int64   `json:"ai_referral_sessions,omitempty"`
+	AIReferralKeyEvents int64   `json:"ai_referral_key_events,omitempty"`
+	AIReferralConvRate  float64 `json:"ai_referral_conversion_rate,omitempty"`
+	AIUniqueLandingURLs int64   `json:"ai_unique_landing_urls,omitempty"`
+}
+
+// AnalyticsPageMetric records page-level search, traffic, backlink, or AI
+// citation metrics for one normalized path or URL within a reporting window.
+type AnalyticsPageMetric struct {
+	URL                string   `json:"url"`
+	Clicks             int64    `json:"clicks,omitempty"`
+	Impressions        int64    `json:"impressions,omitempty"`
+	AveragePosition    float64  `json:"average_position,omitempty"`
+	ExternalBacklinks  int64    `json:"external_backlinks,omitempty"`
+	ReferringDomains   int64    `json:"referring_domains,omitempty"`
+	Views              int64    `json:"views,omitempty"`
+	Sessions           int64    `json:"sessions,omitempty"`
+	KeyEvents          int64    `json:"key_events,omitempty"`
+	AIReferralSessions int64    `json:"ai_referral_sessions,omitempty"`
+	AIKeyEvents        int64    `json:"ai_key_events,omitempty"`
+	TopAIEngines       []string `json:"top_ai_engines,omitempty"`
+}
+
+// AIEngineMetric summarizes referral volume and conversions attributed to one
+// AI answer engine (for example, ChatGPT, Perplexity, Claude, Gemini, Copilot).
+type AIEngineMetric struct {
+	Engine    string  `json:"engine"`
+	Sessions  int64   `json:"sessions"`
+	Users     int64   `json:"users,omitempty"`
+	KeyEvents int64   `json:"key_events,omitempty"`
+	ConvRate  float64 `json:"conversion_rate,omitempty"`
+}
+
+// AnalyticsSnapshot represents one persisted longitudinal analytics window for
+// a site.
+type AnalyticsSnapshot struct {
+	ID          int64                    `json:"id,omitempty"`
+	SiteID      int64                    `json:"site_id,omitempty"`
+	Source      AnalyticsSource          `json:"source"`
+	PropertyID  string                   `json:"property_id,omitempty"`
+	PeriodStart string                   `json:"period_start"` // YYYY-MM-DD
+	PeriodEnd   string                   `json:"period_end"`   // YYYY-MM-DD
+	CollectedAt string                   `json:"collected_at,omitempty"`
+	Metrics     AnalyticsSnapshotMetrics `json:"metrics"`
+	TopPages    []AnalyticsPageMetric    `json:"top_pages,omitempty"`
+	AIEngines   []AIEngineMetric         `json:"ai_engines,omitempty"`
 }

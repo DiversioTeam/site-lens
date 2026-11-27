@@ -68,6 +68,7 @@ const (
 	savedPageJSONFieldImages         = "images_json"
 	savedPageJSONFieldHreflang       = "hreflang_json"
 	savedPageJSONFieldContentSignals = "content_signals_json"
+	savedPageJSONFieldAccessibility  = "accessibility_json"
 )
 
 // CrawlStore implements crawl.Store backed by a *storage.DB.
@@ -190,6 +191,10 @@ func (s *CrawlStore) SavePage(ctx context.Context, p crawl.PageRecord) (bool, er
 	if err != nil {
 		return false, err
 	}
+	accessibilityJSON, err := jsonPayloadString(savedPageJSONFieldAccessibility, p.Accessibility)
+	if err != nil {
+		return false, err
+	}
 
 	inserted, err := s.db.InsertPages([]storage.SavedPage{{
 		RunID:              p.RunID,
@@ -218,6 +223,7 @@ func (s *CrawlStore) SavePage(ctx context.Context, p crawl.PageRecord) (bool, er
 		ImagesJSON:         imagesJSON,
 		HreflangJSON:       hreflangJSON,
 		ContentSignalsJSON: contentSignalsJSON,
+		AccessibilityJSON:  accessibilityJSON,
 		InternalLinksCount: p.InternalLinksCount,
 		ExternalLinksCount: p.ExternalLinksCount,
 		TextHash:           p.TextHash,
