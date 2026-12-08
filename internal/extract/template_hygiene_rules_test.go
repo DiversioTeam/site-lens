@@ -78,6 +78,34 @@ func TestTemplateVariableLeakRule(t *testing.T) {
 			wantFields: []string{"title"},
 		},
 		{
+			name: "placeholder-only title with template word in brand is still flagged",
+			page: IssuePage{
+				RunID:       1,
+				URL:         "https://example.com/templates/landing/",
+				StatusCode:  200,
+				ContentType: "text/html",
+				Title:       "%%title%% | Evergreen Templates",
+				H1:          "Valid Heading",
+			},
+			wantMatch:  true,
+			wantTokens: []string{"%%title%%"},
+			wantFields: []string{"title"},
+		},
+		{
+			name: "template token name itself does not self-exempt as documentation",
+			page: IssuePage{
+				RunID:       1,
+				URL:         "https://example.com/kitchen-cabinets/",
+				StatusCode:  200,
+				ContentType: "text/html",
+				Title:       "Kitchen Cabinets | {{template}}",
+				H1:          "Valid Heading",
+			},
+			wantMatch:  true,
+			wantTokens: []string{"{{template}}"},
+			wantFields: []string{"title"},
+		},
+		{
 			name: "intentional mustache documentation title is not flagged",
 			page: IssuePage{
 				RunID:       1,
@@ -188,6 +216,24 @@ func TestStaleYearInTitleRule(t *testing.T) {
 			title:         "Hiring Guide for 2024-2026",
 			referenceYear: 2026,
 			wantMatch:     false,
+		},
+		{
+			name:          "spaced en-dash year range ending in current year is not stale",
+			title:         "Hiring Guide for 2024 – 2026",
+			referenceYear: 2026,
+			wantMatch:     false,
+		},
+		{
+			name:          "unbranded playbook with spaced dash matches stale year",
+			title:         "Recruiting – Playbook in 2024",
+			referenceYear: 2026,
+			wantMatch:     true,
+		},
+		{
+			name:          "branded playbook with spaced dash matches stale year identically",
+			title:         "Recruiting – Playbook in 2024 | Example",
+			referenceYear: 2026,
+			wantMatch:     true,
 		},
 		{
 			name:          "historical event title is not flagged",

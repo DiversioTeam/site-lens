@@ -42,6 +42,12 @@ var (
 	// Deliberately requires spaces around the delimiter so hyphenated brands ("Example-Co")
 	// and year ranges ("2024-2026") are not split mid-token.
 	spacedBrandDelimiterPattern = regexp.MustCompile(`\s+[|–-]\s+`)
+
+	// Trailing year range such as "2024-2026" or "2024 – 2026" (never split as a brand suffix).
+	trailingYearRangePattern = regexp.MustCompile(`(?i)\b20\d{2}\s*[-–]\s*(20\d{2})$`)
+
+	// Pure 4-digit year token, prevented from being stripped as a trailing brand name.
+	pureYearPattern = regexp.MustCompile(`^20\d{2}$`)
 )
 
 const maxTemplateLeakExamples = 5
@@ -71,6 +77,12 @@ func collectMetaValuesIgnoreCase(tags map[string][]string, targetKey string) []s
 	return out
 }
 
+func isPlaceholderOnlyText(raw string) bool {
+	cleaned := strings.TrimSpace(templateVariablePattern.ReplaceAllString(raw, ""))
+	cleaned = strings.Trim(cleaned, " |-–:")
+	return cleaned == ""
+}
+
 func isLikelyIntentionalTemplateDocExample(raw string, matches []string) bool {
 	// Multi-token strings (e.g. "%%title%% %%page%% | %%sitename%%" or "Topic %%sep%% %%sitename%%")
 	// are almost always broken CMS template rendering, even if the page mentions templates.
@@ -78,13 +90,27 @@ func isLikelyIntentionalTemplateDocExample(raw string, matches []string) bool {
 		return false
 	}
 	trimmed := strings.TrimSpace(raw)
-	// A bare token (or token + brand delimiter) is a leak, not a doc sentence.
-	withoutToken := strings.TrimSpace(templateVariablePattern.ReplaceAllString(trimmed, ""))
+	subject := trimmed
+	if prefix, suffix, hasBrand := splitTrailingBrandSuffixParts(trimmed); hasBrand {
+		// If either side of a brand delimiter is placeholder-only (e.g.
+		// "%%title%% | Evergreen Templates" or "Kitchen Cabinets | {{template}}"),
+		// treat it as a broken template leak regardless of brand wording.
+		if isPlaceholderOnlyText(prefix) || isPlaceholderOnlyText(suffix) {
+			return false
+		}
+		// Inspect only the non-brand title side so brand names containing
+		// words like "Templates" cannot suppress a real leak.
+		subject = prefix
+	}
+
+	// Remove the matched template token itself before looking for explanatory
+	// documentation context so a token like "{{template}}" cannot self-exempt.
+	withoutToken := strings.TrimSpace(templateVariablePattern.ReplaceAllString(subject, " "))
 	withoutToken = strings.Trim(withoutToken, " |-–:")
 	if len(withoutToken) < 12 {
 		return false
 	}
-	return templateDocsContextPattern.MatchString(trimmed)
+	return templateDocsContextPattern.MatchString(withoutToken)
 }
 
 func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
@@ -135,46 +161,45 @@ func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
 	return fields, tokens
 }
 
-// stripTrailingBrandSuffix removes a single trailing spaced-delimiter brand
-// suffix (such as " | Example-Co" or " - Acme") while keeping internal hyphens
-// and year ranges ("2024-2026") intact.
-func stripTrailingBrandSuffix(title string) string {
+// splitTrailingBrandSuffixParts splits a single trailing spaced-delimiter brand
+// suffix (such as " | Example-Co" or " - Acme") while keeping internal hyphens,
+// guide phrases, and trailing years ("2024 – 2026") intact.
+func splitTrailingBrandSuffixParts(title string) (string, string, bool) {
 	indices := spacedBrandDelimiterPattern.FindAllStringIndex(title, -1)
 	if len(indices) == 0 {
-		return title
+		return title, "", false
 	}
 	last := indices[len(indices)-1]
 	prefix := strings.TrimSpace(title[:last[0]])
 	suffix := strings.TrimSpace(title[last[1]:])
-	// Do not strip if the suffix itself looks like a guide phrase (e.g. "- 2024 Guide")
-	// or is empty/too long to be a brand name.
-	if prefix == "" || suffix == "" || len(suffix) > 40 || strings.Contains(strings.ToLower(suffix), "guide") {
-		return title
+	// Do not strip if the suffix is empty, too long to be a brand name, looks like
+	// a guide phrase ("- 2024 Guide"), or is a trailing 4-digit year ("– 2026").
+	if prefix == "" || suffix == "" || len(suffix) > 40 ||
+		strings.Contains(strings.ToLower(suffix), "guide") ||
+		pureYearPattern.MatchString(suffix) {
+		return title, "", false
 	}
-	return prefix
+	return prefix, suffix, true
 }
 
-func detectStaleGuideYearInTitle(title string, referenceYear int) (int, string, bool) {
-	if referenceYear <= 2000 {
-		return 0, "", false
+func matchStaleYearSuffix(candidate string, referenceYear int) (int, string, bool) {
+	// Never flag a trailing year range whose end year is still current (e.g. "2024 - 2026").
+	if sub := trailingYearRangePattern.FindStringSubmatch(candidate); len(sub) > 1 {
+		if endYear, err := strconv.Atoi(sub[1]); err == nil && endYear >= referenceYear {
+			return 0, "", false
+		}
 	}
-	trimmed := strings.TrimSpace(title)
-	if trimmed == "" {
-		return 0, "", false
-	}
-
-	core := stripTrailingBrandSuffix(trimmed)
 
 	var yearStr, matched string
-	if sub := explicitGuideYearSuffixPattern.FindStringSubmatch(core); len(sub) > 0 {
+	if sub := explicitGuideYearSuffixPattern.FindStringSubmatch(candidate); len(sub) > 0 {
 		matched = strings.TrimSpace(sub[0])
 		if sub[1] != "" {
 			yearStr = sub[1]
 		} else {
 			yearStr = sub[2]
 		}
-	} else if evergreenGuideSignalPattern.MatchString(core) {
-		if sub := evergreenInForYearSuffixPattern.FindStringSubmatch(core); len(sub) > 0 {
+	} else if evergreenGuideSignalPattern.MatchString(candidate) {
+		if sub := evergreenInForYearSuffixPattern.FindStringSubmatch(candidate); len(sub) > 0 {
 			matched = strings.TrimSpace(sub[0])
 			yearStr = sub[1]
 		}
@@ -188,4 +213,25 @@ func detectStaleGuideYearInTitle(title string, referenceYear int) (int, string, 
 		return 0, "", false
 	}
 	return year, matched, true
+}
+
+func detectStaleGuideYearInTitle(title string, referenceYear int) (int, string, bool) {
+	if referenceYear <= 2000 {
+		return 0, "", false
+	}
+	trimmed := strings.TrimSpace(title)
+	if trimmed == "" {
+		return 0, "", false
+	}
+
+	// Evaluate the full title first so unbranded titles with spaced dashes
+	// (such as "Recruiting – Playbook in 2024") behave identically to branded ones.
+	if year, matched, ok := matchStaleYearSuffix(trimmed, referenceYear); ok {
+		return year, matched, true
+	}
+
+	if prefix, _, stripped := splitTrailingBrandSuffixParts(trimmed); stripped {
+		return matchStaleYearSuffix(prefix, referenceYear)
+	}
+	return 0, "", false
 }
