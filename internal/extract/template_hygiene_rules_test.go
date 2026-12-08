@@ -132,6 +132,34 @@ func TestTemplateVariableLeakRule(t *testing.T) {
 			wantMatch: false,
 		},
 		{
+			name: "product category prefix containing liquid does not exempt leaked token",
+			page: IssuePage{
+				RunID:       1,
+				URL:         "https://example.com/shop/liquid-soap/",
+				StatusCode:  200,
+				ContentType: "text/html",
+				Title:       "Liquid Soap - Buy {{title}} online today",
+				H1:          "Liquid Soap",
+			},
+			wantMatch:  true,
+			wantTokens: []string{"{{title}}"},
+			wantFields: []string{"title"},
+		},
+		{
+			name: "product category prefix control bar soap flags leaked token identically",
+			page: IssuePage{
+				RunID:       1,
+				URL:         "https://example.com/shop/bar-soap/",
+				StatusCode:  200,
+				ContentType: "text/html",
+				Title:       "Bar Soap - Buy {{title}} online today",
+				H1:          "Bar Soap",
+			},
+			wantMatch:  true,
+			wantTokens: []string{"{{title}}"},
+			wantFields: []string{"title"},
+		},
+		{
 			name: "syntax-teaching prefix before subtitle containing token in prose is not flagged",
 			page: IssuePage{
 				RunID:       1,

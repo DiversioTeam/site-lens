@@ -16,10 +16,22 @@ var (
 		`(?i)(?:%%[a-z0-9_]+%%|\{\{\s*[a-z_][a-z0-9_.]*\s*\}\}|%(?:title|sitename|site_title|post_title|page|sep|excerpt|tagline|currentyear)%)`,
 	)
 
-	// Documentation/tutorial context words that indicate a single template token
-	// is likely being discussed intentionally rather than leaked by a CMS bug.
-	templateDocsContextPattern = regexp.MustCompile(
-		`(?i)\b(?:mustache|handlebars|liquid|jinja|twig|yoast|aioseo|rank\s*math|templates?|variables?|placeholders?|syntax|shortcodes?)\b`,
+	// Unambiguous template-engine / SEO-plugin names that clearly indicate
+	// technical documentation when paired with a single token in prose.
+	// Deliberately omits everyday English nouns like "liquid" or "twig".
+	unambiguousTemplateEnginePattern = regexp.MustCompile(
+		`(?i)\b(?:mustache|handlebars|jinja|yoast|aioseo|rank\s*math)\b`,
+	)
+
+	// Explicit documentation/teaching cues around template syntax.
+	templateDocCuePattern = regexp.MustCompile(
+		`(?i)\b(?:templates?|variables?|placeholders?|syntax|shortcodes?)\b`,
+	)
+
+	// Strict syntax-teaching cue required on a prefix segment before the token segment,
+	// so product categories like "Liquid Soap" or "Resume Templates" cannot exempt leaks.
+	templatePrefixSyntaxCuePattern = regexp.MustCompile(
+		`(?i)\b(?:syntax|variables?|placeholders?|shortcodes?)\b`,
 	)
 
 	// Explicit stale guide suffix forms like "(2024 Guide)", "- 2024 Guide", ": 2024 Guide".
@@ -129,14 +141,15 @@ func isLikelyIntentionalTemplateDocExample(raw string, matches []string) bool {
 	if len(withoutToken) < 12 {
 		return false
 	}
-	if templateDocsContextPattern.MatchString(withoutToken) {
+	if unambiguousTemplateEnginePattern.MatchString(withoutToken) || templateDocCuePattern.MatchString(withoutToken) {
 		return true
 	}
 	// Allow an explicit syntax-teaching prefix segment before the token segment
-	// (e.g. "Mustache syntax - Rendering {{title}} in a heading") while still
-	// ignoring any trailing brand segment after the token.
+	// (e.g. "Mustache syntax - Rendering {{title}} in a heading") only when that
+	// prefix carries an explicit syntax/variable/placeholder/shortcode cue,
+	// so product categories like "Liquid Soap" or "Resume Templates" never exempt leaks.
 	for i := 0; i < tokenIdx; i++ {
-		if templateDocsContextPattern.MatchString(segments[i]) {
+		if templatePrefixSyntaxCuePattern.MatchString(segments[i]) {
 			return true
 		}
 	}
