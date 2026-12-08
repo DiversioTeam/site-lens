@@ -309,6 +309,8 @@ extraction-issues-v11
 | `missing_title` | SEO | warning | Search snippets and browser tabs rely on titles. |
 | `title_too_short` | SEO | warning | Very short titles often under-describe the page topic. |
 | `title_too_long` | SEO | warning | Very long titles are harder to scan and may be truncated in search snippets. |
+| `template_variable_leak` | SEO | error | Unrendered CMS/SEO template placeholders (`%%title%%`, `{{title}}`, `%post_title%`) in `title`, `meta_description`, `h1`, `og:title`, `og:description`, `twitter:title`, or `twitter:description` appear verbatim in search snippets and depress click-through rates. |
+| `stale_year_in_title` | SEO | info | Titles ending with an outdated evergreen guide or freshness year suffix relative to the crawl run's `CreatedAt` year (for example `(2024 Guide)` or `Playbook in 2024`) look stale next to competing search results. |
 | `missing_meta_description` | SEO | warning | Descriptions help search/result summaries and reports. |
 | `meta_description_too_short` | SEO | warning | Very short descriptions often do not summarize the page well. |
 | `meta_description_too_long` | SEO | warning | Very long descriptions are harder to scan and may be truncated in search snippets. |
