@@ -92,6 +92,20 @@ func TestTemplateVariableLeakRule(t *testing.T) {
 			wantFields: []string{"title"},
 		},
 		{
+			name: "placeholder-only title with template and guide words in brand is still flagged",
+			page: IssuePage{
+				RunID:       1,
+				URL:         "https://example.com/templates/guide-landing/",
+				StatusCode:  200,
+				ContentType: "text/html",
+				Title:       "%%title%% | Evergreen Templates Guide",
+				H1:          "Valid Heading",
+			},
+			wantMatch:  true,
+			wantTokens: []string{"%%title%%"},
+			wantFields: []string{"title"},
+		},
+		{
 			name: "template token name itself does not self-exempt as documentation",
 			page: IssuePage{
 				RunID:       1,
@@ -104,6 +118,18 @@ func TestTemplateVariableLeakRule(t *testing.T) {
 			wantMatch:  true,
 			wantTokens: []string{"{{template}}"},
 			wantFields: []string{"title"},
+		},
+		{
+			name: "tutorial subtitle containing mustache syntax and token is not flagged",
+			page: IssuePage{
+				RunID:       1,
+				URL:         "https://example.com/docs/getting-started-mustache/",
+				StatusCode:  200,
+				ContentType: "text/html",
+				Title:       "Getting started - Mustache syntax for {{title}}",
+				H1:          "Getting started with Mustache",
+			},
+			wantMatch: false,
 		},
 		{
 			name: "intentional mustache documentation title is not flagged",
@@ -196,6 +222,18 @@ func TestStaleYearInTitleRule(t *testing.T) {
 		{
 			name:          "stale parenthetical guide year with hyphenated brand",
 			title:         "Recruiting Strategy (2024 Guide) | Example-Co",
+			referenceYear: 2026,
+			wantMatch:     true,
+		},
+		{
+			name:          "stale parenthetical guide year with brand containing word guide",
+			title:         "Hiring (2024 Guide) | Tom's Guide",
+			referenceYear: 2026,
+			wantMatch:     true,
+		},
+		{
+			name:          "stale parenthetical guide year with spaced colon brand delimiter",
+			title:         "Hiring (2024 Guide) : Example",
 			referenceYear: 2026,
 			wantMatch:     true,
 		},

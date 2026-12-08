@@ -38,10 +38,14 @@ var (
 		`(?i)\b(?:guide|playbook|checklist|handbook|tutorial|tips|strategies|strategy|best\s+practices|examples)\b`,
 	)
 
-	// Trailing spaced brand-name delimiter (" | Brand", " - Brand", " – Brand").
+	// Trailing spaced brand-name delimiter (" | Brand", " - Brand", " – Brand", " : Brand").
 	// Deliberately requires spaces around the delimiter so hyphenated brands ("Example-Co")
 	// and year ranges ("2024-2026") are not split mid-token.
-	spacedBrandDelimiterPattern = regexp.MustCompile(`\s+[|–-]\s+`)
+	spacedBrandDelimiterPattern = regexp.MustCompile(`\s+[|–:-]\s+`)
+
+	// Actual year-plus-guide phrase (e.g. "2024 Guide") prevented from being stripped
+	// as a trailing brand suffix while allowing brand names like "Tom's Guide".
+	yearGuidePhrasePattern = regexp.MustCompile(`(?i)\b20\d{2}\s+guide\b`)
 
 	// Trailing year range such as "2024-2026" or "2024 – 2026" (never split as a brand suffix).
 	trailingYearRangePattern = regexp.MustCompile(`(?i)\b20\d{2}\s*[-–]\s*(20\d{2})$`)
@@ -90,22 +94,35 @@ func isLikelyIntentionalTemplateDocExample(raw string, matches []string) bool {
 		return false
 	}
 	trimmed := strings.TrimSpace(raw)
-	subject := trimmed
-	if prefix, suffix, hasBrand := splitTrailingBrandSuffixParts(trimmed); hasBrand {
-		// If either side of a brand delimiter is placeholder-only (e.g.
-		// "%%title%% | Evergreen Templates" or "Kitchen Cabinets | {{template}}"),
-		// treat it as a broken template leak regardless of brand wording.
-		if isPlaceholderOnlyText(prefix) || isPlaceholderOnlyText(suffix) {
-			return false
+
+	// Split on spaced title/brand delimiters independently of stale-year brand rules
+	// and inspect the specific segment that holds the template token.
+	segments := spacedBrandDelimiterPattern.Split(trimmed, -1)
+	tokenSegment := ""
+	for _, seg := range segments {
+		seg = strings.TrimSpace(seg)
+		if seg == "" {
+			continue
 		}
-		// Inspect only the non-brand title side so brand names containing
-		// words like "Templates" cannot suppress a real leak.
-		subject = prefix
+		if templateVariablePattern.MatchString(seg) {
+			// A placeholder-only segment (such as "%%title%%" in
+			// "%%title%% | Evergreen Templates Guide" or "{{template}}" in
+			// "Kitchen Cabinets | {{template}}") is always a leak.
+			if isPlaceholderOnlyText(seg) {
+				return false
+			}
+			tokenSegment = seg
+			break
+		}
+	}
+	if tokenSegment == "" {
+		return false
 	}
 
 	// Remove the matched template token itself before looking for explanatory
-	// documentation context so a token like "{{template}}" cannot self-exempt.
-	withoutToken := strings.TrimSpace(templateVariablePattern.ReplaceAllString(subject, " "))
+	// documentation context on that segment so neither a brand suffix nor the
+	// token name itself (like "{{template}}") can self-exempt.
+	withoutToken := strings.TrimSpace(templateVariablePattern.ReplaceAllString(tokenSegment, " "))
 	withoutToken = strings.Trim(withoutToken, " |-–:")
 	if len(withoutToken) < 12 {
 		return false
@@ -172,10 +189,10 @@ func splitTrailingBrandSuffixParts(title string) (string, string, bool) {
 	last := indices[len(indices)-1]
 	prefix := strings.TrimSpace(title[:last[0]])
 	suffix := strings.TrimSpace(title[last[1]:])
-	// Do not strip if the suffix is empty, too long to be a brand name, looks like
-	// a guide phrase ("- 2024 Guide"), or is a trailing 4-digit year ("– 2026").
+	// Do not strip if the suffix is empty, too long to be a brand name, is an
+	// actual year-and-guide phrase ("- 2024 Guide"), or is a trailing 4-digit year ("– 2026").
 	if prefix == "" || suffix == "" || len(suffix) > 40 ||
-		strings.Contains(strings.ToLower(suffix), "guide") ||
+		yearGuidePhrasePattern.MatchString(suffix) ||
 		pureYearPattern.MatchString(suffix) {
 		return title, "", false
 	}
