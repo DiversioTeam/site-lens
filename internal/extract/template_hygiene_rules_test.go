@@ -132,6 +132,18 @@ func TestTemplateVariableLeakRule(t *testing.T) {
 			wantMatch: false,
 		},
 		{
+			name: "syntax-teaching prefix before subtitle containing token in prose is not flagged",
+			page: IssuePage{
+				RunID:       1,
+				URL:         "https://example.com/docs/mustache-heading/",
+				StatusCode:  200,
+				ContentType: "text/html",
+				Title:       "Mustache syntax - Rendering {{title}} in a heading",
+				H1:          "Rendering {{title}} in Mustache",
+			},
+			wantMatch: false,
+		},
+		{
 			name: "intentional mustache documentation title is not flagged",
 			page: IssuePage{
 				RunID:       1,
@@ -288,6 +300,18 @@ func TestStaleYearInTitleRule(t *testing.T) {
 		{
 			name:          "current year is not stale",
 			title:         "Pay Transparency Guide (2026 Guide) | Example",
+			referenceYear: 2026,
+			wantMatch:     false,
+		},
+		{
+			name:          "updated for current year is not stale without brand",
+			title:         "Hiring Guide for 2024 - Updated for 2026",
+			referenceYear: 2026,
+			wantMatch:     false,
+		},
+		{
+			name:          "updated for current year is not stale with brand",
+			title:         "Hiring Guide for 2024 - Updated for 2026 | Example",
 			referenceYear: 2026,
 			wantMatch:     false,
 		},

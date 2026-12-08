@@ -99,7 +99,8 @@ func isLikelyIntentionalTemplateDocExample(raw string, matches []string) bool {
 	// and inspect the specific segment that holds the template token.
 	segments := spacedBrandDelimiterPattern.Split(trimmed, -1)
 	tokenSegment := ""
-	for _, seg := range segments {
+	tokenIdx := -1
+	for i, seg := range segments {
 		seg = strings.TrimSpace(seg)
 		if seg == "" {
 			continue
@@ -112,6 +113,7 @@ func isLikelyIntentionalTemplateDocExample(raw string, matches []string) bool {
 				return false
 			}
 			tokenSegment = seg
+			tokenIdx = i
 			break
 		}
 	}
@@ -120,14 +122,25 @@ func isLikelyIntentionalTemplateDocExample(raw string, matches []string) bool {
 	}
 
 	// Remove the matched template token itself before looking for explanatory
-	// documentation context on that segment so neither a brand suffix nor the
-	// token name itself (like "{{template}}") can self-exempt.
+	// documentation context so neither a trailing brand suffix nor the token
+	// name itself (like "{{template}}") can self-exempt.
 	withoutToken := strings.TrimSpace(templateVariablePattern.ReplaceAllString(tokenSegment, " "))
 	withoutToken = strings.Trim(withoutToken, " |-–:")
 	if len(withoutToken) < 12 {
 		return false
 	}
-	return templateDocsContextPattern.MatchString(withoutToken)
+	if templateDocsContextPattern.MatchString(withoutToken) {
+		return true
+	}
+	// Allow an explicit syntax-teaching prefix segment before the token segment
+	// (e.g. "Mustache syntax - Rendering {{title}} in a heading") while still
+	// ignoring any trailing brand segment after the token.
+	for i := 0; i < tokenIdx; i++ {
+		if templateDocsContextPattern.MatchString(segments[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
@@ -199,15 +212,19 @@ func splitTrailingBrandSuffixParts(title string) (string, string, bool) {
 	return prefix, suffix, true
 }
 
-func matchStaleYearSuffix(candidate string, referenceYear int) (int, string, bool) {
+// matchStaleYearSuffix inspects candidate for a trailing guide/freshness year.
+// recognizedYear is true whenever candidate ends in a recognized year or year-range
+// suffix (whether current or stale), so a current-year suffix like "Updated for 2026"
+// is not mistakenly stripped as a brand suffix on fallback.
+func matchStaleYearSuffix(candidate string, referenceYear int) (year int, matched string, stale bool, recognizedYear bool) {
 	// Never flag a trailing year range whose end year is still current (e.g. "2024 - 2026").
 	if sub := trailingYearRangePattern.FindStringSubmatch(candidate); len(sub) > 1 {
 		if endYear, err := strconv.Atoi(sub[1]); err == nil && endYear >= referenceYear {
-			return 0, "", false
+			return 0, "", false, true
 		}
 	}
 
-	var yearStr, matched string
+	var yearStr string
 	if sub := explicitGuideYearSuffixPattern.FindStringSubmatch(candidate); len(sub) > 0 {
 		matched = strings.TrimSpace(sub[0])
 		if sub[1] != "" {
@@ -223,13 +240,16 @@ func matchStaleYearSuffix(candidate string, referenceYear int) (int, string, boo
 	}
 
 	if yearStr == "" {
-		return 0, "", false
+		return 0, "", false, false
 	}
-	year, err := strconv.Atoi(yearStr)
-	if err != nil || year < 2000 || year >= referenceYear {
-		return 0, "", false
+	parsed, err := strconv.Atoi(yearStr)
+	if err != nil || parsed < 2000 {
+		return 0, "", false, false
 	}
-	return year, matched, true
+	if parsed >= referenceYear {
+		return parsed, matched, false, true
+	}
+	return parsed, matched, true, true
 }
 
 func detectStaleGuideYearInTitle(title string, referenceYear int) (int, string, bool) {
@@ -242,13 +262,15 @@ func detectStaleGuideYearInTitle(title string, referenceYear int) (int, string, 
 	}
 
 	// Evaluate the full title first so unbranded titles with spaced dashes
-	// (such as "Recruiting – Playbook in 2024") behave identically to branded ones.
-	if year, matched, ok := matchStaleYearSuffix(trimmed, referenceYear); ok {
-		return year, matched, true
+	// (such as "Recruiting – Playbook in 2024") behave identically to branded ones,
+	// and a current-year suffix ("Updated for 2026") is never stripped as a brand.
+	if year, matched, stale, recognized := matchStaleYearSuffix(trimmed, referenceYear); recognized {
+		return year, matched, stale
 	}
 
 	if prefix, _, stripped := splitTrailingBrandSuffixParts(trimmed); stripped {
-		return matchStaleYearSuffix(prefix, referenceYear)
+		year, matched, stale, _ := matchStaleYearSuffix(prefix, referenceYear)
+		return year, matched, stale
 	}
 	return 0, "", false
 }
