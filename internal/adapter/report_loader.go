@@ -39,7 +39,7 @@ func LoadReportData(db *storage.DB, runID int64, opts ReportLoadOptions) (report
 
 	buildOpts := report.BuildOptions{
 		SchemaVersion: fmt.Sprintf("%d", storage.SchemaVersion),
-		RuleVersion:   extract.DefaultIssueRuleVersion,
+		RuleVersion:   resolveReportRuleVersion(currentSnap.Issues, opts.EvaluateInMemory),
 		GeneratedAt:   opts.GeneratedAtOverride,
 	}
 
@@ -271,6 +271,37 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		snap.CompletedAt = *run.CompletedAt
 	}
 	return snap, nil
+}
+
+// resolveReportRuleVersion derives the provenance rule version that actually
+// produced the findings shown in a report. When evaluateInMemory is true, the
+// current engine ran directly; otherwise we inspect the distinct rule_version
+// values stored on the loaded findings and label mixed sets explicitly.
+func resolveReportRuleVersion(issues []seo.DetectedIssue, evaluateInMemory bool) string {
+	if evaluateInMemory {
+		return extract.DefaultIssueRuleVersion
+	}
+	seen := make(map[string]struct{}, 2)
+	versions := make([]string, 0, 2)
+	for _, iss := range issues {
+		v := strings.TrimSpace(iss.RuleVersion)
+		if v == "" {
+			continue
+		}
+		if _, ok := seen[v]; ok {
+			continue
+		}
+		seen[v] = struct{}{}
+		versions = append(versions, v)
+	}
+	if len(versions) == 0 {
+		return extract.DefaultIssueRuleVersion
+	}
+	if len(versions) == 1 {
+		return versions[0]
+	}
+	sort.Strings(versions)
+	return "mixed (" + strings.Join(versions, ", ") + ")"
 }
 
 // QueryFilter filters stored findings or URL attempts for interactive Q&A and
