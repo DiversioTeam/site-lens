@@ -301,7 +301,7 @@ adding a catalog entry with evidence fields
 Rule version:
 
 ```text
-extraction-issues-v10
+extraction-issues-v11
 ```
 
 | Code | Category | Severity | Why it exists |

@@ -1,0 +1,187 @@
+package extract
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+func TestTemplateVariableLeakRule(t *testing.T) {
+	engine := NewIssueRuleEngine()
+
+	cases := []struct {
+		name       string
+		page       IssuePage
+		wantMatch  bool
+		wantTokens []string
+		wantFields []string
+	}{
+		{
+			name: "yoast title and og leak",
+			page: IssuePage{
+				RunID:           1,
+				URL:             "https://example.com/blog/post-1/",
+				StatusCode:      200,
+				ContentType:     "text/html",
+				Title:           "%%title%% %%page%% | %%sitename%%",
+				MetaDescription: "Explore %%title%% for teams.",
+				H1:              "Real Heading",
+				OGTags:          map[string][]string{"og:title": {"%%title%%"}},
+			},
+			wantMatch:  true,
+			wantTokens: []string{"%%title%%", "%%page%%", "%%sitename%%"},
+			wantFields: []string{"title", "meta_description", "og:title"},
+		},
+		{
+			name: "mustache placeholder in h1 and twitter description",
+			page: IssuePage{
+				RunID:       1,
+				URL:         "https://example.com/blog/post-2/",
+				StatusCode:  200,
+				ContentType: "text/html",
+				Title:       "Valid Title For Example Page",
+				H1:          "{{ page.heading }}",
+				TwitterTags: map[string][]string{"twitter:description": {"Summary for {{title}}"}},
+			},
+			wantMatch:  true,
+			wantTokens: []string{"{{ page.heading }}", "{{title}}"},
+			wantFields: []string{"h1", "twitter:description"},
+		},
+		{
+			name: "aioseo token in title",
+			page: IssuePage{
+				RunID:       1,
+				URL:         "https://example.com/blog/post-3/",
+				StatusCode:  200,
+				ContentType: "text/html",
+				Title:       "%post_title% | Example",
+				H1:          "Valid Heading",
+			},
+			wantMatch:  true,
+			wantTokens: []string{"%post_title%"},
+			wantFields: []string{"title"},
+		},
+		{
+			name: "normal percentages do not false positive",
+			page: IssuePage{
+				RunID:           1,
+				URL:             "https://example.com/pricing/",
+				StatusCode:      200,
+				ContentType:     "text/html",
+				Title:           "Save 50% on Annual Plans | Example",
+				MetaDescription: "100% transparent pricing with 25% team discounts.",
+				H1:              "Pricing with 0% hidden fees",
+			},
+			wantMatch: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			issues := engine.AnalyzePages([]IssuePage{tc.page})
+			var found *seo.DetectedIssue
+			for i := range issues {
+				if issues[i].Code == IssueCodeTemplateVariableLeak {
+					found = &issues[i]
+					break
+				}
+			}
+			if !tc.wantMatch {
+				if found != nil {
+					t.Fatalf("unexpected template_variable_leak issue: %+v", *found)
+				}
+				return
+			}
+			if found == nil {
+				t.Fatalf("expected %s issue, got %+v", IssueCodeTemplateVariableLeak, issues)
+			}
+			if found.Severity != seo.IssueError {
+				t.Fatalf("severity = %q, want %q", found.Severity, seo.IssueError)
+			}
+			for _, field := range tc.wantFields {
+				if !strings.Contains(found.Details, field) {
+					t.Errorf("details %q missing field %q", found.Details, field)
+				}
+			}
+			for _, token := range tc.wantTokens {
+				if !strings.Contains(found.Details, token) {
+					t.Errorf("details %q missing token %q", found.Details, token)
+				}
+			}
+		})
+	}
+}
+
+func TestStaleYearInTitleRule(t *testing.T) {
+	cases := []struct {
+		name          string
+		title         string
+		referenceYear int
+		wantMatch     bool
+	}{
+		{
+			name:          "stale parenthetical guide year",
+			title:         "Recruiting Strategy (2024 Guide) | Example",
+			referenceYear: 2026,
+			wantMatch:     true,
+		},
+		{
+			name:          "stale in-year suffix before brand",
+			title:         "Workplace Sourcing Playbook in 2024 | Example",
+			referenceYear: 2026,
+			wantMatch:     true,
+		},
+		{
+			name:          "stale for-year suffix",
+			title:         "Manager Checklist for 2025",
+			referenceYear: 2026,
+			wantMatch:     true,
+		},
+		{
+			name:          "current year is not stale",
+			title:         "Pay Transparency Guide (2026 Guide) | Example",
+			referenceYear: 2026,
+			wantMatch:     false,
+		},
+		{
+			name:          "historical legislation mid-title is not flagged",
+			title:         "Worker Protection Act 2023 Compliance Guide | Example",
+			referenceYear: 2026,
+			wantMatch:     false,
+		},
+		{
+			name:          "disabled when reference year is zero",
+			title:         "Recruiting Strategy (2024 Guide) | Example",
+			referenceYear: 0,
+			wantMatch:     false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			engine := NewIssueRuleEngine()
+			engine.ReferenceYear = tc.referenceYear
+			issues := engine.AnalyzePages([]IssuePage{
+				{
+					RunID:       1,
+					URL:         "https://example.com/guide/",
+					StatusCode:  200,
+					ContentType: "text/html",
+					Title:       tc.title,
+					H1:          "Guide Heading",
+				},
+			})
+			matched := false
+			for _, issue := range issues {
+				if issue.Code == IssueCodeStaleYearInTitle {
+					matched = true
+					break
+				}
+			}
+			if matched != tc.wantMatch {
+				t.Fatalf("stale_year_in_title matched=%v, want %v (title=%q refYear=%d)", matched, tc.wantMatch, tc.title, tc.referenceYear)
+			}
+		})
+	}
+}

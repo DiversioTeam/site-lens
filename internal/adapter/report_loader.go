@@ -152,6 +152,9 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 			return report.RunSnapshot{}, fmt.Errorf("map run facts for in-memory issue evaluation: %w", err)
 		}
 		engine := extract.NewIssueRuleEngine()
+		if refYear := parseRunReferenceYear(run.CreatedAt); refYear > 0 {
+			engine.ReferenceYear = refYear
+		}
 		issues = engine.AnalyzePages(inputs)
 		if siteAI != nil {
 			issues = append(issues, engine.EvaluateSiteAIReadiness(runID, *siteAI)...)
