@@ -24,7 +24,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v10"
+	DefaultIssueRuleVersion = "extraction-issues-v11"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little
@@ -48,6 +48,8 @@ const (
 	IssueCodeMissingTitle               = "missing_title"
 	IssueCodeTitleTooShort              = "title_too_short"
 	IssueCodeTitleTooLong               = "title_too_long"
+	IssueCodeTemplateVariableLeak       = "template_variable_leak"
+	IssueCodeStaleYearInTitle           = "stale_year_in_title"
 	IssueCodeMissingMetaDescription     = "missing_meta_description"
 	IssueCodeMetaDescriptionTooShort    = "meta_description_too_short"
 	IssueCodeMetaDescriptionTooLong     = "meta_description_too_long"
@@ -135,6 +137,32 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		HowToFix: []string{
 			"Shorten the title to the main page topic and strongest differentiator.",
 			"Move secondary phrases into headings or body copy instead of the title tag.",
+		},
+		EvidenceFields: []string{"saved_pages.title"},
+	},
+	{
+		Code:         IssueCodeTemplateVariableLeak,
+		Title:        "Unrendered CMS template variable in metadata or heading",
+		Severity:     seo.IssueError,
+		Category:     seo.IssueCategorySEO,
+		Summary:      "One or more SEO metadata fields or headings contain raw template placeholders such as %%title%%, %%sitename%%, or {{title}}.",
+		WhyItMatters: "Literal template placeholders in titles, descriptions, or social tags show up directly in search results and sharply reduce click-through rates.",
+		HowToFix: []string{
+			"Treat imported SEO metadata containing raw template tokens as missing and fall back to the page's clean title and excerpt.",
+			"Clean stored SEO metadata records and add a CI check that fails whenever template tokens appear in rendered metadata.",
+		},
+		EvidenceFields: []string{"saved_pages.title", "saved_pages.meta_description", "saved_pages.h1", "saved_pages.og_tags_json", "saved_pages.twitter_tags_json"},
+	},
+	{
+		Code:         IssueCodeStaleYearInTitle,
+		Title:        "Stale guide year in title tag",
+		Severity:     seo.IssueInfo,
+		Category:     seo.IssueCategorySEO,
+		Summary:      "The title tag ends with an outdated guide or freshness year suffix relative to the crawl year (for example, '(2024 Guide)' or 'in 2024').",
+		WhyItMatters: "Outdated year labels in search headlines look stale next to competing results and depress organic click-through rates.",
+		HowToFix: []string{
+			"Remove the year suffix from evergreen titles so they do not decay each calendar year.",
+			"Keep a year in the title only when the page covers a specific dated event, law, or annually updated report.",
 		},
 		EvidenceFields: []string{"saved_pages.title"},
 	},
@@ -734,6 +762,10 @@ type IssueRuleEngine struct {
 	RuleVersion                  string
 	ThinContentWordThreshold     int
 	DuplicateContentMinWordCount int
+	// ReferenceYear is the crawl run year used by deterministic freshness checks
+	// such as stale_year_in_title. When zero, year-based freshness rules stay off
+	// so tests remain independent of wall-clock time.
+	ReferenceYear int
 }
 
 // NewIssueRuleEngine returns the default deterministic issue engine.
@@ -885,6 +917,14 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	} else if titleLength > DefaultTitleTooLongMax {
 		issues = append(issues, e.issue(page, IssueCodeTitleTooLong,
 			fmt.Sprintf("title_length=%d max=%d", titleLength, DefaultTitleTooLongMax)))
+	}
+	if fields, tokens := detectTemplateVariableLeaks(page); len(tokens) > 0 {
+		issues = append(issues, e.issue(page, IssueCodeTemplateVariableLeak,
+			fmt.Sprintf("fields=%s tokens=%s", strings.Join(fields, ","), strings.Join(tokens, ","))))
+	}
+	if staleYear, matchedSuffix, ok := detectStaleGuideYearInTitle(page.Title, e.ReferenceYear); ok {
+		issues = append(issues, e.issue(page, IssueCodeStaleYearInTitle,
+			fmt.Sprintf("year=%d reference_year=%d suffix=%q", staleYear, e.ReferenceYear, matchedSuffix)))
 	}
 	if strings.TrimSpace(page.MetaDescription) == "" {
 		issues = append(issues, e.issue(page, IssueCodeMissingMetaDescription, "meta description is empty"))

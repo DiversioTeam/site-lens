@@ -632,12 +632,27 @@ func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, htm
 }
 
 func inferRuleVersion(issues []seo.DetectedIssue) string {
+	seen := make(map[string]struct{}, 2)
+	versions := make([]string, 0, 2)
 	for _, iss := range issues {
-		if strings.TrimSpace(iss.RuleVersion) != "" {
-			return iss.RuleVersion
+		v := strings.TrimSpace(iss.RuleVersion)
+		if v == "" {
+			continue
 		}
+		if _, ok := seen[v]; ok {
+			continue
+		}
+		seen[v] = struct{}{}
+		versions = append(versions, v)
 	}
-	return extract.DefaultIssueRuleVersion
+	if len(versions) == 0 {
+		return extract.DefaultIssueRuleVersion
+	}
+	if len(versions) == 1 {
+		return versions[0]
+	}
+	sort.Strings(versions)
+	return "mixed (" + strings.Join(versions, ", ") + ")"
 }
 
 func isHTMLContentType(ct string) bool {

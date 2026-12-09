@@ -3,6 +3,7 @@ package adapter
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
@@ -148,6 +149,10 @@ func (r *IssueRunner) RunWithOptions(ctx context.Context, runID int64, options I
 		return IssueAnalysisResult{}, err
 	}
 
+	run, err := r.db.GetRun(runID)
+	if err != nil {
+		return IssueAnalysisResult{}, fmt.Errorf("get run %d: %w", runID, err)
+	}
 	pages, err := r.db.ListPages(runID)
 	if err != nil {
 		return IssueAnalysisResult{}, fmt.Errorf("list saved pages for run %d: %w", runID, err)
@@ -172,7 +177,11 @@ func (r *IssueRunner) RunWithOptions(ctx context.Context, runID int64, options I
 	if err := ensureScopedPageURLsExist(inputs, options.PageURLs); err != nil {
 		return IssueAnalysisResult{}, err
 	}
-	issues := r.engine.AnalyzePagesWithOptions(inputs, extract.IssueAnalysisOptions{
+	engine := r.engine
+	if engine.ReferenceYear <= 0 && run != nil {
+		engine.ReferenceYear = parseRunReferenceYear(run.CreatedAt)
+	}
+	issues := engine.AnalyzePagesWithOptions(inputs, extract.IssueAnalysisOptions{
 		RuleCodes: options.RuleCodes,
 		PageURLs:  options.PageURLs,
 	})
@@ -271,6 +280,18 @@ func normalizedStrings(values []string) []string {
 //
 // That keeps the DB-facing behavior stable even when a test or CLI caller only
 // sets the one field it cares about.
+func parseRunReferenceYear(createdAt string) int {
+	trimmed := strings.TrimSpace(createdAt)
+	if len(trimmed) < 4 {
+		return 0
+	}
+	year, err := strconv.Atoi(trimmed[:4])
+	if err != nil || year < 2000 || year > 2100 {
+		return 0
+	}
+	return year
+}
+
 func normalizeIssueEngine(engine extract.IssueRuleEngine) extract.IssueRuleEngine {
 	engine.RuleVersion = strings.TrimSpace(engine.RuleVersion)
 	if engine.RuleVersion == "" {
