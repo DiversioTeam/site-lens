@@ -1,0 +1,8 @@
+{
+  "name": "site-lens-render-worker",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test --test-concurrency=1 worker.test.mjs desk.test.mjs" },
+  "engines": { "node": ">=22" },
+  "dependencies": { "playwright": "1.66.0" }
+}

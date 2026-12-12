@@ -1,0 +1,18 @@
+{
+  "name": "site-lens-experience-fixtures",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "lab": "node lab.mjs",
+    "test": "node --test axe.test.mjs"
+  },
+  "dependencies": {
+    "@lhci/cli": "0.17.0",
+    "axe-core": "4.14.1",
+    "playwright": "1.66.0"
+  }
+}
