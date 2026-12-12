@@ -15,7 +15,9 @@ import (
 	"github.com/DiversioTeam/site-lens/internal/config"
 	"github.com/DiversioTeam/site-lens/internal/crawl"
 	"github.com/DiversioTeam/site-lens/internal/extract"
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/internal/report"
+	"github.com/DiversioTeam/site-lens/internal/review"
 	"github.com/DiversioTeam/site-lens/internal/storage"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -91,13 +93,18 @@ func cmdCrawlAIReadiness(flags map[string]string, positional []string) error {
 	fmt.Printf("Site AI/GEO Readiness: %s\n", check.BaseURL)
 	fmt.Printf("  robots.txt:  HTTP %d (%s)\n", check.RobotsStatus, check.RobotsURL)
 	fmt.Printf("  llms.txt:    HTTP %d (%d bytes, %s)\n", check.LLMSTxtStatus, check.LLMSTxtBytes, check.LLMSTxtURL)
-	fmt.Println("  AI Crawler Policies (root '/'):")
+	for _, note := range check.DocumentNotes() {
+		fmt.Printf("  %s\n", note)
+	}
+	fmt.Println("  AI Crawler Policies:")
 	for _, c := range check.Crawlers {
 		status := "ALLOW"
-		if !c.Allowed {
+		if c.Unknown {
+			status = "UNKNOWN"
+		} else if !c.Allowed {
 			status = "BLOCK"
 		}
-		fmt.Printf("    %-20s %-10s %s\n", c.UserAgent, "["+string(c.Role)+"]", status)
+		fmt.Printf("    %-20s %-10s %-7s %s (%s)\n", c.UserAgent, "["+string(c.Role)+"]", status, c.Target, c.Reason)
 	}
 	if len(issues) > 0 {
 		fmt.Println("  Deterministic Findings:")
@@ -114,7 +121,7 @@ func cmdCrawlAIReadiness(flags map[string]string, positional []string) error {
 
 func cmdReport(args []string, globalFlags map[string]string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("report: expected subcommand (generate)")
+		return fmt.Errorf("report: expected subcommand (generate, export or export-links)")
 	}
 	fl, positional := parseFlags(args)
 	sub := ""
@@ -122,10 +129,23 @@ func cmdReport(args []string, globalFlags map[string]string) error {
 		sub = positional[0]
 	}
 	switch sub {
+	case "export-links":
+		if args[0] != "export-links" {
+			return fmt.Errorf("report export-links: put flags after subcommand")
+		}
+		return cmdExportLinks(args[1:], globalFlags)
 	case "generate":
+		if err := validateFlags(args, "run compare format out", "read-only re-eval update-current", 1); err != nil {
+			return err
+		}
 		return cmdReportGenerate(fl, globalFlags)
+	case "export":
+		if len(positional) != 1 {
+			return fmt.Errorf("report export: unexpected arguments")
+		}
+		return cmdReportExport(fl, globalFlags)
 	default:
-		return fmt.Errorf("report: unknown subcommand %q (try generate)", sub)
+		return fmt.Errorf("report: unknown subcommand %q (try generate, export or export-links)", sub)
 	}
 }
 
@@ -154,6 +174,9 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 		format = "all"
 	}
 	outDir := strings.TrimSpace(flags["out"])
+	if outDir != "" && format != "all" {
+		return fmt.Errorf("use --out with --format all or omit --out to stream one format")
+	}
 
 	db, cfg, err := openDBMode(globalFlags, readOnly)
 	if err != nil {
@@ -206,6 +229,10 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 	// Package mode (writes dated package + updates `current` pointer).
 	updateCurrent := false
 	if outDir == "" {
+		slug := data.Project.Slug
+		if !filepath.IsLocal(slug) || filepath.Base(slug) != slug || slug == "." {
+			return fmt.Errorf("invalid project slug for automatic report directory")
+		}
 		reportDate := time.Now().UTC().Format("2006-01-02")
 		outDir = filepath.Join(cfg.DataDir, "projects", data.Project.Slug, "reports", reportDate)
 		updateCurrent = true
@@ -219,32 +246,43 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 	}
 
 	if !readOnly {
-		if proj, projErr := db.GetProjectBySlug(data.Project.Slug); projErr == nil && proj != nil {
-			reportType := "full"
-			if data.Diff != nil {
-				reportType = "comparison"
-			}
-			_, _ = db.SaveReportPackage(storage.ReportPackageRecord{
-				ProjectID:       proj.ID,
-				RunID:           data.Run.ID,
-				CompareRunID:    manifest.CompareRunID,
-				ReportDate:      manifest.ReportDate,
-				ReportType:      reportType,
-				SchemaVersion:   data.Provenance.SchemaVersion,
-				RuleVersion:     data.Provenance.RuleVersion,
-				ConfigJSON:      "{}",
-				PackagePath:     manifest.PackageDir,
-				StakeholderHTML: manifest.StakeholderFile,
-				TechnicalHTML:   manifest.TechnicalFile,
-				RawDataJSON:     manifest.RawDataFile,
-			})
+		proj, projErr := db.GetProjectBySlug(data.Project.Slug)
+		if projErr != nil {
+			return fmt.Errorf("look up report project: %w", projErr)
+		}
+		if proj == nil {
+			return fmt.Errorf("report project missing")
+		}
+		reportType := "full"
+		if data.Diff != nil {
+			reportType = "comparison"
+		}
+		_, saveErr := db.SaveReportPackage(storage.ReportPackageRecord{
+			ProjectID:       proj.ID,
+			RunID:           data.Run.ID,
+			CompareRunID:    manifest.CompareRunID,
+			ReportDate:      manifest.ReportDate,
+			ReportType:      reportType,
+			SchemaVersion:   data.Provenance.SchemaVersion,
+			RuleVersion:     data.Provenance.RuleVersion,
+			ConfigJSON:      "{}",
+			PackagePath:     manifest.PackageDir,
+			StakeholderHTML: manifest.StakeholderFile,
+			TechnicalHTML:   manifest.TechnicalFile,
+			RawDataJSON:     manifest.RawDataFile,
+		})
+		if saveErr != nil {
+			return fmt.Errorf("record report package: %w", saveErr)
 		}
 	}
 
 	fmt.Printf("Report package generated for %s (run #%d)\n", data.Site.BaseDomain, data.Run.ID)
 	fmt.Printf("  Directory:        %s\n", manifest.PackageDir)
-	fmt.Printf("  Health Scores:    Overall=%d  SEO=%d  Tech=%d  A11y=%d  AI/GEO=%d\n",
-		data.Health.Overall, data.Health.SEO, data.Health.Technical, data.Health.Accessibility, data.Health.AIGEO)
+	fmt.Printf("  Health Scores:    Overall=%s  SEO=%s  Tech=%s  A11y=%s  AI/GEO=%s\n",
+		report.FormatScore(data.Health.Overall), report.FormatScore(data.Health.SEO), report.FormatScore(data.Health.Technical), report.FormatScore(data.Health.Accessibility), report.FormatScore(data.Health.AIGEO))
+	if data.Health.UnavailableReason != "" {
+		fmt.Printf("  Scores unavailable: %s\n", data.Health.UnavailableReason)
+	}
 	fmt.Printf("  Files:            %s\n", strings.Join(manifest.Files, ", "))
 	if manifest.CurrentLink != "" {
 		fmt.Printf("  Current pointer:  %s\n", manifest.CurrentLink)
@@ -257,6 +295,9 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 // ────────────────────────────────────────────────────────────────
 
 func cmdCompare(args []string, globalFlags map[string]string) error {
+	if err := validateFlags(args, "base target format", "locales read-only re-eval", 0); err != nil {
+		return err
+	}
 	flags, _ := parseFlags(args)
 	baseStr := strings.TrimSpace(flags["base"])
 	targetStr := strings.TrimSpace(flags["target"])
@@ -272,7 +313,7 @@ func cmdCompare(args []string, globalFlags map[string]string) error {
 		return fmt.Errorf("compare: invalid --target run id %q", targetStr)
 	}
 
-	readOnly := boolFlag(flags, "read-only")
+	readOnly := boolFlag(flags, "read-only") || boolFlag(flags, "locales")
 	reEval := boolFlag(flags, "re-eval")
 	format := strings.ToLower(strings.TrimSpace(flags["format"]))
 	if format == "" {
@@ -285,15 +326,34 @@ func cmdCompare(args []string, globalFlags map[string]string) error {
 	}
 	defer db.Close()
 
-	baseSnap, err := adapter.LoadRunSnapshot(db, baseID, reEval)
+	svc := review.Service{DB: db, Reevaluate: reEval}
+	if boolFlag(flags, "locales") {
+		baseSnap, err := svc.Run(baseID)
+		if err != nil {
+			return err
+		}
+		targetSnap, err := svc.Run(targetID)
+		if err != nil {
+			return err
+		}
+		diff, err := report.CompareLocales(baseSnap, targetSnap)
+		if err != nil {
+			return err
+		}
+		switch format {
+		case "json":
+			return json.NewEncoder(os.Stdout).Encode(diff)
+		case "markdown", "md", "text":
+			_, err = fmt.Print(report.LocaleComparisonMarkdown(diff))
+			return err
+		default:
+			return fmt.Errorf("unsupported locale comparison format")
+		}
+	}
+	diff, err := svc.Compare(baseID, targetID)
 	if err != nil {
 		return err
 	}
-	targetSnap, err := adapter.LoadRunSnapshot(db, targetID, reEval)
-	if err != nil {
-		return err
-	}
-	diff := report.Compare(baseSnap, targetSnap)
 
 	switch format {
 	case "json":
@@ -316,20 +376,47 @@ func cmdCompare(args []string, globalFlags map[string]string) error {
 // ────────────────────────────────────────────────────────────────
 
 func cmdQuery(args []string, globalFlags map[string]string) error {
+	if err := validateFlags(args, "run project-origin simulate-links to issue category severity url-contains status limit format", "overlap graph render locales entities policy indexing inventory read-only re-eval", 0); err != nil {
+		return err
+	}
 	flags, _ := parseFlags(args)
 	runID, err := requiredRunID("query", flags)
 	if err != nil {
 		return err
 	}
 
-	limit := 50
-	if v := strings.TrimSpace(flags["limit"]); v != "" && v != flagValueTrue {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			limit = n
+	if origin := flags["project-origin"]; origin != "" && (!boolFlag(flags, "graph") || flags["simulate-links"] != "" || !config.ValidHTTPSOrigin(origin)) {
+		return fmt.Errorf("--project-origin requires --graph, a normalized HTTPS origin without path, credentials, query or fragment, and no --simulate-links")
+	}
+	var plan []byte
+	if name := flags["simulate-links"]; name != "" {
+		if !boolFlag(flags, "graph") || flags["to"] != "" || flags["limit"] != "" || flags["url-contains"] != "" {
+			return fmt.Errorf("--simulate-links requires --graph without --to, --limit or --url-contains")
+		}
+		plan, err = observationFile(name)
+		if err != nil {
+			return err
+		}
+		if len(plan) == 0 {
+			return fmt.Errorf("empty link plan")
 		}
 	}
+	if flags["to"] != "" && flags["limit"] != "" {
+		return fmt.Errorf("--limit applies only to graph rows, not to an individual path")
+	}
+	limit := 50
+	if flags["project-origin"] != "" {
+		limit = 0 // The full projection includes all documents unless explicitly limited.
+	}
+	if v := strings.TrimSpace(flags["limit"]); v != "" && v != flagValueTrue {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			return fmt.Errorf("--limit requires a positive integer")
+		}
+		limit = n
+	}
 
-	readOnly := boolFlag(flags, "read-only")
+	readOnly := boolFlag(flags, "read-only") || boolFlag(flags, "locales") || boolFlag(flags, "render") || boolFlag(flags, "entities") || boolFlag(flags, "overlap") || boolFlag(flags, "graph")
 	reEval := boolFlag(flags, "re-eval")
 	format := strings.ToLower(strings.TrimSpace(flags["format"]))
 	if format == "" {
@@ -343,6 +430,14 @@ func cmdQuery(args []string, globalFlags map[string]string) error {
 	defer db.Close()
 
 	result, err := adapter.QueryRun(db, adapter.QueryFilter{
+		ProjectOrigin: flags["project-origin"],
+		LinkPlan:      plan,
+		Graph:         boolFlag(flags, "graph"), Destination: flags["to"], Overlap: boolFlag(flags, "overlap"),
+		Render:  boolFlag(flags, "render"),
+		Locales: boolFlag(flags, "locales"), Entities: boolFlag(flags, "entities"),
+		Policy:           boolFlag(flags, "policy"),
+		Indexing:         boolFlag(flags, "indexing"),
+		Inventory:        boolFlag(flags, "inventory"),
 		RunID:            runID,
 		IssueCode:        flags["issue"],
 		Category:         flags["category"],
@@ -375,14 +470,90 @@ func cmdQuery(args []string, globalFlags map[string]string) error {
 	}
 }
 
+// Include the trail even if the terminal response was a 200. A query for
+// 3xx must explain why the URL matched.
+func describeAttempt(a report.AttemptFact) string {
+	statuses := make([]string, 0, len(a.Hops))
+	for _, h := range a.Hops {
+		if h.StatusCode > 0 {
+			statuses = append(statuses, strconv.Itoa(h.StatusCode))
+		} else {
+			statuses = append(statuses, h.Termination)
+		}
+	}
+	if len(statuses) == 0 && a.StatusCode != nil {
+		statuses = append(statuses, strconv.Itoa(*a.StatusCode))
+	}
+	if len(statuses) == 0 {
+		return a.ErrorType
+	}
+	summary := strings.Join(statuses, " → ")
+	if a.ErrorType != "" && a.ErrorType != "redirect" && a.ErrorType != statuses[len(statuses)-1] {
+		summary += " (" + a.ErrorType + ")"
+	}
+	return summary
+}
+
 func printQueryText(res adapter.QueryResult) {
 	fmt.Printf("Query results for %s (run #%d) — %d total matched\n", res.SiteDomain, res.RunID, res.TotalMatched)
+	if res.ProjectedGraph != nil {
+		fmt.Print(report.ProjectionMarkdown(res.ProjectedGraph))
+		return
+	}
+	if res.Simulation != nil {
+		fmt.Print(report.LinkSimulationMarkdown(res.Simulation))
+		return
+	}
+	if res.Overlap != nil {
+		fmt.Print(report.OverlapMarkdown(res.Overlap))
+		return
+	}
+	if res.GraphPath != nil {
+		fmt.Print(report.GraphPathMarkdown(res.GraphPath))
+		return
+	}
+	if res.Graph != nil {
+		fmt.Print(report.GraphMarkdown(res.Graph))
+		return
+	}
+	if res.Rendering != nil {
+		for _, obs := range res.Rendering.Pages {
+			fmt.Printf("  %s  %s · %s  %s\n", obs.URL, obs.Status, obs.Reason, strings.Join(obs.Changes, ", "))
+		}
+		return
+	}
+	if res.Locale != nil {
+		for _, row := range res.Locale.Rows {
+			fmt.Printf("  %s  %s  lang=%s dir=%s detected=%s  %s\n", row.URL, row.Disposition, row.Declared, row.Direction, row.Detected, strings.Join(row.Reasons, ", "))
+		}
+		return
+	}
+	if res.Entities != nil {
+		for _, p := range res.Entities.Pages {
+			fmt.Printf("  %s  %d nodes · %d findings\n", p.URL, len(p.Nodes), len(p.Findings))
+		}
+		return
+	}
+	for _, d := range res.Indexing {
+		fmt.Printf("  %s  crawl=%s  index=%s  preview=%s  as-of=%s\n", d.URL, d.Crawl, d.Index, d.Preview, d.AsOf)
+	}
+	if res.Policy != nil {
+		for _, d := range res.Policy.Decisions {
+			fmt.Printf("  %s  %s/%s  %s  %s  %s", d.URL, d.Product, d.Purpose, d.State, d.Verdict, d.Reason)
+			if d.PreviewState != "" {
+				fmt.Printf("  %s=%s (%s)", res.Policy.PreviewDate, d.PreviewState, d.PreviewVerdict)
+			}
+			fmt.Println()
+		}
+	}
+	if res.Inventory != nil {
+		for _, d := range res.Inventory.Rows {
+			fmt.Printf("  %s  %s  %s\n", d.Disposition, d.URL, strings.Join(d.Reasons, ", "))
+		}
+	}
 	if len(res.Attempts) > 0 {
 		for _, a := range res.Attempts {
-			status := a.ErrorType
-			if a.StatusCode != nil {
-				status = fmt.Sprintf("HTTP %d", *a.StatusCode)
-			}
+			status := describeAttempt(a)
 			fmt.Printf("  %-12s %s\n", status, a.URL)
 		}
 		return
@@ -398,14 +569,55 @@ func printQueryText(res adapter.QueryResult) {
 
 func printQueryMarkdown(res adapter.QueryResult) {
 	fmt.Printf("### Query Results — %s (Run #%d, %d matched)\n\n", res.SiteDomain, res.RunID, res.TotalMatched)
+	if res.ProjectedGraph != nil {
+		fmt.Print(report.ProjectionMarkdown(res.ProjectedGraph))
+		return
+	}
+	if res.Simulation != nil {
+		fmt.Print(report.LinkSimulationMarkdown(res.Simulation))
+		return
+	}
+	if res.Overlap != nil {
+		fmt.Print(report.OverlapMarkdown(res.Overlap))
+		return
+	}
+	if res.GraphPath != nil {
+		fmt.Print(report.GraphPathMarkdown(res.GraphPath))
+		return
+	}
+	if res.Graph != nil {
+		fmt.Print(report.GraphMarkdown(res.Graph))
+		return
+	}
+	if res.Rendering != nil {
+		fmt.Print(report.ParityMarkdown(res.Rendering))
+		return
+	}
+	if res.Locale != nil {
+		fmt.Print(report.LocaleMarkdown(res.Locale))
+		return
+	}
+	if res.Entities != nil {
+		fmt.Print(report.EntitiesMarkdown(res.Entities))
+		return
+	}
+	if len(res.Indexing) > 0 {
+		fmt.Print(report.IndexingQueryMarkdown(res.Indexing))
+		return
+	}
+	if res.Policy != nil {
+		fmt.Print(report.ProviderPolicyQueryMarkdown(res.Policy))
+		return
+	}
+	if res.Inventory != nil {
+		fmt.Print(report.DiscoveryQueryMarkdown(res.Inventory))
+		return
+	}
 	if len(res.Attempts) > 0 {
 		fmt.Println("| Status / Error | URL |")
 		fmt.Println("|---|---|")
 		for _, a := range res.Attempts {
-			status := a.ErrorType
-			if a.StatusCode != nil {
-				status = fmt.Sprintf("HTTP %d", *a.StatusCode)
-			}
+			status := describeAttempt(a)
 			fmt.Printf("| %s | `%s` |\n", status, a.URL)
 		}
 		return
@@ -423,20 +635,28 @@ func printQueryMarkdown(res adapter.QueryResult) {
 
 func cmdAnalytics(args []string, globalFlags map[string]string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("analytics: expected subcommand (import, summary)")
+		return fmt.Errorf("analytics: expected import, summary, import-observations, fetch, observations or compare")
 	}
 	fl, positional := parseFlags(args)
 	sub := ""
 	if len(positional) > 0 {
 		sub = positional[0]
 	}
+	if _, requested := fl["read-only"]; requested && (sub == "import" || sub == "import-observations" || sub == "fetch") {
+		return fmt.Errorf("analytics %s cannot write with --read-only", sub)
+	}
 	switch sub {
+	case "import-observations", "fetch", "observations", "compare":
+		if len(positional) != 1 {
+			return fmt.Errorf("analytics %s: unexpected arguments", sub)
+		}
+		return cmdObservations(sub, fl, globalFlags)
 	case "import":
 		return cmdAnalyticsImport(fl, globalFlags)
 	case "summary":
 		return cmdAnalyticsSummary(fl, globalFlags)
 	default:
-		return fmt.Errorf("analytics: unknown subcommand %q (try import, summary)", sub)
+		return fmt.Errorf("analytics: unknown subcommand %q (try --help)", sub)
 	}
 }
 
@@ -506,6 +726,12 @@ func cmdAnalyticsSummary(flags map[string]string, globalFlags map[string]string)
 	if err != nil {
 		return err
 	}
+	for i := range snaps {
+		for j := range snaps[i].TopPages {
+			item := &snaps[i].TopPages[j]
+			item.URL = normalize.Redact(item.URL)
+		}
+	}
 	summary := analytics.SummarizeLongitudinal(snaps)
 
 	if format == "json" {
@@ -552,17 +778,24 @@ func lookupSiteByRef(db *storage.DB, ref string) (*storage.Site, error) {
 	if err != nil {
 		return nil, err
 	}
-	wantDomain := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(ref)), "www.")
+	wantDomain := strings.TrimSpace(ref)
+	var match *storage.Site
 	for _, p := range projects {
 		sites, err := db.ListSites(p.ID)
 		if err != nil {
 			return nil, err
 		}
 		for _, s := range sites {
-			if strings.TrimPrefix(strings.ToLower(s.BaseDomain), "www.") == wantDomain {
-				return s, nil
+			if strings.EqualFold(s.BaseDomain, wantDomain) {
+				if match != nil {
+					return nil, fmt.Errorf("multiple sites match %q; use a numeric site ID", ref)
+				}
+				match = s
 			}
 		}
+	}
+	if match != nil {
+		return match, nil
 	}
 	return nil, fmt.Errorf("site %q not found", ref)
 }
