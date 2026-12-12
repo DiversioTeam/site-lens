@@ -1,7 +1,9 @@
 package crawl
 
 import (
-	"encoding/xml"
+	"bufio"
+	"compress/gzip"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +11,9 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/DiversioTeam/site-lens/internal/normalize"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 // ────────────────────────────────────────────────────────────────
@@ -22,13 +27,13 @@ import (
 //	  │
 //	  ├─ GET sitemap XML
 //	  │
-//	  ├─ if <urlset>:       each <url><loc> becomes AddSeed(loc, 0)
+//	  ├─ if <urlset>:       each <url><loc> becomes a scoped depth-0 seed
 //	  │
 //	  └─ if <sitemapindex>: each <sitemap><loc> recursively loads another sitemap
 //
-// Why call AddSeed for every page URL?
+// Why share scheduling for every page URL?
 //
-//	AddSeed already owns the important scheduling invariants:
+//	schedule owns the important scheduling invariants:
 //	  - raw discovery counting
 //	  - URL normalization
 //	  - normalized dedupe
@@ -59,180 +64,6 @@ const (
 // errors.Is instead of matching an error string.
 var errSitemapDepthExceeded = errors.New("sitemap index depth exceeded")
 
-// sitemapDocument is the small XML shape we need from both sitemap forms.
-//
-// encoding/xml matches by local element name, so these fields work for standard
-// namespaced sitemaps such as:
-//
-//	<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">...</urlset>
-//
-// and for minimal test fixtures without an xmlns attribute.
-type sitemapDocument struct {
-	XMLName  xml.Name            `xml:""`
-	URLs     []sitemapURLEntry   `xml:"url"`
-	Sitemaps []sitemapIndexEntry `xml:"sitemap"`
-}
-
-// sitemapURLEntry is one crawlable URL inside a <urlset>.
-// Other optional sitemap fields (lastmod/changefreq/priority) are intentionally
-// ignored until they become scheduling inputs.
-type sitemapURLEntry struct {
-	Loc string `xml:"loc"`
-}
-
-// sitemapIndexEntry is one nested sitemap pointer inside a <sitemapindex>.
-type sitemapIndexEntry struct {
-	Loc string `xml:"loc"`
-}
-
-// AddSitemap fetches a sitemap or sitemap index and schedules every page URL it contains.
-//
-// Use this before starting the orchestrator when a caller wants sitemap URLs to
-// join the initial crawl frontier:
-//
-//	scheduler := crawl.NewScheduler(runtimeCfg, filters)
-//	_ = scheduler.AddSeed("https://example.com", 0)
-//	_ = scheduler.AddSitemap("https://example.com/sitemap.xml")
-//
-// Page entries are added through AddSeed(loc, 0). That means sitemap URLs reuse
-// the same normalization, dedupe, filtering, and queue behavior as manually
-// supplied seeds. Sitemap indexes are followed recursively with loop detection.
-func (s *Scheduler) AddSitemap(rawURL string) error {
-	userAgent := strings.TrimSpace(s.config.UserAgent)
-	if userAgent == "" {
-		userAgent = defaultUserAgent
-	}
-
-	client := &http.Client{Timeout: defaultSitemapFetchTimeout}
-	visited := make(map[string]bool)
-	return s.addSitemap(rawURL, client, userAgent, visited, 0)
-}
-
-// addSitemap is the recursive worker for AddSitemap.
-//
-// The visited map belongs to one AddSitemap call. It prevents sitemap-index
-// loops without creating global state across separate crawl runs.
-func (s *Scheduler) addSitemap(rawURL string, client *http.Client, userAgent string, visited map[string]bool, depth int) error {
-	sitemapURL, err := absoluteSitemapURL("", rawURL)
-	if err != nil {
-		return err
-	}
-
-	visitKey := sitemapVisitKey(sitemapURL)
-	if visited[visitKey] {
-		return nil
-	}
-	if depth > defaultSitemapMaxDepth {
-		return fmt.Errorf("%w: %s", errSitemapDepthExceeded, sitemapURL)
-	}
-	visited[visitKey] = true
-
-	doc, err := fetchSitemapDocument(client, userAgent, sitemapURL)
-	if err != nil {
-		return err
-	}
-
-	switch strings.ToLower(doc.XMLName.Local) {
-	case "urlset":
-		return s.addSitemapURLs(sitemapURL, doc.URLs)
-	case "sitemapindex":
-		return s.addNestedSitemaps(sitemapURL, client, userAgent, visited, depth, doc.Sitemaps)
-	default:
-		return fmt.Errorf("unsupported sitemap root <%s> at %s", doc.XMLName.Local, sitemapURL)
-	}
-}
-
-// addSitemapURLs schedules every <url><loc> entry as a depth-0 seed.
-//
-// A blank <loc> is ignored. A malformed non-blank <loc> returns an error with
-// the original value so operators can fix the sitemap source.
-func (s *Scheduler) addSitemapURLs(baseURL string, entries []sitemapURLEntry) error {
-	for _, entry := range entries {
-		loc, err := absoluteSitemapURL(baseURL, entry.Loc)
-		if err != nil {
-			return fmt.Errorf("sitemap URL entry %q: %w", strings.TrimSpace(entry.Loc), err)
-		}
-		if loc == "" {
-			continue
-		}
-		if err := s.AddSeed(loc, 0); err != nil {
-			return fmt.Errorf("add sitemap seed %q: %w", loc, err)
-		}
-	}
-	return nil
-}
-
-// addNestedSitemaps follows every <sitemap><loc> entry in a sitemap index.
-//
-// Nested sitemap URLs are not added to the crawl queue. They are XML manifests
-// that produce page seeds, not pages that should be analyzed as site content.
-func (s *Scheduler) addNestedSitemaps(baseURL string, client *http.Client, userAgent string, visited map[string]bool, depth int, entries []sitemapIndexEntry) error {
-	for _, entry := range entries {
-		loc, err := absoluteSitemapURL(baseURL, entry.Loc)
-		if err != nil {
-			return fmt.Errorf("nested sitemap entry %q: %w", strings.TrimSpace(entry.Loc), err)
-		}
-		if loc == "" {
-			continue
-		}
-		if err := s.addSitemap(loc, client, userAgent, visited, depth+1); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// fetchSitemapDocument performs the HTTP/XML boundary work for one sitemap.
-//
-// Unlike robots.txt, sitemap failures are returned to the caller. A sitemap is
-// an explicit input source; if it cannot be fetched or parsed, the user should
-// know rather than silently crawling fewer URLs than expected.
-func fetchSitemapDocument(client *http.Client, userAgent, sitemapURL string) (*sitemapDocument, error) {
-	req, err := http.NewRequest(http.MethodGet, sitemapURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build sitemap request %q: %w", sitemapURL, err)
-	}
-	req.Header.Set("User-Agent", userAgent)
-	req.Header.Set("Accept", "application/xml,text/xml,*/*;q=0.8")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("fetch sitemap %q: %w", sitemapURL, err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("fetch sitemap %q: HTTP %d", sitemapURL, resp.StatusCode)
-	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, defaultSitemapMaxSize+1))
-	if err != nil {
-		return nil, fmt.Errorf("read sitemap %q: %w", sitemapURL, err)
-	}
-	if len(body) > defaultSitemapMaxSize {
-		return nil, fmt.Errorf("read sitemap %q: exceeds max size %d bytes", sitemapURL, defaultSitemapMaxSize)
-	}
-
-	doc, err := parseSitemapDocument(body)
-	if err != nil {
-		return nil, fmt.Errorf("parse sitemap %q: %w", sitemapURL, err)
-	}
-	return doc, nil
-}
-
-// parseSitemapDocument parses XML and verifies that a root element exists.
-// The caller decides whether the root is one of the supported sitemap shapes.
-func parseSitemapDocument(body []byte) (*sitemapDocument, error) {
-	var doc sitemapDocument
-	if err := xml.Unmarshal(body, &doc); err != nil {
-		return nil, err
-	}
-	if doc.XMLName.Local == "" {
-		return nil, errors.New("missing XML root")
-	}
-	return &doc, nil
-}
-
 // absoluteSitemapURL validates and resolves a sitemap <loc> value.
 //
 // Sitemap <loc> values should be absolute URLs by spec, but resolving relative
@@ -246,13 +77,15 @@ func absoluteSitemapURL(baseURL, loc string) (string, error) {
 
 	u, err := url.Parse(loc)
 	if err != nil {
-		return "", err
+		return "", errors.New("invalid sitemap URL")
 	}
+	normalize.PreserveEncodedPath(u)
 	if baseURL != "" && !u.IsAbs() {
 		base, err := url.Parse(baseURL)
 		if err != nil {
 			return "", err
 		}
+		normalize.PreserveEncodedPath(base)
 		u = base.ResolveReference(u)
 	}
 
@@ -261,6 +94,9 @@ func absoluteSitemapURL(baseURL, loc string) (string, error) {
 		return "", fmt.Errorf("unsupported URL scheme %q", u.Scheme)
 	}
 	u.Scheme = scheme
+	if u.User != nil {
+		return "", ErrOutOfScope
+	}
 	if u.Host == "" {
 		return "", errors.New("missing URL host")
 	}
@@ -270,8 +106,6 @@ func absoluteSitemapURL(baseURL, loc string) (string, error) {
 
 // sitemapVisitKey dedupes sitemap fetches without applying page-normalization rules.
 //
-// This is deliberately different from normalize.Normalize. Page normalization
-// strips details like a leading "www." because it is a saved-page dedupe key.
 // A sitemap URL is an HTTP resource to fetch, so https://www.example.com/x.xml
 // and https://example.com/x.xml may legitimately be different files.
 func sitemapVisitKey(rawURL string) string {
@@ -283,4 +117,222 @@ func sitemapVisitKey(rawURL string) string {
 	u.Host = strings.ToLower(u.Host)
 	u.Fragment = ""
 	return u.String()
+}
+
+const (
+	maxRunMemberships = 250_000
+	maxRunManifests   = 2_048
+)
+
+func (s *Scheduler) AddSitemap(rawURL string) error {
+	return s.AddSitemapContext(context.Background(), rawURL)
+}
+
+// Explicit inputs fail before a run is created if a document can't be read.
+func (s *Scheduler) AddSitemapContext(ctx context.Context, rawURL string) error {
+	s.discoveryMu.Lock()
+	defer s.discoveryMu.Unlock()
+	if err := s.policy.checkURL(rawURL, true); err != nil {
+		return err
+	}
+	return s.addSitemap(ctx, rawURL, s.manifestsSeen, 0)
+}
+
+func (s *Scheduler) addSitemap(ctx context.Context, rawURL string, visited map[string]bool, depth int) error {
+	return s.loadManifest(ctx, manifestRef{url: rawURL}, visited, depth, false)
+}
+
+// DiscoverSitemaps is optional. A bad declaration or missing child leaves
+// evidence of the gap while other inputs remain available for the audit.
+func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
+	s.discoveryMu.Lock()
+	defer s.discoveryMu.Unlock()
+	s.discovery.Declared = true
+	if len(s.discovery.Manifests) >= maxRunManifests {
+		s.discovery.Partial = true
+		return nil
+	}
+	refs, err := s.RobotsSitemaps(ctx, seed)
+	_, robotsURL, _, _ := robotsRequestParts(seed)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		s.discovery.Partial = true
+		s.discovery.Manifests = append(s.discovery.Manifests, seo.Manifest{URL: robotsURL, Kind: "robots", PartialReason: "policy_unavailable"})
+		return nil
+	}
+	for _, ref := range refs {
+		if len(s.discovery.Manifests) >= maxRunManifests {
+			s.discovery.Partial = true
+			break
+		}
+		abs, err := absoluteSitemapURL(robotsURL, ref)
+		if err != nil || abs == "" {
+			s.discovery.Partial = true
+			s.discovery.Manifests = append(s.discovery.Manifests, seo.Manifest{Parent: robotsURL, Kind: "declaration", PartialReason: "invalid_location"})
+			continue
+		}
+		if err = s.loadManifest(ctx, manifestRef{url: abs, parent: robotsURL}, s.manifestsSeen, 0, true); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if errors.Is(err, ErrRequestBudget) || len(s.discovery.Manifests) >= maxRunManifests {
+				break
+			}
+		}
+	}
+	return nil
+}
+
+type manifestRef struct {
+	url, parent, lastmod string
+}
+
+func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited map[string]bool, depth int, optional bool) error {
+	key := sitemapVisitKey(ref.url)
+	if visited[key] {
+		return nil
+	}
+	visited[key] = true
+	d := &s.discovery
+	if len(d.Manifests) >= maxRunManifests {
+		d.Partial = true
+		return errors.New("manifest count limit reached")
+	}
+	id := len(d.Manifests)
+	d.Manifests = append(d.Manifests, seo.Manifest{URL: normalize.Redact(key), Parent: normalize.Redact(ref.parent), Lastmod: ref.lastmod, InvalidLastmod: !validLastmod(ref.lastmod, "sitemapindex")})
+	manifest := &d.Manifests[id]
+	fail := func(reason string, err error) error {
+		d.Partial = true
+		d.Manifests[id].PartialReason = reason
+		return fmt.Errorf("manifest %s (%s): %w", d.Manifests[id].URL, reason, err)
+	}
+	if depth > defaultSitemapMaxDepth {
+		return fail("depth", errSitemapDepthExceeded)
+	}
+	if err := s.policy.checkURL(ref.url, false); err != nil {
+		if u, e := normalize.Normalize(ref.url); e == nil {
+			s.skip(u, "scope")
+		}
+		_ = fail("scope", err)
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ref.url, nil)
+	if err != nil {
+		return fail("invalid_location", errors.New("invalid sitemap location"))
+	}
+	req.Header.Set("User-Agent", s.robots.defaultUserAgent())
+	req.Header.Set("Accept", "application/xml,text/xml,application/rss+xml,application/atom+xml,application/gzip,*/*;q=0.8")
+	resp, err := s.aux.Do(req)
+	if err != nil {
+		var requestErr *url.Error
+		if errors.As(err, &requestErr) {
+			err = requestErr.Err
+		}
+		return fail("fetch_failed", err)
+	}
+	manifest.HTTPStatus = resp.StatusCode
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return fail("http_error", fmt.Errorf("HTTP %d", resp.StatusCode))
+	}
+	base := resp.Request.URL.String()
+	manifest.FinalURL = normalize.Redact(base)
+	visited[sitemapVisitKey(base)] = true
+	// Defer recursion until the entire parent document has been validated and
+	// closed. Go's transport may already have decoded Content-Encoding: gzip.
+	children, err := s.readManifest(ctx, id, base, resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		return fail("invalid_or_incomplete", err)
+	}
+	for _, child := range children {
+		if err := s.loadManifest(ctx, child, visited, depth+1, optional); err != nil {
+			if !optional || ctx.Err() != nil || errors.Is(err, ErrRequestBudget) || len(d.Manifests) >= maxRunManifests {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body io.Reader) ([]manifestRef, error) {
+	br := bufio.NewReader(body)
+	var reader io.Reader = br
+	if sig, _ := br.Peek(2); len(sig) == 2 && sig[0] == 0x1f && sig[1] == 0x8b {
+		gz, err := gzip.NewReader(br)
+		if err != nil {
+			return nil, err
+		}
+		defer gz.Close()
+		// A raw .gz file consumes the compressed transfer read by the shared
+		// transport and the expanded XML, bounding both kinds of work.
+		reader = &expandedBody{reader: gz, policy: s.policy}
+	}
+	d := &s.discovery
+	m := &d.Manifests[id]
+	var children []manifestRef
+	err := streamManifest(ctx, reader, m, func(entry xmlEntry) error {
+		raw := entry.address(m.Kind)
+		loc, err := absoluteSitemapURL(base, raw)
+		if err != nil || loc == "" || len(loc) > 8192 || entry.ambiguous {
+			d.Partial = true
+			m.PartialReason = "invalid_location"
+			return nil
+		}
+		modified := entry.modified(m.Kind)
+		if m.Kind == "sitemapindex" {
+			children = append(children, manifestRef{url: loc, parent: base, lastmod: modified})
+			return nil
+		}
+		if len(d.Memberships) >= maxRunMemberships {
+			return errors.New("run membership limit reached")
+		}
+		key, err := normalize.Normalize(loc)
+		if err != nil {
+			return errors.New("invalid sitemap URL")
+		}
+		member := seo.Membership{URL: key, Manifest: id, Position: m.Count, Lastmod: modified, InvalidLastmod: !validLastmod(modified, m.Kind)}
+		for _, alt := range entry.Links {
+			if !strings.EqualFold(alt.Rel, "alternate") || alt.Lang == "" || alt.Href == "" {
+				continue
+			}
+			href, err := absoluteSitemapURL(base, alt.Href)
+			if err != nil || len(href) > 8192 {
+				m.PartialReason = "invalid_alternate"
+				d.Partial = true
+				continue
+			}
+			ref := seo.HreflangReference{Lang: alt.Lang, URL: normalize.Redact(href)}
+			raw, parseErr := url.Parse(alt.Href)
+			switch {
+			case parseErr != nil || strings.ContainsAny(alt.Href, "# \r\n\t"):
+				ref.Error = "invalid_target"
+			case !raw.IsAbs():
+				ref.Error = "relative_target"
+			}
+			member.Alternates = append(member.Alternates, ref)
+		}
+		d.Memberships = append(d.Memberships, member)
+		return s.schedule(loc, 0, false, true)
+	})
+	return children, err
+}
+
+type expandedBody struct {
+	reader io.Reader
+	policy *requestPolicy
+}
+
+func (r *expandedBody) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	r.policy.mu.Lock()
+	defer r.policy.mu.Unlock()
+	if int64(n) > r.policy.remainingBytes {
+		r.policy.remainingBytes = 0
+		return 0, fmt.Errorf("%w: expanded sitemap bytes", ErrRequestBudget)
+	}
+	r.policy.remainingBytes -= int64(n)
+	return n, err
 }

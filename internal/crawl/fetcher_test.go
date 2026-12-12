@@ -3,6 +3,7 @@ package crawl
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,6 +26,7 @@ import (
 // ────────────────────────────────────────────────────────────────
 
 type testStore struct {
+	checkpoint   *seo.CrawlCheckpoint
 	mu           sync.Mutex
 	attempts     []AttemptRecord
 	pages        []PageRecord
@@ -33,6 +35,7 @@ type testStore struct {
 	metrics      []metricsRecord
 	transitions  []transitionRecord
 	runState     string
+	coverage     seo.CrawlCoverage
 }
 
 type metricsRecord struct {
@@ -91,6 +94,33 @@ func newTestStore() *testStore {
 	}
 }
 
+func (s *testStore) PauseRun(ctx context.Context, id int64, cp seo.CrawlCheckpoint, m seo.RunMetrics, c seo.CrawlCoverage) error {
+	s.checkpoint = &cp
+	s.coverage = c
+	return s.TransitionRun(ctx, id, "running", "paused")
+}
+func (s *testStore) ResumeRun(ctx context.Context, id int64, cp seo.CrawlCheckpoint) error {
+	if s.checkpoint == nil || string(cp.Payload) != string(s.checkpoint.Payload) {
+		return fmt.Errorf("stale checkpoint")
+	}
+	s.checkpoint = nil
+	return s.TransitionRun(ctx, id, "paused", "running")
+}
+func (s *testStore) PriorDocument(context.Context, int64, string) (*PriorDocument, error) {
+	return nil, nil
+}
+func (s *testStore) SaveValidator(context.Context, int64, string, string, seo.ResponseHop) error {
+	return nil
+}
+func (s *testStore) SaveRender(context.Context, int64, seo.RenderObservation) error { return nil }
+
+func (s *testStore) SaveCoverage(_ context.Context, _ int64, c seo.CrawlCoverage) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.coverage = c
+	return nil
+}
+
 func (s *testStore) SaveAttempt(_ context.Context, a AttemptRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -136,6 +166,7 @@ func (s *testStore) TransitionRun(_ context.Context, runID int64, from, to strin
 
 	validTransitions := map[string][]string{
 		"queued":   {"running"},
+		"paused":   {"running"},
 		"running":  {"paused", "stopping", "completed", "failed"},
 		"stopping": {"stopped"},
 	}
@@ -345,10 +376,13 @@ func TestFetcher_DNSError(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	result := f.Fetch(ctx, "http://this-domain-definitely-does-not-exist-12345.invalid/")
+	f.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
+	})
+	result := f.Fetch(ctx, "https://example.invalid/")
 
-	if result.Status != seo.AttemptDNSError && result.Status != seo.AttemptTimeout {
-		t.Logf("status = %s (DNS error or timeout expected)", result.Status)
+	if result.Status != seo.AttemptDNSError {
+		t.Errorf("status = %s (DNS error expected)", result.Status)
 	}
 	if result.ErrorType == "" {
 		t.Error("error_type should be set for failed fetch")

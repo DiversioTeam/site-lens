@@ -93,6 +93,13 @@ const (
 // contract small and easy to implement (real DB for production,
 // in-memory fake for tests).
 type Store interface {
+	PriorDocument(context.Context, int64, string) (*PriorDocument, error)
+	SaveValidator(context.Context, int64, string, string, seo.ResponseHop) error
+	PauseRun(context.Context, int64, seo.CrawlCheckpoint, seo.RunMetrics, seo.CrawlCoverage) error
+	ResumeRun(context.Context, int64, seo.CrawlCheckpoint) error
+	SaveRender(ctx context.Context, runID int64, observation seo.RenderObservation) error
+	SaveCoverage(ctx context.Context, runID int64, coverage seo.CrawlCoverage) error
+
 	// SaveAttempt records a single URL fetch attempt.
 	// Called once per URL, regardless of outcome (success, error, robots denied).
 	SaveAttempt(ctx context.Context, a AttemptRecord) error
@@ -141,6 +148,8 @@ func (noopPageExtractor) Extract(context.Context, string, []byte) (seo.PageExtra
 // Mirrors the url_attempts table columns. Every fetch produces one of these,
 // even if no HTTP response was received.
 type AttemptRecord struct {
+	FinalURL          string
+	Hops              []seo.ResponseHop
 	RunID             int64
 	RawURL            string
 	NormalizedURL     string
@@ -158,6 +167,8 @@ type AttemptRecord struct {
 // PageRecord holds the data for a saved page.
 // Mirrors the saved_pages table columns. Only created for successful HTML fetches.
 type PageRecord struct {
+	Passages           *seo.PassageSet
+	Indexing           seo.HTMLIndexing
 	RunID              int64
 	RawURL             string
 	NormalizedURL      string
@@ -221,10 +232,13 @@ type LinkRecord struct {
 // (attempted, savedPages, failedAttempts, maxDepth). These counters are
 // periodically flushed to storage via UpdateMetrics.
 //
-// The orchestrator is intentionally single-threaded in V1. Concurrency
-// (multiple goroutines fetching in parallel) will be added later as a
-// caller-provided worker pool.
+// The coordinator owns scheduling and storage. Eligible distinct origins can
+// perform HTTP reads concurrently. Results are committed in admission order.
 type Orchestrator struct {
+	finalize  func(context.Context) error
+	progress  ProgressOptions
+	notBefore time.Time
+	renderer  PageRenderer
 	config    seo.RuntimeConfig
 	scheduler *Scheduler
 	fetcher   *Fetcher
@@ -240,12 +254,21 @@ type Orchestrator struct {
 	failedAttempts int
 	maxDepth       int
 	lastFlush      time.Time
+	dispositions   map[string]string
 }
 
-// OrchestratorConfig holds the dependencies for creating an orchestrator.
-// All fields are required except Extractor (defaults to a no-op extractor) and
-// Logger (defaults to the standard logger).
+// PageRenderer can observe a stored document without altering its extraction.
+type PageRenderer interface {
+	Observe(context.Context, *FetchResult, seo.PageExtraction) *seo.RenderObservation
+}
+
+// OrchestratorConfig supplies the crawl dependencies. Renderer is opt-in.
 type OrchestratorConfig struct {
+	// Finalize collects run-scoped policy and findings before completion.
+	// It never runs at a pause or after a failed or cancelled crawl.
+	Finalize  func(context.Context) error
+	Progress  ProgressOptions
+	Renderer  PageRenderer
 	Config    seo.RuntimeConfig
 	Scheduler *Scheduler
 	Fetcher   *Fetcher
@@ -262,14 +285,24 @@ func NewOrchestrator(cfg OrchestratorConfig) *Orchestrator {
 	if cfg.Extractor == nil {
 		cfg.Extractor = noopPageExtractor{}
 	}
+	// Bind a private copy so separate runs cannot share budgets or redirect settings.
+	f := *cfg.Fetcher
+	client := *f.client
+	client.Transport = cfg.Scheduler.PageTransport(client.Transport)
+	f.client = &client
+	f.stopAtRedirect = !cfg.Config.FollowRedirects
 	return &Orchestrator{
-		config:    cfg.Config,
-		scheduler: cfg.Scheduler,
-		fetcher:   cfg.Fetcher,
-		extractor: cfg.Extractor,
-		backoff:   newBackoffTracker(),
-		store:     cfg.Store,
-		logger:    cfg.Logger,
+		finalize:     cfg.Finalize,
+		progress:     cfg.Progress,
+		renderer:     cfg.Renderer,
+		dispositions: make(map[string]string),
+		config:       cfg.Config,
+		scheduler:    cfg.Scheduler,
+		fetcher:      &f,
+		extractor:    cfg.Extractor,
+		backoff:      newBackoffTracker(),
+		store:        cfg.Store,
+		logger:       cfg.Logger,
 	}
 }
 
@@ -292,36 +325,82 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 	o.logger.Printf("orchestrator: starting crawl run %d (max_urls=%d, max_depth=%d, concurrency=%d)",
 		runID, o.config.MaxURLs, o.config.MaxDepth, o.config.Concurrency)
 
-	// 1. Transition to running
-	if err := o.store.TransitionRun(ctx, runID, string(seo.RunQueued), string(seo.RunRunning)); err != nil {
+	if o.progress.Resume != nil {
+		if err := o.restoreProgress(ctx, runID); err != nil {
+			return nil, fmt.Errorf("resume run %d: %w", runID, err)
+		}
+	} else if err := o.store.TransitionRun(ctx, runID, string(seo.RunQueued), string(seo.RunRunning)); err != nil {
 		return nil, fmt.Errorf("transition run %d to running: %w", runID, err)
 	}
 
-	// 2. Enter the crawl loop
-	stats, err := o.crawlLoop(ctx, runID)
-
-	// 3-5. Determine final state
-	if err != nil {
-		if ctx.Err() != nil {
-			// Context was cancelled (e.g., user pressed Ctrl+C, or timeout).
-			// Graceful shutdown: running→stopping→stopped.
-			// Errors from these transitions are intentionally ignored (_)
-			// because the run might already be in a different state.
-			o.logger.Printf("orchestrator: context cancelled, stopping gracefully")
-			_ = o.store.TransitionRun(ctx, runID, string(seo.RunRunning), string(seo.RunStopping))
-			_ = o.store.TransitionRun(ctx, runID, string(seo.RunStopping), string(seo.RunStopped))
+	runCtx, cancel := context.WithDeadlineCause(ctx, o.scheduler.Deadline(), ErrRequestBudget)
+	defer cancel()
+	stats, err := o.crawlLoop(runCtx, runID)
+	if errors.Is(err, errPauseRequested) {
+		if pauseErr := o.saveProgress(context.WithoutCancel(ctx), runID); pauseErr == nil {
+			stats.CompletionReason = "paused"
+			return stats, nil
 		} else {
-			// Unrecoverable error during crawl (not a cancellation).
-			o.logger.Printf("orchestrator: crawl error: %v", err)
-			_ = o.store.TransitionRun(ctx, runID, string(seo.RunRunning), string(seo.RunFailed))
+			err = fmt.Errorf("checkpoint run %d: %w", runID, pauseErr)
 		}
-		return stats, err
+	}
+	pending := o.scheduler.PendingURLs()
+	reason := "exhausted"
+	switch {
+	case ctx.Err() != nil:
+		reason = "stopped"
+		err = ctx.Err()
+	case errors.Is(err, ErrRequestBudget) || (errors.Is(context.Cause(runCtx), ErrRequestBudget) && errors.Is(err, context.DeadlineExceeded)):
+		reason = "budget"
+		err = nil
+	case err != nil:
+		reason = "failed"
+	case len(pending) > 0:
+		reason = "budget"
+	}
+	for _, u := range pending {
+		if _, ok := o.dispositions[u]; !ok {
+			o.dispositions[u] = reason
+		}
+	}
+	for u, disposition := range o.scheduler.SkippedURLs() {
+		if _, ok := o.dispositions[u]; !ok {
+			o.dispositions[u] = disposition
+		}
+	}
+	// Finalize with a live context even if the operator interrupted the crawl.
+	finish := context.WithoutCancel(ctx)
+	if saveErr := o.flushMetrics(finish, runID); saveErr != nil {
+		reason = "failed"
+		err = errors.Join(err, saveErr)
+	}
+	if err == nil && o.finalize != nil {
+		if finalErr := o.finalize(ctx); finalErr != nil {
+			reason = "failed"
+			if ctx.Err() != nil {
+				reason = "stopped"
+			}
+			err = fmt.Errorf("finalize run %d: %w", runID, finalErr)
+		}
+	}
+	stats.CompletionReason = reason
+	if saveErr := o.store.SaveCoverage(finish, runID, seo.CrawlCoverage{CompletionReason: reason, NormalizationVersion: normalize.Version, Dispositions: o.dispositions}); saveErr != nil {
+		err = errors.Join(err, fmt.Errorf("save crawl coverage: %w", saveErr))
+	}
+	if err != nil {
+		if reason == "stopped" {
+			if e := o.store.TransitionRun(finish, runID, string(seo.RunRunning), string(seo.RunStopping)); e != nil {
+				return stats, errors.Join(err, e)
+			}
+			if e := o.store.TransitionRun(finish, runID, string(seo.RunStopping), string(seo.RunStopped)); e != nil {
+				return stats, errors.Join(err, e)
+			}
+			return stats, err
+		}
+		return stats, errors.Join(err, o.store.TransitionRun(finish, runID, string(seo.RunRunning), string(seo.RunFailed)))
 	}
 
-	// Successful completion: flush final metrics and transition to completed.
-	o.flushMetrics(ctx, runID)
-
-	if err := o.store.TransitionRun(ctx, runID, string(seo.RunRunning), string(seo.RunCompleted)); err != nil {
+	if err := o.store.TransitionRun(finish, runID, string(seo.RunRunning), string(seo.RunCompleted)); err != nil {
 		return stats, fmt.Errorf("transition run %d to completed: %w", runID, err)
 	}
 
@@ -354,214 +433,197 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 //  - Context is cancelled
 //  - An unrecoverable error occurs
 
-// crawlLoop is the main fetch-loop. It fetches URLs one at a time
-// (concurrency is the caller's responsibility; for V1 we do serial).
+// crawlLoop admits a serial request or one bounded multi-origin batch.
 func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*OrchestratorStats, error) {
-	// Flush initial metrics so the run shows discovered/scheduled counts
-	// even before the first URL is fetched.
-	o.flushMetrics(ctx, runID)
+	if err := o.flushMetrics(ctx, runID); err != nil {
+		return o.stats(), err
+	}
 	o.lastFlush = time.Now()
-
+	startedAt := o.attempted
 	for {
-		// ── Step 1: Check context ──────────────────────────────
-		select {
-		case <-ctx.Done():
-			return o.stats(), ctx.Err()
-		default:
+		if err := context.Cause(ctx); err != nil {
+			return o.stats(), err
 		}
-
-		// ── Step 2: Check MaxURLs cap ──────────────────────────
-		// MaxURLs=0 means "unlimited". We check BEFORE processing the
-		// next URL so we never exceed the cap by one. Robots-denied URLs
-		// count because they still produce url_attempts rows.
 		if o.config.MaxURLs > 0 && o.attempted >= o.config.MaxURLs {
-			o.logger.Printf("orchestrator: reached MaxURLs cap (%d)", o.config.MaxURLs)
 			return o.stats(), nil
 		}
-
-		// ── Step 3: Get next URL from scheduler ────────────────
-		rawURL, normURL, depth, err := o.scheduler.Next(ctx)
-		if err != nil {
-			if errors.Is(err, ErrQueueDrained) {
-				// All URLs have been fetched and no new ones arrived
-				// within the idle timeout. Normal completion.
-				o.logger.Printf("orchestrator: queue drained (idle timeout)")
-				return o.stats(), nil
-			}
-			if ctx.Err() != nil {
-				return o.stats(), ctx.Err()
-			}
-			if !errors.Is(err, errRobotsDenied) {
+		if o.scheduler.queue.Len() == 0 && o.progress.ClosedFrontier {
+			return o.stats(), nil
+		}
+		if o.scheduler.queue.Len() > 0 {
+			if err := o.waitForAdmission(ctx, o.attempted-startedAt); err != nil {
 				return o.stats(), err
 			}
-			// Robots denied: the scheduler already popped the URL.
-			// Record the denial as an attempt so it appears in reports and
-			// contributes to MaxURLs/failed-attempt metrics consistently.
-			o.logger.Printf("orchestrator: robots denied %s", rawURL)
-			if depth > o.maxDepth {
-				o.maxDepth = depth
-			}
-			o.recordAttempt(ctx, runID, rawURL, normURL, nil,
-				"", 0, 0, "",
-				string(seo.AttemptRobotsDenied), err.Error(), false)
-			o.attempted++
-			o.failedAttempts++
-			if o.attempted%metricsFlushBatch == 0 || time.Since(o.lastFlush) > metricsFlushInterval {
-				o.flushMetrics(ctx, runID)
-				o.lastFlush = time.Now()
-			}
-			continue
 		}
-
-		// ── Step 4: Check depth limit ──────────────────────────
-		// URLs beyond MaxDepth are skipped without recording an attempt.
-		// They were discovered but intentionally not fetched.
-		if depthExceedsLimit(o.config.MaxDepth, depth) {
-			o.logger.Printf("orchestrator: skipping %s (depth %d > max %d)", rawURL, depth, o.config.MaxDepth)
-			continue
-		}
-
-		// ── Step 5: Check per-domain backoff ───────────────────
-		// If the domain is in backoff (from a previous 429/5xx),
-		// wait before making the next request. This is separate from
-		// the fetcher's retry backoff — that's for retrying the SAME
-		// URL, this is for waiting before fetching a DIFFERENT URL
-		// on the same domain.
-		domain := extractDomain(rawURL)
-		if wait := o.backoff.WaitUntil(domain); wait > 0 {
-			select {
-			case <-ctx.Done():
-				return o.stats(), ctx.Err()
-			case <-time.After(wait):
+		if o.config.Concurrency > 1 && !o.config.CaptureValidators && o.config.RevalidateRunID == 0 {
+			handled, err := o.runBatch(ctx, runID, o.attempted-startedAt)
+			if err != nil {
+				return o.stats(), err
+			}
+			if handled {
+				continue
 			}
 		}
-
-		// ── Step 6: Fetch the URL ──────────────────────────────
-		result := o.fetcher.Fetch(ctx, rawURL)
-
-		// ── Track maximum depth reached ────────────────────────
-		if depth > o.maxDepth {
-			o.maxDepth = depth
+		raw, key, depth, err := o.scheduler.nextCandidate(ctx)
+		if errors.Is(err, ErrQueueDrained) {
+			return o.stats(), nil
 		}
-
-		// ── Step 7: Record the attempt ─────────────────────────
-		// Every fetch produces an attempt record, even if it failed.
-		// This is what allows reports to show "404 errors on these pages"
-		// and "DNS failures for these domains."
-		statusCode := toIntPtr(result.StatusCode)
-		if result.StatusCode == 0 {
-			statusCode = nil // no HTTP response received
+		if errors.Is(err, ErrRequestBudget) {
+			if key != "" {
+				o.dispositions[key] = "budget"
+			}
+			return o.stats(), ErrRequestBudget
 		}
-
-		attemptErrType := ""
-		attemptErrMsg := ""
-		if result.Status != seo.AttemptSuccess {
-			attemptErrType = string(result.Status)
-			attemptErrMsg = result.ErrorMessage
-			o.failedAttempts++
+		if cause := context.Cause(ctx); cause != nil {
+			if key != "" {
+				o.dispositions[key] = "unobserved"
+			}
+			return o.stats(), cause
 		}
-
-		o.recordAttempt(ctx, runID, rawURL, normURL, statusCode,
-			result.ContentType, result.ContentLength, result.ResponseTimeMs, result.RedirectChainJSON(),
-			attemptErrType, attemptErrMsg, o.config.RespectRobots)
-		o.attempted++
-
-		// ── Step 8: Update backoff state ───────────────────────
-		// Success resets backoff; errors increase it.
-		// Note: 4xx client errors (like 404) are NOT treated as
-		// server problems — they don't trigger backoff.
-		if result.Status.IsHTTPError() || result.Status.IsNetworkError() {
-			o.backoff.RecordError(domain)
+		var result *FetchResult
+		if err != nil {
+			if !errors.Is(err, errRobotsDenied) && !errors.Is(err, ErrRobotsUnavailable) && !errors.Is(err, ErrOutOfScope) {
+				return o.stats(), err
+			}
+			result = &FetchResult{RawURL: raw}
+			result.setError(err)
 		} else {
-			o.backoff.RecordSuccess(domain)
-		}
-
-		// ── Step 9: Save page (HTML success only) ──────────────
-		// Only successful HTML pages become "saved pages."
-		// Everything else (errors, non-HTML, truncated) is an
-		// attempt only. This is the key design invariant: one
-		// normalized URL = at most one saved page per run.
-		if result.IsHTML() {
-			pageURL := rawURL
-			if result.FinalURL != "" {
-				pageURL = result.FinalURL
+			domain := extractDomain(raw)
+			if wait := o.backoff.WaitUntil(domain); wait > 0 {
+				if err := waitForRequest(ctx, wait); err != nil {
+					o.dispositions[key] = "unobserved"
+					return o.stats(), err
+				}
 			}
-			extraction, err := o.extractor.Extract(ctx, pageURL, result.Body)
+			result, err = o.fetchCandidate(ctx, raw, key)
 			if err != nil {
-				o.logger.Printf("orchestrator: error extracting page %s: %v", normURL, err)
+				o.dispositions[key] = "unobserved"
+				return o.stats(), err
 			}
-			// The extractor provides link counts as page-local facts, but the
-			// orchestrator owns crawl policy. Recompute counts from normalized
-			// URLs here so saved_pages and links use the same internal/external
-			// decision.
-			internalLinksCount, externalLinksCount := recomputeExtractedLinkCounts(normURL, extraction.Links)
-
-			inserted, err := o.store.SavePage(ctx, PageRecord{
-				RunID:              runID,
-				RawURL:             rawURL,
-				NormalizedURL:      normURL,
-				CanonicalURL:       extraction.CanonicalURL,
-				StatusCode:         result.StatusCode,
-				ContentType:        result.ContentType,
-				ContentLength:      result.ContentLength,
-				Title:              extraction.Title,
-				MetaDescription:    extraction.MetaDescription,
-				H1:                 extraction.H1,
-				H1Count:            extraction.H1Count,
-				H2:                 extraction.H2,
-				H3:                 extraction.H3,
-				WordCount:          extraction.WordCount,
-				Lang:               extraction.Lang,
-				Charset:            extraction.Charset,
-				Viewport:           extraction.Viewport,
-				RobotsMeta:         extraction.RobotsMeta,
-				MetaTags:           extraction.MetaTags,
-				OGTags:             extraction.OGTags,
-				TwitterTags:        extraction.TwitterTags,
-				JSONLD:             extraction.JSONLD,
-				Analytics:          extraction.Analytics,
-				Images:             extraction.Images,
-				Hreflang:           extraction.Hreflang,
-				ContentSignals:     extraction.ContentSignals,
-				Accessibility:      extraction.Accessibility,
-				InternalLinksCount: internalLinksCount,
-				ExternalLinksCount: externalLinksCount,
-				TextHash:           extraction.TextHash,
-				MainText:           extraction.MainText,
-				MainTextTruncated:  extraction.MainTextTruncated,
-				Depth:              depth,
-				IsInternal:         true, // TODO V1: determine from domain comparison
-				ResponseTimeMs:     result.ResponseTimeMs,
-			})
-			o.recordLinksAndDiscover(ctx, runID, rawURL, normURL, depth, extraction.Links)
-			if err != nil {
-				o.logger.Printf("orchestrator: error saving page %s: %v", normURL, err)
-			}
-			if inserted {
-				o.savedPages++
+			if result.Status == seo.AttemptServerError || result.Status.IsNetworkError() || result.StatusCode == 429 {
+				o.backoff.RecordError(domain)
+			} else {
+				o.backoff.RecordSuccess(domain)
 			}
 		}
-
-		// ── Step 10: Periodic metrics flush ────────────────────
-		// We don't flush after every URL (too many DB writes).
-		// Instead, flush every 50 URLs or every 30 seconds,
-		// whichever comes first.
-		if o.attempted%metricsFlushBatch == 0 || time.Since(o.lastFlush) > metricsFlushInterval {
-			o.flushMetrics(ctx, runID)
-			o.lastFlush = time.Now()
+		if err := o.commitResult(ctx, runID, key, depth, result); err != nil {
+			return o.stats(), err
 		}
+		if o.config.Delay > 0 && len(result.Hops) > 0 && result.Status != seo.AttemptRobotsDenied && result.Status != seo.AttemptRobotsUnavailable && (o.config.MaxURLs == 0 || o.attempted < o.config.MaxURLs) {
+			o.notBefore = time.Now().Add(time.Duration(o.config.Delay * float64(time.Second)))
+		}
+	}
+}
 
-		// ── Step 11: Inter-request delay ───────────────────────
-		// Configurable delay between requests to avoid overwhelming
-		// the target server. Set to 0 for maximum speed (e.g., in tests).
-		if o.config.Delay > 0 && o.attempted > 0 {
-			select {
-			case <-ctx.Done():
-				return o.stats(), ctx.Err()
-			case <-time.After(time.Duration(o.config.Delay * float64(time.Second))):
+// commitResult runs only in frontier order, including after parallel I/O.
+func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string, depth int, result *FetchResult) error {
+	o.maxDepth = max(o.maxDepth, depth)
+	if err := o.recordAttempt(ctx, runID, key, result); err != nil {
+		return err
+	}
+	if result.Status == seo.AttemptBudgetExceeded {
+		return ErrRequestBudget
+	}
+	if result.IsHTML() {
+		if err := o.saveHTML(ctx, runID, key, depth, result); err != nil {
+			return err
+		}
+	}
+	if o.attempted%metricsFlushBatch == 0 || time.Since(o.lastFlush) > metricsFlushInterval {
+		if err := o.flushMetrics(ctx, runID); err != nil {
+			return err
+		}
+		o.lastFlush = time.Now()
+	}
+	return nil
+}
+
+// Save document facts and resolve relative links at the final response URL.
+// The attempt and inbound edge keep the original requested identity.
+func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, depth int, result *FetchResult) error {
+	pageURL := result.FinalURL
+	pageKey, err := normalize.Normalize(pageURL)
+	if err != nil {
+		return fmt.Errorf("final URL: %w", err)
+	}
+	var extraction seo.PageExtraction
+	if result.Reused != nil {
+		extraction = *result.Reused
+	} else {
+		extraction, err = o.extractor.Extract(ctx, pageURL, result.Body)
+	}
+	if err != nil {
+		o.dispositions[key] = "extraction_failed"
+		o.failedAttempts++
+		return nil
+	}
+	internalLinksCount, externalLinksCount := recomputeExtractedLinkCounts(pageKey, extraction.Links)
+	inserted, err := o.store.SavePage(ctx, PageRecord{
+		Passages:           extraction.Passages,
+		Indexing:           extraction.Indexing,
+		RunID:              runID,
+		RawURL:             normalize.Redact(pageURL),
+		NormalizedURL:      pageKey,
+		CanonicalURL:       normalize.Redact(extraction.CanonicalURL),
+		StatusCode:         result.StatusCode,
+		ContentType:        result.ContentType,
+		ContentLength:      result.ContentLength,
+		Title:              extraction.Title,
+		MetaDescription:    extraction.MetaDescription,
+		H1:                 extraction.H1,
+		H1Count:            extraction.H1Count,
+		H2:                 extraction.H2,
+		H3:                 extraction.H3,
+		WordCount:          extraction.WordCount,
+		Lang:               extraction.Lang,
+		Charset:            extraction.Charset,
+		Viewport:           extraction.Viewport,
+		RobotsMeta:         extraction.RobotsMeta,
+		MetaTags:           extraction.MetaTags,
+		OGTags:             extraction.OGTags,
+		TwitterTags:        extraction.TwitterTags,
+		JSONLD:             extraction.JSONLD,
+		Analytics:          extraction.Analytics,
+		Images:             extraction.Images,
+		Hreflang:           extraction.Hreflang,
+		ContentSignals:     extraction.ContentSignals,
+		Accessibility:      extraction.Accessibility,
+		InternalLinksCount: internalLinksCount,
+		ExternalLinksCount: externalLinksCount,
+		TextHash:           extraction.TextHash,
+		MainText:           extraction.MainText,
+		MainTextTruncated:  extraction.MainTextTruncated,
+		Depth:              depth,
+		IsInternal:         o.config.SeedURL == "" || targetDomainFromURL(pageKey) == targetDomainFromURL(o.config.SeedURL),
+		ResponseTimeMs:     result.ResponseTimeMs,
+	})
+
+	if err != nil {
+		return fmt.Errorf("save page %s: %w", pageKey, err)
+	}
+	if inserted {
+		o.savedPages++
+		if err := o.recordLinksAndDiscover(ctx, runID, pageURL, pageKey, depth, extraction.Links); err != nil {
+			return err
+		}
+		if err := o.captureValidator(ctx, runID, pageKey, result, extraction); err != nil {
+			return fmt.Errorf("save validator: %w", err)
+		}
+		// Render only after persisting the immutable source. Rendered links
+		// are observations and never expand the crawler's frontier.
+		if o.renderer != nil {
+			if obs := o.renderer.Observe(ctx, result, extraction); obs != nil {
+				if err := o.store.SaveRender(ctx, runID, *obs); err != nil {
+					return fmt.Errorf("save render observation: %w", err)
+				}
 			}
 		}
 	}
+	o.dispositions[pageKey] = "evaluated"
+	if pageKey != key {
+		o.dispositions[key] = "moved"
+	}
+	return nil
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -577,9 +639,9 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 // free and keeps crawl policy (depth, filters, external URL rules) centralized
 // in the scheduler.
 func (o *Orchestrator) recordLinksAndDiscover(ctx context.Context, runID int64,
-	rawURL, normURL string, depth int, links []seo.ExtractedLink) {
+	rawURL, normURL string, depth int, links []seo.ExtractedLink) error {
 	if len(links) == 0 {
-		return
+		return nil
 	}
 
 	sourceDomain := targetDomainFromURL(normURL)
@@ -587,7 +649,7 @@ func (o *Orchestrator) recordLinksAndDiscover(ctx context.Context, runID int64,
 	for _, link := range links {
 		targetNorm, targetDomain, isInternal, ok, err := classifyExtractedLink(sourceDomain, link)
 		if err != nil {
-			o.logger.Printf("orchestrator: skipping invalid extracted link %q from %s: %v", link.URL, normURL, err)
+			o.logger.Printf("orchestrator: skipping invalid extracted link %q from %s: %v", normalize.Redact(link.URL), normURL, normalize.Redact(err.Error()))
 			continue
 		}
 		if !ok {
@@ -610,53 +672,71 @@ func (o *Orchestrator) recordLinksAndDiscover(ctx context.Context, runID int64,
 		})
 
 		if err := o.scheduler.AddDiscovered(link.URL, rawURL, depth, isInternal); err != nil {
-			o.logger.Printf("orchestrator: error scheduling discovered link %q from %s: %v", link.URL, normURL, err)
+			o.logger.Printf("orchestrator: error scheduling discovered link %q from %s: %v", normalize.Redact(link.URL), normURL, normalize.Redact(err.Error()))
 		}
 	}
 
 	if len(records) == 0 {
-		return
+		return nil
 	}
-	if err := o.store.SaveLinks(ctx, records); err != nil {
-		o.logger.Printf("orchestrator: error saving links for %s: %v", normURL, err)
-	}
+	return o.store.SaveLinks(ctx, records)
 }
 
-// ────────────────────────────────────────────────────────────────
-// recordAttempt — persist one fetch attempt
-// ────────────────────────────────────────────────────────────────
-
-// recordAttempt persists a single fetch attempt via the Store.
-//
-// robotsAllowed is only set when RespectRobots is true. When false,
-// the stored value is NULL (meaning "not checked").
-func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64,
-	rawURL, normURL string, statusCode *int,
-	contentType string, contentLength int64, responseTimeMs int, redirectChainJSON string,
-	errorType, errorMsg string, robotsAllowed bool) {
-
-	var ra *bool
-	if o.config.RespectRobots {
-		ra = &robotsAllowed
+func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key string, r *FetchResult) error {
+	var allowed *bool
+	if o.config.RespectRobots && r.Status != seo.AttemptRobotsUnavailable && r.Status != seo.AttemptOutOfScope {
+		v := r.Status != seo.AttemptRobotsDenied
+		allowed = &v
 	}
-
-	err := o.store.SaveAttempt(ctx, AttemptRecord{
+	a := AttemptRecord{
 		RunID:             runID,
-		RawURL:            rawURL,
-		NormalizedURL:     normURL,
+		RawURL:            normalize.Redact(r.RawURL),
+		NormalizedURL:     key,
 		AttemptNumber:     1,
-		StatusCode:        statusCode,
-		ContentType:       contentType,
-		ContentLength:     contentLength,
-		ErrorType:         errorType,
-		ErrorMessage:      errorMsg,
-		ResponseTimeMs:    responseTimeMs,
-		RobotsAllowed:     ra,
-		RedirectChainJSON: redirectChainJSON,
-	})
-	if err != nil {
-		o.logger.Printf("orchestrator: error saving attempt %s: %v", rawURL, err)
+		FinalURL:          normalize.Redact(r.FinalURL),
+		Hops:              r.Hops,
+		ContentType:       r.ContentType,
+		ContentLength:     r.ContentLength,
+		ResponseTimeMs:    r.ResponseTimeMs,
+		RobotsAllowed:     allowed,
+		RedirectChainJSON: r.RedirectChainJSON(),
+		ErrorMessage:      r.ErrorMessage,
 	}
+	if r.StatusCode > 0 {
+		a.StatusCode = toIntPtr(r.StatusCode)
+	}
+	if r.Status != seo.AttemptSuccess {
+		a.ErrorType = string(r.Status)
+	}
+	if err := o.store.SaveAttempt(ctx, a); err != nil {
+		return fmt.Errorf("save attempt %s: %w", key, err)
+	}
+	o.attempted++
+	if r.Status != seo.AttemptSuccess && r.Status != seo.AttemptRedirect {
+		o.failedAttempts++
+	}
+	disposition := "failed"
+	switch r.Status {
+	case seo.AttemptSuccess:
+		disposition = "fetched"
+	case seo.AttemptRedirect:
+		disposition = "moved"
+	case seo.AttemptOutOfScope:
+		disposition = "scope"
+	case seo.AttemptRobotsDenied:
+		disposition = "blocked"
+	case seo.AttemptRobotsUnavailable:
+		disposition = "robots_unavailable"
+	case seo.AttemptBudgetExceeded:
+		disposition = "budget"
+	case seo.AttemptUnusable304:
+		disposition = "unobserved"
+	}
+	if r.Status != seo.AttemptBudgetExceeded && (r.StatusCode == 206 || r.BodyTruncated) {
+		disposition = "incomplete_body"
+	}
+	o.dispositions[key] = disposition
+	return nil
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -668,7 +748,7 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64,
 //
 // The scheduler's Metrics() provides discovered/scheduled counts.
 // The orchestrator's own counters provide attempted/saved/failed/depth.
-func (o *Orchestrator) flushMetrics(ctx context.Context, runID int64) {
+func (o *Orchestrator) flushMetrics(ctx context.Context, runID int64) error {
 	metrics := o.scheduler.Metrics()
 	o.logger.Printf("orchestrator: flush metrics discovered=%d scheduled=%d attempted=%d saved=%d failed=%d depth=%d",
 		metrics.Discovered, metrics.Scheduled, o.attempted, o.savedPages, o.failedAttempts, o.maxDepth)
@@ -677,8 +757,9 @@ func (o *Orchestrator) flushMetrics(ctx context.Context, runID int64) {
 		metrics.Discovered, metrics.Scheduled,
 		o.attempted, o.savedPages, o.failedAttempts, o.maxDepth,
 		""); err != nil {
-		o.logger.Printf("orchestrator: error updating metrics: %v", err)
+		return fmt.Errorf("update crawl metrics: %w", err)
 	}
+	return nil
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -703,13 +784,14 @@ func (o *Orchestrator) stats() *OrchestratorStats {
 // OrchestratorStats holds run-level statistics at any point during a crawl.
 // These are the same counters stored in the runs table.
 type OrchestratorStats struct {
-	Discovered     int // total unique URLs found (before filtering)
-	Scheduled      int // URLs that passed filter + dedup
-	Attempted      int // URLs that produced attempt records (fetched or policy-denied)
-	SavedPages     int // unique HTML pages successfully saved
-	FailedAttempts int // attempts that returned errors or policy denials
-	MaxDepth       int // deepest crawl depth reached
-	QueueLen       int // URLs still waiting in the queue
+	CompletionReason string
+	Discovered       int // total unique URLs found (before filtering)
+	Scheduled        int // URLs that passed filter + dedup
+	Attempted        int // URLs that produced attempt records (fetched or policy-denied)
+	SavedPages       int // unique HTML pages successfully saved
+	FailedAttempts   int // attempts that returned errors or policy denials
+	MaxDepth         int // deepest crawl depth reached
+	QueueLen         int // URLs still waiting in the queue
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -768,7 +850,11 @@ func targetDomainFromURL(rawURL string) string {
 	if err != nil {
 		return ""
 	}
-	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	host, err := normalize.ASCIIHost(u.Hostname())
+	if err != nil {
+		return ""
+	}
+	return host
 }
 
 // recomputeExtractedLinkCounts counts crawlable HTTP(S) links using the same

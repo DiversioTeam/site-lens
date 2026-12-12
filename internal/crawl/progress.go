@@ -1,0 +1,146 @@
+package crawl
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"time"
+
+	"github.com/DiversioTeam/site-lens/internal/normalize"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+// ProgressOptions controls one invocation. Chunk size is independent of the
+// run-wide page and network limits. Only the composition root supplies the
+// fingerprint of the run and external inputs (filters, policy, worker).
+type ProgressOptions struct {
+	PauseAfter     int
+	PauseRequested <-chan struct{}
+	ConfigHash     string
+	Resume         *seo.CrawlCheckpoint
+	// Only the crawler itself can add discoveries after setup. Polling for
+	// asynchronous producers would waste the remaining deadline in this mode.
+	ClosedFrontier bool
+}
+
+var errPauseRequested = errors.New("pause requested at an attempt boundary")
+
+type savedBackoff struct {
+	Errors      int       `json:"errors"`
+	Until       time.Time `json:"until"`
+	LastRequest time.Time `json:"last_request"`
+}
+
+type progressState struct {
+	Frontier     json.RawMessage         `json:"frontier"`
+	Dispositions map[string]string       `json:"dispositions"`
+	Attempted    int                     `json:"attempted"`
+	Saved        int                     `json:"saved"`
+	Failed       int                     `json:"failed"`
+	Depth        int                     `json:"depth"`
+	NotBefore    time.Time               `json:"not_before"`
+	Backoff      map[string]savedBackoff `json:"backoff,omitempty"`
+}
+
+// Never pause halfway through a fetch, link insert or browser observation.
+// An ordinary cancellation can still stop the run in flight.
+func (o *Orchestrator) waitForAdmission(ctx context.Context, completed int) error {
+	if o.progress.PauseAfter > 0 && completed >= o.progress.PauseAfter {
+		return errPauseRequested
+	}
+	select {
+	case <-o.progress.PauseRequested:
+		return errPauseRequested
+	default:
+	}
+	if d := time.Until(o.notBefore); d > 0 {
+		timer := time.NewTimer(d)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case <-o.progress.PauseRequested:
+			return errPauseRequested
+		case <-timer.C:
+		}
+	}
+	return nil
+}
+
+func (o *Orchestrator) saveProgress(ctx context.Context, id int64) error {
+	frontier, err := o.scheduler.Snapshot()
+	if err != nil {
+		return err
+	}
+	state := progressState{
+		Frontier: frontier, Dispositions: o.dispositions, Attempted: o.attempted,
+		Saved: o.savedPages, Failed: o.failedAttempts, Depth: o.maxDepth, NotBefore: o.notBefore,
+		Backoff: make(map[string]savedBackoff),
+	}
+	o.backoff.mu.Lock()
+	for domain, b := range o.backoff.domains {
+		if b.consecutiveErrors > 0 {
+			state.Backoff[domain] = savedBackoff{b.consecutiveErrors, b.backoffUntil, b.lastRequest}
+		}
+	}
+	o.backoff.mu.Unlock()
+	payload, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	cp := seo.CrawlCheckpoint{Version: 1, ConfigHash: o.progress.ConfigHash, Payload: payload}
+	m := o.scheduler.Metrics()
+	metrics := seo.RunMetrics{Discovered: m.Discovered, Scheduled: m.Scheduled, Attempted: o.attempted, SavedPages: o.savedPages, FailedAttempts: o.failedAttempts, DepthReached: o.maxDepth}
+	// Report pending entries separately. Loading them into o.dispositions
+	// would mask their true outcome in subsequent chunks.
+	out := maps.Clone(o.dispositions)
+	for _, u := range o.scheduler.PendingURLs() {
+		if _, ok := out[u]; !ok {
+			out[u] = "paused"
+		}
+	}
+	for u, v := range o.scheduler.SkippedURLs() {
+		if _, ok := out[u]; !ok {
+			out[u] = v
+		}
+	}
+	return o.store.PauseRun(ctx, id, cp, metrics, seo.CrawlCoverage{
+		CompletionReason: "paused", NormalizationVersion: normalize.Version, Dispositions: out,
+	})
+}
+
+func (o *Orchestrator) restoreProgress(ctx context.Context, id int64) error {
+	cp := o.progress.Resume
+	if cp.Version != 1 || cp.ConfigHash == "" || cp.ConfigHash != o.progress.ConfigHash {
+		return errors.New("different crawl settings or unsupported checkpoint version")
+	}
+	var state progressState
+	dec := json.NewDecoder(bytes.NewReader(cp.Payload))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&state) != nil || dec.Decode(new(any)) != io.EOF || state.Dispositions == nil || state.Attempted < 0 || state.Saved < 0 || state.Failed < 0 || state.Saved > state.Attempted || state.Failed > state.Attempted-state.Saved || state.Depth < 0 || depthExceedsLimit(o.config.MaxDepth, state.Depth) || (o.config.MaxURLs > 0 && state.Attempted >= o.config.MaxURLs) {
+		return errors.New("inconsistent crawl progress")
+	}
+	if err := o.scheduler.Restore(state.Frontier); err != nil {
+		return fmt.Errorf("restore frontier: %w", err)
+	}
+	m := o.scheduler.Metrics()
+	if m.Pending == 0 || m.Scheduled-m.Pending != state.Attempted {
+		return errors.New("checkpoint frontier does not reconcile with attempts")
+	}
+	for domain, b := range state.Backoff {
+		if domain == "" || b.Errors <= 0 || b.Errors > state.Attempted || b.LastRequest.IsZero() || b.Until.Before(b.LastRequest) {
+			return errors.New("invalid backoff in checkpoint")
+		}
+		o.backoff.domains[domain] = &domainBackoff{consecutiveErrors: b.Errors, backoffUntil: b.Until, lastRequest: b.LastRequest}
+	}
+	o.dispositions, o.attempted, o.savedPages, o.failedAttempts, o.maxDepth, o.notBefore = state.Dispositions, state.Attempted, state.Saved, state.Failed, state.Depth, state.NotBefore
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	// The final compare-and-swap is after every validation and before I/O.
+	return o.store.ResumeRun(ctx, id, *cp)
+}

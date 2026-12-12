@@ -1,15 +1,22 @@
 package crawl
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
+
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 )
 
 // ────────────────────────────────────────────────────────────────
@@ -28,7 +35,7 @@ import (
 //	  │
 //	  ├─ URL: https://example.com/private/page
 //	  │
-//	  ├─ robotsCache.IsAllowed(url, "SiteLens/1.0")
+//	  ├─ robotsCache.authorize(ctx, url, false)
 //	  │    ├─ cache key: https://example.com        (scheme + host + port)
 //	  │    ├─ cache miss: GET https://example.com/robots.txt
 //	  │    ├─ parse matching User-agent group
@@ -37,14 +44,12 @@ import (
 //	  ├─ if denied: return errRobotsDenied
 //	  │             orchestrator records url_attempts.error_type=robots_denied
 //	  │
-//	  └─ if allowed: robotsCache.WaitUntil(url)
-//	                applies Crawl-delay before the fetcher touches the page
+//	  └─ if allowed: reserve Crawl-delay immediately before each HTTP request
 //
 // First-principles rules used here:
 //   - Cache per origin. A robots file belongs to exactly one scheme+host+port.
-//   - Fail open. Missing, broken, or unreachable robots.txt allows crawling.
-//     A missing politeness file should not make the whole crawl unusable.
-//   - Prefer the most specific User-agent group. "SiteLens" beats "*".
+//   - A missing file allows crawling. An unreachable file defers requests.
+//   - Combine matching product groups, falling back to the wildcard.
 //   - Prefer the longest matching path rule. "Allow: /admin/help" beats
 //     "Disallow: /admin" for /admin/help.
 //   - If Allow and Disallow tie at the same length, Allow wins.
@@ -56,7 +61,7 @@ import (
 const (
 	defaultRobotsTTL          = 24 * time.Hour
 	defaultRobotsFetchTimeout = 10 * time.Second
-	defaultRobotsMaxSize      = 512 * 1024 // 512 KiB is more than enough for real-world robots.txt files.
+	defaultRobotsMaxSize      = 512 * 1024 // Exceeds the 500 KiB RFC 9309 minimum.
 )
 
 // robotsCache is the in-memory robots.txt brain for one crawl scheduler.
@@ -76,7 +81,7 @@ const (
 //
 // That mirrors how browsers and servers scope /robots.txt.
 type robotsCache struct {
-	mu        sync.RWMutex
+	mu        sync.Mutex
 	rules     map[string]*robotsRules
 	ttl       time.Duration
 	client    *http.Client
@@ -86,10 +91,15 @@ type robotsCache struct {
 
 // robotsRules holds one parsed robots.txt response.
 //
-// allowAll is used for fail-open cases such as 404, timeout, DNS failure, or
-// malformed requests. We still cache that decision for ttl so a missing robots
-// file is not re-fetched before every URL.
+// An unavailable response is retained briefly so a queue of thousands of
+// pending URLs cannot hammer an unreachable origin.
 type robotsRules struct {
+	sitemaps    []string
+	hasHTML     bool
+	status      int
+	failure     string
+	cause       error
+	maxAge      time.Duration
 	fetchedAt   time.Time
 	allowAll    bool
 	groups      []robotsGroup
@@ -154,29 +164,43 @@ func newRobotsCache(userAgents ...string) *robotsCache {
 	}
 }
 
-// IsAllowed checks whether the given URL is allowed by robots.txt for the user agent.
-// Returns true if robots.txt is missing, unavailable, or the URL cannot be parsed (fail-open).
+// IsAllowed is the boolean form of authorize. Unknown policy prevents fetching.
 func (c *robotsCache) IsAllowed(rawURL, userAgent string) bool {
 	if strings.TrimSpace(userAgent) == "" {
 		userAgent = c.defaultUserAgent()
 	}
-
-	rules, target, ok := c.rulesFor(rawURL, userAgent)
-	if !ok {
-		return true
-	}
+	rules, target := c.rulesFor(context.Background(), rawURL)
 	return rules.isAllowed(target, userAgent)
 }
 
-// WaitUntil returns the duration to wait before the next request to the URL's origin,
-// based on the selected robots.txt crawl-delay. Returns 0 if no delay is needed.
-func (c *robotsCache) WaitUntil(rawURL string) time.Duration {
-	userAgent := c.defaultUserAgent()
-	rules, _, ok := c.rulesFor(rawURL, userAgent)
-	if !ok {
-		return 0
+// authorize allows the scheduler to record an explicit denial or an unavailable
+// policy. The HTTP transport additionally paces redirects and retries.
+func (c *robotsCache) authorize(ctx context.Context, rawURL string, pace bool) error {
+	rules, target := c.rulesFor(ctx, rawURL)
+	if cause := context.Cause(ctx); cause != nil {
+		return cause
 	}
+	if rules.failure != "" {
+		if rules.cause != nil {
+			return rules.cause
+		}
+		return fmt.Errorf("%w: %s (HTTP %d)", ErrRobotsUnavailable, rules.failure, rules.status)
+	}
+	if !rules.isAllowed(target, c.userAgent) {
+		return errRobotsDenied
+	}
+	if pace {
+		return waitForRequest(ctx, c.reserveDelay(rules, c.userAgent))
+	}
+	return nil
+}
 
+func (c *robotsCache) WaitUntil(rawURL string) time.Duration {
+	rules, _ := c.rulesFor(context.Background(), rawURL)
+	return c.reserveDelay(rules, c.defaultUserAgent())
+}
+
+func (c *robotsCache) reserveDelay(rules *robotsRules, userAgent string) time.Duration {
 	delay := rules.crawlDelayFor(userAgent)
 	if delay <= 0 {
 		return 0
@@ -212,86 +236,100 @@ func (c *robotsCache) WaitUntil(rawURL string) time.Duration {
 //	target:      /a/b?x=1
 //
 // The target is what Allow/Disallow patterns match against.
-func (c *robotsCache) rulesFor(rawURL, userAgent string) (*robotsRules, string, bool) {
+func (c *robotsCache) rulesFor(ctx context.Context, rawURL string) (*robotsRules, string) {
 	origin, robotsURL, target, ok := robotsRequestParts(rawURL)
 	if !ok {
-		return nil, "", false
+		return &robotsRules{failure: "invalid_origin", cause: ErrOutOfScope}, ""
 	}
-	return c.ensureRules(origin, robotsURL, userAgent), target, true
-}
-
-// ensureRules returns fresh-enough rules for an origin.
-//
-// The method uses a double-check pattern:
-//   - RLock fast path for normal cache hits
-//   - Lock slow path for misses/expired entries
-//   - re-check under Lock so two goroutines do not both fetch robots.txt
-func (c *robotsCache) ensureRules(origin, robotsURL, userAgent string) *robotsRules {
-	now := c.currentTime()
-
-	c.mu.RLock()
-	if rules, ok := c.rules[origin]; ok && !robotsRulesExpired(now, rules.fetchedAt, c.ttl) {
-		c.mu.RUnlock()
-		return rules
-	}
-	c.mu.RUnlock()
-
 	c.mu.Lock()
 	defer c.mu.Unlock()
-
-	now = c.currentTime()
-	if rules, ok := c.rules[origin]; ok && !robotsRulesExpired(now, rules.fetchedAt, c.ttl) {
-		return rules
+	now := c.currentTime()
+	if rules, ok := c.rules[origin]; ok && !robotsRulesExpired(now, rules.fetchedAt, min(c.ttl, rules.maxAge)) {
+		return rules, target
 	}
-
-	rules := c.fetchRulesLocked(robotsURL, userAgent, now)
-	c.rules[origin] = rules
-	return rules
+	rules := c.fetchRulesLocked(ctx, robotsURL, now)
+	if ctx.Err() == nil {
+		if previous := c.rules[origin]; previous != nil {
+			rules.lastRequest = previous.lastRequest
+		}
+		c.rules[origin] = rules
+	}
+	return rules, target
 }
 
-// fetchRulesLocked downloads and parses one /robots.txt file.
-//
-// Caller must hold c.mu. Keeping the fetch under the lock is intentional for
-// V1: it guarantees one fetch per origin on cache miss. If crawler concurrency
-// becomes high, this can be changed to per-origin singleflight without changing
-// the public scheduler behavior.
-func (c *robotsCache) fetchRulesLocked(robotsURL, userAgent string, fetchedAt time.Time) *robotsRules {
-	req, err := http.NewRequest(http.MethodGet, robotsURL, nil)
+func (c *robotsCache) fetchRulesLocked(ctx context.Context, robotsURL string, now time.Time) *robotsRules {
+	result := &robotsRules{fetchedAt: now, maxAge: time.Minute, failure: "unreachable"}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, robotsURL, nil)
 	if err != nil {
-		return newAllowAllRobotsRules(fetchedAt)
+		return result
 	}
-
-	if strings.TrimSpace(userAgent) == "" {
-		userAgent = c.defaultUserAgent()
-	}
-	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("User-Agent", c.defaultUserAgent())
 	req.Header.Set("Accept", "text/plain,*/*;q=0.8")
-
-	client := c.client
-	if client == nil {
-		client = &http.Client{Timeout: defaultRobotsFetchTimeout}
-		c.client = client
-	}
-
-	resp, err := client.Do(req)
+	resp, err := c.client.Do(req)
 	if err != nil {
-		return newAllowAllRobotsRules(fetchedAt)
+		result.recordFailure(err)
+		return result
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return newAllowAllRobotsRules(fetchedAt)
+	result.status = resp.StatusCode
+	switch {
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
+		result.allowAll = true
+		result.failure = ""
+	case resp.StatusCode == http.StatusTooManyRequests:
+		result.failure = "rate_limited"
+		result.maxAge = retryAfter(resp.Header.Get("Retry-After"), now)
+		return result
+	case resp.StatusCode < 200 || resp.StatusCode >= 300:
+		return result
+	default:
+		body, err := io.ReadAll(io.LimitReader(resp.Body, defaultRobotsMaxSize+1))
+		if err != nil {
+			result.recordFailure(err)
+			return result
+		}
+		if len(body) > defaultRobotsMaxSize {
+			result.failure = "oversize"
+			return result
+		}
+		if !utf8.Valid(body) {
+			result.failure = "invalid_encoding"
+			return result
+		}
+		result = parseRobotsTxt(body, now)
+		result.status = resp.StatusCode
 	}
+	result.maxAge = robotsMaxAge(resp.Header.Get("Cache-Control"))
+	return result
+}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, defaultRobotsMaxSize+1))
-	if err != nil {
-		return newAllowAllRobotsRules(fetchedAt)
+func (r *robotsRules) recordFailure(err error) {
+	switch {
+	case errors.Is(err, ErrRequestBudget):
+		r.failure = "budget"
+		r.cause = ErrRequestBudget
+	case errors.Is(err, ErrOutOfScope):
+		r.failure = "scope"
+		r.cause = ErrOutOfScope
+	case errors.Is(err, context.DeadlineExceeded):
+		r.failure = "timeout"
 	}
-	if len(body) > defaultRobotsMaxSize {
-		body = body[:defaultRobotsMaxSize]
-	}
+}
 
-	return parseRobotsTxt(body, fetchedAt)
+func robotsMaxAge(header string) time.Duration {
+	maxAge := defaultRobotsTTL
+	for _, item := range strings.Split(header, ",") {
+		key, value, _ := strings.Cut(strings.TrimSpace(strings.ToLower(item)), "=")
+		switch key {
+		case "no-cache", "no-store":
+			return 0
+		case "max-age":
+			if n, err := strconv.ParseUint(strings.Trim(value, `" `), 10, 32); err == nil {
+				maxAge = min(maxAge, time.Duration(n)*time.Second)
+			}
+		}
+	}
+	return maxAge
 }
 
 func (c *robotsCache) defaultUserAgent() string {
@@ -316,53 +354,33 @@ func robotsRulesExpired(now, fetchedAt time.Time, ttl time.Duration) bool {
 	return !now.Before(fetchedAt.Add(ttl))
 }
 
-func newAllowAllRobotsRules(fetchedAt time.Time) *robotsRules {
-	return &robotsRules{fetchedAt: fetchedAt, allowAll: true}
-}
-
-// robotsRequestParts parses a crawl URL for robots.txt lookup.
-//
-// It fails closed from a parsing perspective but fail-open from a crawl-policy
-// perspective: callers treat ok=false as "do not block this URL". That avoids
-// robots code becoming a second URL validator. URL normalization and fetching
-// own malformed-URL handling elsewhere.
+// robotsRequestParts keeps the original escaped path and query for matching.
 func robotsRequestParts(rawURL string) (origin, robotsURL, target string, ok bool) {
 	u, err := url.Parse(rawURL)
-	if err != nil || u.Scheme == "" || u.Host == "" {
+	if err != nil {
 		return "", "", "", false
 	}
-
-	scheme := strings.ToLower(u.Scheme)
-	if scheme != "http" && scheme != "https" {
+	normalize.PreserveEncodedPath(u)
+	origin, err = requestOrigin(u)
+	if err != nil {
 		return "", "", "", false
 	}
-
-	host := strings.ToLower(u.Host)
-	origin = scheme + "://" + host
 	robotsURL = origin + "/robots.txt"
-
 	target = u.EscapedPath()
 	if target == "" {
 		target = "/"
 	}
-	if u.RawQuery != "" {
+	if u.RawQuery != "" || u.ForceQuery {
 		target += "?" + u.RawQuery
 	}
 
 	return origin, robotsURL, target, true
 }
 
-// parseRobotsTxt turns text into groups without trying to be a general config parser.
-//
-// Important parser behavior:
-//   - comments and blank lines are ignored
-//   - User-agent starts a new group only after the previous group saw rules or
-//     another directive
-//   - unknown directives are ignored, but still count as group content so a
-//     later User-agent does not accidentally merge into the previous group
-//   - Sitemap is intentionally ignored here; sitemap discovery is separate work
+// A user-agent line starts another group only after a rule. Unknown records
+// (including Sitemap) cannot change grouping under RFC 9309 section 2.2.4.
 func parseRobotsTxt(body []byte, fetchedAt time.Time) *robotsRules {
-	rules := &robotsRules{fetchedAt: fetchedAt}
+	rules := &robotsRules{fetchedAt: fetchedAt, hasHTML: htmlDocumentLine.Match(body)}
 	var current robotsGroup
 	var hasGroup bool
 	var seenDirective bool
@@ -376,7 +394,7 @@ func parseRobotsTxt(body []byte, fetchedAt time.Time) *robotsRules {
 		seenDirective = false
 	}
 
-	for _, rawLine := range strings.Split(string(body), "\n") {
+	for _, rawLine := range strings.FieldsFunc(string(body), func(r rune) bool { return r == '\r' || r == '\n' }) {
 		line := stripRobotsComment(rawLine)
 		if line == "" {
 			// Blank lines are not semantic separators in Google's parser;
@@ -386,9 +404,6 @@ func parseRobotsTxt(body []byte, fetchedAt time.Time) *robotsRules {
 
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {
-			if hasGroup && len(current.agents) > 0 {
-				seenDirective = true
-			}
 			continue
 		}
 
@@ -396,6 +411,10 @@ func parseRobotsTxt(body []byte, fetchedAt time.Time) *robotsRules {
 		value = strings.TrimSpace(value)
 
 		switch key {
+		case "sitemap":
+			if value != "" {
+				rules.sitemaps = append(rules.sitemaps, value)
+			}
 		case "user-agent":
 			if value == "" {
 				continue
@@ -410,7 +429,7 @@ func parseRobotsTxt(body []byte, fetchedAt time.Time) *robotsRules {
 				continue
 			}
 			seenDirective = true
-			if value != "" {
+			if strings.HasPrefix(value, "/") {
 				current.rules = append(current.rules, newRobotsRule(value, true))
 			}
 		case "disallow":
@@ -419,7 +438,7 @@ func parseRobotsTxt(body []byte, fetchedAt time.Time) *robotsRules {
 			}
 			seenDirective = true
 			// Empty Disallow means "allow all" for this group.
-			if value != "" {
+			if strings.HasPrefix(value, "/") {
 				current.rules = append(current.rules, newRobotsRule(value, false))
 			}
 		case "crawl-delay":
@@ -430,13 +449,6 @@ func parseRobotsTxt(body []byte, fetchedAt time.Time) *robotsRules {
 			if delay, ok := parseCrawlDelay(value); ok {
 				current.crawlDelay = delay
 				current.hasCrawlDelay = true
-			}
-		default:
-			// Unknown directives (including Sitemap, which is intentionally
-			// not parsed in V1) are ignored, but once a non-User-agent line
-			// appears, a later User-agent starts a new group.
-			if hasGroup && len(current.agents) > 0 {
-				seenDirective = true
 			}
 		}
 	}
@@ -485,7 +497,7 @@ func parseCrawlDelay(value string) (time.Duration, bool) {
 }
 
 func newRobotsRule(pattern string, allow bool) robotsRule {
-	pattern = strings.TrimSpace(pattern)
+	pattern = normalizeRobotsOctets(strings.TrimSpace(pattern))
 	rule := robotsRule{
 		pattern:     pattern,
 		allow:       allow,
@@ -551,24 +563,62 @@ func (r robotsRule) matches(target string) bool {
 	return strings.HasPrefix(target, r.pattern)
 }
 
-func (r *robotsRules) isAllowed(target, userAgent string) bool {
-	if r == nil || r.allowAll {
-		return true
+// Decode only unreserved ASCII octets. Canonicalize percent hex case, keep
+// encoded delimiters distinct from literal delimiters, and compare UTF-8 bytes.
+func normalizeRobotsOctets(s string) string {
+	const hex = "0123456789ABCDEF"
+	var out strings.Builder
+	out.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b == '%' && i+2 < len(s) {
+			if v, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
+				i += 2
+				b = byte(v)
+				if b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || strings.ContainsRune("-._~", rune(b)) {
+					out.WriteByte(b)
+					continue
+				}
+				out.WriteByte('%')
+				out.WriteByte(hex[b>>4])
+				out.WriteByte(hex[b&15])
+				continue
+			}
+		}
+		if b >= 0x7f || b <= ' ' || b == '%' {
+			out.WriteByte('%')
+			out.WriteByte(hex[b>>4])
+			out.WriteByte(hex[b&15])
+		} else {
+			out.WriteByte(b)
+		}
 	}
+	return out.String()
+}
 
-	selected := r.selectRules(userAgent)
-	bestSpecificity := -1
-	allowed := true
-	for _, rule := range selected.rules {
-		if !rule.matches(target) {
-			continue
-		}
-		if rule.specificity > bestSpecificity || (rule.specificity == bestSpecificity && rule.allow) {
-			bestSpecificity = rule.specificity
-			allowed = rule.allow
+func (r *robotsRules) isAllowed(target, userAgent string) bool {
+	allowed, _ := r.decision(target, userAgent)
+	return allowed
+}
+
+func (r *robotsRules) decision(target, userAgent string) (bool, string) {
+	if r == nil || r.failure != "" {
+		return false, ""
+	}
+	target = normalizeRobotsOctets(target)
+	if r.allowAll || target == "/robots.txt" {
+		return true, ""
+	}
+	var best *robotsRule
+	for _, rule := range r.selectRules(userAgent).rules {
+		if rule.matches(target) && (best == nil || rule.specificity > best.specificity || rule.specificity == best.specificity && rule.allow) {
+			best = &rule
 		}
 	}
-	return allowed
+	if best == nil {
+		return true, ""
+	}
+	return best.allow, best.pattern
 }
 
 func (r *robotsRules) crawlDelayFor(userAgent string) time.Duration {
@@ -619,8 +669,7 @@ func (r *robotsRules) selectRules(userAgent string) selectedRobotsRules {
 //
 // The returned score is used for specificity. Wildcard '*' matches everything
 // with score 0. Named agents match case-insensitively against the product token
-// before '/', and also against the full user-agent string for practical sites
-// that list "SiteLens" while we send "SiteLens/1.0 (...)".
+// before '/' so similarly named products cannot acquire each other’s rules.
 func robotsAgentMatches(agent, userAgent string) (bool, int) {
 	agent = strings.ToLower(strings.TrimSpace(agent))
 	if agent == "" {
@@ -631,13 +680,12 @@ func robotsAgentMatches(agent, userAgent string) (bool, int) {
 	}
 
 	agentToken := userAgentProduct(agent)
-	fullUA := strings.ToLower(strings.TrimSpace(userAgent))
 	product := userAgentProduct(userAgent)
 
 	if agentToken == "" || product == "" {
 		return false, -1
 	}
-	if agentToken == product || strings.Contains(product, agentToken) || strings.Contains(fullUA, agentToken) {
+	if agentToken == product {
 		return true, len(agentToken)
 	}
 	return false, -1
@@ -655,4 +703,23 @@ func userAgentProduct(userAgent string) string {
 		userAgent = userAgent[:idx]
 	}
 	return strings.TrimSpace(userAgent)
+}
+
+// RobotsSitemaps returns the supplied origin's declarations in published
+// order. Normal sitemap scope and redirect checks apply before any fetch.
+func (s *Scheduler) RobotsSitemaps(ctx context.Context, rawURL string) ([]string, error) {
+	if err := s.policy.checkURL(rawURL, true); err != nil {
+		return nil, err
+	}
+	rules, _ := s.robots.rulesFor(ctx, rawURL)
+	if err := context.Cause(ctx); err != nil {
+		return nil, err
+	}
+	if rules.cause != nil {
+		return nil, rules.cause
+	}
+	if rules.failure != "" {
+		return nil, fmt.Errorf("%w: %s (HTTP %d)", ErrRobotsUnavailable, rules.failure, rules.status)
+	}
+	return slices.Clone(rules.sitemaps), nil
 }

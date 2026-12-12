@@ -1,6 +1,7 @@
 package crawl
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -197,11 +198,7 @@ func TestScheduler_AddSitemapVisitedURLSkipsBeforeDepthCap(t *testing.T) {
 	scheduler := NewScheduler(seo.RuntimeConfig{}, nil)
 	sitemapURL := "https://example.com/sitemap.xml"
 	visited := map[string]bool{sitemapVisitKey(sitemapURL): true}
-	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-		return nil, errors.New("visited sitemap should not be fetched")
-	})}
-
-	err := scheduler.addSitemap(sitemapURL, client, "SiteLens/1.0", visited, defaultSitemapMaxDepth+1)
+	err := scheduler.addSitemap(context.Background(), sitemapURL, visited, defaultSitemapMaxDepth+1)
 	if err != nil {
 		t.Fatalf("addSitemap visited URL error = %v, want nil", err)
 	}

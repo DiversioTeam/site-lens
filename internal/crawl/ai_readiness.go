@@ -1,18 +1,53 @@
 package crawl
 
 import (
+	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"net/http"
-	"net/url"
+	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 const defaultAIReadinessMaxBytes = 512 * 1024
+
+// A proxy can prepend real policy lines to a site's HTML fallback. Some
+// error pages omit the html and head tags and start with the document title.
+// This diagnostic leaves robots permissions unchanged.
+var htmlDocumentLine = regexp.MustCompile(`(?im)(?:^|[\r\n])(?:\x{feff})?[\t ]*<(?:!doctype\s+html|html|head|body|title)(?:[\s>]|$)`)
+
+func guideKind(status int, body []byte) string {
+	if status < 200 || status >= 300 {
+		return ""
+	}
+	if status == http.StatusPartialContent || len(body) > defaultAIReadinessMaxBytes {
+		return "partial"
+	}
+	if !utf8.Valid(body) || bytes.IndexByte(body, 0) != -1 {
+		return "non_text"
+	}
+	// Only inspect the start of the guide. A fenced HTML example in
+	// Markdown is not a fallback document.
+	start := bytes.TrimSpace(bytes.TrimPrefix(body, []byte("\xef\xbb\xbf")))
+	for bytes.HasPrefix(start, []byte("<!--")) {
+		_, rest, ok := bytes.Cut(start, []byte("-->"))
+		if !ok {
+			return "empty"
+		}
+		start = bytes.TrimSpace(rest)
+	}
+	if len(start) == 0 {
+		return "empty"
+	}
+	if match := htmlDocumentLine.FindIndex(start[:min(256, len(start))]); match != nil && match[0] == 0 {
+		return "html"
+	}
+	return "text"
+}
 
 // DefaultAICrawlers lists well-known AI search/retrieval and model-training
 // crawlers evaluated against a site's /robots.txt.
@@ -21,7 +56,9 @@ var DefaultAICrawlers = []struct {
 	Role      seo.AICrawlerRole
 }{
 	{UserAgent: "OAI-SearchBot", Role: seo.AICrawlerRoleSearch},
-	{UserAgent: "ChatGPT-User", Role: seo.AICrawlerRoleSearch},
+	{UserAgent: "ChatGPT-User", Role: seo.AICrawlerRoleUser},
+	{UserAgent: "Claude-User", Role: seo.AICrawlerRoleUser},
+	{UserAgent: "Perplexity-User", Role: seo.AICrawlerRoleUser},
 	{UserAgent: "PerplexityBot", Role: seo.AICrawlerRoleSearch},
 	{UserAgent: "Claude-SearchBot", Role: seo.AICrawlerRoleSearch},
 	{UserAgent: "GPTBot", Role: seo.AICrawlerRoleTraining},
@@ -31,66 +68,96 @@ var DefaultAICrawlers = []struct {
 	{UserAgent: "CCBot", Role: seo.AICrawlerRoleTraining},
 }
 
-// CheckSiteAIReadiness fetches /robots.txt and /llms.txt for the target site
-// origin and deterministically evaluates whether common AI search and training
-// crawlers are allowed to crawl "/".
-//
-// It keeps crawl/storage boundaries intact: callers choose whether to persist
-// the returned seo.SiteAIReadiness snapshot or pass it to extract's rule engine.
+// CheckSiteAIReadiness checks the supplied path without impersonating a
+// provider. The optional client supplies a transport for independent checks.
 func CheckSiteAIReadiness(ctx context.Context, rawBaseURL string, client *http.Client) (seo.SiteAIReadiness, error) {
-	origin, robotsURL, _, ok := robotsRequestParts(rawBaseURL)
-	if !ok {
-		return seo.SiteAIReadiness{}, fmt.Errorf("invalid base URL %q", rawBaseURL)
+	s := NewScheduler(seo.RuntimeConfig{RespectRobots: true}, nil)
+	if client != nil {
+		s.setAuxTransport(client.Transport)
+		if client.Timeout > 0 {
+			s.robots.client.Timeout = min(s.robots.client.Timeout, client.Timeout)
+			s.aux.Timeout = min(s.aux.Timeout, client.Timeout)
+		}
+		s.robots.client.CheckRedirect = client.CheckRedirect
+		s.aux.CheckRedirect = client.CheckRedirect
 	}
+	return s.CheckSiteAIReadiness(ctx, rawBaseURL)
+}
+
+// CheckSiteAIReadiness reuses the scheduler's policy evidence and remaining
+// run budget. Failed retrieval is unknown for every simulated provider.
+func (s *Scheduler) CheckSiteAIReadiness(ctx context.Context, rawBaseURL string) (seo.SiteAIReadiness, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if client == nil {
-		client = &http.Client{Timeout: defaultRobotsFetchTimeout}
+	if err := s.policy.checkURL(rawBaseURL, true); err != nil {
+		return seo.SiteAIReadiness{}, err
 	}
-
-	llmsURL := origin + "/llms.txt"
-	now := time.Now().UTC()
-
-	robotsStatus, robotsBody, _ := fetchPlainResource(ctx, client, robotsURL, defaultUserAgent)
-	var parsedRules *robotsRules
-	if robotsStatus >= http.StatusOK && robotsStatus < http.StatusMultipleChoices {
-		parsedRules = parseRobotsTxt(robotsBody, now)
-	} else {
-		parsedRules = newAllowAllRobotsRules(now)
+	origin, robotsURL, _, _ := robotsRequestParts(rawBaseURL)
+	rules, target := s.robots.rulesFor(ctx, rawBaseURL)
+	if err := ctx.Err(); err != nil {
+		return seo.SiteAIReadiness{}, err
 	}
-
 	policies := make([]seo.AICrawlerPolicy, 0, len(DefaultAICrawlers))
 	for _, bot := range DefaultAICrawlers {
+		allowed, matched := rules.decision(target, bot.UserAgent)
+		reason := rules.failure
+		switch {
+		case reason != "":
+		case rules.allowAll:
+			reason = "missing"
+		case matched == "":
+			reason = "no_matching_rule"
+		case allowed:
+			reason = "allow"
+		default:
+			reason = "disallow"
+		}
 		policies = append(policies, seo.AICrawlerPolicy{
-			UserAgent: bot.UserAgent,
-			Role:      bot.Role,
-			Allowed:   parsedRules.isAllowed("/", bot.UserAgent),
+			UserAgent: bot.UserAgent, Role: bot.Role, Allowed: allowed,
+			Unknown: rules.failure != "", Reason: reason, Target: redactedTarget(target), MatchedRule: redactedRule(matched, target),
 		})
 	}
-
-	llmsStatus, llmsBody, _ := fetchPlainResource(ctx, client, llmsURL, defaultUserAgent)
-	llmsBytes := 0
-	if llmsStatus >= http.StatusOK && llmsStatus < http.StatusMultipleChoices {
-		llmsBytes = len(strings.TrimSpace(string(llmsBody)))
+	llmsURL := origin + "/llms.txt"
+	status, body, err := fetchPlainResource(ctx, s.aux, llmsURL, s.robots.defaultUserAgent())
+	if ctx.Err() != nil {
+		return seo.SiteAIReadiness{}, ctx.Err()
 	}
-
-	parsedOrigin, _ := url.Parse(origin)
-	baseURL := origin
-	if parsedOrigin != nil {
-		baseURL = parsedOrigin.String()
+	size := 0
+	kind := ""
+	if err != nil {
+		status = 0
+	} else if status >= 200 && status < 300 {
+		kind = guideKind(status, body)
+		size = len(bytes.TrimSpace(body[:min(len(body), defaultAIReadinessMaxBytes)]))
 	}
-
 	return seo.SiteAIReadiness{
-		BaseURL:       baseURL,
-		RobotsURL:     robotsURL,
-		RobotsStatus:  robotsStatus,
-		LLMSTxtURL:    llmsURL,
-		LLMSTxtStatus: llmsStatus,
-		LLMSTxtBytes:  llmsBytes,
-		Crawlers:      policies,
-		CheckedAt:     now.Format(time.RFC3339),
+		BaseURL: origin, RobotsURL: robotsURL, RobotsStatus: rules.status, RobotsHasHTML: rules.hasHTML,
+		LLMSTxtURL: llmsURL, LLMSTxtStatus: status, LLMSTxtBytes: size, LLMSTxtKind: kind,
+		Crawlers: policies, CheckedAt: rules.fetchedAt.UTC().Format(time.RFC3339),
 	}, nil
+}
+
+func redactedTarget(target string) string {
+	if path, _, query := strings.Cut(target, "?"); query {
+		return path + "?[redacted]"
+	}
+	return target
+}
+
+// A wildcard can span the query delimiter, including when it is absent
+// from the rule itself. Never export an ambiguous suffix from such a match.
+func redactedRule(rule, target string) string {
+	rule = redactedTarget(rule)
+	if strings.Contains(target, "?") {
+		if prefix, suffix, wildcard := strings.Cut(rule, "*"); wildcard && suffix != "" {
+			rule = prefix + "*[redacted]"
+		}
+	}
+	if len(rule) > 1024 {
+		rule = rule[:1024] + "[truncated]"
+	}
+	return rule
 }
 
 func fetchPlainResource(ctx context.Context, client *http.Client, targetURL, userAgent string) (int, []byte, error) {
@@ -107,7 +174,7 @@ func fetchPlainResource(ctx context.Context, client *http.Client, targetURL, use
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, defaultAIReadinessMaxBytes))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, defaultAIReadinessMaxBytes+1))
 	if err != nil {
 		return resp.StatusCode, nil, err
 	}
