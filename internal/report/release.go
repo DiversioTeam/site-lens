@@ -239,7 +239,7 @@ func (d *ReleaseDecision) add(code, why string) {
 	d.Findings = append(d.Findings, ReleaseFinding{Code: code, Evidence: why})
 }
 
-func (d *ReleaseDecision) assess(base, target releaseRouteEvidence) {
+func (d *ReleaseDecision) assess(base, target releaseRouteEvidence, baseObserved bool) {
 	b, t := d.Base, d.Target
 	a := target.attempts[target.key]
 	d.Eligible = append(d.Eligible, "http_failure")
@@ -251,8 +251,15 @@ func (d *ReleaseDecision) assess(base, target releaseRouteEvidence) {
 		d.checkMigration(a, target.runInfo.Origin)
 		return
 	}
-	d.Eligible = append(d.Eligible, "unexpected_redirect")
+	// A change requires a testable baseline, even if a partial crawl saved
+	// some fields. Direct target requirements remain independently testable.
+	if baseObserved {
+		d.Eligible = append(d.Eligible, "unexpected_redirect")
+	}
 	if redirected(a) {
+		if !baseObserved {
+			return
+		}
 		if !redirected(base.attempts[base.key]) || relativeTo(base.runInfo.Origin, b.FinalURL) != relativeTo(target.runInfo.Origin, t.FinalURL) || t.FinalURL == target.key {
 			d.add("unexpected_redirect", fmt.Sprintf("HTTP redirect to %s", t.FinalURL))
 		} else {
@@ -264,9 +271,11 @@ func (d *ReleaseDecision) assess(base, target releaseRouteEvidence) {
 	if t.Index == "unknown" || t.Preview == "unknown" {
 		return
 	}
-	d.checkVisibility()
-	d.checkCanonical(base, target)
-	d.checkNewIssues(base, target)
+	d.checkVisibility(baseObserved)
+	if baseObserved {
+		d.checkCanonical(base, target)
+		d.checkNewIssues(base, target)
+	}
 	d.checkProviders(base.providers[policyKey(base.key)], target.providers[policyKey(target.key)])
 	slices.Sort(d.Unknown)
 }
@@ -293,7 +302,7 @@ func (d *ReleaseDecision) checkMigration(a AttemptFact, origin string) {
 	}
 }
 
-func (d *ReleaseDecision) checkVisibility() {
+func (d *ReleaseDecision) checkVisibility(baseObserved bool) {
 	b, t := d.Base, d.Target
 	if d.Visibility == "public" {
 		if !slices.Contains(d.Allowed, "preview_noindex") {
@@ -302,7 +311,7 @@ func (d *ReleaseDecision) checkVisibility() {
 				d.add("public_noindex", fmt.Sprintf("index=%s restricted products=%s", t.Index, strings.Join(t.RestrictedProducts, ",")))
 			}
 		}
-		if b.Preview != "restricted" && b.Preview != "unknown" {
+		if baseObserved && b.Preview != "restricted" && b.Preview != "unknown" {
 			d.Eligible = append(d.Eligible, "snippet_restricted")
 			var disabled []string
 			for _, v := range t.RestrictedPreviews {
@@ -494,7 +503,7 @@ func CheckRelease(base, target RunSnapshot, c config.ReleaseContract, now time.T
 			d.Unknown = append(d.Unknown, "target_unobserved")
 		}
 		if targetOK {
-			d.assess(baseRoute, targetRoute)
+			d.assess(baseRoute, targetRoute, baseOK)
 		}
 		if len(d.Unknown) == 0 {
 			result.Observed++

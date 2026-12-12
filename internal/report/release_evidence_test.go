@@ -2,6 +2,7 @@ package report
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -243,5 +244,83 @@ func TestReleaseEscapedPathProviderRetest(t *testing.T) {
 	resolved := current.Routes[0].ResolvedSubjects["provider_policy_mismatch"]
 	if len(resolved) != 1 || resolved[0] != "chatgpt/search/wanted" {
 		t.Fatalf("provider resolution for escaped URL: %q", resolved)
+	}
+}
+
+func TestReleaseUnobservedBaselineSkipsDifferentialControls(t *testing.T) {
+	for _, scenario := range []string{"missing", "incomplete body", "redirect"} {
+		t.Run(scenario, func(t *testing.T) {
+			base, target := releaseEvidenceRun(t, 1), releaseEvidenceRun(t, 2)
+			target.Pages[0].Title = ""
+			target.Pages[0].CanonicalURL = releaseEvidenceOrigin + "/other/"
+			target.Indexing[0].Preview = "restricted"
+			const broken = releaseEvidenceOrigin + "/missing/"
+			target.Links = []LinkFact{{SourceURL: releaseEvidenceURL, TargetURL: broken, IsInternal: true}}
+			target.Attempts = append(target.Attempts, AttemptFact{URL: broken, StatusCode: new(404)})
+			for _, code := range []string{extract.IssueCodeMissingTitle, extract.IssueCodeTemplateVariableLeak, extract.IssueCodeCanonicalInvalid, extract.IssueCodeCanonicalConflict, extract.IssueCodeBrokenInternalLink} {
+				target.Issues = append(target.Issues, seo.DetectedIssue{RunID: 2, URL: releaseEvidenceURL, Code: code})
+			}
+			wantEligible := []string{"http_failure", "public_noindex"}
+			if scenario == "redirect" {
+				target.Attempts[0].Redirected = true
+				target.Attempts[0].FinalURL = releaseEvidenceOrigin + "/new/"
+				wantEligible = []string{"http_failure"}
+			}
+			// First prove that the same target is a regression with a known baseline.
+			checkEvidenceVerdict(t, base, target, ReleaseRegression)
+			if scenario == "incomplete body" {
+				// Stale indexing fields alone cannot establish prior snippet policy.
+				base.Dispositions[releaseEvidenceURL] = "incomplete_body"
+			} else {
+				base = releasePathRun(t, 1, "/unrelated/")
+			}
+			d := checkEvidenceVerdict(t, base, target, ReleaseIncomplete)
+			if len(d.Findings) != 0 || !slices.Equal(d.Unknown, []string{"base_unobserved"}) || !slices.Equal(d.Eligible, wantEligible) {
+				t.Fatalf("differential checks require baseline evidence: %+v", d)
+			}
+		})
+	}
+}
+
+func TestReleaseUnobservedBaselinePreservesTargetControls(t *testing.T) {
+	for _, code := range []string{"http_failure", "public_noindex", "missing_exclusion", "migration_redirect", "provider_policy_mismatch"} {
+		t.Run(code, func(t *testing.T) {
+			c := singleContract()
+			base, target := releasePathRun(t, 1, "/unrelated/"), releaseEvidenceRun(t, 2)
+			wantEligible := []string{"http_failure"}
+			switch code {
+			case "http_failure":
+				target.Attempts[0].StatusCode = new(503)
+			case "public_noindex":
+				target.Indexing[0].Index = "restricted"
+			case "missing_exclusion":
+				c.Routes[0].Visibility = "excluded"
+			case "migration_redirect":
+				c.Routes[0].Visibility, c.Routes[0].MigrationTarget = "redirect", "/new/"
+				target.Attempts[0].Hops = []seo.ResponseHop{{Try: 1, StatusCode: 200}}
+			case "provider_policy_mismatch":
+				target.ProviderPolicy = &seo.ProviderPolicySnapshot{Decisions: []seo.ProviderDecision{{
+					URL: releaseEvidenceURL, Product: "chatgpt", Purpose: "search", Intent: "wanted", State: "restricted", Verdict: "unexpected_block",
+				}}}
+				wantEligible = append(wantEligible, "public_noindex")
+			}
+			if code != "http_failure" {
+				wantEligible = append(wantEligible, code)
+			}
+			got, err := CheckRelease(base, target, c, time.Time{})
+			if err != nil || got.Verdict != ReleaseRegression || got.Failing != 1 || got.Observed != 0 || got.UnknownCritical != 1 {
+				t.Fatalf("confirmed violation must take precedence over missing coverage: %+v (%v)", got, err)
+			}
+			d := got.Routes[0]
+			if d.Verdict != ReleaseRegression || len(d.Findings) != 1 || d.Findings[0].Code != code ||
+				!slices.Equal(d.Unknown, []string{"base_unobserved"}) || !slices.Equal(d.Eligible, wantEligible) {
+				t.Fatalf("incorrect target control: %+v", d)
+			}
+			c.Waivers = []config.ReleaseWaiver{{Path: d.Path, Code: code, Owner: "web", Reason: "pending repair", Expires: "2027-01-01"}}
+			waived, err := CheckRelease(base, target, c, time.Time{})
+			if err != nil || waived.Verdict != ReleaseIncomplete || waived.Waived != 1 || waived.Failing != 0 || waived.UnknownCritical != 1 {
+				t.Fatalf("a waiver must not grant missing coverage: %+v (%v)", waived, err)
+			}
+		})
 	}
 }
