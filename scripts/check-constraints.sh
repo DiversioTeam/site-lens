@@ -11,27 +11,46 @@ fail() {
   failed=1
 }
 
-# 1. No AI attribution in unreleased commits or tracked files.
-attribution='co-authored-by:[^\n]*(claude|anthropic|codex|copilot|gpt|gemini|cursor)|generated with[^\n]*(claude|codex|copilot|cursor)|claude\.com/claude-code|noreply@anthropic\.com'
-base="$(git rev-parse --verify --quiet origin/main || true)"
-if [ -n "$base" ]; then
-  if git log --format=%B "$base..HEAD" | grep -qiE "$attribution"; then
-    fail "a commit since origin/main carries AI attribution"
+# 1–2. A source archive may be extracted under another checkout. Only the
+# project root's own .git directory or worktree pointer grants Git context.
+attribution='co-authored-by:.*(claude|anthropic|codex|copilot|gpt|gemini|cursor)|generated with.*(claude|codex|copilot|cursor)|claude\.com/claude-code|noreply@anthropic\.com'
+if [ -e .git ] || [ -L .git ]; then
+  if ! top="$(git rev-parse --show-toplevel)" || [ "$(cd "$top" && pwd -P)" != "$(pwd -P)" ]; then
+    printf '%s\n' 'constraint broken: cannot verify the project Git root' >&2
+    exit 1
   fi
-else
-  if git log --format=%B | grep -qiE "$attribution"; then
+  base="$(git rev-parse --verify --quiet origin/main || true)"
+  if [ -n "$base" ]; then
+    history="$(git log --format=%B "$base..HEAD")"
+  else
+    history="$(git log --format=%B)"
+  fi
+  if grep -qiE "$attribution" <<< "$history"; then
     fail "a commit in history carries AI attribution"
   fi
+  if git grep -qiE "$attribution" -- . ':!scripts/check-constraints.sh'; then
+    fail "a tracked file carries AI attribution"
+  elif [ "$?" -ne 1 ]; then
+    fail "could not inspect tracked files"
+  fi
+  databases="$(git ls-files '*.db' '*.db-shm' '*.db-wal')"
+else
+  printf '%s\n' 'Source archive: Git history unavailable. Checking files in the extracted tree.' >&2
+  # Pass paths as distinct arguments, including names with spaces. grep
+  # status 1 means no match. Propagate actual read errors through find.
+  marked="$(find . -type f ! -path './scripts/check-constraints.sh' -exec sh -c '
+    pattern=$1
+    shift
+    LC_ALL=C grep -ailE "$pattern" "$@" || [ "$?" -eq 1 ]
+  ' sh "$attribution" {} +)"
+  if [ -n "$marked" ]; then
+    fail "an extracted file carries AI attribution"
+  fi
+  databases="$(find . \( -type f -o -type l \) \( -name '*.db' -o -name '*.db-shm' -o -name '*.db-wal' \) -print)"
 fi
-if git grep -qiE "$attribution" -- . ':!scripts/check-constraints.sh'; then
-  fail "a tracked file carries AI attribution"
-fi
-
-# 2. Never track local SQLite databases or WAL/SHM sidecar files.
-tracked_dbs="$(git ls-files '*.db' '*.db-shm' '*.db-wal')"
-if [ -n "$tracked_dbs" ]; then
-  printf '%s\n' "$tracked_dbs" >&2
-  fail "local SQLite database files must never be tracked"
+if [ -n "$databases" ]; then
+  printf '%s\n' "$databases" >&2
+  fail "local SQLite database files must never be distributed"
 fi
 
 # 3. No relative/local Go imports in cmd, internal, or pkg.

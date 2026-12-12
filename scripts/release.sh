@@ -34,9 +34,9 @@ fail() {
 
 sha256_all() {
   if command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 ./*.tar.gz | sed 's#  \./#  #'
+    shasum -a 256 ./*.tar.gz ./*.cdx.json ./provenance.intoto.jsonl | sed 's#  \./#  #'
   elif command -v sha256sum >/dev/null 2>&1; then
-    sha256sum ./*.tar.gz | sed 's#  \./#  #'
+    sha256sum ./*.tar.gz ./*.cdx.json ./provenance.intoto.jsonl | sed 's#  \./#  #'
   else
     fail "either 'shasum' or 'sha256sum' is required to write checksums"
   fi
@@ -68,7 +68,9 @@ esac
 TAG="v$VERSION"
 
 command -v go >/dev/null 2>&1 || fail "go is required"
-command -v tar >/dev/null 2>&1 || fail "tar is required"
+command -v python3 >/dev/null 2>&1 || fail "Python 3.9+ is required for packaging"
+export GOWORK=off
+revision=""
 
 if [ "$BUILD_ONLY" = 0 ]; then
   step "Checking release preconditions for $TAG"
@@ -85,6 +87,7 @@ if [ "$BUILD_ONLY" = 0 ]; then
 
   step "Running mandatory local-ci release gate"
   local-ci run
+  revision="$(git rev-parse HEAD)"
 fi
 
 rm -rf "$DIST"
@@ -102,7 +105,7 @@ for target in $TARGETS; do
   step "Building $name ($os/$arch)"
   mkdir -p "$stage"
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
-    go build -trimpath -ldflags "$LDFLAGS" -o "$stage/site-lens" ./cmd/site-lens
+    go build -mod=readonly -buildvcs=false -trimpath -ldflags "$LDFLAGS" -o "$stage/site-lens" ./cmd/site-lens
   chmod 755 "$stage/site-lens"
 
   if [ "$target" = "$HOST_TARGET" ]; then
@@ -110,15 +113,15 @@ for target in $TARGETS; do
     [ "$reported" = "site-lens $VERSION" ] || fail "host binary reported '$reported', expected 'site-lens $VERSION'"
   fi
 
-  cp README.md "$stage/"
-  tar -C "$DIST" -czf "$DIST/$name.tar.gz" "$name"
-  rm -rf "$stage"
-  echo "$DIST/$name.tar.gz"
 done
+
+step "Packaging archives, dependency notices, SBOMs and unsigned provenance"
+python3 scripts/release_metadata.py "$revision"
 
 step "Writing checksums"
 (cd "$DIST" && sha256_all > checksums.txt)
 cat "$DIST/checksums.txt"
+python3 scripts/verify-release.py "$DIST"
 
 if [ "$BUILD_ONLY" = 1 ]; then
   echo "Built $TAG assets in $DIST (not published)."
@@ -129,5 +132,5 @@ step "Publishing $TAG to $REPO"
 git tag -a "$TAG" -m "site-lens $TAG"
 git push origin "$TAG"
 gh release create "$TAG" --repo "$REPO" --verify-tag --title "site-lens $TAG" \
-  --generate-notes "$DIST"/*.tar.gz "$DIST/checksums.txt"
+  --generate-notes "$DIST"/*.tar.gz "$DIST"/*.cdx.json "$DIST/provenance.intoto.jsonl" "$DIST/checksums.txt"
 echo "Released $TAG: https://github.com/$REPO/releases/tag/$TAG"

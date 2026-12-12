@@ -38,7 +38,7 @@ github_context = "local/build"
 [[steps]]
 id = "scripts"
 name = "scripts"
-command = ["sh", "-c", "bash -n scripts/release.sh scripts/check-constraints.sh && sh -n scripts/install.sh"]
+command = ["sh", "-ec", "for script in scripts/*.sh; do bash -n \"$script\"; done; sh -n scripts/install.sh; bash scripts/test-constraints.sh"]
 github_context = "local/scripts"
 
 [[steps]]
