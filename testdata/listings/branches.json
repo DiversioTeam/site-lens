@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "run_id": 1,
+  "owner": "Directory editors",
+  "as_of": "2026-12-12",
+  "providers": ["google-business", "apple-business"],
+  "branches": [
+    {
+      "id": "central",
+      "kind": "storefront",
+      "path": "/branches/central/",
+      "require_website": true,
+      "public_address": {"street": "19 Sample Way", "locality": "Exampleton", "region": "ON", "postal_code": "X0X 0X0", "country": "CA"}
+    },
+    {
+      "id": "mobile",
+      "kind": "service_area",
+      "path": "/service-area/"
+    },
+    {
+      "id": "north",
+      "kind": "hybrid",
+      "path": "/branches/north/",
+      "require_website": true,
+      "public_address": {"street": "2 Fictional Row", "locality": "Exampleton", "country": "CA"}
+    }
+  ],
+  "listings": [
+    {
+      "branch": "central",
+      "provider": "google-business",
+      "observed_on": "2026-12-11",
+      "address_visibility": "public",
+      "public_address": {"street": "19 SAMPLE  WAY", "locality": "Exampleton", "region": "ON", "postal_code": "X0X 0X0", "country": "CA"},
+      "website_state": "present",
+      "website_url": "https://example.org/branches/central/"
+    },
+    {
+      "branch": "central",
+      "provider": "apple-business",
+      "observed_on": "2026-12-11",
+      "address_visibility": "public",
+      "public_address": {"street": "91 Sample Way", "locality": "Exampleton", "region": "ON", "postal_code": "X0X 0X0", "country": "CA"},
+      "website_state": "present",
+      "website_url": "https://example.org/branches/central/"
+    },
+    {
+      "branch": "mobile",
+      "provider": "google-business",
+      "observed_on": "2026-12-12",
+      "address_visibility": "hidden",
+      "website_state": "absent",
+      "phone_present": true
+    },
+    {
+      "branch": "north",
+      "provider": "google-business",
+      "observed_on": "2026-12-12",
+      "address_visibility": "public",
+      "public_address": {"street": "2 Fictional Row", "locality": "Exampleton", "country": "CA"},
+      "website_state": "absent"
+    },
+    {
+      "branch": "north",
+      "provider": "apple-business",
+      "observed_on": "2026-12-11",
+      "address_visibility": "public",
+      "public_address": {"street": "2 Fictional Row", "locality": "Exampleton", "country": "CA"},
+      "website_state": "present",
+      "website_url": "https://example.org/"
+    }
+  ]
+}

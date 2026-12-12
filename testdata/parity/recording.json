@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "run_id": 1,
+  "records": [
+    {
+      "channel": "markdown",
+      "recorded_at": "2026-12-11T12:00:00Z",
+      "source": "/product/",
+      "url": "/product/",
+      "locale": "en",
+      "status": 200,
+      "content_type": "text/markdown; charset=utf-8",
+      "vary": "Accept, Accept-Encoding",
+      "canonical": "/product/",
+      "text": "# Pulse check-ins\n\nPulse check-ins are delivered by email or text message.\n\n[Review plan details.](/pricing/)"
+    },
+    {
+      "channel": "search",
+      "recorded_at": "2026-12-11T12:00:00Z",
+      "source": "/search/",
+      "url": "/pricing/",
+      "locale": "en",
+      "status": 200,
+      "content_type": "application/json",
+      "query": "Monthly price",
+      "rank": 1,
+      "text": "CAD 8 per employee per year"
+    },
+    {
+      "channel": "declaration",
+      "recorded_at": "2026-12-11T12:00:00Z",
+      "source": "/agent-catalog.json",
+      "url": "/calculator/",
+      "locale": "en",
+      "status": 200,
+      "content_type": "application/json",
+      "relation": "describes",
+      "text": "This calculator estimates staffing costs from your assumptions."
+    },
+    {
+      "channel": "markdown",
+      "recorded_at": "2026-12-11T12:00:00Z",
+      "source": "/pricing.md",
+      "url": "/pricing/",
+      "locale": "en",
+      "unavailable": true
+    },
+    {
+      "channel": "search",
+      "recorded_at": "2026-12-11T12:00:00Z",
+      "source": "/search/",
+      "url": "/evidence/",
+      "locale": "en",
+      "status": 200,
+      "content_type": "application/json",
+      "query": "Excluded material",
+      "rank": 1,
+      "text": "Confidential example for an excluded passage."
+    },
+    {
+      "channel": "declaration",
+      "recorded_at": "2026-12-11T12:00:00Z",
+      "source": "/agent-catalog.json",
+      "url": "/evidence/",
+      "locale": "en",
+      "status": 200,
+      "content_type": "application/json",
+      "relation": "extension",
+      "text": "Survey sample"
+    }
+  ]
+}
