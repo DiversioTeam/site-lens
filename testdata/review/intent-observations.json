@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "source": "gsc",
+  "scope": "overall",
+  "type": "web",
+  "grain": "page",
+  "aggregation": "byPage",
+  "property_id": "https://example.org/",
+  "period_start": "2026-10-01",
+  "period_end": "2026-10-31",
+  "timezone": "America/Los_Angeles",
+  "filters": {"query": "install guide", "device": "DESKTOP"},
+  "retrieved_at": "2026-11-05T12:00:00Z",
+  "revision": 1,
+  "completeness": "complete",
+  "rows": [
+    {"page": "https://example.org/setup/", "impressions": 240, "clicks": 16},
+    {"page": "https://example.org/install/", "impressions": 180, "clicks": 9}
+  ]
+}

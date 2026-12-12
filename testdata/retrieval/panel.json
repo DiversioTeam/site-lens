@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "questions": [
+    {
+      "id": "price", "split": "holdout", "locale": "en",
+      "query": "How much does Pulse cost per employee?",
+      "paraphrases": ["Pulse pricing"],
+      "primary": "http://127.0.0.1:8787/pricing/",
+      "acceptable": ["http://127.0.0.1:8787/product/"],
+      "evidence": ["CAD 8 per employee per month"],
+      "unacceptable": ["CAD 8 per employee per year"]
+    },
+    {
+      "id": "channels", "split": "holdout", "locale": "en",
+      "query": "Pulse check-ins delivered",
+      "primary": "http://127.0.0.1:8787/product/",
+      "evidence": ["email or text message"]
+    },
+    {
+      "id": "unsupported", "split": "holdout", "locale": "en",
+      "query": "Lifetime warranty guarantee", "abstain": true
+    },
+    {
+      "id": "sample", "split": "development", "locale": "en",
+      "query": "Survey sample included",
+      "primary": "http://127.0.0.1:8787/evidence/",
+      "fresh_after": "2026-01-01",
+      "evidence": ["250 participants"]
+    }
+  ]
+}

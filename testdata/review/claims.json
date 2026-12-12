@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "claims": [
+    {
+      "id": "pulse-pricing",
+      "owner": "Pricing editor",
+      "retest": "After publication, re-crawl both pages and check the amount, unit, starting rate and links.",
+      "locale": "en",
+      "subject": "Pulse",
+      "urls": ["/pricing/", "/product/"],
+      "revisions": [
+        {"from": "2025-01-01", "value": "CAD 6", "unit": "per employee per month", "qualifier": "starts at"},
+        {"from": "2026-01-01", "value": "CAD 8", "unit": "per employee per month", "qualifier": "starts at"}
+      ]
+    },
+    {
+      "id": "survey-sample",
+      "owner": "Research editor",
+      "retest": "Review the guide's intended historical context, then re-crawl its source and confirm the survey method.",
+      "locale": "en",
+      "subject": "Survey sample",
+      "urls": ["/evidence/"],
+      "revisions": [
+        {"from": "2024-01-01", "value": "250", "unit": "participants", "method": "spring pilot"},
+        {"from": "2026-01-01", "value": "250", "unit": "participants", "method": "weighted sample", "version": "Edition 2"}
+      ]
+    }
+  ]
+}

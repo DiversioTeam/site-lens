@@ -216,6 +216,12 @@ func AggregateAIReferrals(rows []ReferrerRow, customHosts map[string]string) (se
 // ParseSnapshotJSON decodes and validates a normalized analytics snapshot JSON
 // payload (for CLI `analytics import` or external connectors).
 func ParseSnapshotJSON(data []byte, fallbackSource seo.AnalyticsSource) (seo.AnalyticsSnapshot, error) {
+	// A scoped Google export could otherwise decode as a legacy GSC
+	// snapshot with every measurement silently replaced by zero.
+	var shape map[string]json.RawMessage
+	if json.Unmarshal(data, &shape) == nil && (shape["scope"] != nil || shape["grain"] != nil || shape["rows"] != nil) {
+		return seo.AnalyticsSnapshot{}, fmt.Errorf("scoped observations require analytics import-observations")
+	}
 	var snap seo.AnalyticsSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return seo.AnalyticsSnapshot{}, fmt.Errorf("parse analytics snapshot JSON: %w", err)
