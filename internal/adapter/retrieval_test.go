@@ -135,6 +135,51 @@ func TestBenchmarkLegacyEvidenceUnavailable(t *testing.T) {
 	}
 }
 
+func TestContainsPhraseCandidateBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		text, phrase string
+		want         bool
+	}{
+		{"88", "8", false},
+		{"188", "8", false},
+		{"8.8", "8", false},
+		{"8,8", "8", false},
+		{"testtest", "test", false},
+		{"ÉTÉété", "été", false},
+		{"８.８", "８", false},
+		{"88 and 8.8, then 8 CAD", "8", true},
+		{"testtest (TEST)", "test", true},
+		// The second occurrence starts inside the rejected first occurrence.
+		{"xtea tea tea", "tea tea", true},
+		{"xété été\tÉTÉ", "été été", true},
+	} {
+		if got := containsPhrase(tc.text, tc.phrase); got != tc.want {
+			t.Errorf("containsPhrase(%q, %q) = %t, want %t", tc.text, tc.phrase, got, tc.want)
+		}
+	}
+}
+
+func TestRecordedEvidenceRejectsRepeatedDigits(t *testing.T) {
+	const url = "https://example.org/price"
+	q := seo.Question{ID: "price", Query: "price", Locale: "en", Primary: url, Evidence: []string{"8"}}
+	const text = "The price is 88 CAD"
+	c := retrievalCorpus{
+		known:   map[string]bool{url: true},
+		sources: map[string][]candidate{url: {{url: url, passage: &seo.Passage{Text: text, Locale: q.Locale}}}},
+		recordings: map[analytics.QueryKey]seo.RecordedSearch{
+			{ID: q.ID, Query: q.Query}: {Results: []seo.RecordedHit{{URL: url, Snippet: text}}},
+		},
+	}
+	var result report.RetrievalReport
+	trial, err := c.assess(&result, "recorded", q, q.Query)
+	if err != nil || trial.EvidenceRank != 0 || trial.PhraseOnlyRank != 0 || len(trial.Top) != 1 || trial.Top[0].Supported {
+		t.Fatalf("accepted the wrong price: %+v, err=%v", trial, err)
+	}
+	if len(result.Review) == 0 || result.Review[0].Reason != "missing_required_phrase" {
+		t.Fatalf("wrong reason: %+v", result.Review)
+	}
+}
+
 func TestRecordedPhraseOnlyReviewKeepsStrictScores(t *testing.T) {
 	db, id := setupRetrieval(t)
 	// A paraphrase with the approved phrases still lacks a contiguous quote.

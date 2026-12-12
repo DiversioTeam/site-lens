@@ -196,30 +196,36 @@ func containsPhrase(text, phrase string) bool {
 		return false
 	}
 	word := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }
-	first, _ := utf8.DecodeRuneInString(phrase)
+	first, step := utf8.DecodeRuneInString(phrase)
 	last, _ := utf8.DecodeLastRuneInString(phrase)
-	for {
-		i := strings.Index(text, phrase)
-		if i < 0 {
+	for cursor := 0; ; {
+		offset := strings.Index(text[cursor:], phrase)
+		if offset < 0 {
 			return false
 		}
+		// Keep the complete prefix for boundary checks. Advance only one
+		// rune from this start so a rejected match can overlap a valid one.
+		i := cursor + offset
+		cursor = i + step
 		end := i + len(phrase)
-		prev, _ := utf8.DecodeLastRuneInString(text[:i])
-		next, _ := utf8.DecodeRuneInString(text[end:])
+		prev, left := utf8.DecodeLastRuneInString(text[:i])
+		next, right := utf8.DecodeRuneInString(text[end:])
+		if word(prev) && word(first) || word(last) && word(next) {
+			continue
+		}
 		// A decimal point or grouping separator inside a number is also
 		// significant. "CAD 8" is different from "CAD 8.95".
-		insideNumber := func(side string, reverse bool) bool {
-			if reverse {
-				return len(side) >= 2 && (side[len(side)-1] == '.' || side[len(side)-1] == ',') && side[len(side)-2] >= '0' && side[len(side)-2] <= '9'
+		if unicode.IsDigit(first) && (prev == '.' || prev == ',') {
+			if r, _ := utf8.DecodeLastRuneInString(text[:i-left]); unicode.IsDigit(r) {
+				continue
 			}
-			return len(side) >= 2 && (side[0] == '.' || side[0] == ',') && side[1] >= '0' && side[1] <= '9'
 		}
-		if !(word(prev) && word(first)) && !(word(last) && word(next)) &&
-			!(unicode.IsDigit(first) && insideNumber(text[:i], true)) &&
-			!(unicode.IsDigit(last) && insideNumber(text[end:], false)) {
-			return true
+		if unicode.IsDigit(last) && (next == '.' || next == ',') {
+			if r, _ := utf8.DecodeRuneInString(text[end+right:]); unicode.IsDigit(r) {
+				continue
+			}
 		}
-		text = text[end:]
+		return true
 	}
 }
 
