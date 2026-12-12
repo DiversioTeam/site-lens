@@ -19,13 +19,13 @@ func VerifyRetestSubjects(current *ReleaseResult, target RunSnapshot, prior []Re
 	if target.ProviderPolicy != nil {
 		for _, p := range target.ProviderPolicy.Decisions {
 			if (p.Intent == "wanted" || p.Intent == "excluded") && p.Verdict == "matches" && (p.State == "allowed" || p.State == "restricted") {
-				allowed[[2]string{p.URL, p.Product + "/" + p.Purpose + "/" + p.Intent}] = true
+				allowed[[2]string{releaseKey(p.URL), p.Product + "/" + p.Purpose + "/" + p.Intent}] = true
 			}
 		}
 	}
 	for index := range current.Routes {
 		d := &current.Routes[index]
-		key := d.Target.URL
+		key := releaseKey(d.Target.URL)
 		if _, ok := e.pages[key]; !ok || !e.observedSuccess(key) || redirected(e.attempts[key]) {
 			continue
 		}

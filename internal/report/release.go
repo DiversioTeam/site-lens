@@ -12,6 +12,7 @@ import (
 
 	"github.com/DiversioTeam/site-lens/internal/config"
 	"github.com/DiversioTeam/site-lens/internal/extract"
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -169,7 +170,8 @@ func releaseInputs(run RunSnapshot, origin string) (releaseEvidence, error) {
 	if run.ProviderPolicy != nil {
 		for _, d := range run.ProviderPolicy.Decisions {
 			if d.Intent == "wanted" || d.Intent == "excluded" {
-				e.providers[d.URL] = append(e.providers[d.URL], d)
+				key := releaseKey(d.URL)
+				e.providers[key] = append(e.providers[key], d)
 			}
 		}
 	}
@@ -183,12 +185,33 @@ func relativeTo(origin, raw string) string {
 	return raw
 }
 
-func (e releaseEvidence) observe(path string) (ReleaseObservation, bool) {
-	key := e.runInfo.Origin + path
+// Compare contract and provider URLs using the crawler's identity. Keep the
+// original request spelling for display, control IDs and retest arguments.
+func releaseKey(raw string) string {
+	key, err := normalize.Normalize(raw)
+	if err != nil {
+		// An invalid saved URL must not alias another record through an empty key.
+		return raw
+	}
+	return key
+}
+
+type releaseRouteEvidence struct {
+	*releaseEvidence
+	raw, key string
+}
+
+func (e *releaseEvidence) route(path string) releaseRouteEvidence {
+	raw := e.runInfo.Origin + path
+	return releaseRouteEvidence{releaseEvidence: e, raw: raw, key: releaseKey(raw)}
+}
+
+func (e releaseRouteEvidence) observe() (ReleaseObservation, bool) {
+	key := e.key
 	a, ok := e.attempts[key]
 	d := e.indexing[key]
 	state := cmp.Or(e.run.Dispositions[key], d.Crawl, "unobserved")
-	out := ReleaseObservation{URL: key, FinalURL: a.FinalURL, Disposition: state, Index: cmp.Or(d.Index, "unknown"), Preview: cmp.Or(d.Preview, "unknown"), Canonical: e.pages[key].CanonicalURL}
+	out := ReleaseObservation{URL: e.raw, FinalURL: a.FinalURL, Disposition: state, Index: cmp.Or(d.Index, "unknown"), Preview: cmp.Or(d.Preview, "unknown"), Canonical: e.pages[key].CanonicalURL}
 	for _, v := range d.Products {
 		if v.Preview == "restricted" {
 			out.RestrictedPreviews = append(out.RestrictedPreviews, v.Product)
@@ -216,9 +239,9 @@ func (d *ReleaseDecision) add(code, why string) {
 	d.Findings = append(d.Findings, ReleaseFinding{Code: code, Evidence: why})
 }
 
-func (d *ReleaseDecision) assess(base, target releaseEvidence) {
+func (d *ReleaseDecision) assess(base, target releaseRouteEvidence) {
 	b, t := d.Base, d.Target
-	a := target.attempts[t.URL]
+	a := target.attempts[target.key]
 	d.Eligible = append(d.Eligible, "http_failure")
 	if t.Status >= 400 || seo.AttemptStatus(a.ErrorType).IsRedirectFailure() {
 		d.add("http_failure", fmt.Sprintf("HTTP %d %s", t.Status, a.ErrorType))
@@ -230,7 +253,7 @@ func (d *ReleaseDecision) assess(base, target releaseEvidence) {
 	}
 	d.Eligible = append(d.Eligible, "unexpected_redirect")
 	if redirected(a) {
-		if !redirected(base.attempts[b.URL]) || relativeTo(base.runInfo.Origin, b.FinalURL) != relativeTo(target.runInfo.Origin, t.FinalURL) || t.FinalURL == t.URL {
+		if !redirected(base.attempts[base.key]) || relativeTo(base.runInfo.Origin, b.FinalURL) != relativeTo(target.runInfo.Origin, t.FinalURL) || t.FinalURL == target.key {
 			d.add("unexpected_redirect", fmt.Sprintf("HTTP redirect to %s", t.FinalURL))
 		} else {
 			// An old redirect alone cannot prove that the requested page is public.
@@ -242,9 +265,9 @@ func (d *ReleaseDecision) assess(base, target releaseEvidence) {
 		return
 	}
 	d.checkVisibility()
-	d.checkCanonical(base.runInfo.Origin, target.runInfo.Origin)
+	d.checkCanonical(base, target)
 	d.checkNewIssues(base, target)
-	d.checkProviders(base.providers[policyKey(b.URL)], target.providers[policyKey(t.URL)])
+	d.checkProviders(base.providers[policyKey(base.key)], target.providers[policyKey(target.key)])
 	slices.Sort(d.Unknown)
 }
 
@@ -265,7 +288,7 @@ func (d *ReleaseDecision) checkMigration(a AttemptFact, origin string) {
 		}
 	}
 	expected := origin + d.MigrationTarget
-	if len(hops) != 2 || (hops[0].StatusCode != 301 && hops[0].StatusCode != 308) || t.Status != 200 || t.FinalURL != expected {
+	if len(hops) != 2 || (hops[0].StatusCode != 301 && hops[0].StatusCode != 308) || t.Status != 200 || t.FinalURL != releaseKey(expected) {
 		d.add("migration_redirect", fmt.Sprintf("Expected one permanent redirect to %s, observed %d responses ending at HTTP %d %s", expected, len(hops), t.Status, t.FinalURL))
 	}
 }
@@ -301,20 +324,21 @@ func (d *ReleaseDecision) checkVisibility() {
 	}
 }
 
-func (d *ReleaseDecision) checkCanonical(production, candidate string) {
+func (d *ReleaseDecision) checkCanonical(base, target releaseRouteEvidence) {
+	production, candidate := base.runInfo.Origin, target.runInfo.Origin
 	b, t := d.Base, d.Target
 	// Map only the two declared origins. A preview canonical pointing back to
 	// production needs an explicit exception and must preserve the same path.
 	expected := b.Canonical
-	if expected != "" || t.Canonical == t.URL {
+	if expected != "" || t.Canonical == target.key {
 		d.Eligible = append(d.Eligible, "canonical_changed")
 	}
 	if b.Canonical != "" && strings.HasPrefix(b.Canonical, production+"/") {
 		expected = candidate + relativeTo(production, b.Canonical)
 	}
-	if b.Canonical == "" && t.Canonical != "" && t.Canonical != t.URL {
+	if b.Canonical == "" && t.Canonical != "" && t.Canonical != target.key {
 		d.Eligible = append(d.Eligible, "canonical_changed")
-		if !(slices.Contains(d.Allowed, "production_canonical") && t.Canonical == b.URL) {
+		if !(slices.Contains(d.Allowed, "production_canonical") && t.Canonical == base.key) {
 			d.add("canonical_changed", "New non-self canonical "+t.Canonical)
 		}
 	}
@@ -323,11 +347,10 @@ func (d *ReleaseDecision) checkCanonical(production, candidate string) {
 	}
 }
 
-func (d *ReleaseDecision) checkNewIssues(base, target releaseEvidence) {
-	b, t := d.Base, d.Target
+func (d *ReleaseDecision) checkNewIssues(base, target releaseRouteEvidence) {
 	for _, code := range []string{extract.IssueCodeCanonicalInvalid, extract.IssueCodeCanonicalConflict, extract.IssueCodeMissingTitle, extract.IssueCodeTemplateVariableLeak, extract.IssueCodeBrokenInternalLink} {
-		before, after := base.findings[b.URL][code], target.findings[t.URL][code]
-		if code != extract.IssueCodeBrokenInternalLink || target.eligible(target.pages[t.URL], code) {
+		before, after := base.findings[base.key][code], target.findings[target.key][code]
+		if code != extract.IssueCodeBrokenInternalLink || target.eligible(target.pages[target.key], code) {
 			d.Eligible = append(d.Eligible, code)
 		}
 		previous := map[string]bool{}
@@ -338,7 +361,7 @@ func (d *ReleaseDecision) checkNewIssues(base, target releaseEvidence) {
 				if strings.HasPrefix(key, "/") {
 					key = target.runInfo.Origin + key
 				}
-				if link, present := target.links[t.URL][key]; present && !target.linkObserved(code, key, link) {
+				if link, present := target.links[target.key][key]; present && !target.linkObserved(code, key, link) {
 					d.Unknown = append(d.Unknown, "link_not_retested:"+v)
 				}
 			}
@@ -346,7 +369,7 @@ func (d *ReleaseDecision) checkNewIssues(base, target releaseEvidence) {
 		slices.Sort(after)
 		for _, v := range after {
 			if !previous[v] {
-				note := "New finding on " + t.URL
+				note := "New finding on " + d.Target.URL
 				if v != "" {
 					note += " → " + v
 				}
@@ -363,7 +386,7 @@ func (d *ReleaseDecision) checkNewIssues(base, target releaseEvidence) {
 // with non-sensitive parameters. Use the same identity when joining routes.
 func policyKey(raw string) string {
 	path, query, ok := strings.Cut(raw, "?")
-	if !ok || query == "" {
+	if !ok {
 		return path
 	}
 	sum := sha256.Sum256([]byte(query))
@@ -460,8 +483,9 @@ func CheckRelease(base, target RunSnapshot, c config.ReleaseContract, now time.T
 	}
 	for _, route := range c.Routes {
 		d := ReleaseDecision{ReleaseRoute: route, Verdict: ReleasePass}
-		b, baseOK := before.observe(route.Path)
-		t, targetOK := after.observe(route.Path)
+		baseRoute, targetRoute := before.route(route.Path), after.route(route.Path)
+		b, baseOK := baseRoute.observe()
+		t, targetOK := targetRoute.observe()
 		d.Base, d.Target = b, t
 		if !baseOK {
 			d.Unknown = append(d.Unknown, "base_unobserved")
@@ -470,7 +494,7 @@ func CheckRelease(base, target RunSnapshot, c config.ReleaseContract, now time.T
 			d.Unknown = append(d.Unknown, "target_unobserved")
 		}
 		if targetOK {
-			d.assess(before, after)
+			d.assess(baseRoute, targetRoute)
 		}
 		if len(d.Unknown) == 0 {
 			result.Observed++

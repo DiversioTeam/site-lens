@@ -176,19 +176,25 @@ func (c *ReleaseContract) Validate() error {
 	if c.SourceRevision != "" && !ValidRevision(c.SourceRevision) {
 		return errors.New("invalid source_revision")
 	}
+	// Compare route identities the same way as the evidence lookup. Waivers
+	// and control IDs still refer to the exact contract spelling.
 	seen := map[string]bool{}
+	identities := map[string]bool{}
 	for i, r := range c.Routes {
-		if !validRoutePath(r.Path) || seen[r.Path] || !releaseLabel(r.Family, 120) || !releaseLabel(r.Owner, 120) || (r.Visibility != "public" && r.Visibility != "excluded" && r.Visibility != "redirect") {
+		key, keyErr := normalize.Normalize(r.Path)
+		if keyErr != nil || !validRoutePath(r.Path) || identities[key] || !releaseLabel(r.Family, 120) || !releaseLabel(r.Owner, 120) || (r.Visibility != "public" && r.Visibility != "excluded" && r.Visibility != "redirect") {
 			return fmt.Errorf("invalid or duplicate release route %d: check path, owner, family and visibility", i+1)
 		}
 		if r.Visibility == "redirect" {
-			if !validRoutePath(r.MigrationTarget) || r.MigrationTarget == r.Path || len(r.Allowed) > 0 {
+			dest, destErr := normalize.Normalize(r.MigrationTarget)
+			if destErr != nil || !validRoutePath(r.MigrationTarget) || dest == key || len(r.Allowed) > 0 {
 				return fmt.Errorf("route %d requires a distinct migration_target and no preview differences", i+1)
 			}
 		} else if r.MigrationTarget != "" {
 			return fmt.Errorf("migration_target requires redirect visibility on route %d", i+1)
 		}
 		seen[r.Path] = true
+		identities[key] = true
 		allowed := map[string]bool{}
 		for _, a := range r.Allowed {
 			if c.Environment != "preview" || allowed[a] || (a != "preview_noindex" && a != "production_canonical") || (a == "preview_noindex" && r.Visibility != "public") {

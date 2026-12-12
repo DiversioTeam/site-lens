@@ -84,3 +84,23 @@ func TestReleaseExamplesAndSchema(t *testing.T) {
 		t.Fatalf("waiver schema drift: %v", got)
 	}
 }
+
+func TestContractCountsEscapedRouteOnlyOnce(t *testing.T) {
+	route := ReleaseRoute{Path: "/docs/a%2fb", Owner: "Web", Family: "docs", Visibility: "public"}
+	other := route
+	other.Path = "/docs/a%2Fb"
+	c := ReleaseContract{Version: 1, BaseOrigin: "https://example.org", TargetOrigin: "https://example.org", Environment: "production", MinimumCoverage: 100, Routes: []ReleaseRoute{route, other}}
+	if c.Validate() == nil {
+		t.Error("counted the same observed path twice")
+	}
+	c.Routes = c.Routes[:1]
+	c.Routes[0].Visibility = "redirect"
+	c.Routes[0].MigrationTarget = other.Path
+	if c.Validate() == nil {
+		t.Error("accepted migration to the same escaped path")
+	}
+	c.Routes[0].MigrationTarget = "/docs/a/b"
+	if err := c.Validate(); err != nil || c.Routes[0].Path != route.Path {
+		t.Fatalf("encoded path and literal slash must stay distinct: %v", err)
+	}
+}

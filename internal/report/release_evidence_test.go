@@ -130,3 +130,118 @@ func TestReleaseEvidencePreviouslyBrokenLinkRequiresRetest(t *testing.T) {
 	target.Dispositions[old] = "fetched"
 	checkEvidenceVerdict(t, base, target, ReleasePass)
 }
+
+// Saved page, attempt and indexing records share the crawler's comparison key.
+func releasePathRun(t *testing.T, id int64, path string) RunSnapshot {
+	t.Helper()
+	run := releaseEvidenceRun(t, id)
+	key := releaseEvidenceOrigin + path
+	run.Pages[0].URL, run.Pages[0].CanonicalURL = key, key
+	run.Attempts[0].URL, run.Attempts[0].FinalURL = key, key
+	run.Indexing[0].URL = key
+	run.Indexing[0].Canonicals[0] = seo.CanonicalDeclaration{Source: "html", Raw: path, URL: key}
+	run.Dispositions = map[string]string{key: "evaluated"}
+	return run
+}
+
+func TestReleaseEscapedPathEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, saved, want string
+	}{
+		{"equivalent", "/docs/a%2fb", "/docs/a%2Fb", ReleasePass},
+		{"new self-canonical", "/docs/a%2fb", "/docs/a%2Fb", ReleasePass},
+		{"distinct separator", "/docs/a%2fb", "/docs/a/b", ReleaseIncomplete},
+		{"distinct case", "/docs/a%2fb", "/docs/A%2Fb", ReleaseIncomplete},
+		{"distinct query order", "/docs/a%2fb?q=x&q=y", "/docs/a%2Fb?q=y&q=x", ReleaseIncomplete},
+		{"distinct query escapes", "/docs/a%2fb?q=%2f", "/docs/a%2Fb?q=%2F", ReleaseIncomplete},
+		{"missing attempt", "/docs/a%2fb", "/docs/a%2Fb", ReleaseIncomplete},
+		{"new finding", "/docs/a%2fb", "/docs/a%2Fb", ReleaseRegression},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := singleContract()
+			c.Routes[0].Path = tc.path
+			base := releasePathRun(t, 1, normalize.MustNormalize(tc.path))
+			target := releasePathRun(t, 2, tc.saved)
+			switch tc.name {
+			case "new self-canonical":
+				base.Pages[0].CanonicalURL = ""
+				base.Pages[0].CanonicalCount = 0
+				base.Indexing[0].Canonicals = nil
+			case "missing attempt":
+				target.Attempts = nil
+			case "new finding":
+				target.Issues = []seo.DetectedIssue{{RunID: 2, URL: target.Pages[0].URL, Code: extract.IssueCodeMissingTitle}}
+			}
+			got, err := CheckRelease(base, target, c, time.Time{})
+			if err != nil || got.Verdict != tc.want || len(got.Routes) != 1 {
+				t.Fatalf("want %s, got %+v (%v)", tc.want, got, err)
+			}
+			d := got.Routes[0]
+			raw := releaseEvidenceOrigin + tc.path
+			if d.Path != tc.path || d.Base.URL != raw || d.Target.URL != raw || d.Base.Disposition != "evaluated" {
+				t.Fatalf("wrong route identity or base evidence: %+v", d)
+			}
+			if tc.want == ReleaseIncomplete && (got.Observed != 0 || len(d.Unknown) != 1 || d.Unknown[0] != "target_unobserved") {
+				t.Fatalf("unrelated or missing evidence: %+v", d)
+			}
+			if tc.want == ReleasePass && (got.Observed != 1 || d.Target.Status != 200 || d.Target.Disposition != "evaluated") {
+				t.Fatalf("missing matching target: %+v", d)
+			}
+			if tc.want == ReleaseRegression && (len(d.Findings) != 1 || d.Findings[0].Code != extract.IssueCodeMissingTitle) {
+				t.Fatalf("new page finding missed: %+v", d)
+			}
+			if tc.want != ReleasePass && (len(d.Retest) < 4 || d.Retest[3] != raw) {
+				t.Fatalf("retest changed the request: %q", d.Retest)
+			}
+		})
+	}
+}
+
+func TestReleaseEscapedPathMigration(t *testing.T) {
+	c := singleContract()
+	c.Routes[0].Visibility = "redirect"
+	c.Routes[0].MigrationTarget = "/docs/a%2fb"
+	before, after := releaseEvidenceRun(t, 1), releaseEvidenceRun(t, 2)
+	a := &after.Attempts[0]
+	a.Redirected = true
+	a.Hops = []seo.ResponseHop{{Try: 1, StatusCode: 301}, {Try: 1, StatusCode: 200}}
+	for _, tc := range []struct{ destination, want string }{
+		{"/docs/a%2Fb", ReleasePass}, {"/docs/a/b", ReleaseRegression},
+	} {
+		a.FinalURL = releaseEvidenceOrigin + tc.destination
+		got, err := CheckRelease(before, after, c, time.Time{})
+		if err != nil || got.Verdict != tc.want || got.Routes[0].MigrationTarget != "/docs/a%2fb" {
+			t.Fatalf("destination %s: %+v (%v)", tc.destination, got, err)
+		}
+	}
+}
+
+func TestReleaseEscapedPathProviderRetest(t *testing.T) {
+	if policyKey(releaseEvidenceURL+"?") == policyKey(releaseEvidenceURL) {
+		t.Fatal("empty query must retain its provider digest")
+	}
+	c := singleContract()
+	c.Routes[0].Path = "/docs/a%2fb?q=x&q=y"
+	const saved = "/docs/a%2Fb?q=x&q=y"
+	before, after := releasePathRun(t, 1, saved), releasePathRun(t, 2, saved)
+	p := seo.ProviderDecision{URL: policyKey(releaseEvidenceOrigin + saved), Product: "chatgpt", Purpose: "search", Intent: "wanted", Verdict: "unexpected_block", State: "restricted"}
+	after.ProviderPolicy = &seo.ProviderPolicySnapshot{Decisions: []seo.ProviderDecision{p}}
+	prior, err := CheckRelease(before, after, c, time.Time{})
+	if err != nil || prior.Verdict != ReleaseRegression || len(prior.Routes[0].Findings) != 1 {
+		t.Fatalf("missing provider regression: %+v (%v)", prior, err)
+	}
+	p.State, p.Verdict = "allowed", "matches"
+	retest := releasePathRun(t, 3, saved)
+	// The provider snapshot can retain the original request path spelling.
+	p.URL = policyKey(releaseEvidenceOrigin + c.Routes[0].Path)
+	retest.ProviderPolicy = &seo.ProviderPolicySnapshot{Decisions: []seo.ProviderDecision{p}}
+	current, err := CheckRelease(after, retest, c, time.Time{})
+	if err != nil || current.Verdict != ReleasePass {
+		t.Fatalf("expected a verified provider retest: %+v (%v)", current, err)
+	}
+	VerifyRetestSubjects(&current, retest, []ReleaseResult{prior})
+	resolved := current.Routes[0].ResolvedSubjects["provider_policy_mismatch"]
+	if len(resolved) != 1 || resolved[0] != "chatgpt/search/wanted" {
+		t.Fatalf("provider resolution for escaped URL: %q", resolved)
+	}
+}
