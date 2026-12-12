@@ -20,7 +20,25 @@ func RenderMarkdown(data ReportData) string {
 	fmt.Fprintf(&b, "- **Rule Engine:** `%s` | **Score Model:** `%s`\n\n",
 		data.Provenance.RuleVersion, data.Provenance.ScoreModel)
 
+	if data.Run.CompletionReason != "" {
+		fmt.Fprintf(&b, "Crawl stopped with reason %s. %d requests had an observed outcome. %d URLs redirected.\n\n", data.Run.CompletionReason, data.Coverage.ObservedURLs, data.Coverage.RedirectURLCount)
+	}
+	fmt.Fprintf(&b, "HTML restrictions · %d noindex, %d nosnippet. Header evidence for %d of %d saved pages.\n\n",
+		data.Coverage.NoindexPages, data.Coverage.NoSnippetPages, data.Coverage.HTMLWithHeaderEvidence, data.Coverage.SavedHTMLPages)
+	if data.Coverage.ValidatorsCaptured != nil {
+		fmt.Fprintf(&b, "Stored validators · %d.\n\n", *data.Coverage.ValidatorsCaptured)
+	}
+	if data.Coverage.ConditionalRequests > 0 {
+		fmt.Fprintf(&b, "Conditional requests · %d attempts · %d representations reused after HTTP 304 · %d full retries requested. Status totals describe effective responses.\n\n", data.Coverage.ConditionalRequests, data.Coverage.RevalidatedPages, data.Coverage.ValidationRetries)
+	}
+	if data.Coverage.NonHTMLWithHeaderEvidence > 0 {
+		fmt.Fprintf(&b, "Non-HTML restrictions · %d noindex, %d nosnippet across %d resources with header evidence.\n\n",
+			data.Coverage.NoindexNonHTML, data.Coverage.NoSnippetNonHTML, data.Coverage.NonHTMLWithHeaderEvidence)
+	}
 	b.WriteString("## Deterministic Health Scores (0–100)\n\n")
+	if data.Health.UnavailableReason != "" {
+		fmt.Fprintf(&b, "Scores unavailable. %s.\n\n", data.Health.UnavailableReason)
+	}
 	b.WriteString("| Dimension | Score |")
 	if data.Diff != nil {
 		b.WriteString(" Delta vs Run #" + fmt.Sprintf("%d", data.Diff.BaseRunID) + " |")
@@ -31,11 +49,11 @@ func RenderMarkdown(data ReportData) string {
 	}
 	b.WriteString("\n")
 
-	writeScoreRow(&b, "Overall", data.Health.Overall, data.Diff != nil, func() int { return data.Diff.OverallScoreDelta })
-	writeScoreRow(&b, "SEO", data.Health.SEO, data.Diff != nil, func() int { return data.Diff.SEOScoreDelta })
-	writeScoreRow(&b, "Technical", data.Health.Technical, false, nil)
-	writeScoreRow(&b, "Accessibility", data.Health.Accessibility, data.Diff != nil, func() int { return data.Diff.A11yScoreDelta })
-	writeScoreRow(&b, "AI / GEO Readiness", data.Health.AIGEO, data.Diff != nil, func() int { return data.Diff.AIGEOScoreDelta })
+	writeScoreRow(&b, "Overall", data.Health.Overall, data.Diff != nil, func() *int { return data.Diff.OverallScoreDelta })
+	writeScoreRow(&b, "SEO", data.Health.SEO, data.Diff != nil, func() *int { return data.Diff.SEOScoreDelta })
+	writeScoreRow(&b, "Technical", data.Health.Technical, data.Diff != nil, func() *int { return data.Diff.TechnicalScoreDelta })
+	writeScoreRow(&b, "Accessibility", data.Health.Accessibility, data.Diff != nil, func() *int { return data.Diff.A11yScoreDelta })
+	writeScoreRow(&b, "AI / GEO Readiness", data.Health.AIGEO, data.Diff != nil, func() *int { return data.Diff.AIGEOScoreDelta })
 	b.WriteString("\n")
 
 	if data.Diff != nil {
@@ -43,6 +61,7 @@ func RenderMarkdown(data ReportData) string {
 		b.WriteString("\n")
 	}
 
+	b.WriteString(DiscoveryMarkdown(data.Discovery))
 	b.WriteString("## Top Priority Fixes\n\n")
 	if len(data.PriorityFixes) == 0 {
 		b.WriteString("No deterministic issues detected in this run.\n\n")
@@ -58,7 +77,7 @@ func RenderMarkdown(data ReportData) string {
 
 	b.WriteString("## Broken URLs & Fetch Failures\n\n")
 	if len(data.BrokenURLs) == 0 {
-		b.WriteString("No 4xx/5xx or network-failed URLs recorded.\n\n")
+		b.WriteString("No HTTP, redirect or network failures recorded.\n\n")
 	} else {
 		b.WriteString("| URL | Status / Error | Referring Internal Pages |\n")
 		b.WriteString("|---|---|---:|\n")
@@ -67,10 +86,7 @@ func RenderMarkdown(data ReportData) string {
 			limit = 15
 		}
 		for _, entry := range data.BrokenURLs[:limit] {
-			status := entry.ErrorType
-			if entry.StatusCode != nil {
-				status = fmt.Sprintf("HTTP %d", *entry.StatusCode)
-			}
+			status := statusLabel(entry.StatusCode, entry.ErrorType)
 			fmt.Fprintf(&b, "| `%s` | %s | %d |\n", entry.URL, status, entry.ReferringCount)
 		}
 		if len(data.BrokenURLs) > limit {
@@ -80,28 +96,58 @@ func RenderMarkdown(data ReportData) string {
 	}
 
 	b.WriteString("## AI / GEO Readiness Snapshot\n\n")
-	fmt.Fprintf(&b, "- **Valid JSON-LD Coverage:** %d / %d HTML pages (%.1f%%)\n",
-		data.AIGEO.PagesWithValidJSONLD, data.Coverage.SavedHTMLPages, data.AIGEO.StructuredDataCoverage)
+	if data.Coverage.SavedHTMLPages == 0 {
+		b.WriteString("- Typed JSON-LD coverage unavailable. No eligible HTML pages.\n")
+	} else {
+		fmt.Fprintf(&b, "- Typed JSON-LD coverage · %d / %d HTML pages (%.1f%%)\n",
+			data.AIGEO.PagesWithValidJSONLD, data.Coverage.SavedHTMLPages, data.AIGEO.StructuredDataCoverage)
+	}
 	fmt.Fprintf(&b, "- **Invalid JSON-LD Pages:** %d\n", data.AIGEO.InvalidJSONLDPages)
 	fmt.Fprintf(&b, "- **Unrendered Shortcode / Encoded Markup Pollution:** %d pages\n", data.AIGEO.RawMarkupPollutionPages)
 	fmt.Fprintf(&b, "- **Weak Answer-Engine Structure (no H2/H3 & no JSON-LD):** %d pages\n", data.AIGEO.WeakAnswerReadiness)
 	if data.AIGEO.SiteCheck != nil {
 		sc := data.AIGEO.SiteCheck
-		fmt.Fprintf(&b, "- **/llms.txt:** HTTP %d (%d bytes) at `%s`\n", sc.LLMSTxtStatus, sc.LLMSTxtBytes, sc.LLMSTxtURL)
-		var blocked []string
-		for _, c := range sc.Crawlers {
-			if !c.Allowed {
-				blocked = append(blocked, fmt.Sprintf("%s (%s)", c.UserAgent, c.Role))
-			}
+		for _, note := range sc.DocumentNotes() {
+			fmt.Fprintf(&b, "- %s\n", note)
 		}
-		if len(blocked) == 0 {
-			b.WriteString("- **AI Crawlers (`robots.txt`):** All checked AI search & training crawlers allowed on `/`\n")
+		if sc.LLMSTxtStatus == 0 {
+			b.WriteString("- /llms.txt status unavailable.\n")
 		} else {
-			fmt.Fprintf(&b, "- **Blocked AI Crawlers (`robots.txt`):** %s\n", strings.Join(blocked, ", "))
+			fmt.Fprintf(&b, "- **/llms.txt:** HTTP %d (%d bytes) at `%s`\n", sc.LLMSTxtStatus, sc.LLMSTxtBytes, sc.LLMSTxtURL)
+		}
+		for _, c := range sc.Crawlers {
+			fmt.Fprintf(&b, "- **%s** (%s) %s on `%s`\n", c.UserAgent, c.Role, crawlerState(c), crawlerPath(c))
 		}
 	}
 	b.WriteString("\n")
 
+	if data.ProviderPolicy != nil {
+		b.WriteString(ProviderPolicyMarkdown(data.ProviderPolicy))
+	}
+	if len(data.Indexing) > 0 {
+		b.WriteString(IndexingMarkdown(data.Indexing))
+	}
+	if data.Locale != nil {
+		b.WriteString(LocaleMarkdown(data.Locale))
+	}
+	if data.Overlap != nil {
+		b.WriteString(OverlapMarkdown(data.Overlap))
+	}
+	if data.Profile != nil {
+		b.WriteString(ProfileMarkdown(data.Profile))
+	}
+	if data.Graph != nil {
+		b.WriteString(GraphMarkdown(data.Graph))
+	}
+	if data.Entities != nil {
+		b.WriteString(EntitiesMarkdown(data.Entities))
+	}
+	if data.Rendering != nil {
+		b.WriteString(ParityMarkdown(data.Rendering))
+	}
+	if data.Experience != nil {
+		b.WriteString(ExperienceMarkdown(data.Experience))
+	}
 	b.WriteString("## Accessibility Snapshot\n\n")
 	fmt.Fprintf(&b, "- Missing `<h1>`: **%d** | Multiple `<h1>`: **%d** | Missing `<html lang>`: **%d**\n",
 		data.Accessibility.MissingH1, data.Accessibility.MultipleH1, data.Accessibility.MissingHTMLLang)
@@ -115,9 +161,9 @@ func RenderMarkdown(data ReportData) string {
 		b.WriteString("| Date | Run | Pages | Broken | Issues | Overall | SEO | A11y | AI/GEO |\n")
 		b.WriteString("|---|---:|---:|---:|---:|---:|---:|---:|---:|\n")
 		for _, pt := range data.Trend {
-			fmt.Fprintf(&b, "| %s | #%d | %d | %d | %d | %d | %d | %d | %d |\n",
+			fmt.Fprintf(&b, "| %s | #%d | %d | %d | %d | %s | %s | %s | %s |\n",
 				pt.Date, pt.RunID, pt.SavedPages, pt.BrokenURLs, pt.TotalIssues,
-				pt.Health.Overall, pt.Health.SEO, pt.Health.Accessibility, pt.Health.AIGEO)
+				FormatScore(pt.Health.Overall), FormatScore(pt.Health.SEO), FormatScore(pt.Health.Accessibility), FormatScore(pt.Health.AIGEO))
 		}
 		b.WriteString("\n")
 	}
@@ -177,13 +223,29 @@ func RenderMarkdown(data ReportData) string {
 func RenderDiffMarkdown(diff RunDiff) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## Run Comparison (Run #%d -> Run #%d)\n\n", diff.BaseRunID, diff.TargetRunID)
+	if diff.IncompatibleReason != "" {
+		fmt.Fprintf(&b, "Comparison unavailable. %s.\n", diff.IncompatibleReason)
+		return b.String()
+	}
 	fmt.Fprintf(&b, "- **Saved Pages:** %s | **Broken URLs:** %s | **Total Issues:** %s\n",
 		signedDelta(diff.SavedPagesDelta), signedDelta(diff.BrokenURLsDelta), signedDelta(diff.TotalIssuesDelta))
-	fmt.Fprintf(&b, "- **Scores:** Overall %s | SEO %s | Accessibility %s | AI/GEO %s\n",
-		signedDelta(diff.OverallScoreDelta), signedDelta(diff.SEOScoreDelta),
-		signedDelta(diff.A11yScoreDelta), signedDelta(diff.AIGEOScoreDelta))
-	fmt.Fprintf(&b, "- **URL Changes:** +%d added, -%d removed | **Broken:** +%d newly broken, -%d fixed\n",
-		len(diff.AddedURLs), len(diff.RemovedURLs), len(diff.NewlyBrokenURLs), len(diff.FixedBrokenURLs))
+	if diff.ScoreUnavailableReason != "" {
+		fmt.Fprintf(&b, "- Score changes unavailable. %s.\n", diff.ScoreUnavailableReason)
+	} else {
+		fmt.Fprintf(&b, "- **Scores:** Overall %s | SEO %s | Technical %s | Accessibility %s | AI/GEO %s\n",
+			scoreDelta(diff.OverallScoreDelta), scoreDelta(diff.SEOScoreDelta), scoreDelta(diff.TechnicalScoreDelta),
+			scoreDelta(diff.A11yScoreDelta), scoreDelta(diff.AIGEOScoreDelta))
+	}
+	u := diff.URLCounts
+	fmt.Fprintf(&b, "- **URL coverage** · %d shared HTML pages, %d added, %d removed, %d moved, %d withdrawn, %d unobserved\n",
+		diff.ComparablePages, u.Added, u.Removed, u.Moved, u.Withdrawn, u.Unobserved)
+	fmt.Fprintf(&b, "- **Broken URLs** · %d newly broken, %d first seen broken, %d still broken, %d fixed, %d unobserved\n",
+		u.NewlyBroken, u.FirstSeenBroken, u.StillBroken, u.FixedBroken, u.UnobservedBroken)
+	if len(diff.FindingCounts) > 0 {
+		c := diff.FindingCounts
+		fmt.Fprintf(&b, "- **Findings** · %d introduced, %d first seen, %d still failing, %d fixed, %d moved, %d withdrawn, %d unobserved\n",
+			c["introduced"], c["first_seen"], c["still_failing"], c["fixed"], c["moved"], c["withdrawn"], c["unobserved"])
+	}
 	if len(diff.IssueCodeDeltas) > 0 {
 		b.WriteString("\n| Control | Baseline | Target | Delta |\n|---|---:|---:|---:|\n")
 		limit := len(diff.IssueCodeDeltas)
@@ -197,16 +259,44 @@ func RenderDiffMarkdown(diff RunDiff) string {
 	return b.String()
 }
 
-func writeScoreRow(b *strings.Builder, label string, score int, showDelta bool, deltaFn func() int) {
-	if showDelta {
-		deltaStr := "—"
-		if deltaFn != nil {
-			deltaStr = signedDelta(deltaFn())
-		}
-		fmt.Fprintf(b, "| %s | **%d** | %s |\n", label, score, deltaStr)
-		return
+// FormatScore renders unavailable scores without conflating them with zero.
+func FormatScore(score *int) string {
+	if score == nil {
+		return "N/A"
 	}
-	fmt.Fprintf(b, "| %s | **%d** |\n", label, score)
+	return fmt.Sprint(*score)
+}
+
+func scoreDelta(v *int) string {
+	if v == nil {
+		return "N/A"
+	}
+	return signedDelta(*v)
+}
+
+func writeScoreRow(b *strings.Builder, label string, score *int, showDelta bool, deltaFn func() *int) {
+	fmt.Fprintf(b, "| %s | **%s** |", label, FormatScore(score))
+	if showDelta {
+		fmt.Fprintf(b, " %s |", scoreDelta(deltaFn()))
+	}
+	b.WriteString("\n")
+}
+
+func crawlerState(c seo.AICrawlerPolicy) string {
+	if c.Unknown {
+		return "unknown"
+	}
+	if c.Allowed {
+		return "allowed"
+	}
+	return "blocked"
+}
+
+func crawlerPath(c seo.AICrawlerPolicy) string {
+	if c.Target == "" {
+		return "/"
+	}
+	return c.Target
 }
 
 func signedDelta(v int) string {
@@ -214,4 +304,17 @@ func signedDelta(v int) string {
 		return fmt.Sprintf("+%d", v)
 	}
 	return fmt.Sprintf("%d", v)
+}
+
+func statusLabel(code *int, errType string) string {
+	if code != nil {
+		if seo.AttemptStatus(errType).IsRedirectFailure() {
+			return fmt.Sprintf("HTTP %d (%s)", *code, errType)
+		}
+		return fmt.Sprintf("HTTP %d", *code)
+	}
+	if errType != "" {
+		return errType
+	}
+	return "unknown"
 }

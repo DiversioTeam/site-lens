@@ -14,63 +14,93 @@ import (
 )
 
 const (
-	GeneratorVersion = "site-lens-report-v1"
-	ScoreModel       = "deterministic-v1"
+	GeneratorVersion = "site-lens-report-v2"
+	ScoreModel       = "deterministic-v2"
 )
 
 // RunSnapshot is the storage-agnostic input representing one crawl run.
 type RunSnapshot struct {
-	ProjectSlug     string
-	ProjectName     string
-	SiteID          int64
-	BaseURL         string
-	BaseDomain      string
-	RunID           int64
-	State           string
-	ConfigJSON      string
-	CreatedAt       string
-	StartedAt       string
-	CompletedAt     string
-	Discovered      int
-	Scheduled       int
-	Attempted       int
-	SavedPagesCount int
-	FailedAttempts  int
-	DepthReached    int
-	Pages           []PageFact
-	Attempts        []AttemptFact
-	Links           []LinkFact
-	Issues          []seo.DetectedIssue
-	SiteAIReadiness *seo.SiteAIReadiness
+	CapturedValidators   bool
+	Rendering            *RenderAudit
+	Experience           *ExperienceSummary
+	Locale               *seo.LocaleAudit
+	Entities             *seo.EntityAudit
+	Discovery            *seo.Discovery
+	ProviderPolicy       *seo.ProviderPolicySnapshot
+	Indexing             []seo.IndexingDecision
+	ProjectSlug          string
+	ProjectName          string
+	SiteID               int64
+	BaseURL              string
+	BaseDomain           string
+	RunID                int64
+	State                string
+	ConfigJSON           string `json:"-"`
+	RuleVersion          string
+	NormalizationVersion string
+	CompletionReason     string
+	Dispositions         map[string]string
+	CreatedAt            string
+	StartedAt            string
+	CompletedAt          string
+	Discovered           int
+	Scheduled            int
+	Attempted            int
+	SavedPagesCount      int
+	FailedAttempts       int
+	DepthReached         int
+	Pages                []PageFact
+	Attempts             []AttemptFact
+	Links                []LinkFact
+	Issues               []seo.DetectedIssue
+	SiteAIReadiness      *seo.SiteAIReadiness
 }
 
 // PageFact is the minimal saved-page projection needed for reporting and diffs.
 type PageFact struct {
-	ID                 int64
-	URL                string
-	CanonicalURL       string
-	StatusCode         int
-	ContentType        string
-	Title              string
-	H1                 string
-	H1Count            int
-	WordCount          int
-	RobotsMeta         string
-	HasValidJSONLD     bool
-	InvalidJSONLDCount int
-	InternalLinksCount int
-	ExternalLinksCount int
-	Depth              int
-	ResponseTimeMs     int
+	CanonicalCount      int
+	Lang                string
+	NoIndex             bool
+	NoSnippet           bool
+	DirectivesObserved  bool
+	ID                  int64
+	URL                 string
+	CanonicalURL        string
+	StatusCode          int
+	ContentType         string
+	Title               string
+	MetaDescription     string
+	TextHash            string
+	NormalizedTokenHash string
+	Images              []seo.ImageReference
+	Accessible          seo.AccessibilitySignals
+	H1                  string
+	H1Count             int
+	WordCount           int
+	RobotsMeta          string
+	JSONLDCount         int
+	HasValidJSONLD      bool
+	InvalidJSONLDCount  int
+	InternalLinksCount  int
+	ExternalLinksCount  int
+	Depth               int
+	ResponseTimeMs      int
 }
 
 // AttemptFact is the minimal url_attempts projection for status/error reporting.
 type AttemptFact struct {
-	URL           string
-	StatusCode    *int
-	ErrorType     string
-	ErrorMessage  string
-	RedirectChain []string
+	ContentType        string `json:"content_type,omitempty"`
+	NoIndex            bool   `json:"noindex,omitempty"`
+	NoSnippet          bool   `json:"nosnippet,omitempty"`
+	DirectivesObserved bool   `json:"directives_observed"`
+	URL                string
+	StatusCode         *int
+	ErrorType          string
+	ErrorMessage       string
+	RedirectChain      []string
+	FinalURL           string            `json:"final_url,omitempty"`
+	Redirected         bool              `json:"redirected,omitempty"`
+	Hops               []seo.ResponseHop `json:"hops,omitempty"`
 }
 
 // LinkFact is the minimal links projection for broken-link referring-page lookup.
@@ -79,6 +109,7 @@ type LinkFact struct {
 	TargetURL  string
 	IsInternal bool
 	Placement  string
+	AnchorText string
 }
 
 // BuildOptions controls optional comparison, longitudinal history, and
@@ -94,6 +125,16 @@ type BuildOptions struct {
 
 // ReportData is the complete, deterministic, machine-readable report structure.
 type ReportData struct {
+	Profile        *seo.ProfileAudit              `json:"profile,omitempty"`
+	Overlap        *seo.OverlapAudit              `json:"overlap,omitempty"`
+	Graph          *seo.GraphAudit                `json:"graph,omitempty"`
+	Rendering      *RenderAudit                   `json:"rendering,omitempty"`
+	Experience     *ExperienceSummary             `json:"experience,omitempty"`
+	Locale         *seo.LocaleAudit               `json:"locale,omitempty"`
+	Entities       *seo.EntityAudit               `json:"entities,omitempty"`
+	Discovery      *DiscoveryAudit                `json:"discovery,omitempty"`
+	ProviderPolicy *seo.ProviderPolicySnapshot    `json:"provider_policy,omitempty"`
+	Indexing       []seo.IndexingDecision         `json:"indexing,omitempty"`
 	Provenance     ReportProvenance               `json:"provenance"`
 	Project        ProjectSummary                 `json:"project"`
 	Site           SiteSummary                    `json:"site"`
@@ -114,11 +155,12 @@ type ReportData struct {
 
 // ReportProvenance anchors every report to its exact generating code and rules.
 type ReportProvenance struct {
-	GeneratorVersion string `json:"generator_version"`
-	ScoreModel       string `json:"score_model"`
-	RuleVersion      string `json:"rule_version"`
-	SchemaVersion    string `json:"schema_version"`
-	GeneratedAt      string `json:"generated_at"`
+	NormalizationVersion string `json:"normalization_version,omitempty"`
+	GeneratorVersion     string `json:"generator_version"`
+	ScoreModel           string `json:"score_model"`
+	RuleVersion          string `json:"rule_version"`
+	SchemaVersion        string `json:"schema_version"`
+	GeneratedAt          string `json:"generated_at"`
 }
 
 // ProjectSummary identifies the project in report headers.
@@ -136,38 +178,53 @@ type SiteSummary struct {
 
 // RunSummary captures explicit crawl counters without inferring state.
 type RunSummary struct {
-	ID             int64  `json:"id"`
-	State          string `json:"state"`
-	CreatedAt      string `json:"created_at"`
-	StartedAt      string `json:"started_at,omitempty"`
-	CompletedAt    string `json:"completed_at,omitempty"`
-	Discovered     int    `json:"discovered"`
-	Scheduled      int    `json:"scheduled"`
-	Attempted      int    `json:"attempted"`
-	SavedPages     int    `json:"saved_pages"`
-	FailedAttempts int    `json:"failed_attempts"`
-	DepthReached   int    `json:"depth_reached"`
+	Settings         *EffectiveSettings `json:"settings,omitempty"`
+	CompletionReason string             `json:"completion_reason,omitempty"`
+	ID               int64              `json:"id"`
+	State            string             `json:"state"`
+	CreatedAt        string             `json:"created_at"`
+	StartedAt        string             `json:"started_at,omitempty"`
+	CompletedAt      string             `json:"completed_at,omitempty"`
+	Discovered       int                `json:"discovered"`
+	Scheduled        int                `json:"scheduled"`
+	Attempted        int                `json:"attempted"`
+	SavedPages       int                `json:"saved_pages"`
+	FailedAttempts   int                `json:"failed_attempts"`
+	DepthReached     int                `json:"depth_reached"`
 }
 
 // HealthScores summarizes deterministic 0-100 category health scores.
 type HealthScores struct {
-	Overall       int `json:"overall"`
-	SEO           int `json:"seo"`
-	Technical     int `json:"technical"`
-	Accessibility int `json:"accessibility"`
-	AIGEO         int `json:"ai_geo"`
+	UnavailableReason string `json:"unavailable_reason,omitempty"`
+	Overall           *int   `json:"overall"`
+	SEO               *int   `json:"seo"`
+	Technical         *int   `json:"technical"`
+	Accessibility     *int   `json:"accessibility"`
+	AIGEO             *int   `json:"ai_geo"`
 }
 
 // CoverageSummary summarizes HTTP status distribution and HTML page metrics.
 type CoverageSummary struct {
-	SavedHTMLPages    int            `json:"saved_html_pages"`
-	StatusBuckets     map[string]int `json:"status_buckets"`
-	BrokenURLCount    int            `json:"broken_url_count"`
-	RedirectURLCount  int            `json:"redirect_url_count"`
-	NoindexPages      int            `json:"noindex_pages"`
-	NonCanonicalPages int            `json:"non_canonical_pages"`
-	MedianWordCount   int            `json:"median_word_count"`
-	AvgResponseTimeMs int            `json:"avg_response_time_ms"`
+	ValidatorsCaptured        *int              `json:"validators_captured,omitempty"`
+	ConditionalRequests       int               `json:"conditional_requests,omitempty"`
+	RevalidatedPages          int               `json:"revalidated_pages,omitempty"`
+	ValidationRetries         int               `json:"validation_retries,omitempty"`
+	NoSnippetPages            int               `json:"nosnippet_pages"`
+	NoindexNonHTML            int               `json:"noindex_non_html"`
+	NoSnippetNonHTML          int               `json:"nosnippet_non_html"`
+	HTMLWithHeaderEvidence    int               `json:"html_with_header_evidence"`
+	NonHTMLWithHeaderEvidence int               `json:"non_html_with_header_evidence"`
+	Dispositions              map[string]string `json:"dispositions,omitempty"`
+	DispositionCounts         map[string]int    `json:"disposition_counts,omitempty"`
+	ObservedURLs              int               `json:"observed_urls"`
+	SavedHTMLPages            int               `json:"saved_html_pages"`
+	StatusBuckets             map[string]int    `json:"status_buckets"`
+	BrokenURLCount            int               `json:"broken_url_count"`
+	RedirectURLCount          int               `json:"redirect_url_count"`
+	NoindexPages              int               `json:"noindex_pages"`
+	NonCanonicalPages         int               `json:"non_canonical_pages"`
+	MedianWordCount           int               `json:"median_word_count"`
+	AvgResponseTimeMs         int               `json:"avg_response_time_ms"`
 }
 
 // BrokenURLEntry pairs a broken (4xx/5xx/network error) URL with the internal
@@ -189,6 +246,8 @@ type IssueExample struct {
 
 // IssueGroupSummary aggregates findings for one deterministic control code.
 type IssueGroupSummary struct {
+	Scope          string            `json:"scope"`
+	EligibleCount  int               `json:"eligible_count"`
 	Code           string            `json:"code"`
 	Title          string            `json:"title"`
 	Severity       seo.IssueSeverity `json:"severity"`
@@ -243,22 +302,64 @@ type AccessibilitySummary struct {
 
 // RunDiff describes confirmed changes between a baseline run and a target run.
 type RunDiff struct {
-	BaseRunID         int64            `json:"base_run_id"`
-	BaseCreatedAt     string           `json:"base_created_at"`
-	TargetRunID       int64            `json:"target_run_id"`
-	TargetCreatedAt   string           `json:"target_created_at"`
-	SavedPagesDelta   int              `json:"saved_pages_delta"`
-	BrokenURLsDelta   int              `json:"broken_urls_delta"`
-	TotalIssuesDelta  int              `json:"total_issues_delta"`
-	OverallScoreDelta int              `json:"overall_score_delta"`
-	SEOScoreDelta     int              `json:"seo_score_delta"`
-	A11yScoreDelta    int              `json:"accessibility_score_delta"`
-	AIGEOScoreDelta   int              `json:"ai_geo_score_delta"`
-	AddedURLs         []string         `json:"added_urls,omitempty"`
-	RemovedURLs       []string         `json:"removed_urls,omitempty"`
-	NewlyBrokenURLs   []string         `json:"newly_broken_urls,omitempty"`
-	FixedBrokenURLs   []string         `json:"fixed_broken_urls,omitempty"`
-	IssueCodeDeltas   []IssueCodeDelta `json:"issue_code_deltas,omitempty"`
+	GeneratorVersion       string           `json:"generator_version,omitempty"`
+	IncompatibleReason     string           `json:"incompatible_reason,omitempty"`
+	ScoreUnavailableReason string           `json:"score_unavailable_reason,omitempty"`
+	ComparablePages        int              `json:"comparable_pages"`
+	URLCounts              URLChangeCounts  `json:"url_counts"`
+	UnobservedURLs         []string         `json:"unobserved_urls,omitempty"`
+	UnobservedBrokenURLs   []string         `json:"unobserved_broken_urls,omitempty"`
+	StillBrokenURLs        []string         `json:"still_broken_urls,omitempty"`
+	FirstSeenBrokenURLs    []string         `json:"first_seen_broken_urls,omitempty"`
+	WithdrawnURLs          []string         `json:"withdrawn_urls,omitempty"`
+	MovedURLs              []URLMove        `json:"moved_urls,omitempty"`
+	FindingCounts          map[string]int   `json:"finding_counts,omitempty"`
+	FindingChanges         []FindingChange  `json:"finding_changes,omitempty"`
+	BaseRunID              int64            `json:"base_run_id"`
+	BaseCreatedAt          string           `json:"base_created_at"`
+	TargetRunID            int64            `json:"target_run_id"`
+	TargetCreatedAt        string           `json:"target_created_at"`
+	SavedPagesDelta        int              `json:"saved_pages_delta"`
+	BrokenURLsDelta        int              `json:"broken_urls_delta"`
+	TotalIssuesDelta       int              `json:"total_issues_delta"`
+	OverallScoreDelta      *int             `json:"overall_score_delta"`
+	SEOScoreDelta          *int             `json:"seo_score_delta"`
+	TechnicalScoreDelta    *int             `json:"technical_score_delta"`
+	A11yScoreDelta         *int             `json:"accessibility_score_delta"`
+	AIGEOScoreDelta        *int             `json:"ai_geo_score_delta"`
+	AddedURLs              []string         `json:"added_urls,omitempty"`
+	RemovedURLs            []string         `json:"removed_urls,omitempty"`
+	NewlyBrokenURLs        []string         `json:"newly_broken_urls,omitempty"`
+	FixedBrokenURLs        []string         `json:"fixed_broken_urls,omitempty"`
+	IssueCodeDeltas        []IssueCodeDelta `json:"issue_code_deltas,omitempty"`
+}
+
+// URLChangeCounts preserves full counts when example lists are truncated.
+type URLChangeCounts struct {
+	Added            int `json:"added"`
+	Removed          int `json:"removed"`
+	Moved            int `json:"moved"`
+	Withdrawn        int `json:"withdrawn"`
+	Unobserved       int `json:"unobserved"`
+	NewlyBroken      int `json:"newly_broken"`
+	FirstSeenBroken  int `json:"first_seen_broken"`
+	StillBroken      int `json:"still_broken"`
+	FixedBroken      int `json:"fixed_broken"`
+	UnobservedBroken int `json:"unobserved_broken"`
+}
+
+type URLMove struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// FindingChange identifies a finding independent of run-local database IDs.
+type FindingChange struct {
+	Scope  string `json:"scope"`
+	URL    string `json:"url"`
+	Code   string `json:"issue_code"`
+	Target string `json:"target,omitempty"`
+	Change string `json:"change"`
 }
 
 // IssueCodeDelta captures the change in findings for one issue code between runs.
@@ -273,12 +374,15 @@ type IssueCodeDelta struct {
 
 // TrendPoint captures one chronological point in a site's longitudinal history.
 type TrendPoint struct {
-	RunID         int64        `json:"run_id"`
-	Date          string       `json:"date"`
-	State         string       `json:"state"`
-	SavedPages    int          `json:"saved_pages"`
-	BrokenURLs    int          `json:"broken_urls"`
-	TotalIssues   int          `json:"total_issues"`
-	Health        HealthScores `json:"health"`
-	JSONLDPercent float64      `json:"json_ld_coverage_pct"`
+	BreakReason          string       `json:"break_reason,omitempty"`
+	RuleVersion          string       `json:"rule_version,omitempty"`
+	NormalizationVersion string       `json:"normalization_version,omitempty"`
+	RunID                int64        `json:"run_id"`
+	Date                 string       `json:"date"`
+	State                string       `json:"state"`
+	SavedPages           int          `json:"saved_pages"`
+	BrokenURLs           int          `json:"broken_urls"`
+	TotalIssues          int          `json:"total_issues"`
+	Health               HealthScores `json:"health"`
+	JSONLDPercent        float64      `json:"json_ld_coverage_pct"`
 }

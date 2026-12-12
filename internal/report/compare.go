@@ -1,0 +1,424 @@
+package report
+
+import (
+	"encoding/json"
+	"math"
+	"reflect"
+	"sort"
+	"strings"
+
+	"github.com/DiversioTeam/site-lens/internal/extract"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+func issueCodeDeltas(baseCodes, targetCodes map[string]int) []IssueCodeDelta {
+	allCodes := make(map[string]bool)
+	for code := range baseCodes {
+		allCodes[code] = true
+	}
+	for code := range targetCodes {
+		allCodes[code] = true
+	}
+	var codeDeltas []IssueCodeDelta
+	for code := range allCodes {
+		bc := baseCodes[code]
+		tc := targetCodes[code]
+		if bc == tc {
+			continue
+		}
+		def, _ := extract.IssueRuleDefinition(code)
+		title := def.Title
+		if title == "" {
+			title = code
+		}
+		cat := def.Category
+		if cat == "" {
+			cat = seo.IssueCategoryTechnical
+		}
+		codeDeltas = append(codeDeltas, IssueCodeDelta{
+			Code:        code,
+			Title:       title,
+			Category:    cat,
+			BaseCount:   bc,
+			TargetCount: tc,
+			Delta:       tc - bc,
+		})
+	}
+	sort.Slice(codeDeltas, func(i, j int) bool {
+		absI := int(math.Abs(float64(codeDeltas[i].Delta)))
+		absJ := int(math.Abs(float64(codeDeltas[j].Delta)))
+		if absI != absJ {
+			return absI > absJ
+		}
+		return codeDeltas[i].Code < codeDeltas[j].Code
+	})
+
+	return codeDeltas
+}
+
+// Compare compares measured subjects only. A crawl budget changes the sample,
+// but it does not change the meaning of an observation shared by both runs.
+func Compare(base, target RunSnapshot) RunDiff {
+	return compare(indexRun(base), indexRun(target))
+}
+
+func compare(base, target evidence) RunDiff {
+	diff := RunDiff{
+		GeneratorVersion: GeneratorVersion,
+		BaseRunID:        base.run.RunID, BaseCreatedAt: base.run.CreatedAt,
+		TargetRunID: target.run.RunID, TargetCreatedAt: target.run.CreatedAt,
+	}
+	if reason := incompatible(base, target); reason != "" {
+		diff.IncompatibleReason = reason
+		diff.ScoreUnavailableReason = reason
+		return diff
+	}
+	baseCov, oldBroken := buildCoverage(base)
+	targetCov, newBroken := buildCoverage(target)
+	_, _, baseCodes, baseGroups := buildIssueGroups(base)
+	_, _, targetCodes, targetGroups := buildIssueGroups(target)
+	diff.SavedPagesDelta = len(target.pages) - len(base.pages)
+	diff.BrokenURLsDelta = len(newBroken) - len(oldBroken)
+	diff.TotalIssuesDelta = len(target.run.Issues) - len(base.run.Issues)
+	diff.IssueCodeDeltas = issueCodeDeltas(baseCodes, targetCodes)
+	diff.compareURLs(base, target, oldBroken, newBroken)
+	diff.compareFindings(base, target)
+
+	switch {
+	case base.unavailableReason() != "":
+		diff.ScoreUnavailableReason = "Baseline run — " + base.unavailableReason()
+	case target.unavailableReason() != "":
+		diff.ScoreUnavailableReason = "Target run — " + target.unavailableReason()
+	case diff.ComparablePages == 0:
+		diff.ScoreUnavailableReason = "No shared HTML pages"
+	case diff.URLCounts.Unobserved > 0:
+		diff.ScoreUnavailableReason = "Some baseline URLs were not retested"
+	default:
+		before := computeHealthScores(baseCov, baseGroups, "")
+		after := computeHealthScores(targetCov, targetGroups, "")
+		diff.OverallScoreDelta = new(*after.Overall - *before.Overall)
+		diff.SEOScoreDelta = new(*after.SEO - *before.SEO)
+		diff.TechnicalScoreDelta = new(*after.Technical - *before.Technical)
+		diff.A11yScoreDelta = new(*after.Accessibility - *before.Accessibility)
+		diff.AIGEOScoreDelta = new(*after.AIGEO - *before.AIGEO)
+	}
+	return diff
+}
+
+// Keep unknown configuration keys in the comparison. The full configuration
+// stays private and no raw parameter values appear in mismatch reasons.
+func profile(raw string) (map[string]any, bool) {
+	cfg := map[string]any{}
+	if strings.TrimSpace(raw) != "" && (json.Unmarshal([]byte(raw), &cfg) != nil || cfg == nil) {
+		return nil, false
+	}
+	for _, k := range []string{"site_profile", "validator_version", "capture_validators", "revalidate_run_id", "max_urls", "max_depth", "max_requests", "max_requests_per_origin", "max_bytes", "max_duration_seconds", "source_revision", "delay", "timeout", "retries", "concurrency"} {
+		delete(cfg, k)
+	}
+	return cfg, true
+}
+
+func incompatible(a, b evidence) string {
+	switch {
+	case a.run.SiteID != b.run.SiteID || !strings.EqualFold(a.run.BaseDomain, b.run.BaseDomain):
+		return "Different sites"
+	case a.run.NormalizationVersion != b.run.NormalizationVersion:
+		return "Different URL normalization versions"
+	case incompleteRules(a.ruleVersion()) || incompleteRules(b.ruleVersion()) || a.ruleVersion() != b.ruleVersion():
+		return "Incompatible rule evaluations. Re-evaluate both runs with --re-eval"
+	}
+	before, okBefore := profile(a.run.ConfigJSON)
+	after, okAfter := profile(b.run.ConfigJSON)
+	if !okBefore || !okAfter || !reflect.DeepEqual(before, after) {
+		return "Different or unreadable crawl profiles"
+	}
+	return ""
+}
+
+func (e evidence) withdrawn(url string) bool {
+	a := e.attempts[url]
+	return e.run.Dispositions[url] == "withdrawn" || (a.StatusCode != nil && *a.StatusCode == 410)
+}
+
+func (e evidence) moved(url string) bool {
+	a := e.attempts[url]
+	return redirected(a) && e.observedSuccess(url) && a.FinalURL != "" && a.FinalURL != url
+}
+
+// Include observed pages, HTTP failures and other actual requests. A URL
+// that was only discovered or blocked cannot establish a prior success.
+func (d *RunDiff) compareURLs(base, target evidence, oldBroken, newBroken []BrokenURLEntry) {
+	before := make(map[string]bool)
+	for u := range base.pages {
+		before[u] = true
+	}
+	for u, a := range base.attempts {
+		if !base.excluded(a) {
+			before[u] = true
+		}
+	}
+	oldFailures, newFailures := make(map[string]bool), make(map[string]bool)
+	for _, entry := range oldBroken {
+		oldFailures[entry.URL] = true
+	}
+	for _, entry := range newBroken {
+		u := entry.URL
+		newFailures[u] = true
+		switch {
+		case oldFailures[u]:
+			// Count once in the baseline loop below.
+		case base.observedSuccess(u):
+			d.NewlyBrokenURLs = append(d.NewlyBrokenURLs, u)
+		default:
+			d.FirstSeenBrokenURLs = append(d.FirstSeenBrokenURLs, u)
+		}
+	}
+
+	for u := range target.pages {
+		if _, ok := base.pages[u]; ok {
+			d.ComparablePages++
+		} else {
+			d.AddedURLs = append(d.AddedURLs, u)
+		}
+	}
+	for u := range before {
+		_, wasPage := base.pages[u]
+		a := target.attempts[u]
+		switch {
+		case target.withdrawn(u):
+			d.WithdrawnURLs = append(d.WithdrawnURLs, u)
+			if wasPage {
+				d.RemovedURLs = append(d.RemovedURLs, u)
+			}
+		case target.moved(u):
+			if !base.moved(u) || base.attempts[u].FinalURL != a.FinalURL {
+				d.MovedURLs = append(d.MovedURLs, URLMove{From: u, To: a.FinalURL})
+			}
+		case newFailures[u]:
+			if oldFailures[u] {
+				d.StillBrokenURLs = append(d.StillBrokenURLs, u)
+			}
+			if wasPage && a.StatusCode != nil && *a.StatusCode == 404 {
+				d.RemovedURLs = append(d.RemovedURLs, u)
+			}
+		case target.observedSuccess(u) && !redirected(a):
+			if oldFailures[u] {
+				d.FixedBrokenURLs = append(d.FixedBrokenURLs, u)
+			}
+		default:
+			d.UnobservedURLs = append(d.UnobservedURLs, u)
+			if oldFailures[u] {
+				d.UnobservedBrokenURLs = append(d.UnobservedBrokenURLs, u)
+			}
+		}
+	}
+	d.URLCounts = URLChangeCounts{
+		Added: len(d.AddedURLs), Removed: len(d.RemovedURLs), Moved: len(d.MovedURLs),
+		Withdrawn: len(d.WithdrawnURLs), Unobserved: len(d.UnobservedURLs),
+		NewlyBroken: len(d.NewlyBrokenURLs), FirstSeenBroken: len(d.FirstSeenBrokenURLs),
+		StillBroken: len(d.StillBrokenURLs), FixedBroken: len(d.FixedBrokenURLs),
+		UnobservedBroken: len(d.UnobservedBrokenURLs),
+	}
+	for _, list := range []*[]string{
+		&d.AddedURLs, &d.RemovedURLs, &d.WithdrawnURLs, &d.UnobservedURLs,
+		&d.NewlyBrokenURLs, &d.FirstSeenBrokenURLs, &d.StillBrokenURLs, &d.FixedBrokenURLs, &d.UnobservedBrokenURLs,
+	} {
+		sort.Strings(*list)
+		if len(*list) > maxDiffURLExamples {
+			*list = (*list)[:maxDiffURLExamples]
+		}
+	}
+	sort.Slice(d.MovedURLs, func(i, j int) bool { return d.MovedURLs[i].From < d.MovedURLs[j].From })
+	if len(d.MovedURLs) > maxDiffURLExamples {
+		d.MovedURLs = d.MovedURLs[:maxDiffURLExamples]
+	}
+}
+
+// Reconstruct grouped findings from structured inputs. Details are presentation
+// strings containing a bounded sample and cannot identify every target.
+func (e evidence) findingKeys() map[FindingChange]bool {
+	keys := make(map[FindingChange]bool)
+	for _, issue := range e.run.Issues {
+		k := FindingChange{Scope: subjectScope(issue.Code), URL: issue.URL, Code: issue.Code}
+		matched := false
+		record := func(target string) {
+			k.Target = target
+			keys[k] = true
+			matched = true
+		}
+		switch k.Code {
+		case extract.IssueCodeAITrainingCrawlerBlocked, extract.IssueCodeAISearchCrawlerBlocked:
+			if sc := e.run.SiteAIReadiness; sc != nil {
+				for _, policy := range sc.Crawlers {
+					if crawlerRule(policy) == k.Code && !policy.Unknown && !policy.Allowed {
+						record(policy.UserAgent + " " + policy.Target)
+					}
+				}
+			}
+		case extract.IssueCodeMissingImageAlt:
+			for url, alt := range e.imageAlt[k.URL] {
+				if !alt {
+					record(url)
+				}
+			}
+		case extract.IssueCodeCanonicalDiffers, extract.IssueCodeCanonicalHostDiffers:
+			record(e.pages[k.URL].CanonicalURL)
+		case extract.IssueCodeBrokenInternalLink, extract.IssueCodeInternalLinkToRedirect, extract.IssueCodeInternalLinkToNoncanonical, extract.IssueCodeEmptyAnchorText:
+			for url, link := range e.links[k.URL] {
+				if e.linkFailed(k.Code, url, link) {
+					record(url)
+				}
+			}
+		}
+		if !matched {
+			record("")
+		}
+	}
+	return keys
+}
+
+func crawlerRule(policy seo.AICrawlerPolicy) string {
+	switch policy.Role {
+	case seo.AICrawlerRoleTraining:
+		return extract.IssueCodeAITrainingCrawlerBlocked
+	case seo.AICrawlerRoleSearch:
+		return extract.IssueCodeAISearchCrawlerBlocked
+	default:
+		return ""
+	}
+}
+
+func (e evidence) linkFailed(code, url string, l linkTarget) bool {
+	if !e.linkObserved(code, url, l) {
+		return false
+	}
+	a := e.attempts[url]
+	switch code {
+	case extract.IssueCodeEmptyAnchorText:
+		return l.emptyAnchor
+	case extract.IssueCodeBrokenInternalLink:
+		return e.broken(a)
+	case extract.IssueCodeInternalLinkToRedirect:
+		return redirected(a)
+	case extract.IssueCodeInternalLinkToNoncanonical:
+		canonical := e.pages[url].CanonicalURL
+		return canonical != "" && canonical != url
+	}
+	return false
+}
+
+// A missing finding can mean an improvement, a removed subject, or missing
+// facts. Only the first is a verified fix.
+func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
+	if k.Scope == "site" {
+		sc := e.run.SiteAIReadiness
+		if sc == nil || sc.BaseURL != k.URL {
+			return "unobserved"
+		}
+		if k.Code == extract.IssueCodeLLMSTxtMissing && sc.LLMSTxtStatus >= 200 && sc.LLMSTxtStatus < 300 && sc.LLMSTxtBytes > 0 && sc.LLMSTxtKind == "text" {
+			return "fixed"
+		}
+		for _, p := range sc.Crawlers {
+			if crawlerRule(p) == k.Code && p.UserAgent+" "+p.Target == k.Target && !p.Unknown && p.Allowed {
+				return "fixed"
+			}
+		}
+		return "unobserved"
+	}
+	if e.withdrawn(k.URL) {
+		return "withdrawn"
+	}
+	if e.moved(k.URL) {
+		return "moved"
+	}
+	page, ok := e.pages[k.URL]
+	if !ok {
+		return "unobserved"
+	}
+	switch k.Code {
+	case extract.IssueCodeDuplicateTitle, extract.IssueCodeDuplicateMetaDescription, extract.IssueCodeDuplicateContentNormalized:
+		if !fullCohort {
+			return "unobserved"
+		}
+	case extract.IssueCodeNoSnippet, extract.IssueCodeNoindexRobotsMeta, extract.IssueCodeXRobotsNoindex:
+		if !page.DirectivesObserved {
+			return "unobserved"
+		}
+		if k.Code == extract.IssueCodeNoSnippet && page.NoSnippet || k.Code != extract.IssueCodeNoSnippet && page.NoIndex {
+			return "still_failing"
+		}
+	case extract.IssueCodeMissingImageAlt:
+		if e.imageAlt[k.URL][k.Target] {
+			return "fixed"
+		}
+		return "unobserved"
+	case extract.IssueCodeBrokenInternalLink, extract.IssueCodeInternalLinkToRedirect, extract.IssueCodeInternalLinkToNoncanonical, extract.IssueCodeEmptyAnchorText:
+		if k.Target == "" {
+			return "unobserved"
+		}
+		link, exists := e.links[k.URL][k.Target]
+		if !exists {
+			return "withdrawn"
+		}
+		if !e.linkObserved(k.Code, k.Target, link) {
+			return "unobserved"
+		}
+		if k.Code != extract.IssueCodeEmptyAnchorText {
+			if e.moved(k.Target) {
+				return "moved"
+			}
+			if !e.observedSuccess(k.Target) || redirected(e.attempts[k.Target]) {
+				return "unobserved"
+			}
+		}
+		return "fixed"
+	}
+	if !e.eligible(page, k.Code) {
+		return "unobserved"
+	}
+	return "fixed"
+}
+
+func (d *RunDiff) compareFindings(base, target evidence) {
+	oldKeys, newKeys := base.findingKeys(), target.findingKeys()
+	d.FindingCounts = make(map[string]int)
+	add := func(k FindingChange, change string) {
+		k.Change = change
+		d.FindingCounts[change]++
+		d.FindingChanges = append(d.FindingChanges, k)
+	}
+	for k := range oldKeys {
+		if newKeys[k] {
+			add(k, "still_failing")
+		} else {
+			add(k, target.missingFinding(k, d.ComparablePages == len(base.pages)))
+		}
+	}
+	for k := range newKeys {
+		if oldKeys[k] {
+			continue
+		}
+		switch base.missingFinding(k, d.ComparablePages == len(target.pages)) {
+		case "fixed":
+			add(k, "introduced")
+		case "still_failing":
+			// The same effective restriction moved between the header and HTML.
+			continue
+		default:
+			add(k, "first_seen")
+		}
+	}
+	sort.Slice(d.FindingChanges, func(i, j int) bool {
+		a, b := d.FindingChanges[i], d.FindingChanges[j]
+		if a.Change != b.Change {
+			return a.Change < b.Change
+		}
+		if a.Code != b.Code {
+			return a.Code < b.Code
+		}
+		if a.URL != b.URL {
+			return a.URL < b.URL
+		}
+		return a.Target < b.Target
+	})
+}

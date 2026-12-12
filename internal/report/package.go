@@ -1,7 +1,9 @@
 package report
 
 import (
+	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -41,8 +43,31 @@ func WritePackage(data ReportData, packageDir string, updateCurrentPointer bool)
 	if strings.TrimSpace(packageDir) == "" {
 		return nil, fmt.Errorf("package directory is required")
 	}
-	if err := os.MkdirAll(packageDir, 0o755); err != nil {
+	packageDir = filepath.Clean(packageDir)
+	if err := os.MkdirAll(packageDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create report package directory: %w", err)
+	}
+	info, err := os.Lstat(packageDir)
+	if err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("report package directory must be a real directory")
+	}
+	dir, err := os.OpenRoot(packageDir)
+	if err != nil {
+		return nil, fmt.Errorf("open report directory: %w", err)
+	}
+	defer dir.Close()
+	// Never add private artifacts to a folder prepared for sharing.
+	if _, err := dir.Lstat("summary.json"); err == nil || !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("choose a separate private report directory without summary.json")
+	}
+	for _, name := range []string{FileReportJSON, FileSummaryMarkdown, FileStakeholderHTML, FileTechnicalHTML, FileManifestJSON} {
+		if info, err := dir.Lstat(name); err == nil {
+			if !info.Mode().IsRegular() {
+				return nil, fmt.Errorf("refusing to replace non-regular report file %s", name)
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("inspect report file %s: %w", name, err)
+		}
 	}
 
 	jsonBytes, err := RenderJSON(data)
@@ -57,18 +82,6 @@ func WritePackage(data ReportData, packageDir string, updateCurrentPointer bool)
 	technicalHTML, err := RenderTechnicalHTML(data)
 	if err != nil {
 		return nil, err
-	}
-
-	filesToWrite := map[string][]byte{
-		FileReportJSON:      append(jsonBytes, '\n'),
-		FileSummaryMarkdown: []byte(md),
-		FileStakeholderHTML: []byte(stakeholderHTML),
-		FileTechnicalHTML:   []byte(technicalHTML),
-	}
-	for name, content := range filesToWrite {
-		if err := os.WriteFile(filepath.Join(packageDir, name), content, 0o644); err != nil {
-			return nil, fmt.Errorf("write %s: %w", name, err)
-		}
 	}
 
 	reportDate := data.Provenance.GeneratedAt
@@ -93,22 +106,89 @@ func WritePackage(data ReportData, packageDir string, updateCurrentPointer bool)
 		manifest.CompareRunID = &id
 	}
 
+	var parent *os.Root
 	if updateCurrentPointer {
-		parentDir := filepath.Dir(filepath.Clean(packageDir))
-		currentPath := filepath.Join(parentDir, "current")
-		targetName := filepath.Base(filepath.Clean(packageDir))
-		_ = os.Remove(currentPath)
-		if err := os.Symlink(targetName, currentPath); err == nil {
-			manifest.CurrentLink = currentPath
+		base := filepath.Base(packageDir)
+		if !filepath.IsLocal(base) || base == "." || base == "current" {
+			return nil, errors.New("current pointer requires a named sibling report directory")
 		}
+		parent, err = os.OpenRoot(filepath.Dir(packageDir))
+		if err != nil {
+			return nil, fmt.Errorf("open current pointer parent: %w", err)
+		}
+		defer parent.Close()
+		if err := validateCurrent(parent); err != nil {
+			return nil, err
+		}
+		manifest.CurrentLink = filepath.Join(filepath.Dir(packageDir), "current")
 	}
-
 	manifestBytes, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("marshal manifest: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(packageDir, FileManifestJSON), append(manifestBytes, '\n'), 0o644); err != nil {
-		return nil, fmt.Errorf("write %s: %w", FileManifestJSON, err)
+	for _, file := range []struct {
+		name string
+		data []byte
+	}{
+		{FileReportJSON, append(jsonBytes, '\n')},
+		{FileSummaryMarkdown, []byte(md)},
+		{FileStakeholderHTML, []byte(stakeholderHTML)},
+		{FileTechnicalHTML, []byte(technicalHTML)},
+		{FileManifestJSON, append(manifestBytes, '\n')},
+	} {
+		if err := replaceReportFile(dir, file.name, file.data); err != nil {
+			return nil, fmt.Errorf("write %s: %w", file.name, err)
+		}
+	}
+	if updateCurrentPointer {
+		if err := updateCurrent(parent, filepath.Base(packageDir)); err != nil {
+			return nil, fmt.Errorf("update current pointer: %w", err)
+		}
 	}
 	return manifest, nil
+}
+
+// A fresh owner-only file also protects an existing hard-linked destination
+// and prevents a previous report's broader permissions from carrying forward.
+func replaceReportFile(dir *os.Root, name string, data []byte) error {
+	tmp := ".site-lens-" + rand.Text()
+	if err := createReportFile(dir, tmp, data); err != nil {
+		return err
+	}
+	if err := dir.Rename(tmp, name); err != nil {
+		_ = dir.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func validateCurrent(parent *os.Root) error {
+	file, err := parent.Lstat("current")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect current pointer: %w", err)
+	}
+	if file.Mode()&os.ModeSymlink == 0 {
+		return errors.New("refusing to replace a non-symlink current entry")
+	}
+	return nil
+}
+
+// Publish the pointer only after all private files are present. Never remove
+// current up front. On failure a previous link remains intact.
+func updateCurrent(parent *os.Root, target string) error {
+	if err := parent.Symlink(target, "current"); !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	tmp := ".current-" + rand.Text()
+	if err := parent.Symlink(target, tmp); err != nil {
+		return err
+	}
+	defer parent.Remove(tmp)
+	if err := validateCurrent(parent); err != nil {
+		return err
+	}
+	return parent.Rename(tmp, "current")
 }

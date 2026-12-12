@@ -1,0 +1,266 @@
+package report
+
+import (
+	"encoding/hex"
+	"strings"
+
+	"github.com/DiversioTeam/site-lens/internal/extract"
+	"github.com/DiversioTeam/site-lens/internal/normalize"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+// Evidence indexes are built from observations, never from the absence of a
+// finding. In particular, the destination of a link may be outside the sample.
+type evidence struct {
+	noWordReview map[string]bool
+	run          RunSnapshot
+	pages        map[string]PageFact
+	attempts     map[string]AttemptFact
+	links        map[string]map[string]linkTarget
+	imageAlt     map[string]map[string]bool
+}
+
+// Source and target form one identity even when the same URL appears in
+// several link placements. Keep the aggregate needed by the anchor check.
+type linkTarget struct {
+	textLink    bool
+	emptyAnchor bool
+}
+
+func indexRun(run RunSnapshot) evidence {
+	e := evidence{
+		run:      run,
+		pages:    make(map[string]PageFact, len(run.Pages)),
+		attempts: make(map[string]AttemptFact, len(run.Attempts)),
+		links:    make(map[string]map[string]linkTarget),
+		imageAlt: make(map[string]map[string]bool),
+	}
+	if run.Locale != nil {
+		e.noWordReview = make(map[string]bool)
+		for _, row := range run.Locale.Rows {
+			if row.Threshold != nil && row.Threshold.MinWords == 0 || row.Segmentation != "" && row.Segmentation != "whitespace" && row.Confidence != "" {
+				e.noWordReview[row.URL] = true
+			}
+		}
+	}
+	for _, a := range run.Attempts {
+		e.attempts[a.URL] = a
+	}
+	for _, p := range run.Pages {
+		if e.incompleteBody(p.URL) {
+			continue
+		}
+		if p.RobotsMeta != "" {
+			directives := extract.ParseRobotsDirectives(p.RobotsMeta)
+			p.NoIndex = p.NoIndex || directives.NoIndex != ""
+			p.NoSnippet = p.NoSnippet || directives.NoSnippet != ""
+		}
+		if p.URL != "" && isHTMLContentType(p.ContentType) && p.StatusCode >= 200 && p.StatusCode < 300 && run.Dispositions[p.URL] != "extraction_failed" {
+			if p.CanonicalURL != "" && run.NormalizationVersion == normalize.Version {
+				if u, err := normalize.Normalize(p.CanonicalURL); err == nil {
+					p.CanonicalURL = u
+				}
+			}
+			e.pages[p.URL] = p
+			for _, img := range p.Images {
+				if img.URL == "" || img.HasAlt == nil {
+					continue
+				}
+				if e.imageAlt[p.URL] == nil {
+					e.imageAlt[p.URL] = make(map[string]bool)
+				}
+				target := normalize.Redact(img.URL)
+				known, seen := e.imageAlt[p.URL][target]
+				e.imageAlt[p.URL][target] = (!seen || known) && *img.HasAlt
+			}
+		}
+	}
+	for _, l := range run.Links {
+		if !l.IsInternal {
+			continue
+		}
+		if e.links[l.SourceURL] == nil {
+			e.links[l.SourceURL] = make(map[string]linkTarget)
+		}
+		edge := e.links[l.SourceURL][l.TargetURL]
+		if !strings.EqualFold(l.Placement, "image") {
+			edge.textLink = true
+			edge.emptyAnchor = edge.emptyAnchor || strings.TrimSpace(l.AnchorText) == ""
+		}
+		e.links[l.SourceURL][l.TargetURL] = edge
+	}
+	return e
+}
+
+func (e evidence) ruleVersion() string {
+	if e.run.RuleVersion != "" {
+		return e.run.RuleVersion
+	}
+	return inferRuleVersion(e.run.Issues)
+}
+
+func (e evidence) unavailableReason() string {
+	switch {
+	case len(e.pages) == 0:
+		return "No eligible HTML pages"
+	case e.run.State != "" && e.run.State != string(seo.RunCompleted):
+		return "Crawl did not complete"
+	case e.run.Discovery != nil && e.run.Discovery.Partial:
+		return "Discovery sources are incomplete"
+	case incompleteRules(e.ruleVersion()):
+		return "Incomplete or mixed rule evaluation"
+	case e.run.CompletionReason == "budget" || (e.run.CompletionReason == "" && e.run.Scheduled > e.run.Attempted):
+		return "Crawl ended with untested URLs"
+	}
+	// Multiple reasons can apply. Emit them in a stable priority order.
+	reasons := make(map[string]bool)
+	for _, d := range e.run.Dispositions {
+		reasons[d] = true
+	}
+	switch {
+	case reasons["budget"] || reasons["unobserved"]:
+		return "Crawl ended with untested URLs"
+	case reasons["query_family_limit"] || reasons["calendar_limit"] || reasons["template_limit"]:
+		return "Crawl sampled a limited URL family"
+	case reasons["extraction_failed"]:
+		return "Page extraction failed"
+	case reasons["incomplete_body"] || reasons["file_too_large"]:
+		return "Incomplete response body"
+	case reasons["robots_unavailable"]:
+		return "Robots policy unavailable"
+	}
+	// Earlier crawls can record the size error without a disposition.
+	for _, a := range e.attempts {
+		if seo.AttemptStatus(a.ErrorType) == seo.AttemptFileTooLarge {
+			return "Incomplete response body"
+		}
+	}
+	return ""
+}
+
+func (e evidence) incompleteBody(url string) bool {
+	d := e.run.Dispositions[url]
+	return d == "incomplete_body" || d == "file_too_large" || seo.AttemptStatus(e.attempts[url].ErrorType) == seo.AttemptFileTooLarge
+}
+
+// A failed redirect can retain the HTTP status of the last successful hop.
+// A deliberate no-follow also ends on 3xx, without a redirect error.
+func (e evidence) broken(a AttemptFact) bool {
+	if e.excluded(a) || e.incompleteBody(a.URL) {
+		return false
+	}
+	return a.StatusCode == nil || *a.StatusCode >= 400 || seo.AttemptStatus(a.ErrorType).IsRedirectFailure()
+}
+
+func incompleteRules(version string) bool {
+	return version == "unknown" || strings.HasPrefix(version, "mixed (") || strings.HasPrefix(version, "partial (")
+}
+
+func redirected(a AttemptFact) bool {
+	return a.Redirected || len(a.RedirectChain) > 0 ||
+		(a.FinalURL != "" && a.FinalURL != a.URL) ||
+		(a.StatusCode != nil && *a.StatusCode >= 300 && *a.StatusCode < 400 && *a.StatusCode != 304)
+}
+
+func (e evidence) excluded(a AttemptFact) bool {
+	switch e.run.Dispositions[a.URL] {
+	case "scope", "blocked", "budget", "filter", "depth", "withdrawn", "robots_unavailable", "unobserved", "stopped", "paused", "query_family_limit", "calendar_limit", "template_limit":
+		return true
+	}
+	switch seo.AttemptStatus(a.ErrorType) {
+	case seo.AttemptRobotsDenied, seo.AttemptFilteredOut, seo.AttemptRobotsUnavailable, seo.AttemptOutOfScope, seo.AttemptBudgetExceeded:
+		return true
+	}
+	return false
+}
+
+func (e evidence) observedSuccess(url string) bool {
+	a, ok := e.attempts[url]
+	if !ok {
+		_, saved := e.pages[url]
+		return saved
+	}
+	return !e.excluded(a) && !e.incompleteBody(url) && e.run.Dispositions[url] != "extraction_failed" && a.StatusCode != nil && *a.StatusCode >= 200 && *a.StatusCode < 300 &&
+		(a.ErrorType == "" || a.ErrorType == string(seo.AttemptSuccess))
+}
+
+func subjectScope(code string) string {
+	switch code {
+	case extract.IssueCodeLLMSTxtMissing, extract.IssueCodeAITrainingCrawlerBlocked, extract.IssueCodeAISearchCrawlerBlocked:
+		return "site"
+	default:
+		return "page"
+	}
+}
+
+// eligible checks that the rule's inputs were present. A smaller denominator
+// avoids diluting a finding with unrelated page templates or skipped checks.
+func (e evidence) eligible(p PageFact, code string) bool {
+	switch code {
+	case extract.IssueCodeTitleTooShort, extract.IssueCodeTitleTooLong, extract.IssueCodeDuplicateTitle, extract.IssueCodeStaleYearInTitle:
+		return strings.TrimSpace(p.Title) != ""
+	case extract.IssueCodeMetaDescriptionTooShort, extract.IssueCodeMetaDescriptionTooLong, extract.IssueCodeDuplicateMetaDescription:
+		return strings.TrimSpace(p.MetaDescription) != ""
+	case extract.IssueCodeMultipleH1:
+		return p.H1Count > 0
+	case extract.IssueCodeCanonicalInvalid, extract.IssueCodeCanonicalConflict:
+		return p.CanonicalCount > 0 || p.CanonicalURL != ""
+	case extract.IssueCodeCanonicalDiffers, extract.IssueCodeCanonicalHostDiffers:
+		return strings.TrimSpace(p.CanonicalURL) != ""
+	case extract.IssueCodeThinContent:
+		return !e.noWordReview[p.URL] && !extract.NeedsSegmentation(p.Lang) && (p.WordCount > 0 || p.TextHash != "")
+	case extract.IssueCodeDuplicateContentNormalized:
+		_, err := hex.DecodeString(p.NormalizedTokenHash)
+		return p.WordCount >= extract.DefaultDuplicateContentMinWordCount && len(p.NormalizedTokenHash) == 64 && err == nil
+	case extract.IssueCodeJSONLDInvalid:
+		return p.JSONLDCount > 0 || p.HasValidJSONLD || p.InvalidJSONLDCount > 0
+	case extract.IssueCodeXRobotsNoindex:
+		return p.DirectivesObserved
+	case extract.IssueCodeAnswerReadinessWeak:
+		return p.WordCount >= extract.DefaultThinContentWordThreshold && !p.NoIndex && !p.NoSnippet
+	case extract.IssueCodeMainLandmarkMissing, extract.IssueCodeMultipleMainLandmarks:
+		return p.Accessible.HasMainLandmark != nil
+	case extract.IssueCodeHeadingLevelSkip:
+		return p.Accessible.HeadingOutlineEvaluated
+	case extract.IssueCodeUnlabelledLink:
+		return p.Accessible.UnlabelledLinksEvaluated
+	case extract.IssueCodeMissingImageAlt:
+		return len(e.imageAlt[p.URL]) > 0
+	case extract.IssueCodeInternalLinkToRedirect, extract.IssueCodeBrokenInternalLink, extract.IssueCodeInternalLinkToNoncanonical, extract.IssueCodeEmptyAnchorText:
+		for url, l := range e.links[p.URL] {
+			if e.linkObserved(code, url, l) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+func (e evidence) linkObserved(code, url string, l linkTarget) bool {
+	switch code {
+	case extract.IssueCodeEmptyAnchorText:
+		return l.textLink
+	case extract.IssueCodeInternalLinkToNoncanonical:
+		_, ok := e.pages[url]
+		return ok
+	}
+	a, ok := e.attempts[url]
+	if code == extract.IssueCodeInternalLinkToRedirect && redirected(a) {
+		return true
+	}
+	return ok && !e.excluded(a) && !e.incompleteBody(url) && (a.StatusCode != nil || code == extract.IssueCodeBrokenInternalLink && a.ErrorType != "")
+}
+
+func (e evidence) denominator(code string) int {
+	if subjectScope(code) == "site" {
+		return 1
+	}
+	n := 0
+	for _, p := range e.pages {
+		if e.eligible(p, code) {
+			n++
+		}
+	}
+	return n
+}

@@ -8,12 +8,29 @@ import (
 )
 
 var htmlFuncs = template.FuncMap{
-	"signedDelta": signedDelta,
-	"scoreColor": func(score int) string {
+	"siteProfile":    ProfileHTML,
+	"overlap":        OverlapHTML,
+	"graph":          GraphHTML,
+	"parity":         ParityHTML,
+	"experience":     ExperienceHTML,
+	"localeAudit":    LocaleHTML,
+	"entities":       EntitiesHTML,
+	"providerPolicy": ProviderPolicyHTML,
+	"policySummary":  policyView,
+	"routeReasons":   func(reasons []string) string { return strings.ReplaceAll(strings.Join(reasons, ", "), "_", " ") },
+	"signedDelta":    signedDelta,
+	"scoreDelta":     scoreDelta,
+	"score":          FormatScore,
+	"crawlerState":   crawlerState,
+	"crawlerPath":    crawlerPath,
+	"scoreColor": func(score *int) string {
+		if score == nil {
+			return "#a1a1aa"
+		}
 		switch {
-		case score >= 85:
+		case *score >= 85:
 			return "#10B981"
-		case score >= 65:
+		case *score >= 65:
 			return "#F59E0B"
 		default:
 			return "#E11D48"
@@ -40,15 +57,8 @@ var htmlFuncs = template.FuncMap{
 			return "badge-info"
 		}
 	},
-	"statusLabel": func(code *int, errType string) string {
-		if code != nil {
-			return fmt.Sprintf("HTTP %d", *code)
-		}
-		if errType != "" {
-			return errType
-		}
-		return "unknown"
-	},
+	"statusLabel": statusLabel,
+	"indexing":    IndexingHTML,
 	"pct": func(v float64) string {
 		return fmt.Sprintf("%.1f%%", v)
 	},
@@ -104,6 +114,17 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   .kv:last-child { border-bottom: none; }
   ul.clean { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
   footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+  .wrap { overflow-wrap:anywhere; }
+  a { color:#93c5fd; text-underline-offset:3px; }
+  table { overflow-wrap:anywhere; }
+  @media (max-width:740px) {
+    .wrap { padding:18px 12px 32px; }
+    table { display:block; overflow-x:auto; }
+    th,td { min-width:115px; }
+    .grid-3, .grid-5 {grid-template-columns:1fr;}
+    h2 {flex-wrap:wrap;}
+    .kv {flex-wrap:wrap;}
+  }
 </style>
 </head>
 <body>
@@ -120,36 +141,41 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     </div>
   </header>
 
+  {{if .Coverage.ValidatorsCaptured}}<p>Stored validators · {{.Coverage.ValidatorsCaptured}}. Conditional attempts · {{.Coverage.ConditionalRequests}}. Reused after HTTP 304 · {{.Coverage.RevalidatedPages}}. Full retries requested · {{.Coverage.ValidationRetries}}. Status totals describe effective responses.</p>{{end}}
+  {{if .Health.UnavailableReason}}<p>Scores unavailable. {{.Health.UnavailableReason}}.</p>{{end}}
+  {{if and .Diff .Diff.ScoreUnavailableReason}}<p>Score changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
+  {{if and .Diff (not .Diff.IncompatibleReason)}}<p>{{.Diff.ComparablePages}} shared HTML pages · {{.Diff.URLCounts.FixedBroken}} broken URLs fixed · {{.Diff.URLCounts.UnobservedBroken}} broken URLs unobserved · {{.Diff.URLCounts.Moved}} moved URLs</p>{{end}}
+  <p class="muted">Scores cover source checks on {{.Coverage.SavedHTMLPages}} saved HTML pages. They cannot establish search visibility, AI citations or accessibility conformance.</p>
   <section class="grid grid-5">
     <div class="card">
       <div class="mono muted">OVERALL HEALTH</div>
-      <div class="score-val" style="color:{{scoreColor .Health.Overall}}">{{.Health.Overall}}<span class="muted" style="font-size:14px">/100</span></div>
-      {{if .Diff}}<div class="mono muted">vs Run #{{.Diff.BaseRunID}}: {{signedDelta .Diff.OverallScoreDelta}}</div>{{end}}
-      <div class="bar"><span style="width:{{.Health.Overall}}%;background:{{scoreColor .Health.Overall}}"></span></div>
+      <div class="score-val" style="color:{{scoreColor .Health.Overall}}">{{score .Health.Overall}}{{if .Health.Overall}}<span class="muted" style="font-size:14px">/100</span>{{end}}</div>
+      {{if .Diff}}<div class="mono muted">vs Run #{{.Diff.BaseRunID}}: {{scoreDelta .Diff.OverallScoreDelta}}</div>{{end}}
+      {{if .Health.Overall}}<div class="bar"><span style="width:{{.Health.Overall}}%;background:{{scoreColor .Health.Overall}}"></span></div>{{end}}
     </div>
     <div class="card">
       <div class="mono muted">SEO</div>
-      <div class="score-val" style="color:{{scoreColor .Health.SEO}}">{{.Health.SEO}}</div>
-      {{if .Diff}}<div class="mono muted">Delta: {{signedDelta .Diff.SEOScoreDelta}}</div>{{end}}
-      <div class="bar"><span style="width:{{.Health.SEO}}%;background:{{scoreColor .Health.SEO}}"></span></div>
+      <div class="score-val" style="color:{{scoreColor .Health.SEO}}">{{score .Health.SEO}}</div>
+      {{if .Diff}}<div class="mono muted">Delta: {{scoreDelta .Diff.SEOScoreDelta}}</div>{{end}}
+      {{if .Health.SEO}}<div class="bar"><span style="width:{{.Health.SEO}}%;background:{{scoreColor .Health.SEO}}"></span></div>{{end}}
     </div>
     <div class="card">
       <div class="mono muted">TECHNICAL</div>
-      <div class="score-val" style="color:{{scoreColor .Health.Technical}}">{{.Health.Technical}}</div>
+      <div class="score-val" style="color:{{scoreColor .Health.Technical}}">{{score .Health.Technical}}</div>
       <div class="mono muted">Broken URLs: {{.Coverage.BrokenURLCount}}</div>
-      <div class="bar"><span style="width:{{.Health.Technical}}%;background:{{scoreColor .Health.Technical}}"></span></div>
+      {{if .Health.Technical}}<div class="bar"><span style="width:{{.Health.Technical}}%;background:{{scoreColor .Health.Technical}}"></span></div>{{end}}
     </div>
     <div class="card">
       <div class="mono muted">ACCESSIBILITY</div>
-      <div class="score-val" style="color:{{scoreColor .Health.Accessibility}}">{{.Health.Accessibility}}</div>
-      {{if .Diff}}<div class="mono muted">Delta: {{signedDelta .Diff.A11yScoreDelta}}</div>{{end}}
-      <div class="bar"><span style="width:{{.Health.Accessibility}}%;background:{{scoreColor .Health.Accessibility}}"></span></div>
+      <div class="score-val" style="color:{{scoreColor .Health.Accessibility}}">{{score .Health.Accessibility}}</div>
+      {{if .Diff}}<div class="mono muted">Delta: {{scoreDelta .Diff.A11yScoreDelta}}</div>{{end}}
+      {{if .Health.Accessibility}}<div class="bar"><span style="width:{{.Health.Accessibility}}%;background:{{scoreColor .Health.Accessibility}}"></span></div>{{end}}
     </div>
     <div class="card">
       <div class="mono muted">AI / GEO READINESS</div>
-      <div class="score-val" style="color:{{scoreColor .Health.AIGEO}}">{{.Health.AIGEO}}</div>
-      {{if .Diff}}<div class="mono muted">Delta: {{signedDelta .Diff.AIGEOScoreDelta}}</div>{{end}}
-      <div class="bar"><span style="width:{{.Health.AIGEO}}%;background:{{scoreColor .Health.AIGEO}}"></span></div>
+      <div class="score-val" style="color:{{scoreColor .Health.AIGEO}}">{{score .Health.AIGEO}}</div>
+      {{if .Diff}}<div class="mono muted">Delta: {{scoreDelta .Diff.AIGEOScoreDelta}}</div>{{end}}
+      {{if .Health.AIGEO}}<div class="bar"><span style="width:{{.Health.AIGEO}}%;background:{{scoreColor .Health.AIGEO}}"></span></div>{{end}}
     </div>
   </section>
 
@@ -158,19 +184,25 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     <div class="card">
       <div class="mono muted" style="margin-bottom:8px">CRAWL COVERAGE</div>
       <div class="kv"><span>HTML Pages Saved</span><strong>{{.Coverage.SavedHTMLPages}}</strong></div>
+      {{if .Run.CompletionReason}}<div class="kv"><span>Completion reason</span><strong>{{.Run.CompletionReason}}</strong></div>{{end}}
       <div class="kv"><span>URLs Attempted</span><strong>{{.Run.Attempted}}</strong></div>
       <div class="kv"><span>Broken URLs (4xx/5xx/err)</span><strong>{{.Coverage.BrokenURLCount}}</strong></div>
-      <div class="kv"><span>Redirect Targets (3xx)</span><strong>{{.Coverage.RedirectURLCount}}</strong></div>
+      <div class="kv"><span>Redirected requests</span><strong>{{.Coverage.RedirectURLCount}}</strong></div>
+      <div class="kv"><span>HTML noindex / nosnippet</span><strong>{{.Coverage.NoindexPages}} / {{.Coverage.NoSnippetPages}}</strong></div>
+      <div class="kv"><span>HTML header evidence</span><strong>{{.Coverage.HTMLWithHeaderEvidence}} / {{.Coverage.SavedHTMLPages}}</strong></div>
+      {{if .Coverage.NonHTMLWithHeaderEvidence}}<div class="kv"><span>Non-HTML noindex / nosnippet</span><strong>{{.Coverage.NoindexNonHTML}} / {{.Coverage.NoSnippetNonHTML}}</strong></div>{{end}}
       <div class="kv"><span>Median Word Count</span><strong>{{.Coverage.MedianWordCount}}</strong></div>
     </div>
     <div class="card">
       <div class="mono muted" style="margin-bottom:8px">AI / GEO SIGNALS</div>
-      <div class="kv"><span>Valid JSON-LD Coverage</span><strong>{{pct .AIGEO.StructuredDataCoverage}}</strong></div>
+      <div class="kv"><span>Typed JSON-LD Coverage</span><strong>{{if .Coverage.SavedHTMLPages}}{{pct .AIGEO.StructuredDataCoverage}}{{else}}N/A{{end}}</strong></div>
       <div class="kv"><span>Invalid JSON-LD Pages</span><strong>{{.AIGEO.InvalidJSONLDPages}}</strong></div>
       <div class="kv"><span>Raw Shortcode / Markup Pollution</span><strong>{{.AIGEO.RawMarkupPollutionPages}}</strong></div>
       <div class="kv"><span>Weak Answer Structure</span><strong>{{.AIGEO.WeakAnswerReadiness}}</strong></div>
       {{if .AIGEO.SiteCheck}}
-      <div class="kv"><span>/llms.txt Status</span><strong>HTTP {{.AIGEO.SiteCheck.LLMSTxtStatus}} ({{.AIGEO.SiteCheck.LLMSTxtBytes}} B)</strong></div>
+      {{range .AIGEO.SiteCheck.DocumentNotes}}<p class="notice">{{.}}</p>{{end}}
+      {{range .AIGEO.SiteCheck.Crawlers}}<div class="kv"><span>{{.UserAgent}} on {{crawlerPath .}}</span><strong>{{crawlerState .}}</strong></div>{{end}}
+      <div class="kv"><span>/llms.txt Status</span><strong>{{if .AIGEO.SiteCheck.LLMSTxtStatus}}HTTP {{.AIGEO.SiteCheck.LLMSTxtStatus}} ({{.AIGEO.SiteCheck.LLMSTxtBytes}} B){{else}}unknown{{end}}</strong></div>
       {{end}}
     </div>
     <div class="card">
@@ -183,6 +215,30 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     </div>
   </section>
 
+  {{if or .Locale .Entities .Rendering .Experience .Graph .Overlap .Profile}}
+  <h2>Additional observations</h2>
+  <div class="card">
+    {{with .Profile}}<div class="kv"><span>Site profile · {{.ProfileID}}</span><strong>{{.Status}} · {{index .Counts "fail"}} failed · {{index .Counts "unknown"}} unknown</strong></div>
+    {{end}}{{with .Locale}}<div class="kv"><span>Languages and alternates</span><strong>{{index .Counts "conflict"}} conflicts · {{index .Counts "review"}} reviews · {{index .Counts "unknown"}} unknown</strong></div>{{end}}
+    {{with .Overlap}}<div class="kv"><span>Content pairs for review</span><strong>{{.Exact}} exact · {{.Near}} similar · {{.Eligible}} pages eligible</strong></div>{{end}}
+    {{with .Graph}}<div class="kv"><span>Navigation from the starting page</span><strong>{{.Reachable}} of {{.Pages}} reachable · {{.Bottlenecks}} bottlenecks{{if .Incomplete}} · limited sample{{end}}</strong></div>{{end}}
+    {{with .Entities}}<div class="kv"><span>Pages for structured data review</span><strong>{{.Coverage.Review}} of {{.Coverage.Pages}} · {{.Coverage.VisibleConflicts}} with conflicting passages</strong></div>{{end}}
+    {{with .Rendering}}<div class="kv"><span>Browser comparison</span><strong>{{.Observed}} observed · {{.Changed}} changed · {{.Unknown}} unknown</strong></div>{{end}}
+    {{with .Experience}}<div class="kv"><span>Experience samples</span><strong>{{len .Field}} field · {{len .Lab}} lab · {{len .Scans}} accessibility scans</strong></div>{{end}}
+  </div>
+  {{end}}
+  {{with .Discovery}}
+  <h2>Inventory and discovery</h2>
+  {{if .InventoryCount}}<p>Owner inventory · {{.InventoryCount}} routes · {{index .InventoryCounts "conflict"}} conflicts · {{index .InventoryCounts "unknown"}} unknown · {{index .InventoryCounts "consistent"}} consistent</p>{{end}}
+  <p>All routes · {{index .Counts "conflict"}} conflicts · {{index .Counts "unknown"}} unknown · {{index .Counts "consistent"}} consistent</p>
+  {{if .Partial}}<p>Incomplete discovery sources. Check the technical report before drawing conclusions about missing URLs.</p>{{end}}
+  {{end}}
+  {{with .ProviderPolicy}}
+  {{with policySummary .}}
+  <h2>Provider access by purpose</h2>
+  <p>{{len .Decisions}} simulated decisions · {{if .Specified}}{{.Unexpected}} current or preview mismatches{{else}}No owner intent supplied{{end}} · {{.Unknown}} unknown current states. Review the policy evidence in the technical report.</p>
+  {{end}}
+  {{end}}
   {{if gt (len .Trend) 1}}
   <h2>Longitudinal Health Trend <span class="pill pill-fact">Across {{len .Trend}} Runs</span></h2>
   <div class="card">
@@ -256,6 +312,18 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   h2 { margin: 28px 0 12px; font-size: 16px; }
   .mono { font-family: ui-monospace, SFMono-Regular, "IBM Plex Mono", Menlo, monospace; font-size: 12px; }
   .muted { color: var(--muted); }
+  @media (max-width:740px) {
+    .stackable thead {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);}
+    table.stackable, .stackable tbody, .stackable tr:not([hidden]), .stackable td {display:block; width:100%;}
+    .stackable tr {padding:6px 0; border-top:2px solid var(--border);}
+    .stackable td {border:0; padding:6px 12px; font-size:14px;}
+    .stackable td::before {content:attr(data-title); display:block; color:var(--muted); font:600 11px/1.6 ui-monospace,monospace; text-transform:uppercase;}
+    .toolbar input {max-width:100%;}
+  }
+  nav {display:flex; flex-wrap:wrap; gap:10px 22px; font-size:14px; margin-bottom:20px;}
+  .route-conflict {color:#fda4af;}
+  .route-unknown {color:#fde68a;}
+  .route-consistent {color:#6ee7b7;}
   .toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
   input, select { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 13px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface); border: 1px solid var(--border); }
@@ -269,6 +337,17 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   summary { cursor: pointer; color: #93c5fd; font-size: 12px; }
   .ex-list { margin: 6px 0 0; padding-left: 16px; font-size: 12px; }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 14px; }
+  .wrap { overflow-wrap:anywhere; }
+  a { color:#93c5fd; text-underline-offset:3px; }
+  table { overflow-wrap:anywhere; }
+  @media (max-width:740px) {
+    .wrap { padding:18px 12px 32px; }
+    table { display:block; overflow-x:auto; }
+    th,td { min-width:115px; }
+    .grid-3, .grid-5 {grid-template-columns:1fr;}
+    h2 {flex-wrap:wrap;}
+    .kv {flex-wrap:wrap;}
+  }
 </style>
 </head>
 <body>
@@ -278,15 +357,42 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
     <h1>{{.Site.BaseDomain}} — Run #{{.Run.ID}}</h1>
     <div class="mono muted">State: {{.Run.State}} &middot; Discovered: {{.Run.Discovered}} &middot; Attempted: {{.Run.Attempted}} &middot; Saved HTML: {{.Coverage.SavedHTMLPages}} &middot; Broken: {{.Coverage.BrokenURLCount}} &middot; Rules: {{.Provenance.RuleVersion}}</div>
   </header>
+  <nav aria-label="Report sections">
+   <a href="#broken">Fetch failures</a>
+   {{if .Discovery}}<a href="#inventory">Route inventory</a>{{end}}
+   {{if .ProviderPolicy}}<a href="#policy">Provider policy</a>{{end}}
+   {{if .Indexing}}<a href="#indexing">Indexing</a>{{end}}
+   {{if .Locale}}<a href="#locales">Locales</a>{{end}}
+   {{if .Profile}}<a href="#profile">Site profile</a>
+   {{end}}{{if .Graph}}<a href="#graph">Internal links</a>{{end}}
+   {{if .Overlap}}<a href="#overlap">Content overlap</a>{{end}}
+   {{if .Entities}}<a href="#entities">Entities</a>{{end}}
+   {{if .Experience}}<a href="#experience">Experience</a>{{end}}
+   {{if .Rendering}}<a href="#rendering">Rendered pages</a>{{end}}
+   <a href="#issues">Issue controls</a>
+  </nav>
 
+  {{if .Run.CompletionReason}}<p>Completion reason <strong>{{.Run.CompletionReason}}</strong></p>{{end}}
+  {{if .Coverage.ValidatorsCaptured}}<p>Stored validators · {{.Coverage.ValidatorsCaptured}}. Conditional attempts · {{.Coverage.ConditionalRequests}}. Reused after HTTP 304 · {{.Coverage.RevalidatedPages}}. Full retries requested · {{.Coverage.ValidationRetries}}. Status totals describe effective responses.</p>{{end}}
+  {{if .Health.UnavailableReason}}<p>Scores unavailable. {{.Health.UnavailableReason}}.</p>{{end}}
   {{if .Diff}}
   <h2>Run-over-Run Diff (Run #{{.Diff.BaseRunID}} &rarr; Run #{{.Diff.TargetRunID}})</h2>
   <div class="card mono" style="margin-bottom:16px">
-    Pages: {{signedDelta .Diff.SavedPagesDelta}} &middot; Broken: {{signedDelta .Diff.BrokenURLsDelta}} &middot; Issues: {{signedDelta .Diff.TotalIssuesDelta}} &middot; Overall: {{signedDelta .Diff.OverallScoreDelta}} &middot; SEO: {{signedDelta .Diff.SEOScoreDelta}} &middot; A11y: {{signedDelta .Diff.A11yScoreDelta}} &middot; AI/GEO: {{signedDelta .Diff.AIGEOScoreDelta}}
+    {{if .Diff.IncompatibleReason}}Comparison unavailable. {{.Diff.IncompatibleReason}}.{{else}}
+    Pages: {{signedDelta .Diff.SavedPagesDelta}} &middot; Broken: {{signedDelta .Diff.BrokenURLsDelta}} &middot; Issues: {{signedDelta .Diff.TotalIssuesDelta}} &middot; Overall: {{scoreDelta .Diff.OverallScoreDelta}} &middot; SEO: {{scoreDelta .Diff.SEOScoreDelta}} &middot; A11y: {{scoreDelta .Diff.A11yScoreDelta}} &middot; AI/GEO: {{scoreDelta .Diff.AIGEOScoreDelta}}
+    {{if .Diff.ScoreUnavailableReason}}<p>Score changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
+    <p>{{.Diff.ComparablePages}} shared HTML pages · {{.Diff.URLCounts.FixedBroken}} broken URLs fixed · {{.Diff.URLCounts.StillBroken}} still broken · {{.Diff.URLCounts.UnobservedBroken}} broken URLs unobserved · {{.Diff.URLCounts.Moved}} moved URLs</p>
+    {{if .Diff.FindingCounts}}<p>Findings {{range $state,$n := .Diff.FindingCounts}} · {{$state}} {{$n}}{{end}}</p>{{end}}
+    {{end}}
   </div>
   {{end}}
 
-  <h2>Broken URLs &amp; Referring Internal Pages ({{len .BrokenURLs}})</h2>
+  <h2>Observed indexing and snippet restrictions</h2>
+  <div class="card mono">
+    HTML · {{.Coverage.NoindexPages}} noindex · {{.Coverage.NoSnippetPages}} nosnippet · {{.Coverage.HTMLWithHeaderEvidence}} of {{.Coverage.SavedHTMLPages}} pages with header evidence
+    {{if .Coverage.NonHTMLWithHeaderEvidence}}<br>Non-HTML · {{.Coverage.NoindexNonHTML}} noindex · {{.Coverage.NoSnippetNonHTML}} nosnippet · {{.Coverage.NonHTMLWithHeaderEvidence}} resources with header evidence{{end}}
+  </div>
+  <h2 id="broken">Broken URLs &amp; Referring Internal Pages ({{len .BrokenURLs}})</h2>
   {{if .BrokenURLs}}
   <table>
     <thead><tr><th>Broken URL</th><th>Outcome</th><th>Referring Pages</th><th>Sample Internal Referrers</th></tr></thead>
@@ -305,10 +411,43 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   <div class="card muted">No broken URLs detected.</div>
   {{end}}
 
-  <h2>Deterministic Issue Controls ({{len .IssueGroups}} active controls)</h2>
+  {{with .Discovery}}
+  <h2 id="inventory">Inventory, sitemaps and preferred URLs</h2>
+  {{if .InventoryCount}}<p>Owner inventory · {{.InventoryCount}} routes · {{index .InventoryCounts "conflict"}} conflicts · {{index .InventoryCounts "unknown"}} unknown · {{index .InventoryCounts "consistent"}} consistent</p>{{end}}
+  <p>All routes · {{index .Counts "conflict"}} conflicts · {{index .Counts "unknown"}} unknown · {{index .Counts "consistent"}} consistent</p>
+  {{if .Partial}}<p><strong>Incomplete discovery.</strong> Missing entries cannot be confirmed.</p>{{end}}
+  {{range .Manifests}}{{if or .PartialReason .InvalidLastmod}}<p class="mono">{{.URL}} · {{.PartialReason}}{{if .InvalidLastmod}} · Invalid lastmod{{end}}</p>{{end}}{{end}}
   <div class="toolbar">
-    <input id="q" type="search" placeholder="Filter by code, title, or URL..." oninput="filterRows()">
-    <select id="cat" onchange="filterRows()">
+   <input type="search" id="route-q" aria-label="Search routes" placeholder="Find a URL or family" oninput="filterRoutes()">
+   <select id="route-state" aria-label="Route selection" onchange="filterRoutes()">
+    <option value="">All displayed routes</option>
+    {{if .InventoryCount}}<option value="owner">Owner inventory</option>{{end}}
+    <option value="conflict">Conflicts</option><option value="unknown">Unknown</option><option value="consistent">Consistent</option>
+   </select>
+   <span id="route-count" class="muted" role="status" aria-live="polite"></span>
+  </div>
+  <table id="routes"><thead><tr><th>URL and family</th><th>Outcome</th><th>Observed evidence</th><th>Preferred and final destinations</th></tr></thead>
+  <tbody>{{range $i,$r:=.Rows}}{{if lt $i 100}}
+  <tr data-state="{{.Disposition}}" data-owner="{{if .Intent}}yes{{end}}"><td class="mono">{{.URL}}{{with .Intent}}<br>{{.Family}} · {{.Visibility}} · priority {{.Priority}}{{end}}</td>
+  <td><strong class="route-{{.Disposition}}">{{.Disposition}}</strong><br>{{routeReasons .Reasons}}{{if .RestrictedProducts}}<br>{{join .RestrictedProducts ", "}}{{end}}</td>
+  <td>{{.Observed}}{{if .Status}} · HTTP {{.Status}}{{end}}<br>Source entries {{len .Memberships}} · Referring pages {{.InternalSources}}</td>
+  <td class="mono">{{if .Canonical}}Canonical {{.Canonical}}<br>{{end}}{{if .FinalURL}}Final {{.FinalURL}}{{end}}{{with .Intent}}{{if .MigrationTarget}}<br>Expected {{.MigrationTarget}}{{end}}{{end}}</td></tr>
+  {{end}}{{end}}</tbody></table>
+  {{if gt (len .Rows) 100}}<p>Filters cover the first 100 rows. All {{len .Rows}} routes and their sources are in report.json.</p>{{end}}
+  {{end}}
+  {{if .ProviderPolicy}}<section id="policy">{{providerPolicy .ProviderPolicy}}</section>{{end}}
+  {{if .Indexing}}<section id="indexing">{{indexing .Indexing}}</section>{{end}}
+  {{if .Locale}}<section id="locales">{{localeAudit .Locale}}</section>{{end}}
+  {{if .Profile}}<section id="profile">{{siteProfile .Profile}}</section>
+  {{end}}{{if .Graph}}<section id="graph">{{graph .Graph}}</section>{{end}}
+  {{if .Overlap}}<section id="overlap">{{overlap .Overlap}}</section>{{end}}
+  {{if .Entities}}<section id="entities">{{entities .Entities}}</section>{{end}}
+  {{if .Experience}}<section id="experience">{{experience .Experience}}</section>{{end}}
+  {{if .Rendering}}<section id="rendering">{{parity .Rendering}}</section>{{end}}
+  <h2 id="issues">Deterministic Issue Controls ({{len .IssueGroups}} active controls)</h2>
+  <div class="toolbar">
+    <input id="q" aria-label="Search issues" type="search" placeholder="Filter by code, title, or URL..." oninput="filterRows()">
+    <select id="cat" aria-label="Issue category" onchange="filterRows()">
       <option value="">All Categories</option>
       <option value="SEO">SEO</option>
       <option value="AI/GEO">AI/GEO</option>
@@ -319,7 +458,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
       <option value="Social">Social</option>
       <option value="Performance">Performance</option>
     </select>
-    <select id="sev" onchange="filterRows()">
+    <select id="sev" aria-label="Severity" onchange="filterRows()">
       <option value="">All Severities</option>
       <option value="error">Error</option>
       <option value="warning">Warning</option>
@@ -354,6 +493,27 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   </table>
 </div>
 <script>
+document.querySelectorAll('table').forEach(function(table) {
+  if (!table.tHead) return;
+  var titles = table.tHead.rows[0].cells;
+  table.querySelectorAll('tbody tr').forEach(function(row) {
+    Array.from(row.cells).forEach(function(cell, i) {
+      if (titles[i]) cell.dataset.title = titles[i].textContent;
+    });
+  });
+  table.classList.add('stackable');
+});
+function filterRoutes() {
+  var query = document.getElementById('route-q').value.toLowerCase();
+  var state = document.getElementById('route-state').value;
+  var visible = 0;
+  document.querySelectorAll('#routes tbody tr').forEach(function(row) {
+    var match = state === 'owner' ? row.dataset.owner === 'yes' : !state || row.dataset.state === state;
+    row.hidden = !match || row.textContent.toLowerCase().indexOf(query) < 0;
+    if (!row.hidden) visible++;
+  });
+  document.getElementById('route-count').textContent = visible + ' shown';
+}
 function filterRows() {
   var q = document.getElementById('q').value.toLowerCase();
   var cat = document.getElementById('cat').value;
@@ -404,16 +564,6 @@ func buildTrendSVG(points []TrendPoint) template.HTML {
 	plotW := float64(width - padL - padR)
 	plotH := float64(height - padT - padB)
 
-	polyline := func(scoreOf func(TrendPoint) int) string {
-		coords := make([]string, 0, len(points))
-		for i, pt := range points {
-			x := float64(padL) + (plotW * float64(i) / float64(len(points)-1))
-			y := float64(padT) + plotH*(1.0-float64(scoreOf(pt))/100.0)
-			coords = append(coords, fmt.Sprintf("%.1f,%.1f", x, y))
-		}
-		return strings.Join(coords, " ")
-	}
-
 	var b strings.Builder
 	fmt.Fprintf(&b, `<svg viewBox="0 0 %d %d" width="100%%" height="180" role="img" aria-label="Longitudinal health scores chart">`, width, height)
 	for _, yVal := range []int{0, 50, 100} {
@@ -421,11 +571,40 @@ func buildTrendSVG(points []TrendPoint) template.HTML {
 		fmt.Fprintf(&b, `<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#2d3138" stroke-dasharray="3,3"/>`, padL, y, width-padR, y)
 		fmt.Fprintf(&b, `<text x="8" y="%.1f" fill="#a1a1aa" font-size="11" font-family="monospace">%d</text>`, y+4, yVal)
 	}
-	fmt.Fprintf(&b, `<polyline fill="none" stroke="#3B82F6" stroke-width="2.5" points="%s"/>`, polyline(func(p TrendPoint) int { return p.Health.Overall }))
-	fmt.Fprintf(&b, `<polyline fill="none" stroke="#10B981" stroke-width="1.8" points="%s"/>`, polyline(func(p TrendPoint) int { return p.Health.Accessibility }))
-	fmt.Fprintf(&b, `<polyline fill="none" stroke="#8B5CF6" stroke-width="1.8" points="%s"/>`, polyline(func(p TrendPoint) int { return p.Health.AIGEO }))
+	// Unavailable runs split the series. Never interpolate across a missing
+	// observation or a change of rules or URL identity.
+	series := func(color string, width float64, value func(HealthScores) *int) {
+		var coords []string
+		flush := func() {
+			if len(coords) > 0 {
+				fmt.Fprintf(&b, `<polyline fill="none" stroke="%s" stroke-width="%.1f" points="%s"/>`, color, width, strings.Join(coords, " "))
+				coords = coords[:0]
+			}
+		}
+		for i, pt := range points {
+			v := value(pt.Health)
+			if v == nil || pt.BreakReason != "" {
+				flush()
+			}
+			if v == nil {
+				continue
+			}
+			x := float64(padL) + plotW*float64(i)/float64(len(points)-1)
+			y := float64(padT) + plotH*(1.0-float64(*v)/100.0)
+			coords = append(coords, fmt.Sprintf("%.1f,%.1f", x, y))
+			fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="2.5" fill="%s"/>`, x, y, color)
+		}
+		flush()
+	}
+	series("#3B82F6", 2.5, func(h HealthScores) *int { return h.Overall })
+	series("#10B981", 1.8, func(h HealthScores) *int { return h.Accessibility })
+	series("#8B5CF6", 1.8, func(h HealthScores) *int { return h.AIGEO })
+
 	for i, pt := range points {
 		x := float64(padL) + (plotW * float64(i) / float64(len(points)-1))
+		if pt.Health.Overall == nil {
+			fmt.Fprintf(&b, `<text x="%.1f" y="%d" text-anchor="middle" fill="#a1a1aa" font-size="11"><title>%s</title>N/A</text>`, x, height/2, template.HTMLEscapeString(pt.Health.UnavailableReason))
+		}
 		fmt.Fprintf(&b, `<text x="%.1f" y="%d" text-anchor="middle" fill="#a1a1aa" font-size="10" font-family="monospace">%s</text>`, x, height-8, template.HTMLEscapeString(pt.Date))
 	}
 	b.WriteString(`<text x="640" y="14" fill="#3B82F6" font-size="11" font-family="monospace">— Overall</text>`)
