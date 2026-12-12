@@ -77,6 +77,9 @@ func (fs *FilterSet) Compile() (*CompiledSet, error) {
 	}
 
 	for _, r := range fs.Include {
+		if r.Negate {
+			return nil, fmt.Errorf("negation is allowed only on exclude rules")
+		}
 		re, err := compilePattern(r)
 		if err != nil {
 			return nil, fmt.Errorf("include rule: %w", err)
@@ -179,6 +182,14 @@ func (c *compiled) match(path, query, domain string) bool {
 
 // compilePattern converts a rule to a compiled regexp.
 func compilePattern(r Rule) (*regexp.Regexp, error) {
+	switch r.Type {
+	case RulePath, RuleQuery, RuleDomain, RuleExt:
+	default:
+		return nil, fmt.Errorf("unsupported filter type %q", r.Type)
+	}
+	if strings.TrimSpace(r.Pattern) == "" {
+		return nil, fmt.Errorf("filter pattern is empty")
+	}
 	if r.IsRegex {
 		return regexp.Compile(r.Pattern)
 	}
