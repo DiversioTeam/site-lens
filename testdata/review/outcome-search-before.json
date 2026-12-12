@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "revision": 1,
+  "source": "gsc",
+  "property_id": "https://example.org/",
+  "scope": "overall",
+  "type": "web",
+  "grain": "page",
+  "aggregation": "byPage",
+  "url_mapping_version": "url-v3",
+  "timezone": "America/Los_Angeles",
+  "period_start": "2026-10-01",
+  "period_end": "2026-10-28",
+  "retrieved_at": "2026-10-30T12:00:00Z",
+  "completeness": "complete",
+  "rows": [
+    {"page": "https://example.org/calculator/", "clicks": 50, "impressions": 1000},
+    {"page": "https://example.org/product/", "clicks": 75, "impressions": 1500}
+  ]
+}

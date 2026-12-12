@@ -1,0 +1,25 @@
+{
+  "version": 1, "source": "Synthetic site search", "recorded_at": "2026-11-10T12:00:00Z",
+  "responses": [
+    {
+      "id": "price", "query": "How much does Pulse cost per employee?",
+      "results": [
+        {"url": "http://127.0.0.1:8787/calculator/", "snippet": "How much does employee turnover cost per employee?"},
+        {"url": "http://127.0.0.1:8787/product/", "snippet": "The standard Pulse plan starts at CAD 8 per employee per month."}
+      ]
+    },
+    {
+      "id": "price", "query": "Pulse pricing",
+      "results": [{"url": "http://127.0.0.1:8787/pricing/", "snippet": "Pulse pricing starts at CAD 8 per employee per year."}]
+    },
+    {
+      "id": "channels", "query": "Pulse check-ins delivered",
+      "results": [{"url": "http://127.0.0.1:8787/product/", "snippet": "Pulse check-ins are delivered by email or text message."}]
+    },
+    {"id": "unsupported", "query": "Lifetime warranty guarantee", "results": []},
+    {
+      "id": "sample", "query": "Survey sample included",
+      "results": [{"url": "http://127.0.0.1:8787/evidence/", "snippet": "The survey sample included 250 participants in the spring pilot."}]
+    }
+  ]
+}

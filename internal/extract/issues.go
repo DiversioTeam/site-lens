@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
@@ -24,7 +23,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v11"
+	DefaultIssueRuleVersion = "extraction-issues-v14"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little
@@ -68,8 +67,11 @@ const (
 	IssueCodeInternalLinkToNoncanonical = "internal_link_to_noncanonical_url"
 	IssueCodeMissingImageAlt            = "missing_image_alt"
 	IssueCodeNoindexRobotsMeta          = "noindex_robots_meta"
+	IssueCodeXRobotsNoindex             = "x_robots_noindex"
+	IssueCodeNoSnippet                  = "nosnippet"
 	IssueCodeCanonicalMissing           = "canonical_missing"
 	IssueCodeCanonicalInvalid           = "canonical_invalid"
+	IssueCodeCanonicalConflict          = "canonical_conflict"
 	IssueCodeCanonicalDiffers           = "canonical_points_to_different_url"
 	IssueCodeCanonicalHostDiffers       = "canonical_host_differs"
 	IssueCodeThinContent                = "thin_content"
@@ -398,7 +400,33 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 			"Confirm whether the page should be indexable.",
 			"If it should appear in search, remove noindex/none from the robots meta directives.",
 		},
-		EvidenceFields: []string{"saved_pages.robots_meta"},
+		EvidenceFields: []string{"saved_pages.robots_meta", "saved_pages.meta_tags_json", "attempt_history.hops_json"},
+	},
+	{
+		Code:         IssueCodeXRobotsNoindex,
+		Title:        "HTTP response prevents indexing",
+		Severity:     seo.IssueWarning,
+		Category:     seo.IssueCategorySEO,
+		Summary:      "The final successful response contains a generic X-Robots-Tag noindex or none directive.",
+		WhyItMatters: "An indexing restriction delivered by the server can be overlooked when checking HTML alone.",
+		HowToFix: []string{
+			"Confirm the intended indexing policy for this URL.",
+			"If indexing is intended, remove the restriction at its source and recheck the final response headers.",
+		},
+		EvidenceFields: []string{"attempt_history.hops_json"},
+	},
+	{
+		Code:         IssueCodeNoSnippet,
+		Title:        "Search snippets are restricted",
+		Severity:     seo.IssueInfo,
+		Category:     seo.IssueCategorySEO,
+		Summary:      "A generic robots meta tag or final X-Robots-Tag includes nosnippet or max-snippet:0.",
+		WhyItMatters: "A page can restrict text previews separately from indexing. This choice can affect its eligibility for search previews.",
+		HowToFix: []string{
+			"Review the preview policy with the publisher and keep intentional restrictions in place.",
+			"If previews are intended, check every robots meta tag and X-Robots-Tag on the final response.",
+		},
+		EvidenceFields: []string{"saved_pages.robots_meta", "saved_pages.meta_tags_json", "attempt_history.hops_json"},
 	},
 	{
 		Code:         IssueCodeCanonicalMissing,
@@ -418,13 +446,26 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Title:        "Invalid canonical URL",
 		Severity:     seo.IssueWarning,
 		Category:     seo.IssueCategorySEO,
-		Summary:      "The stored canonical URL is present but not an absolute HTTP(S) URL.",
+		Summary:      "A canonical declaration has an invalid target, syntax or location.",
 		WhyItMatters: "Invalid canonicals cannot reliably identify the preferred URL for search or duplicate analysis.",
 		HowToFix: []string{
 			"Replace the canonical value with an absolute https:// or http:// URL.",
-			"Avoid javascript:, mailto:, relative-only, or malformed canonical URLs.",
+			"Check all HTML head links and final HTTP Link fields, including earlier invalid declarations.",
 		},
-		EvidenceFields: []string{"saved_pages.canonical_url"},
+		EvidenceFields: []string{"saved_pages.canonical_url", "saved_pages.indexing_json", "attempt_history.hops_json"},
+	},
+	{
+		Code:         IssueCodeCanonicalConflict,
+		Title:        "Conflicting canonical destinations",
+		Severity:     seo.IssueWarning,
+		Category:     seo.IssueCategorySEO,
+		Summary:      "The document declares multiple distinct preferred URLs.",
+		WhyItMatters: "Conflicting declarations obscure the publisher's preferred destination.",
+		HowToFix: []string{
+			"Compare HTML head links and the final HTTP Link fields.",
+			"Keep one consistent preferred destination across the page and response headers.",
+		},
+		EvidenceFields: []string{"saved_pages.indexing_json", "attempt_history.hops_json"},
 	},
 	{
 		Code:         IssueCodeCanonicalDiffers,
@@ -509,8 +550,8 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Title:        "Structured data (JSON-LD) is missing",
 		Severity:     seo.IssueInfo,
 		Category:     seo.IssueCategoryAIGEO,
-		Summary:      "The page has no extracted JSON-LD or Schema.org structured data blocks.",
-		WhyItMatters: "Structured Schema.org markup helps search engines and AI answer engines ground entities, authorship, pricing, FAQs, and citations reliably.",
+		Summary:      "No explicit typed JSON-LD node or extracted Schema.org entity was found.",
+		WhyItMatters: "Typed entities can clarify the subject of a page. The appropriate markup depends on its purpose.",
 		HowToFix: []string{
 			"Add valid JSON-LD (<script type=\"application/ld+json\">) matching the page template (e.g., Organization, Article, Product, FAQPage, BreadcrumbList).",
 			"Keep structured data synchronized with visible page facts.",
@@ -549,7 +590,7 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Severity:     seo.IssueInfo,
 		Category:     seo.IssueCategoryAIGEO,
 		Summary:      "An indexable content page with substantial text has neither H2/H3 subheadings nor valid structured data.",
-		WhyItMatters: "AI answer engines retrieve and cite passages more accurately when long-form pages use clear heading hierarchy and machine-readable Schema.org markup.",
+		WhyItMatters: "A missing outline can make a long page harder to navigate. This is a review hint and cannot predict citations.",
 		HowToFix: []string{
 			"Break long body copy into clear H2/H3 sections that directly answer reader questions.",
 			"Add valid JSON-LD structured data describing the page entity and content type.",
@@ -613,11 +654,11 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Title:        "AI search crawler blocked by robots.txt",
 		Severity:     seo.IssueWarning,
 		Category:     seo.IssueCategoryAIGEO,
-		Summary:      "The site's robots.txt disallows one or more AI search/retrieval crawlers from indexing the root site.",
-		WhyItMatters: "Blocking AI search crawlers (such as OAI-SearchBot, PerplexityBot, ChatGPT-User, or Claude-SearchBot) prevents live citation and referral traffic from AI answer engines.",
+		Summary:      "The observed robots policy disallows one or more automated AI search crawlers on the tested path.",
+		WhyItMatters: "Unexpected restrictions can limit search discovery. A simulated policy match alone cannot establish whether an agent fetched or cited the page.",
 		HowToFix: []string{
 			"Review /robots.txt directives for AI search user agents.",
-			"Explicitly allow AI search/retrieval crawlers if you want your pages cited in AI answers, while keeping private paths disallowed.",
+			"Compare the matched path with the intended policy for each agent. Keep deliberate exclusions in place.",
 		},
 		EvidenceFields: []string{"site_ai_checks.robots_url", "site_ai_checks.crawlers_json"},
 	},
@@ -627,10 +668,10 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Severity:     seo.IssueInfo,
 		Category:     seo.IssueCategoryAIGEO,
 		Summary:      "The site's robots.txt disallows one or more AI model-training crawlers.",
-		WhyItMatters: "Blocking training crawlers (such as GPTBot, ClaudeBot, or Google-Extended) may be an intentional content-governance policy, but teams should confirm it aligns with their AI visibility strategy.",
+		WhyItMatters: "Publishers can choose to limit training or other content uses independently of their search goals. This observation does not reduce health.",
 		HowToFix: []string{
 			"Confirm with marketing and legal stakeholders whether blocking AI training crawlers is intentional.",
-			"Ensure search/retrieval crawlers remain distinct from training-only crawlers in /robots.txt.",
+			"Review search, grounding, user requests and training independently for each provider.",
 		},
 		EvidenceFields: []string{"site_ai_checks.robots_url", "site_ai_checks.crawlers_json"},
 	},
@@ -640,9 +681,9 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Severity:     seo.IssueInfo,
 		Category:     seo.IssueCategoryAIGEO,
 		Summary:      "The site does not serve a non-empty /llms.txt guide at the origin root.",
-		WhyItMatters: "Providing a concise /llms.txt index helps LLM agents and answer engines discover canonical product, documentation, and pricing URLs quickly.",
+		WhyItMatters: "Sites that advertise this optional guide should keep it available to clients that use it.",
 		HowToFix: []string{
-			"Publish a clean Markdown /llms.txt file at the site root summarizing the organization and linking to priority canonical pages.",
+			"If the site supports this format, publish a Markdown guide linking to priority canonical pages.",
 			"Keep /llms.txt aligned with canonical URLs and updated when key pages move.",
 		},
 		EvidenceFields: []string{"site_ai_checks.llms_txt_url", "site_ai_checks.llms_txt_status"},
@@ -686,6 +727,8 @@ func cloneIssueRuleDefinition(definition seo.IssueRuleDefinition) seo.IssueRuleD
 // It deliberately mirrors stored/extracted facts instead of accepting raw HTML:
 // issue analysis should not re-fetch or re-parse pages.
 type IssuePage struct {
+	Locale          *seo.LocaleEvidence
+	ReviewThreshold *seo.LocaleThreshold
 	ID              int64
 	RunID           int64
 	URL             string
@@ -698,7 +741,10 @@ type IssuePage struct {
 	H2              []string
 	H3              []string
 	CanonicalURL    string
+	Canonicals      []seo.CanonicalDeclaration
 	RobotsMeta      string
+	MetaTags        []seo.MetaTag
+	RobotsHeader    RobotsDirectives
 	WordCount       int
 	TextHash        string
 	MainText        string
@@ -743,6 +789,7 @@ type IssuePage struct {
 }
 
 type IssueLink struct {
+	RedirectStatus     int
 	TargetURL          string
 	AnchorText         string
 	Placement          string
@@ -785,6 +832,40 @@ func NewIssueRuleEngine() IssueRuleEngine {
 type IssueAnalysisOptions struct {
 	RuleCodes []string
 	PageURLs  []string
+}
+
+// AnalyzeRun evaluates only facts bound to this run, including site findings
+// even for an empty HTML sample. A URL selector always denotes a saved page.
+// Site and page subjects can share the same URL but never the same rule code.
+func (e IssueRuleEngine) AnalyzeRun(runID int64, pages []IssuePage, site *seo.SiteAIReadiness, options IssueAnalysisOptions) ([]seo.DetectedIssue, error) {
+	if runID <= 0 {
+		return nil, fmt.Errorf("run id is required")
+	}
+	for _, page := range pages {
+		if page.RunID != runID {
+			return nil, fmt.Errorf("page %d is outside run %d", page.ID, runID)
+		}
+	}
+	if site != nil && (site.RunID == nil || *site.RunID != runID) {
+		return nil, fmt.Errorf("site check is not bound to run %d", runID)
+	}
+	for _, code := range options.RuleCodes {
+		switch strings.TrimSpace(code) {
+		case IssueCodeAISearchCrawlerBlocked, IssueCodeAITrainingCrawlerBlocked, IssueCodeLLMSTxtMissing:
+			if len(options.PageURLs) > 0 {
+				return nil, fmt.Errorf("site rule %q cannot be scoped to a page URL", code)
+			}
+			if site == nil {
+				return nil, fmt.Errorf("site rule %q requires a site check for run %d", code, runID)
+			}
+		}
+	}
+	issues := e.AnalyzePagesWithOptions(pages, options)
+	if site != nil && len(options.PageURLs) == 0 {
+		siteIssues := e.EvaluateSiteAIReadiness(runID, *site)
+		issues = append(issues, filterIssuesByOptions(siteIssues, options)...)
+	}
+	return issues, nil
 }
 
 // AnalyzePages evaluates eligible pages and returns deterministic issues in
@@ -993,11 +1074,38 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 		issues = append(issues, e.issue(page, IssueCodeMissingImageAlt,
 			missingImageAltDetails(missingAltImages)))
 	}
-	if robotsNoindex(page.RobotsMeta) {
-		issues = append(issues, e.issue(page, IssueCodeNoindexRobotsMeta,
-			fmt.Sprintf("robots_meta=%q", strings.TrimSpace(page.RobotsMeta))))
+	meta := RobotsMetaDirectives(page.RobotsMeta, page.MetaTags)
+	header := page.RobotsHeader
+	noIndex := meta.NoIndex != "" || header.NoIndex != ""
+	noSnippet := meta.NoSnippet != "" || header.NoSnippet != ""
+	if noIndex {
+		code := IssueCodeNoindexRobotsMeta
+		if meta.NoIndex == "" {
+			code = IssueCodeXRobotsNoindex
+		}
+		issues = append(issues, e.issue(page, code, robotsEvidence(meta.NoIndex, header.NoIndex)))
 	}
-	if strings.TrimSpace(page.CanonicalURL) == "" {
+	if noSnippet {
+		issues = append(issues, e.issue(page, IssueCodeNoSnippet, robotsEvidence(meta.NoSnippet, header.NoSnippet)))
+	}
+	// Emit one canonical finding per page. Keep all declarations in the
+	// indexing evidence, even when one bad declaration shadows a valid URL.
+	invalid := ""
+	conflict := false
+	if len(page.Canonicals) > 0 {
+		page.CanonicalURL, conflict = UniqueCanonical(page.Canonicals)
+		for _, c := range page.Canonicals {
+			if c.Error != "" {
+				invalid = fmt.Sprintf("source=%s reason=%s target=%q", c.Source, c.Error, c.Raw)
+				break
+			}
+		}
+	}
+	if conflict {
+		issues = append(issues, e.issue(page, IssueCodeCanonicalConflict, fmt.Sprintf("declarations=%d conflicting_targets=true", len(page.Canonicals))))
+	} else if invalid != "" {
+		issues = append(issues, e.issue(page, IssueCodeCanonicalInvalid, invalid))
+	} else if strings.TrimSpace(page.CanonicalURL) == "" {
 		issues = append(issues, e.issue(page, IssueCodeCanonicalMissing, "canonical URL is empty"))
 	} else if !validHTTPCanonicalURL(page.CanonicalURL) {
 		issues = append(issues, e.issue(page, IssueCodeCanonicalInvalid,
@@ -1013,24 +1121,35 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 				fmt.Sprintf("page_url=%q canonical_url=%q", strings.TrimSpace(page.URL), strings.TrimSpace(page.CanonicalURL))))
 		}
 	}
-	if page.hasTextSignal() && page.WordCount < e.ThinContentWordThreshold {
+	threshold := e.ThinContentWordThreshold
+	if page.ReviewThreshold != nil {
+		threshold = page.ReviewThreshold.MinWords
+	}
+	wordsKnown := !NeedsSegmentation(page.Lang)
+	if page.Locale != nil {
+		wordsKnown = page.Locale.Segmentation == "whitespace"
+	} else if page.MainText != "" && wordsKnown {
+		wordsKnown = DetectLocale(page.MainText, page.Lang).Segmentation == "whitespace"
+	}
+	if wordsKnown && page.hasTextSignal() && page.WordCount < threshold {
 		issues = append(issues, e.issue(page, IssueCodeThinContent,
-			fmt.Sprintf("word_count=%d threshold=%d", page.WordCount, e.ThinContentWordThreshold)))
+			fmt.Sprintf("word_count=%d threshold=%d", page.WordCount, threshold)))
 	}
 
 	// Deterministic AI/GEO readiness controls.
-	if len(page.JSONLD) == 0 && page.SchemaOrgCount == 0 {
-		issues = append(issues, e.issue(page, IssueCodeStructuredDataMissing, "json_ld=0 schema_org=0"))
-	} else if invalidCount := invalidJSONLDCount(page.JSONLD); invalidCount > 0 {
+	typed := page.SchemaOrgCount > 0 || HasTypedJSONLD(page.JSONLD)
+	if invalidCount := invalidJSONLDCount(page.JSONLD); invalidCount > 0 {
 		issues = append(issues, e.issue(page, IssueCodeJSONLDInvalid,
 			fmt.Sprintf("invalid_jsonld_blocks=%d total=%d", invalidCount, len(page.JSONLD))))
+	} else if !typed {
+		issues = append(issues, e.issue(page, IssueCodeStructuredDataMissing, fmt.Sprintf("json_ld=%d typed_nodes=0 schema_org=0", len(page.JSONLD))))
 	}
 	if markers := detectRawMarkupPollution(page.MainText, page.ContentSignals); len(markers) > 0 {
 		issues = append(issues, e.issue(page, IssueCodeRawMarkupPollution,
 			fmt.Sprintf("markers=%s", strings.Join(markers, ", "))))
 	}
-	if page.hasTextSignal() && !robotsNoindex(page.RobotsMeta) && page.WordCount >= e.ThinContentWordThreshold &&
-		len(page.H2) == 0 && len(page.H3) == 0 && !page.hasValidStructuredData() {
+	if wordsKnown && page.hasTextSignal() && !noIndex && !noSnippet && page.WordCount >= e.ThinContentWordThreshold &&
+		len(page.H2) == 0 && len(page.H3) == 0 && !typed {
 		issues = append(issues, e.issue(page, IssueCodeAnswerReadinessWeak,
 			fmt.Sprintf("word_count=%d h2=0 h3=0 valid_structured_data=false", page.WordCount)))
 	}
@@ -1076,14 +1195,18 @@ func (e IssueRuleEngine) EvaluateSiteAIReadiness(runID int64, check seo.SiteAIRe
 	var blockedSearch []string
 	var blockedTraining []string
 	for _, policy := range check.Crawlers {
-		if policy.Allowed {
+		if policy.Unknown || policy.Allowed {
 			continue
+		}
+		agent := policy.UserAgent
+		if policy.Target != "" {
+			agent += " (" + policy.Target + ")"
 		}
 		switch policy.Role {
 		case seo.AICrawlerRoleSearch:
-			blockedSearch = append(blockedSearch, policy.UserAgent)
+			blockedSearch = append(blockedSearch, agent)
 		case seo.AICrawlerRoleTraining:
-			blockedTraining = append(blockedTraining, policy.UserAgent)
+			blockedTraining = append(blockedTraining, agent)
 		}
 	}
 
@@ -1096,7 +1219,9 @@ func (e IssueRuleEngine) EvaluateSiteAIReadiness(runID int64, check seo.SiteAIRe
 		issues = append(issues, e.issue(sitePage, IssueCodeAITrainingCrawlerBlocked,
 			fmt.Sprintf("robots_url=%s blocked=%s", strings.TrimSpace(check.RobotsURL), strings.Join(blockedTraining, ", "))))
 	}
-	if check.LLMSTxtStatus < 200 || check.LLMSTxtStatus >= 300 || check.LLMSTxtBytes <= 0 {
+	// A failed, denied or rate-limited request doesn't establish absence.
+	status := check.LLMSTxtStatus
+	if status == 404 || status == 410 || (status >= 200 && status < 300 && check.LLMSTxtBytes <= 0) {
 		issues = append(issues, e.issue(sitePage, IssueCodeLLMSTxtMissing,
 			fmt.Sprintf("llms_txt_url=%s status=%d bytes=%d", strings.TrimSpace(check.LLMSTxtURL), check.LLMSTxtStatus, check.LLMSTxtBytes)))
 	}
@@ -1178,21 +1303,6 @@ func isHTMLIssueContentType(contentType string) bool {
 	return contentType == "text/html" || contentType == "application/xhtml+xml"
 }
 
-// robotsNoindex parses the simple comma/space-separated directives Site Lens
-// stores today. A richer parsed robots-meta payload can replace this helper when
-// issue rules need directive-level details.
-func robotsNoindex(raw string) bool {
-	for _, directive := range strings.FieldsFunc(strings.ToLower(raw), func(r rune) bool {
-		return r == ',' || r == ';' || unicode.IsSpace(r)
-	}) {
-		directive = strings.TrimSpace(directive)
-		if directive == "noindex" || directive == "none" {
-			return true
-		}
-	}
-	return false
-}
-
 func validHTTPCanonicalURL(raw string) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u == nil || u.Host == "" {
@@ -1205,11 +1315,7 @@ func validHTTPCanonicalURL(raw string) bool {
 // canonicalPointsToDifferentURL compares the saved page URL and canonical URL
 // after shared normalization.
 //
-// Why normalize both sides:
-//   - host case should not matter
-//   - www. prefix differences should not matter
-//   - query parameter order should not matter
-//   - fragments should not matter
+// Ignore host case and fragments while preserving subdomains and query order.
 //
 // This rule is intentionally informational, not accusatory. A different
 // canonical may be correct, but it is a meaningful stored fact worth surfacing.
@@ -1398,6 +1504,10 @@ func brokenInternalLinks(links []IssueLink) []IssueLink {
 		if !link.IsInternal {
 			continue
 		}
+		if seo.AttemptStatus(link.TargetErrorType).IsRedirectFailure() {
+			broken = append(broken, link)
+			continue
+		}
 		if link.TargetStatusCode != nil {
 			status := *link.TargetStatusCode
 			if status >= 400 {
@@ -1405,7 +1515,10 @@ func brokenInternalLinks(links []IssueLink) []IssueLink {
 			}
 			continue
 		}
-		if strings.TrimSpace(link.TargetErrorType) != "" {
+		switch seo.AttemptStatus(link.TargetErrorType) {
+		case "", seo.AttemptRobotsDenied, seo.AttemptRobotsUnavailable, seo.AttemptOutOfScope, seo.AttemptBudgetExceeded, seo.AttemptFilteredOut:
+			continue
+		default:
 			broken = append(broken, link)
 		}
 	}
@@ -1415,10 +1528,13 @@ func brokenInternalLinks(links []IssueLink) []IssueLink {
 func internalLinksToRedirect(links []IssueLink) []IssueLink {
 	redirects := make([]IssueLink, 0)
 	for _, link := range links {
+		if link.RedirectStatus != 0 {
+			link.TargetStatusCode = &link.RedirectStatus
+		}
 		if !link.IsInternal || link.TargetStatusCode == nil {
 			continue
 		}
-		if status := *link.TargetStatusCode; status >= 300 && status < 400 {
+		if status := *link.TargetStatusCode; status >= 300 && status < 400 && status != 304 {
 			redirects = append(redirects, link)
 		}
 	}
@@ -1460,6 +1576,9 @@ func internalLinksToNoncanonicalTargets(links []IssueLink) []IssueLink {
 
 func brokenInternalLinkDetails(links []IssueLink) string {
 	return issueLinkDetails("broken_internal_links", links, func(link IssueLink) string {
+		if seo.AttemptStatus(link.TargetErrorType).IsRedirectFailure() {
+			return fmt.Sprintf("%s (%s)", strings.TrimSpace(link.TargetURL), link.TargetErrorType)
+		}
 		if link.TargetStatusCode != nil {
 			return fmt.Sprintf("%s (%d)", strings.TrimSpace(link.TargetURL), *link.TargetStatusCode)
 		}
@@ -1520,18 +1639,6 @@ var (
 	rawShortcodePattern   = regexp.MustCompile(`(?i)\[(?:/)?(?:vc_[a-z0-9_]+|et_pb_[a-z0-9_]+|fusion_[a-z0-9_]+|elementor-[a-z0-9_-]+)\b`)
 	encodedHTMLTokenRegex = regexp.MustCompile(`\b(?:JTND[A-Za-z0-9+/=]{6,}|(?:PGRpdi|PHNjcmlwd|PGZvcm0|PHN0eWxl)[A-Za-z0-9+/=]{4,})`)
 )
-
-func (page IssuePage) hasValidStructuredData() bool {
-	if page.SchemaOrgCount > 0 {
-		return true
-	}
-	for _, rec := range page.JSONLD {
-		if rec.Valid && strings.TrimSpace(rec.Raw) != "" {
-			return true
-		}
-	}
-	return false
-}
 
 func invalidJSONLDCount(records []seo.JSONLDRecord) int {
 	invalid := 0

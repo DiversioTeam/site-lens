@@ -1,0 +1,37 @@
+{
+  "profile": "local",
+  "cases": [
+    {
+      "name": "positive",
+      "status": "pass",
+      "pages": [
+        {
+          "path": "/branches/central/",
+          "html": "<html lang=\"en\"><head><title>Central branch</title><link rel=\"canonical\" href=\"/branches/central/\"><meta name=\"description\" content=\"Details for Central branch\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"LocalBusiness\",\"name\":\"Central branch\"}</script></head><body><main><h1>Central branch</h1><a href=\"/contact/\">Contact</a></main></body></html>"
+        }
+      ]
+    },
+    {
+      "name": "negative",
+      "status": "fail",
+      "check": "entity_types",
+      "pages": [
+        {
+          "path": "/branches/central/",
+          "html": "<html lang=\"en\"><head><title>Central branch</title><link rel=\"canonical\" href=\"/branches/central/\"><meta name=\"description\" content=\"Details for Central branch\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Thing\",\"name\":\"Central branch\"}</script></head><body><main><h1>Central branch</h1><a href=\"/contact/\">Contact</a></main></body></html>"
+        }
+      ]
+    },
+    {
+      "name": "exception",
+      "status": "pass",
+      "check": "description",
+      "pages": [
+        {
+          "path": "/branches/temporary/",
+          "html": "<html lang=\"en\"><head><title>Central branch</title><link rel=\"canonical\" href=\"/branches/temporary/\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"LocalBusiness\",\"name\":\"Central branch\"}</script></head><body><main><h1>Central branch</h1><a href=\"/contact/\">Contact</a></main></body></html>"
+        }
+      ]
+    }
+  ]
+}

@@ -61,6 +61,8 @@ package crawl
 import (
 	"context"
 	"errors"
+	"maps"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -113,16 +115,24 @@ var ErrQueueDrained = errors.New("crawl queue drained (idle timeout)")
 // runs table) persist all three so reports can distinguish "we saw it
 // but skipped it" from "we never saw it."
 type Scheduler struct {
-	config seo.RuntimeConfig
-	filter *filter.CompiledSet
-	queue  *urlQueue
-	robots *robotsCache
+	// Discovery producers may perform network work. Never hold mu while reading a manifest.
+	discoveryMu   sync.Mutex
+	discovery     seo.Discovery
+	manifestsSeen map[string]bool
+	config        seo.RuntimeConfig
+	filter        *filter.CompiledSet
+	queue         *urlQueue
+	robots        *robotsCache
+	policy        *requestPolicy
+	aux           *http.Client
+	skipped       map[string]string
 
 	// mu protects scheduler metadata that is shared by producers
 	// (AddSeed/AddDiscovered), consumers (Next), and observers (Metrics/ResumeState).
 	// The queue has its own mutex; this mutex is only for the maps/counters below.
 	mu              sync.RWMutex
-	discovered      map[string]bool // raw URL → was ever submitted before filter
+	discovered      map[string]bool // raw spelling or its digest, for pre-filter counts
+	growth          *growthTracker  // optional per-family admission budgets
 	seen            map[string]bool // normalized URL → was ever scheduled
 	totalDiscovered int             // count of unique raw URLs before filter
 	idleTimeout     time.Duration   // how long to wait with empty queue before draining
@@ -137,15 +147,29 @@ type Scheduler struct {
 //
 // Use SetIdleTimeout to change this (e.g., 0 to disable drain entirely).
 func NewScheduler(cfg seo.RuntimeConfig, fs *filter.CompiledSet) *Scheduler {
-	return &Scheduler{
+	s := &Scheduler{
+		discovery: seo.Discovery{Version: 1}, manifestsSeen: make(map[string]bool),
+		policy:      newRequestPolicy(cfg),
+		skipped:     make(map[string]string),
 		config:      cfg,
 		filter:      fs,
 		queue:       newURLQueue(),
 		robots:      newRobotsCache(cfg.UserAgent),
 		discovered:  make(map[string]bool),
+		growth:      newGrowthTracker(cfg.Growth),
 		seen:        make(map[string]bool),
 		idleTimeout: defaultIdleTimeout, // default: drain after 5s of idle
 	}
+	s.setAuxTransport(nil)
+	return s
+}
+
+// The bootstrap request for robots.txt shares the policy transport and
+// budgets, but must not recursively consult robots.txt itself.
+func (s *Scheduler) setAuxTransport(base http.RoundTripper) {
+	transport := boundedTransport(base)
+	s.robots.client.Transport = &policyTransport{s: s, base: transport, robotsFile: true}
+	s.aux = &http.Client{Transport: &policyTransport{s: s, base: transport}, Timeout: defaultSitemapFetchTimeout}
 }
 
 // SetIdleTimeout sets the duration the scheduler waits with an empty
@@ -170,59 +194,78 @@ func (s *Scheduler) SetIdleTimeout(d time.Duration) {
 // Duplicate normalized URLs are silently skipped. Filtered-out URLs
 // are discarded without being scheduled.
 func (s *Scheduler) AddSeed(rawURL string, depth int) error {
-	s.markDiscovered(rawURL)
+	return s.schedule(rawURL, depth, true, true)
+}
 
+// AddDiscovered never expands the set of operator-approved origins.
+func (s *Scheduler) AddDiscovered(rawURL, sourceURL string, depth int, isInternal bool) error {
+	return s.scheduleFrom(rawURL, sourceURL, depth+1, discoveredCandidate, isInternal)
+}
+
+type candidateSource uint8
+
+const (
+	discoveredCandidate candidateSource = iota
+	operatorSeed
+	inventoryCandidate
+)
+
+func (s *Scheduler) schedule(rawURL string, depth int, seed, isInternal bool) error {
+	source := discoveredCandidate
+	if seed {
+		source = operatorSeed
+	}
+	return s.scheduleFrom(rawURL, "", depth, source, isInternal)
+}
+
+func (s *Scheduler) scheduleFrom(rawURL, sourceURL string, depth int, source candidateSource, isInternal bool) error {
+	s.markDiscovered(rawURL)
 	nURL, err := normalize.Normalize(rawURL)
 	if err != nil {
 		return err
 	}
-
-	if !s.filterMatch(rawURL, nURL) {
-		return nil
+	switch {
+	case !isInternal && !s.config.CrawlExternal:
+		s.skip(nURL, "scope")
+	case !s.filterMatch(rawURL, nURL):
+		s.skip(nURL, "filter")
+	case depthExceedsLimit(s.config.MaxDepth, depth):
+		s.skip(nURL, "depth")
+	case s.policy.checkURL(rawURL, source == operatorSeed) != nil:
+		s.skip(nURL, "scope")
+		if source == operatorSeed {
+			return ErrOutOfScope
+		}
+	case s.markScheduled(nURL, source != discoveredCandidate):
+		parent, _ := normalize.Normalize(sourceURL)
+		s.queue.pushItem(queueItem{RawURL: rawURL, NormURL: nURL, Depth: depth, Parent: parent})
 	}
-	if depthExceedsLimit(s.config.MaxDepth, depth) {
-		return nil
-	}
-
-	if !s.markScheduled(nURL) {
-		return nil
-	}
-	s.queue.Push(rawURL, nURL, depth, 0)
 	return nil
 }
 
-// AddDiscovered adds a URL discovered during crawling (from link extraction)
-// after normalization, filter checking, depth-limit checking, and within-domain
-// validation.
-//
-// Unlike seeds, discovered URLs enter the queue at depth+1 (one step
-// deeper than the page they were discovered on). External URLs are
-// skipped unless CrawlExternal is enabled.
-func (s *Scheduler) AddDiscovered(rawURL, sourceURL string, depth int, isInternal bool) error {
-	s.markDiscovered(rawURL)
+func (s *Scheduler) skip(normURL, reason string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.seen[normURL] && !growthSkipped(s.skipped[normURL]) {
+		s.skipped[normURL] = reason
+	}
+}
 
-	if !s.config.CrawlExternal && !isInternal {
-		return nil
-	}
+// SkippedURLs excludes identities later admitted by another discovery path.
+func (s *Scheduler) SkippedURLs() map[string]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return maps.Clone(s.skipped)
+}
 
-	nURL, err := normalize.Normalize(rawURL)
-	if err != nil {
-		return err
+// PendingURLs records the remaining frontier in queue order.
+func (s *Scheduler) PendingURLs() []string {
+	items := s.queue.Snapshot()
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		out = append(out, item.NormURL)
 	}
-
-	if !s.filterMatch(rawURL, nURL) {
-		return nil
-	}
-	nextDepth := depth + 1
-	if depthExceedsLimit(s.config.MaxDepth, nextDepth) {
-		return nil
-	}
-
-	if !s.markScheduled(nURL) {
-		return nil
-	}
-	s.queue.Push(rawURL, nURL, nextDepth, 0)
-	return nil
+	return out
 }
 
 // Next returns the next URL to crawl, respecting robots crawl-delay.
@@ -245,16 +288,33 @@ func (s *Scheduler) AddDiscovered(rawURL, sourceURL string, depth int, isInterna
 // If RespectRobots is enabled, Next:
 //  1. Checks allow/disallow rules
 //  2. Returns errRobotsDenied for disallowed URLs (caller records the denial)
-//  3. Checks crawl-delay and waits if the URL is allowed
+//  3. Leaves pacing to the transport so redirects and retries obey the same clock
 //
 // If the queue stays empty for the idle timeout, Next returns
 // ErrQueueDrained to signal graceful termination.
 func (s *Scheduler) Next(ctx context.Context) (rawURL, normURL string, depth int, err error) {
+	rawURL, normURL, depth, err = s.nextCandidate(ctx)
+	if err == nil && s.config.RespectRobots {
+		err = s.robots.authorize(ctx, rawURL, false)
+		if err == nil {
+			origin, _, _, _ := robotsRequestParts(rawURL)
+			err = s.policy.available(origin)
+		}
+	}
+	return
+}
+
+// The orchestrator always has a policy transport. It checks robots at dispatch,
+// including every redirect and retry. Preflighting the same request in Next
+// would spend two robots lookups on origins requiring revalidation.
+func (s *Scheduler) nextCandidate(ctx context.Context) (rawURL, normURL string, depth int, err error) {
+	ctx, cancel := context.WithDeadlineCause(ctx, s.Deadline(), ErrRequestBudget)
+	defer cancel()
 	idleStart := time.Time{}
 	for {
 		select {
 		case <-ctx.Done():
-			return "", "", 0, ctx.Err()
+			return "", "", 0, context.Cause(ctx)
 		default:
 		}
 
@@ -278,7 +338,7 @@ func (s *Scheduler) Next(ctx context.Context) (rawURL, normURL string, depth int
 			// will be picked up on the next iteration.
 			select {
 			case <-ctx.Done():
-				return "", "", 0, ctx.Err()
+				return "", "", 0, context.Cause(ctx)
 			case <-time.After(queuePollInterval):
 				continue
 			}
@@ -295,29 +355,14 @@ func (s *Scheduler) Next(ctx context.Context) (rawURL, normURL string, depth int
 			continue
 		}
 
-		// Check robots allow/disallow before reserving a crawl-delay slot.
-		// Disallowed URLs are not fetched, so they should not pace later
-		// allowed requests to the same origin.
-		if s.config.RespectRobots {
-			if !s.robots.IsAllowed(raw, s.config.UserAgent) {
-				// Return the URL so the caller can record the denial.
-				// The URL has been popped; if the caller wants to re-queue
-				// on robots.txt changes, it must do so explicitly.
-				return raw, norm, d, errRobotsDenied
-			}
+		// Re-check restored queue items before any network activity.
+		if err := s.policy.checkURL(raw, false); err != nil {
+			return raw, norm, d, err
 		}
-
-		// Check robots crawl-delay
-		if s.config.RespectRobots {
-			if wait := s.robots.WaitUntil(raw); wait > 0 {
-				select {
-				case <-ctx.Done():
-					return "", "", 0, ctx.Err()
-				case <-time.After(wait):
-				}
-			}
+		origin, _, _, _ := robotsRequestParts(raw)
+		if err := s.policy.available(origin); err != nil {
+			return raw, norm, d, err
 		}
-
 		return raw, norm, d, nil
 	}
 }
@@ -338,12 +383,22 @@ func (s *Scheduler) ResumeState() *ResumeState {
 	discovered := copyStringSet(s.discovered)
 	seen := copyStringSet(s.seen)
 	totalDiscovered := s.totalDiscovered
+	var owners []string
+	if s.growth != nil {
+		owners = copyStringSet(s.growth.owners)
+	}
 	s.mu.RUnlock()
 
+	s.policy.mu.Lock()
+	origin := s.policy.origin
+	s.policy.mu.Unlock()
 	return &ResumeState{
+		Origin:          origin,
+		Skipped:         s.SkippedURLs(),
 		Discovered:      discovered,
 		Seen:            seen,
 		TotalDiscovered: totalDiscovered,
+		OwnerSeeds:      owners,
 		Queue:           s.queue.Snapshot(),
 	}
 }
@@ -354,7 +409,20 @@ func (s *Scheduler) ResumeState() *ResumeState {
 // duplicate raw URLs submitted after resume would inflate the "discovered"
 // metric even though they were already seen before the pause/restart.
 func (s *Scheduler) RestoreState(state *ResumeState) {
+	growth := newGrowthTracker(s.config.Growth)
+	if !growth.replay(state) {
+		return
+	}
+	s.restoreState(state, growth)
+}
+
+func (s *Scheduler) restoreState(state *ResumeState, growth *growthTracker) {
+	if state.Origin != "" {
+		_ = s.policy.checkURL(state.Origin, true)
+	}
 	s.mu.Lock()
+	s.growth = growth
+	maps.Copy(s.skipped, state.Skipped)
 	for _, rawURL := range state.Discovered {
 		s.discovered[rawURL] = true
 	}
@@ -372,10 +440,13 @@ func (s *Scheduler) RestoreState(state *ResumeState) {
 
 // ResumeState is a serializable snapshot of scheduler state.
 type ResumeState struct {
-	Discovered      []string    `json:"discovered"`
-	Seen            []string    `json:"seen"`
-	TotalDiscovered int         `json:"total_discovered"`
-	Queue           []queueItem `json:"queue"`
+	Origin          string            `json:"origin,omitempty"`
+	Skipped         map[string]string `json:"skipped,omitempty"`
+	Discovered      []string          `json:"discovered"`
+	Seen            []string          `json:"seen"`
+	OwnerSeeds      []string          `json:"owner_seeds,omitempty"`
+	TotalDiscovered int               `json:"total_discovered"`
+	Queue           []queueItem       `json:"queue"`
 }
 
 // Metrics returns current scheduler metrics.
@@ -487,12 +558,13 @@ func (s *Scheduler) getIdleTimeout() time.Duration {
 // may need to know that the site emitted multiple variants such as fragments or
 // tracking parameters even if those variants dedupe to one scheduled page.
 func (s *Scheduler) markDiscovered(rawURL string) {
+	key := discoveryIdentity(rawURL)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.discovered[rawURL] {
+	if s.discovered[key] {
 		return
 	}
-	s.discovered[rawURL] = true
+	s.discovered[key] = true
 	s.totalDiscovered++
 }
 
@@ -501,13 +573,20 @@ func (s *Scheduler) markDiscovered(rawURL string) {
 // This counter answers: "How many unique normalized URLs were accepted into
 // the crawl frontier?" The bool return tells AddSeed/AddDiscovered whether it
 // won the dedupe race and should push into the queue.
-func (s *Scheduler) markScheduled(normURL string) bool {
+func (s *Scheduler) markScheduled(normURL string, owner bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.seen[normURL] {
 		return false
 	}
+	if s.growth != nil {
+		if reason := s.growth.admit(normURL, owner); reason != "" {
+			s.skipped[normURL] = reason
+			return false
+		}
+	}
 	s.seen[normURL] = true
+	delete(s.skipped, normURL)
 	return true
 }
 

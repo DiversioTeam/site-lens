@@ -1,5 +1,9 @@
 # Site Lens - Master Plan
 
+For the December 2026 audit and proposed work through 2028, see the
+[product review](../../docs/search-intelligence-review.md) and
+[search intelligence plan](../search-intelligence/PLAN.md).
+
 ## Purpose
 
 - Build **Site Lens**: a Go-based website/search visibility intelligence tool with a **CLI-first core** and a **non-technical admin interface**.

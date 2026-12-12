@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -26,29 +27,39 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	if generatedAt == "" {
 		generatedAt = time.Now().UTC().Format(time.RFC3339)
 	}
+	currentEvidence := indexRun(current)
 	ruleVersion := strings.TrimSpace(opts.RuleVersion)
 	if ruleVersion == "" {
-		ruleVersion = inferRuleVersion(current.Issues)
+		ruleVersion = currentEvidence.ruleVersion()
 	}
+	currentEvidence.run.RuleVersion = ruleVersion
 	schemaVersion := strings.TrimSpace(opts.SchemaVersion)
 	if schemaVersion == "" {
-		schemaVersion = "3"
+		schemaVersion = "8"
 	}
 
-	coverage, brokenURLs := buildCoverage(current)
-	sevCounts, catCounts, codeCounts, groups := buildIssueGroups(current.Issues, coverage.SavedHTMLPages)
-	health := computeHealthScores(coverage, groups)
-	aiGEO := buildAIGEOSummary(current, coverage.SavedHTMLPages, codeCounts)
+	coverage, brokenURLs := buildCoverage(currentEvidence)
+	sevCounts, catCounts, codeCounts, groups := buildIssueGroups(currentEvidence)
+	health := computeHealthScores(coverage, groups, currentEvidence.unavailableReason())
+	aiGEO := buildAIGEOSummary(currentEvidence, codeCounts)
 	a11y := buildAccessibilitySummary(codeCounts)
-	priorityFixes := buildPriorityFixes(brokenURLs, groups, coverage.SavedHTMLPages)
+	priorityFixes := buildPriorityFixes(brokenURLs, groups, coverage.ObservedURLs)
 
 	data := ReportData{
+		Rendering:      current.Rendering,
+		Experience:     current.Experience,
+		Locale:         current.Locale,
+		Entities:       current.Entities,
+		Discovery:      auditDiscovery(currentEvidence),
+		ProviderPolicy: current.ProviderPolicy,
+		Indexing:       current.Indexing,
 		Provenance: ReportProvenance{
-			GeneratorVersion: GeneratorVersion,
-			ScoreModel:       ScoreModel,
-			RuleVersion:      ruleVersion,
-			SchemaVersion:    schemaVersion,
-			GeneratedAt:      generatedAt,
+			GeneratorVersion:     GeneratorVersion,
+			NormalizationVersion: current.NormalizationVersion,
+			ScoreModel:           ScoreModel,
+			RuleVersion:          ruleVersion,
+			SchemaVersion:        schemaVersion,
+			GeneratedAt:          generatedAt,
 		},
 		Project: ProjectSummary{
 			Slug: current.ProjectSlug,
@@ -60,17 +71,18 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			BaseDomain: current.BaseDomain,
 		},
 		Run: RunSummary{
-			ID:             current.RunID,
-			State:          current.State,
-			CreatedAt:      current.CreatedAt,
-			StartedAt:      current.StartedAt,
-			CompletedAt:    current.CompletedAt,
-			Discovered:     current.Discovered,
-			Scheduled:      current.Scheduled,
-			Attempted:      current.Attempted,
-			SavedPages:     current.SavedPagesCount,
-			FailedAttempts: current.FailedAttempts,
-			DepthReached:   current.DepthReached,
+			ID:               current.RunID,
+			State:            current.State,
+			CompletionReason: current.CompletionReason,
+			CreatedAt:        current.CreatedAt,
+			StartedAt:        current.StartedAt,
+			CompletedAt:      current.CompletedAt,
+			Discovered:       current.Discovered,
+			Scheduled:        current.Scheduled,
+			Attempted:        current.Attempted,
+			SavedPages:       current.SavedPagesCount,
+			FailedAttempts:   current.FailedAttempts,
+			DepthReached:     current.DepthReached,
 		},
 		Health:         health,
 		Coverage:       coverage,
@@ -83,143 +95,24 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 		Accessibility:  a11y,
 	}
 
+	var runtime seo.RuntimeConfig
+	if json.Unmarshal([]byte(current.ConfigJSON), &runtime) == nil && runtime.SeedURL != "" {
+		safe := effectiveSettings(runtime)
+		data.Run.Settings = &safe
+	}
 	if opts.BaselineRun != nil {
-		diff := Compare(*opts.BaselineRun, current)
+		diff := compare(indexRun(*opts.BaselineRun), currentEvidence)
 		data.Diff = &diff
 	}
 	if len(opts.HistoryRuns) > 0 {
 		data.Trend = BuildTrend(opts.HistoryRuns)
 	} else {
-		data.Trend = BuildTrend([]RunSnapshot{current})
+		data.Trend = BuildTrend([]RunSnapshot{currentEvidence.run})
 	}
 	if len(opts.Analytics) > 0 {
 		data.Analytics = analytics.SummarizeLongitudinal(opts.Analytics)
 	}
 	return data
-}
-
-// Compare computes deterministic coverage, score, URL, and issue deltas between
-// a baseline run and a newer target run.
-func Compare(base, target RunSnapshot) RunDiff {
-	baseCov, baseBroken := buildCoverage(base)
-	targetCov, targetBroken := buildCoverage(target)
-
-	_, _, baseCodes, baseGroups := buildIssueGroups(base.Issues, baseCov.SavedHTMLPages)
-	_, _, targetCodes, targetGroups := buildIssueGroups(target.Issues, targetCov.SavedHTMLPages)
-
-	baseHealth := computeHealthScores(baseCov, baseGroups)
-	targetHealth := computeHealthScores(targetCov, targetGroups)
-
-	baseURLSet := make(map[string]bool, len(base.Pages))
-	for _, p := range base.Pages {
-		baseURLSet[p.URL] = true
-	}
-	targetURLSet := make(map[string]bool, len(target.Pages))
-	for _, p := range target.Pages {
-		targetURLSet[p.URL] = true
-	}
-
-	var addedURLs, removedURLs []string
-	for u := range targetURLSet {
-		if !baseURLSet[u] {
-			addedURLs = append(addedURLs, u)
-		}
-	}
-	for u := range baseURLSet {
-		if !targetURLSet[u] {
-			removedURLs = append(removedURLs, u)
-		}
-	}
-	sort.Strings(addedURLs)
-	sort.Strings(removedURLs)
-	if len(addedURLs) > maxDiffURLExamples {
-		addedURLs = addedURLs[:maxDiffURLExamples]
-	}
-	if len(removedURLs) > maxDiffURLExamples {
-		removedURLs = removedURLs[:maxDiffURLExamples]
-	}
-
-	baseBrokenSet := make(map[string]bool, len(baseBroken))
-	for _, b := range baseBroken {
-		baseBrokenSet[b.URL] = true
-	}
-	targetBrokenSet := make(map[string]bool, len(targetBroken))
-	for _, b := range targetBroken {
-		targetBrokenSet[b.URL] = true
-	}
-	var newlyBroken, fixedBroken []string
-	for u := range targetBrokenSet {
-		if !baseBrokenSet[u] {
-			newlyBroken = append(newlyBroken, u)
-		}
-	}
-	for u := range baseBrokenSet {
-		if !targetBrokenSet[u] {
-			fixedBroken = append(fixedBroken, u)
-		}
-	}
-	sort.Strings(newlyBroken)
-	sort.Strings(fixedBroken)
-
-	allCodes := make(map[string]bool)
-	for code := range baseCodes {
-		allCodes[code] = true
-	}
-	for code := range targetCodes {
-		allCodes[code] = true
-	}
-	var codeDeltas []IssueCodeDelta
-	for code := range allCodes {
-		bc := baseCodes[code]
-		tc := targetCodes[code]
-		if bc == tc {
-			continue
-		}
-		def, _ := extract.IssueRuleDefinition(code)
-		title := def.Title
-		if title == "" {
-			title = code
-		}
-		cat := def.Category
-		if cat == "" {
-			cat = seo.IssueCategoryTechnical
-		}
-		codeDeltas = append(codeDeltas, IssueCodeDelta{
-			Code:        code,
-			Title:       title,
-			Category:    cat,
-			BaseCount:   bc,
-			TargetCount: tc,
-			Delta:       tc - bc,
-		})
-	}
-	sort.Slice(codeDeltas, func(i, j int) bool {
-		absI := int(math.Abs(float64(codeDeltas[i].Delta)))
-		absJ := int(math.Abs(float64(codeDeltas[j].Delta)))
-		if absI != absJ {
-			return absI > absJ
-		}
-		return codeDeltas[i].Code < codeDeltas[j].Code
-	})
-
-	return RunDiff{
-		BaseRunID:         base.RunID,
-		BaseCreatedAt:     base.CreatedAt,
-		TargetRunID:       target.RunID,
-		TargetCreatedAt:   target.CreatedAt,
-		SavedPagesDelta:   len(target.Pages) - len(base.Pages),
-		BrokenURLsDelta:   len(targetBroken) - len(baseBroken),
-		TotalIssuesDelta:  len(target.Issues) - len(base.Issues),
-		OverallScoreDelta: targetHealth.Overall - baseHealth.Overall,
-		SEOScoreDelta:     targetHealth.SEO - baseHealth.SEO,
-		A11yScoreDelta:    targetHealth.Accessibility - baseHealth.Accessibility,
-		AIGEOScoreDelta:   targetHealth.AIGEO - baseHealth.AIGEO,
-		AddedURLs:         addedURLs,
-		RemovedURLs:       removedURLs,
-		NewlyBrokenURLs:   newlyBroken,
-		FixedBrokenURLs:   fixedBroken,
-		IssueCodeDeltas:   codeDeltas,
-	}
 }
 
 // BuildTrend computes a chronological series of longitudinal health points
@@ -235,31 +128,39 @@ func BuildTrend(runs []RunSnapshot) []TrendPoint {
 	})
 
 	points := make([]TrendPoint, 0, len(ordered))
-	for _, run := range ordered {
-		cov, _ := buildCoverage(run)
-		_, _, codeCounts, groups := buildIssueGroups(run.Issues, cov.SavedHTMLPages)
-		health := computeHealthScores(cov, groups)
-		aiGEO := buildAIGEOSummary(run, cov.SavedHTMLPages, codeCounts)
+	for i, run := range ordered {
+		e := indexRun(run)
+		var breakReason string
+		if i > 0 {
+			breakReason = incompatible(evidence{run: ordered[i-1]}, e)
+		}
+		cov, _ := buildCoverage(e)
+		_, _, codeCounts, groups := buildIssueGroups(e)
+		health := computeHealthScores(cov, groups, e.unavailableReason())
+		aiGEO := buildAIGEOSummary(e, codeCounts)
 
 		dateLabel := run.CreatedAt
 		if len(dateLabel) >= 10 {
 			dateLabel = dateLabel[:10]
 		}
 		points = append(points, TrendPoint{
-			RunID:         run.RunID,
-			Date:          dateLabel,
-			State:         run.State,
-			SavedPages:    cov.SavedHTMLPages,
-			BrokenURLs:    cov.BrokenURLCount,
-			TotalIssues:   len(run.Issues),
-			Health:        health,
-			JSONLDPercent: aiGEO.StructuredDataCoverage,
+			BreakReason:          breakReason,
+			RunID:                run.RunID,
+			RuleVersion:          e.ruleVersion(),
+			NormalizationVersion: run.NormalizationVersion,
+			Date:                 dateLabel,
+			State:                run.State,
+			SavedPages:           cov.SavedHTMLPages,
+			BrokenURLs:           cov.BrokenURLCount,
+			TotalIssues:          len(run.Issues),
+			Health:               health,
+			JSONLDPercent:        aiGEO.StructuredDataCoverage,
 		})
 	}
 	return points
 }
 
-func buildCoverage(run RunSnapshot) (CoverageSummary, []BrokenURLEntry) {
+func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 	buckets := map[string]int{
 		"2xx":           0,
 		"3xx":           0,
@@ -269,15 +170,14 @@ func buildCoverage(run RunSnapshot) (CoverageSummary, []BrokenURLEntry) {
 		"robots_denied": 0,
 	}
 
-	// Deduplicate attempts by normalized URL (latest attempt wins).
-	latestAttempt := make(map[string]AttemptFact, len(run.Attempts))
-	for _, a := range run.Attempts {
-		latestAttempt[a.URL] = a
+	counts := make(map[string]int)
+	for _, disposition := range e.run.Dispositions {
+		counts[disposition]++
 	}
 
 	referrers := make(map[string][]string)
 	seenRef := make(map[string]map[string]bool)
-	for _, l := range run.Links {
+	for _, l := range e.run.Links {
 		if !l.IsInternal {
 			continue
 		}
@@ -292,24 +192,62 @@ func buildCoverage(run RunSnapshot) (CoverageSummary, []BrokenURLEntry) {
 
 	var broken []BrokenURLEntry
 	redirectCount := 0
-	for _, a := range latestAttempt {
+	conditional, revalidated, fallbacks := 0, 0, 0
+	observed := 0
+	nonHTML := make(map[string]bool)
+	nonHTMLNoindex := make(map[string]bool)
+	nonHTMLNoSnippet := make(map[string]bool)
+	for _, a := range e.attempts {
+		for _, h := range a.Hops {
+			if h.Conditional {
+				conditional++
+			}
+			if h.RevalidatedFrom != 0 {
+				revalidated++
+			}
+			if h.Termination == "validation_retry" {
+				fallbacks++
+			}
+		}
+		if redirected(a) {
+			redirectCount++
+		}
+		if e.excluded(a) {
+			if a.ErrorType == string(seo.AttemptRobotsDenied) {
+				buckets["robots_denied"]++
+			} else {
+				buckets["deferred"]++
+			}
+			continue
+		}
+		observed++
+		if e.broken(a) {
+			broken = append(broken, makeBrokenEntry(a, referrers[a.URL]))
+		}
 		switch {
-		case a.ErrorType == string(seo.AttemptRobotsDenied):
-			buckets["robots_denied"]++
 		case a.StatusCode == nil:
 			buckets["network_error"]++
-			broken = append(broken, makeBrokenEntry(a, referrers[a.URL]))
 		case *a.StatusCode >= 200 && *a.StatusCode < 300:
 			buckets["2xx"]++
+			if a.DirectivesObserved && a.ContentType != "" && !isHTMLContentType(a.ContentType) {
+				u := a.FinalURL
+				if u == "" {
+					u = a.URL
+				}
+				nonHTML[u] = true
+				if a.NoIndex {
+					nonHTMLNoindex[u] = true
+				}
+				if a.NoSnippet {
+					nonHTMLNoSnippet[u] = true
+				}
+			}
 		case *a.StatusCode >= 300 && *a.StatusCode < 400:
 			buckets["3xx"]++
-			redirectCount++
 		case *a.StatusCode >= 400 && *a.StatusCode < 500:
 			buckets["4xx"]++
-			broken = append(broken, makeBrokenEntry(a, referrers[a.URL]))
 		case *a.StatusCode >= 500:
 			buckets["5xx"]++
-			broken = append(broken, makeBrokenEntry(a, referrers[a.URL]))
 		}
 	}
 
@@ -322,24 +260,28 @@ func buildCoverage(run RunSnapshot) (CoverageSummary, []BrokenURLEntry) {
 
 	htmlCount := 0
 	noindexCount := 0
+	noSnippetCount, headerCount := 0, 0
 	nonCanonicalCount := 0
 	var wordCounts []int
 	totalRespMs := 0
 	respSamples := 0
 
-	for _, p := range run.Pages {
-		if isHTMLContentType(p.ContentType) && p.StatusCode >= 200 && p.StatusCode < 300 {
-			htmlCount++
-			if p.WordCount > 0 {
-				wordCounts = append(wordCounts, p.WordCount)
-			}
-			lowerRobots := strings.ToLower(p.RobotsMeta)
-			if strings.Contains(lowerRobots, "noindex") || strings.Contains(lowerRobots, "none") {
-				noindexCount++
-			}
-			if p.CanonicalURL != "" && !strings.EqualFold(strings.TrimRight(p.CanonicalURL, "/"), strings.TrimRight(p.URL, "/")) {
-				nonCanonicalCount++
-			}
+	for _, p := range e.pages {
+		htmlCount++
+		if p.WordCount > 0 {
+			wordCounts = append(wordCounts, p.WordCount)
+		}
+		if p.NoIndex {
+			noindexCount++
+		}
+		if p.NoSnippet {
+			noSnippetCount++
+		}
+		if p.DirectivesObserved {
+			headerCount++
+		}
+		if p.CanonicalURL != "" && p.CanonicalURL != p.URL {
+			nonCanonicalCount++
 		}
 		if p.ResponseTimeMs > 0 {
 			totalRespMs += p.ResponseTimeMs
@@ -358,14 +300,23 @@ func buildCoverage(run RunSnapshot) (CoverageSummary, []BrokenURLEntry) {
 	}
 
 	return CoverageSummary{
-		SavedHTMLPages:    htmlCount,
-		StatusBuckets:     buckets,
-		BrokenURLCount:    len(broken),
-		RedirectURLCount:  redirectCount,
-		NoindexPages:      noindexCount,
-		NonCanonicalPages: nonCanonicalCount,
-		MedianWordCount:   medianWords,
-		AvgResponseTimeMs: avgRespMs,
+		ConditionalRequests: conditional, RevalidatedPages: revalidated, ValidationRetries: fallbacks,
+		NoSnippetPages:            noSnippetCount,
+		HTMLWithHeaderEvidence:    headerCount,
+		NonHTMLWithHeaderEvidence: len(nonHTML),
+		NoindexNonHTML:            len(nonHTMLNoindex),
+		NoSnippetNonHTML:          len(nonHTMLNoSnippet),
+		Dispositions:              e.run.Dispositions,
+		DispositionCounts:         counts,
+		ObservedURLs:              observed,
+		SavedHTMLPages:            htmlCount,
+		StatusBuckets:             buckets,
+		BrokenURLCount:            len(broken),
+		RedirectURLCount:          redirectCount,
+		NoindexPages:              noindexCount,
+		NonCanonicalPages:         nonCanonicalCount,
+		MedianWordCount:           medianWords,
+		AvgResponseTimeMs:         avgRespMs,
 	}, broken
 }
 
@@ -386,7 +337,7 @@ func makeBrokenEntry(a AttemptFact, refs []string) BrokenURLEntry {
 	}
 }
 
-func buildIssueGroups(issues []seo.DetectedIssue, htmlPages int) (
+func buildIssueGroups(e evidence) (
 	map[seo.IssueSeverity]int,
 	map[seo.IssueCategory]int,
 	map[string]int,
@@ -401,7 +352,7 @@ func buildIssueGroups(issues []seo.DetectedIssue, htmlPages int) (
 	codeCounts := make(map[string]int)
 	grouped := make(map[string]*IssueGroupSummary)
 
-	for _, iss := range issues {
+	for _, iss := range e.run.Issues {
 		sevCounts[iss.Severity]++
 		catCounts[iss.Category]++
 		codeCounts[iss.Code]++
@@ -436,9 +387,11 @@ func buildIssueGroups(issues []seo.DetectedIssue, htmlPages int) (
 
 	out := make([]IssueGroupSummary, 0, len(grouped))
 	for _, g := range grouped {
-		if htmlPages > 0 {
-			g.AffectedPct = round1(math.Min(100.0, float64(g.Count)*100.0/float64(htmlPages)))
-		}
+		g.Scope = subjectScope(g.Code)
+		// Stored findings can outlive the optional input fields used today.
+		// A positive result itself establishes that its subject was evaluated.
+		g.EligibleCount = max(g.Count, e.denominator(g.Code))
+		g.AffectedPct = round1(float64(g.Count) * 100.0 / float64(g.EligibleCount))
 		out = append(out, *g)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -455,13 +408,10 @@ func buildIssueGroups(issues []seo.DetectedIssue, htmlPages int) (
 	return sevCounts, catCounts, codeCounts, out
 }
 
-// computeHealthScores computes transparent, bounded 0-100 deterministic scores
-// normalized by page count so sites of different sizes remain comparable across
-// runs throughout the year.
-func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary) HealthScores {
-	denom := float64(cov.SavedHTMLPages)
-	if denom < 1 {
-		denom = 1
+// Never report missing evidence as a clean bill of health.
+func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavailable string) HealthScores {
+	if unavailable != "" {
+		return HealthScores{UnavailableReason: unavailable}
 	}
 
 	penalties := map[string]float64{
@@ -472,7 +422,10 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary) Health
 	}
 
 	for _, g := range groups {
-		rate := math.Min(1.0, float64(g.Count)/denom)
+		if g.Code == extract.IssueCodeAITrainingCrawlerBlocked || g.Code == extract.IssueCodeLLMSTxtMissing || g.Code == extract.IssueCodeNoSnippet {
+			continue // Publisher choices and optional guides do not reduce health.
+		}
+		rate := math.Min(1.0, float64(g.Count)/float64(g.EligibleCount))
 		weight := 18.0
 		switch g.Severity {
 		case seo.IssueError:
@@ -498,7 +451,7 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary) Health
 
 	// Factor confirmed broken URLs directly into Technical & SEO health.
 	if cov.BrokenURLCount > 0 {
-		brokenRate := math.Min(1.0, float64(cov.BrokenURLCount)/denom)
+		brokenRate := math.Min(1.0, float64(cov.BrokenURLCount)/float64(cov.ObservedURLs))
 		penalties["technical"] += math.Min(40.0, brokenRate*120.0+float64(minInt(cov.BrokenURLCount, 10))*1.5)
 		penalties["seo"] += math.Min(25.0, brokenRate*80.0)
 	}
@@ -510,18 +463,19 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary) Health
 	overall := clampScore(0.35*float64(seoScore) + 0.25*float64(techScore) + 0.20*float64(a11yScore) + 0.20*float64(aiGeoScore))
 
 	return HealthScores{
-		Overall:       overall,
-		SEO:           seoScore,
-		Technical:     techScore,
-		Accessibility: a11yScore,
-		AIGEO:         aiGeoScore,
+		Overall:       &overall,
+		SEO:           &seoScore,
+		Technical:     &techScore,
+		Accessibility: &a11yScore,
+		AIGEO:         &aiGeoScore,
 	}
 }
 
-func buildAIGEOSummary(run RunSnapshot, htmlPages int, codeCounts map[string]int) AIGEOSummary {
+func buildAIGEOSummary(e evidence, codeCounts map[string]int) AIGEOSummary {
+	htmlPages := len(e.pages)
 	validJSONLD := 0
-	for _, p := range run.Pages {
-		if isHTMLContentType(p.ContentType) && p.StatusCode >= 200 && p.StatusCode < 300 && p.HasValidJSONLD {
+	for _, p := range e.pages {
+		if p.HasValidJSONLD {
 			validJSONLD++
 		}
 	}
@@ -536,7 +490,7 @@ func buildAIGEOSummary(run RunSnapshot, htmlPages int, codeCounts map[string]int
 		InvalidJSONLDPages:      codeCounts[extract.IssueCodeJSONLDInvalid],
 		RawMarkupPollutionPages: codeCounts[extract.IssueCodeRawMarkupPollution],
 		WeakAnswerReadiness:     codeCounts[extract.IssueCodeAnswerReadinessWeak],
-		SiteCheck:               run.SiteAIReadiness,
+		SiteCheck:               e.run.SiteAIReadiness,
 	}
 }
 
@@ -554,7 +508,7 @@ func buildAccessibilitySummary(codeCounts map[string]int) AccessibilitySummary {
 	}
 }
 
-func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, htmlPages int) []PriorityFix {
+func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, observedURLs int) []PriorityFix {
 	fixes := make([]PriorityFix, 0, maxPriorityFixes)
 
 	if len(broken) > 0 {
@@ -563,8 +517,8 @@ func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, htm
 			samples = append(samples, broken[i].URL)
 		}
 		pct := 0.0
-		if htmlPages > 0 {
-			pct = round1(math.Min(100.0, float64(len(broken))*100.0/float64(htmlPages)))
+		if observedURLs > 0 {
+			pct = round1(math.Min(100.0, float64(len(broken))*100.0/float64(observedURLs)))
 		}
 		fixes = append(fixes, PriorityFix{
 			Priority:     "P0",

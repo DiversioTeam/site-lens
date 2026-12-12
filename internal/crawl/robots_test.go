@@ -88,7 +88,7 @@ func TestRobots_MissingRobotsFailOpenAndCached(t *testing.T) {
 	}
 }
 
-func TestRobots_FetchErrorFailOpenAndCached(t *testing.T) {
+func TestRobots_FetchErrorDefersAndCaches(t *testing.T) {
 	var robotsFetches int32
 	cache := newRobotsCache("SiteLens/1.0")
 	cache.client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -97,8 +97,8 @@ func TestRobots_FetchErrorFailOpenAndCached(t *testing.T) {
 	})}
 
 	for i := 0; i < 2; i++ {
-		if !cache.IsAllowed("http://example.test/private/secret", "SiteLens/1.0") {
-			t.Fatal("robots.txt fetch error should fail open")
+		if cache.IsAllowed("http://example.test/private/secret", "SiteLens/1.0") {
+			t.Fatal("unreachable policy must defer fetching")
 		}
 	}
 
@@ -184,7 +184,7 @@ Allow: /
 	}
 }
 
-func TestRobots_UnknownDirectiveDoesNotMergeNextUserAgent(t *testing.T) {
+func TestRobots_UnknownDirectiveDoesNotTerminateGroup(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/robots.txt" {
 			http.NotFound(w, r)
@@ -201,8 +201,8 @@ Disallow: /seo-only
 	defer server.Close()
 
 	cache := newRobotsCache("SiteLens/1.0")
-	if !cache.IsAllowed(server.URL+"/seo-only", "OtherBot/1.0") {
-		t.Fatal("ignored Sitemap directive should not merge wildcard with following SiteLens group")
+	if cache.IsAllowed(server.URL+"/seo-only", "OtherBot/1.0") {
+		t.Fatal("ignored Sitemap directive must not terminate the wildcard group")
 	}
 	if cache.IsAllowed(server.URL+"/seo-only", "SiteLens/1.0") {
 		t.Fatal("SiteLens-specific disallow should still be honored")

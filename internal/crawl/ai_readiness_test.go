@@ -4,10 +4,61 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
+
+func TestGuideBodyEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		status     int
+		body, want string
+	}{
+		{200, "\ufeff \n<!-- edge -->\n<!DoCtYpE html><html>", "html"},
+		{200, "<html lang=\"fr\">", "html"},
+		{200, "<title>Page not found</title><h1>404</h1>", "html"},
+		{200, "<!-- edge -->\r\n<TITLE lang=\"fr\">Introuvable</TITLE>", "html"},
+		{200, "<!-- no visible content", "empty"},
+		{200, "# Document titles\n\n~~~html\n<title>Error</title>\n~~~", "text"},
+		{200, "<https://example.org/title>\n\n# Documentation", "text"},
+		{200, "<title-case>\n\n# Documentation", "text"},
+		{200, "# Documentation\n\n`<html>`\n<html>", "text"},
+		{200, "\n # Help\n\n[Guide](/guide/)", "text"},
+		{200, "\ufeff \n", "empty"},
+		{200, "binary\x00data", "non_text"},
+		{200, "\xff", "non_text"},
+		{206, "# Partial", "partial"},
+		{200, strings.Repeat("a", defaultAIReadinessMaxBytes+1), "partial"},
+		{404, "<html>Missing</html>", ""},
+		{503, "", ""},
+	} {
+		if got := guideKind(tc.status, []byte(tc.body)); got != tc.want {
+			t.Errorf("status %d, bytes %d: kind %q, want %q", tc.status, len(tc.body), got, tc.want)
+		}
+	}
+}
+
+func TestReadinessReportsAppFallbackWithoutLosingRobotsDirectives(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		if r.URL.Path == "/robots.txt" {
+			_, _ = w.Write([]byte("User-agent: GPTBot\r\nDisallow: /\r\n\r\n"))
+		}
+		_, _ = w.Write([]byte("<!doctype html><html><head><title>App</title></head></html>"))
+	}))
+	defer server.Close()
+	check, err := CheckSiteAIReadiness(t.Context(), server.URL, server.Client())
+	if err != nil || !check.RobotsHasHTML || check.LLMSTxtKind != "html" || check.LLMSTxtStatus != 200 || check.LLMSTxtBytes == 0 || len(check.DocumentNotes()) != 2 {
+		t.Fatalf("incomplete fallback evidence %+v, %v", check, err)
+	}
+	for _, c := range check.Crawlers {
+		if c.UserAgent == "GPTBot" && !c.Unknown && !c.Allowed {
+			return
+		}
+	}
+	t.Fatal("existing training policy lost")
+}
 
 func TestCheckSiteAIReadinessEvaluatesRobotsAndLLMSTxt(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -47,6 +98,11 @@ Allow: /
 	byAgent := make(map[string]seo.AICrawlerPolicy, len(got.Crawlers))
 	for _, c := range got.Crawlers {
 		byAgent[c.UserAgent] = c
+	}
+	for _, name := range []string{"ChatGPT-User", "Claude-User", "Perplexity-User"} {
+		if byAgent[name].Role != seo.AICrawlerRoleUser {
+			t.Fatalf("user initiated role: %+v", byAgent[name])
+		}
 	}
 	if byAgent["GPTBot"].Allowed {
 		t.Fatalf("expected GPTBot to be disallowed: %+v", byAgent["GPTBot"])

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/internal/report"
 	"github.com/DiversioTeam/site-lens/internal/storage"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -25,9 +26,8 @@ type ReportLoadOptions struct {
 // LoadReportData reads stored crawl facts from SQLite and builds a complete,
 // storage-agnostic report.ReportData.
 //
-// When EvaluateInMemory is true (or when the run has no stored issues yet, e.g.
-// in strict read-only mode against an older crawl DB), it runs the current
-// deterministic IssueRuleEngine in memory without mutating the database.
+// An explicit replay, or a run without either issues or evaluation metadata,
+// uses the current deterministic evaluator without mutating the database.
 func LoadReportData(db *storage.DB, runID int64, opts ReportLoadOptions) (report.ReportData, error) {
 	if db == nil {
 		return report.ReportData{}, fmt.Errorf("storage DB is required")
@@ -39,7 +39,7 @@ func LoadReportData(db *storage.DB, runID int64, opts ReportLoadOptions) (report
 
 	buildOpts := report.BuildOptions{
 		SchemaVersion: fmt.Sprintf("%d", storage.SchemaVersion),
-		RuleVersion:   resolveReportRuleVersion(currentSnap.Issues, opts.EvaluateInMemory),
+		RuleVersion:   currentSnap.RuleVersion,
 		GeneratedAt:   opts.GeneratedAtOverride,
 	}
 
@@ -83,7 +83,7 @@ func LoadReportData(db *storage.DB, runID int64, opts ReportLoadOptions) (report
 			}
 			snap, err := LoadRunSnapshot(db, r.ID, opts.EvaluateInMemory)
 			if err != nil {
-				continue
+				return report.ReportData{}, fmt.Errorf("load historical run %d: %w", r.ID, err)
 			}
 			history = append(history, snap)
 		}
@@ -95,10 +95,44 @@ func LoadReportData(db *storage.DB, runID int64, opts ReportLoadOptions) (report
 		if err != nil {
 			return report.ReportData{}, fmt.Errorf("list analytics snapshots: %w", err)
 		}
+		for i := range snaps {
+			for j := range snaps[i].TopPages {
+				page := &snaps[i].TopPages[j]
+				page.URL = normalize.Redact(page.URL)
+			}
+		}
 		buildOpts.Analytics = snaps
 	}
 
-	return report.Build(currentSnap, buildOpts), nil
+	// Build the graph only for the displayed run. Historical scores never
+	// require a second pass over the earlier runs' anchor occurrences.
+	data := report.Build(currentSnap, buildOpts)
+	if currentSnap.CapturedValidators {
+		n, err := db.ValidatorCount(runID)
+		if err != nil {
+			return report.ReportData{}, err
+		}
+		data.Coverage.ValidatorsCaptured = &n
+	}
+	var settings seo.RuntimeConfig
+	if currentSnap.ConfigJSON != "" && json.Unmarshal([]byte(currentSnap.ConfigJSON), &settings) != nil {
+		return report.ReportData{}, fmt.Errorf("invalid run settings")
+	}
+	if settings.SiteProfile != nil {
+		data.Profile, err = AuditProfile(currentSnap, settings.SiteProfile)
+		if err != nil {
+			return report.ReportData{}, fmt.Errorf("stored site profile: %w", err)
+		}
+	}
+	data.Graph, err = AuditGraph(db, runID, currentSnap)
+	if err != nil {
+		return report.ReportData{}, fmt.Errorf("navigation graph: %w", err)
+	}
+	data.Overlap, err = AuditOverlap(db, runID, currentSnap)
+	if err != nil {
+		return report.ReportData{}, fmt.Errorf("content overlap: %w", err)
+	}
+	return data, nil
 }
 
 // LoadRunSnapshot hydrates one run into report.RunSnapshot.
@@ -140,80 +174,109 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	if err != nil {
 		return report.RunSnapshot{}, fmt.Errorf("list links for run %d: %w", runID, err)
 	}
-	siteAI, err := db.GetLatestSiteAIReadiness(site.ID, &runID)
+	siteAI, err := runPolicy(db, site.ID, runID)
 	if err != nil {
 		return report.RunSnapshot{}, fmt.Errorf("get site AI readiness: %w", err)
 	}
 
-	buildEngine := func() extract.IssueRuleEngine {
-		engine := extract.NewIssueRuleEngine()
-		if refYear := parseRunReferenceYear(run.CreatedAt); refYear > 0 {
-			engine.ReferenceYear = refYear
-		}
-		return engine
+	indexing, controls, err := indexDocuments(pages, attempts, run.CreatedAt)
+	if err != nil {
+		return report.RunSnapshot{}, err
 	}
-
+	// A partial evaluation before a pause can predate the current facts.
+	if run.PausedAt != nil && run.State != string(seo.RunCompleted) {
+		evaluateInMemory = true
+	}
 	var issues []seo.DetectedIssue
-	if evaluateInMemory {
-		inputs, err := issuePagesFromRunData(pages, links, attempts)
-		if err != nil {
-			return report.RunSnapshot{}, fmt.Errorf("map run facts for in-memory issue evaluation: %w", err)
-		}
-		engine := buildEngine()
-		issues = engine.AnalyzePages(inputs)
-		if siteAI != nil {
-			issues = append(issues, engine.EvaluateSiteAIReadiness(runID, *siteAI)...)
-		}
-	} else {
+	var evaluations []storage.IssueEvaluation
+	if !evaluateInMemory {
 		issues, err = db.ListIssues(runID)
 		if err != nil {
 			return report.RunSnapshot{}, fmt.Errorf("list issues for run %d: %w", runID, err)
 		}
-		if len(issues) == 0 && len(pages) > 0 {
-			inputs, err := issuePagesFromRunData(pages, links, attempts)
-			if err != nil {
-				return report.RunSnapshot{}, fmt.Errorf("map run facts: %w", err)
-			}
-			engine := buildEngine()
-			issues = engine.AnalyzePages(inputs)
-			if siteAI != nil {
-				issues = append(issues, engine.EvaluateSiteAIReadiness(runID, *siteAI)...)
-			}
+		evaluations, err = db.ListIssueEvaluations(runID)
+		if err != nil {
+			return report.RunSnapshot{}, fmt.Errorf("list issue evaluations for run %d: %w", runID, err)
 		}
 	}
+	// Before evaluation metadata existed, no findings could also mean
+	// analysis never ran. Only those runs need a read-only fallback.
+	ruleVersion := extract.DefaultIssueRuleVersion
+	if evaluateInMemory || (len(issues) == 0 && len(evaluations) == 0) {
+		inputs, err := issuePagesFromRunData(pages, links, attempts, controls)
+		if err != nil {
+			return report.RunSnapshot{}, fmt.Errorf("map run facts for in-memory issue evaluation: %w", err)
+		}
+		issues, err = evaluateRun(extract.NewIssueRuleEngine(), run, inputs, siteAI, extract.IssueAnalysisOptions{})
+		if err != nil {
+			return report.RunSnapshot{}, fmt.Errorf("evaluate run %d: %w", runID, err)
+		}
+	} else {
+		ruleVersion = resolveReportRuleVersion(issues, evaluations)
+	}
 
+	coverage, err := db.RunCoverage(runID)
+	if err != nil {
+		return report.RunSnapshot{}, fmt.Errorf("read run coverage: %w", err)
+	}
+	if coverage.NormalizationVersion == "" {
+		coverage.NormalizationVersion = "url-v1"
+		if cfg, err := storage.UnmarshalConfig(run.ConfigJSON); err == nil && cfg.NormalizationVersion != "" {
+			coverage.NormalizationVersion = cfg.NormalizationVersion
+		}
+	}
+	// Older read-only snapshots can contain unredacted URL examples.
+	for i := range issues {
+		issues[i].URL = normalize.Redact(issues[i].URL)
+		issues[i].Details = normalize.Redact(issues[i].Details)
+	}
 	pageFacts := make([]report.PageFact, 0, len(pages))
 	for _, p := range pages {
 		payloads, err := p.ExtractionPayloads()
 		if err != nil {
 			return report.RunSnapshot{}, fmt.Errorf("decode payloads for %q: %w", p.NormalizedURL, err)
 		}
-		hasValidJSONLD := len(payloads.SchemaOrg) > 0
+		hasValidJSONLD := extract.HasTypedJSONLD(payloads.JSONLD)
 		invalidJSONLD := 0
 		for _, rec := range payloads.JSONLD {
-			if rec.Valid && strings.TrimSpace(rec.Raw) != "" {
-				hasValidJSONLD = true
-			} else if !rec.Valid {
+			if !rec.Valid {
 				invalidJSONLD++
 			}
 		}
+		meta := extract.RobotsMetaDirectives(p.RobotsMeta, payloads.MetaTags)
+		control := controls[normalize.Redact(p.NormalizedURL)]
+		header, observed := control.header, control.observed
+		for i := range payloads.Images {
+			payloads.Images[i].URL = normalize.Redact(payloads.Images[i].URL)
+		}
 		pageFacts = append(pageFacts, report.PageFact{
-			ID:                 p.ID,
-			URL:                p.NormalizedURL,
-			CanonicalURL:       p.CanonicalURL,
-			StatusCode:         p.StatusCode,
-			ContentType:        p.ContentType,
-			Title:              p.Title,
-			H1:                 p.H1,
-			H1Count:            p.H1Count,
-			WordCount:          p.WordCount,
-			RobotsMeta:         p.RobotsMeta,
-			HasValidJSONLD:     hasValidJSONLD,
-			InvalidJSONLDCount: invalidJSONLD,
-			InternalLinksCount: p.InternalLinksCount,
-			ExternalLinksCount: p.ExternalLinksCount,
-			Depth:              p.Depth,
-			ResponseTimeMs:     p.ResponseTimeMs,
+			JSONLDCount:         len(payloads.JSONLD),
+			ID:                  p.ID,
+			URL:                 normalize.Redact(p.NormalizedURL),
+			MetaDescription:     normalize.Redact(p.MetaDescription),
+			TextHash:            p.TextHash,
+			Accessible:          payloads.Accessibility,
+			Images:              payloads.Images,
+			NormalizedTokenHash: payloads.ContentSignals.NormalizedTokenHash,
+			CanonicalURL:        control.preferred,
+			CanonicalCount:      len(control.canonicals),
+			Lang:                p.Lang,
+			StatusCode:          p.StatusCode,
+			ContentType:         p.ContentType,
+			Title:               normalize.Redact(p.Title),
+			H1:                  normalize.Redact(p.H1),
+			H1Count:             p.H1Count,
+			WordCount:           p.WordCount,
+			RobotsMeta:          p.RobotsMeta,
+			DirectivesObserved:  observed,
+			NoIndex:             meta.NoIndex != "" || header.NoIndex != "",
+			NoSnippet:           meta.NoSnippet != "" || header.NoSnippet != "",
+			HasValidJSONLD:      hasValidJSONLD,
+			InvalidJSONLDCount:  invalidJSONLD,
+			InternalLinksCount:  p.InternalLinksCount,
+			ExternalLinksCount:  p.ExternalLinksCount,
+			Depth:               p.Depth,
+			ResponseTimeMs:      p.ResponseTimeMs,
 		})
 	}
 
@@ -221,48 +284,117 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	for _, a := range attempts {
 		var chain []string
 		if strings.TrimSpace(a.RedirectChainJSON) != "" {
-			_ = json.Unmarshal([]byte(a.RedirectChainJSON), &chain)
+			if err := json.Unmarshal([]byte(a.RedirectChainJSON), &chain); err != nil {
+				return report.RunSnapshot{}, fmt.Errorf("decode redirect chain: %w", err)
+			}
+			for i := range chain {
+				chain[i] = normalize.Redact(chain[i])
+			}
 		}
+		finalURL := normalize.Redact(a.FinalURL)
+		if finalURL != "" {
+			finalURL, err = normalize.Normalize(finalURL)
+			if err != nil {
+				return report.RunSnapshot{}, fmt.Errorf("invalid final URL: %w", err)
+			}
+		}
+		header, observed := terminalDirectives(a)
 		attemptFacts = append(attemptFacts, report.AttemptFact{
-			URL:           a.NormalizedURL,
-			StatusCode:    a.StatusCode,
-			ErrorType:     a.ErrorType,
-			ErrorMessage:  a.ErrorMessage,
-			RedirectChain: chain,
+			ContentType:        a.ContentType,
+			DirectivesObserved: observed,
+			NoIndex:            header.NoIndex != "",
+			NoSnippet:          header.NoSnippet != "",
+			FinalURL:           finalURL,
+			Redirected:         a.RedirectStatus() != 0 || len(chain) > 0,
+			Hops:               a.Hops,
+			URL:                normalize.Redact(a.NormalizedURL),
+			StatusCode:         a.StatusCode,
+			ErrorType:          a.ErrorType,
+			ErrorMessage:       normalize.Redact(a.ErrorMessage),
+			RedirectChain:      chain,
 		})
 	}
 
 	linkFacts := make([]report.LinkFact, 0, len(links))
 	for _, l := range links {
 		linkFacts = append(linkFacts, report.LinkFact{
-			SourceURL:  l.SourceURL,
-			TargetURL:  l.TargetURL,
+			SourceURL:  normalize.Redact(l.SourceURL),
+			AnchorText: normalize.Redact(l.AnchorText),
+			TargetURL:  normalize.Redact(l.TargetURL),
 			IsInternal: l.IsInternal,
 			Placement:  l.Placement,
 		})
 	}
 
+	discovery, err := db.RunDiscovery(runID)
+	if err != nil {
+		return report.RunSnapshot{}, fmt.Errorf("read discovery inputs: %w", err)
+	}
+	policy, err := db.ProviderPolicy(runID)
+	if err != nil {
+		return report.RunSnapshot{}, fmt.Errorf("read provider policy: %w", err)
+	}
+	locale, err := LocaleAudit(run.ConfigJSON, pages, attempts, indexing, discovery)
+	if err != nil {
+		return report.RunSnapshot{}, fmt.Errorf("locale audit: %w", err)
+	}
+	entities, err := AuditEntities(db, runID, pages, run.ConfigJSON)
+	if err != nil {
+		return report.RunSnapshot{}, fmt.Errorf("entity audit: %w", err)
+	}
+	renders, err := db.ListRenders(runID)
+	if err != nil {
+		return report.RunSnapshot{}, fmt.Errorf("load browser evidence: %w", err)
+	}
+	var axe []seo.AxeScan
+	for _, observation := range renders {
+		if observation.Axe != nil && observation.Status == "observed" {
+			axe = append(axe, *observation.Axe)
+		}
+	}
+	var settings seo.RuntimeConfig
+	if run.ConfigJSON != "" {
+		if err := json.Unmarshal([]byte(run.ConfigJSON), &settings); err != nil {
+			return report.RunSnapshot{}, fmt.Errorf("invalid saved run settings: %w", err)
+		}
+	}
+	experience, err := LoadExperience(db, runID, axe...)
+	if err != nil {
+		return report.RunSnapshot{}, fmt.Errorf("load experience: %w", err)
+	}
 	snap := report.RunSnapshot{
-		ProjectSlug:     projectSlug,
-		ProjectName:     projectName,
-		SiteID:          site.ID,
-		BaseURL:         site.BaseURL,
-		BaseDomain:      site.BaseDomain,
-		RunID:           run.ID,
-		State:           run.State,
-		ConfigJSON:      run.ConfigJSON,
-		CreatedAt:       run.CreatedAt,
-		Discovered:      run.Discovered,
-		Scheduled:       run.Scheduled,
-		Attempted:       run.Attempted,
-		SavedPagesCount: run.SavedPages,
-		FailedAttempts:  run.FailedAttempts,
-		DepthReached:    run.DepthReached,
-		Pages:           pageFacts,
-		Attempts:        attemptFacts,
-		Links:           linkFacts,
-		Issues:          issues,
-		SiteAIReadiness: siteAI,
+		CapturedValidators:   settings.CaptureValidators,
+		Rendering:            report.RenderEvidence(settings.Render, renders),
+		Experience:           experience,
+		Locale:               locale,
+		Entities:             entities,
+		Discovery:            discovery,
+		Indexing:             indexing,
+		ProviderPolicy:       policy,
+		CompletionReason:     coverage.CompletionReason,
+		Dispositions:         coverage.Dispositions,
+		NormalizationVersion: coverage.NormalizationVersion,
+		RuleVersion:          ruleVersion,
+		ProjectSlug:          projectSlug,
+		ProjectName:          projectName,
+		SiteID:               site.ID,
+		BaseURL:              normalize.Redact(site.BaseURL),
+		BaseDomain:           site.BaseDomain,
+		RunID:                run.ID,
+		State:                run.State,
+		ConfigJSON:           run.ConfigJSON,
+		CreatedAt:            run.CreatedAt,
+		Discovered:           run.Discovered,
+		Scheduled:            run.Scheduled,
+		Attempted:            run.Attempted,
+		SavedPagesCount:      run.SavedPages,
+		FailedAttempts:       run.FailedAttempts,
+		DepthReached:         run.DepthReached,
+		Pages:                pageFacts,
+		Attempts:             attemptFacts,
+		Links:                linkFacts,
+		Issues:               issues,
+		SiteAIReadiness:      siteAI,
 	}
 	if run.StartedAt != nil {
 		snap.StartedAt = *run.StartedAt
@@ -273,40 +405,54 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	return snap, nil
 }
 
-// resolveReportRuleVersion derives the provenance rule version that actually
-// produced the findings shown in a report. When evaluateInMemory is true, the
-// current engine ran directly; otherwise we inspect the distinct rule_version
-// values stored on the loaded findings and label mixed sets explicitly.
-func resolveReportRuleVersion(issues []seo.DetectedIssue, evaluateInMemory bool) string {
-	if evaluateInMemory {
-		return extract.DefaultIssueRuleVersion
+// A scoped pass can contribute a rule version even if it left no finding.
+// A full evaluation supersedes the family's older versions and scopes.
+func resolveReportRuleVersion(issues []seo.DetectedIssue, evaluations []storage.IssueEvaluation) string {
+	seen := make(map[string]bool)
+	full := false
+	for _, evaluation := range evaluations {
+		full = full || evaluation.Full
+		seen[evaluation.RuleVersion] = true
 	}
-	seen := make(map[string]struct{}, 2)
-	versions := make([]string, 0, 2)
-	for _, iss := range issues {
-		v := strings.TrimSpace(iss.RuleVersion)
+	for _, issue := range issues {
+		v := strings.TrimSpace(issue.RuleVersion)
 		if v == "" {
-			continue
+			v = "unknown"
 		}
-		if _, ok := seen[v]; ok {
-			continue
-		}
-		seen[v] = struct{}{}
+		seen[v] = true
+	}
+	versions := make([]string, 0, len(seen))
+	for v := range seen {
 		versions = append(versions, v)
 	}
-	if len(versions) == 0 {
-		return extract.DefaultIssueRuleVersion
-	}
-	if len(versions) == 1 {
-		return versions[0]
-	}
 	sort.Strings(versions)
-	return "mixed (" + strings.Join(versions, ", ") + ")"
+	switch len(versions) {
+	case 0:
+		return "unknown"
+	case 1:
+		if len(evaluations) > 0 && !full {
+			return "partial (" + versions[0] + ")"
+		}
+		return versions[0]
+	default:
+		return "mixed (" + strings.Join(versions, ", ") + ")"
+	}
 }
 
 // QueryFilter filters stored findings or URL attempts for interactive Q&A and
 // automation workflows (`site-lens query`).
 type QueryFilter struct {
+	ProjectOrigin    string
+	LinkPlan         []byte
+	Overlap          bool
+	Graph            bool
+	Destination      string
+	Render           bool
+	Locales          bool
+	Entities         bool
+	Policy           bool
+	Inventory        bool
+	Indexing         bool
 	RunID            int64
 	IssueCode        string
 	Category         string
@@ -319,15 +465,44 @@ type QueryFilter struct {
 
 // QueryResult is the structured payload returned by QueryRun.
 type QueryResult struct {
-	RunID        int64                `json:"run_id"`
-	SiteDomain   string               `json:"site_domain"`
-	TotalMatched int                  `json:"total_matched"`
-	Issues       []seo.DetectedIssue  `json:"issues,omitempty"`
-	Attempts     []report.AttemptFact `json:"attempts,omitempty"`
+	ProjectedGraph *report.GraphProjection     `json:"projected_graph,omitempty"`
+	Simulation     *report.LinkSimulation      `json:"simulation,omitempty"`
+	Overlap        *seo.OverlapAudit           `json:"overlap,omitempty"`
+	Graph          *seo.GraphAudit             `json:"graph,omitempty"`
+	GraphPath      *seo.GraphPath              `json:"graph_path,omitempty"`
+	Rendering      *report.RenderAudit         `json:"rendering,omitempty"`
+	Locale         *seo.LocaleAudit            `json:"locale,omitempty"`
+	Entities       *seo.EntityAudit            `json:"entities,omitempty"`
+	Policy         *seo.ProviderPolicySnapshot `json:"provider_policy,omitempty"`
+	Inventory      *report.DiscoveryAudit      `json:"discovery,omitempty"`
+	Indexing       []seo.IndexingDecision      `json:"indexing,omitempty"`
+	RunID          int64                       `json:"run_id"`
+	SiteDomain     string                      `json:"site_domain"`
+	TotalMatched   int                         `json:"total_matched"`
+	Issues         []seo.DetectedIssue         `json:"issues,omitempty"`
+	Attempts       []report.AttemptFact        `json:"attempts,omitempty"`
 }
 
 // QueryRun executes a fast, deterministic read-only query against a crawl run.
 func QueryRun(db *storage.DB, filter QueryFilter) (QueryResult, error) {
+	views := 0
+	for _, enabled := range []bool{filter.Overlap, filter.Graph, filter.Render, filter.Locales, filter.Entities, filter.Indexing, filter.Policy, filter.Inventory, filter.StatusFilter != "", filter.Severity != "" || filter.IssueCode != "" || filter.Category != ""} {
+		if enabled {
+			views++
+		}
+	}
+	if views > 1 {
+		return QueryResult{}, fmt.Errorf("choose one query view: overlap, graph, render, locales, entities, indexing, policy, inventory, status or issue filters")
+	}
+	if filter.ProjectOrigin != "" && (!filter.Graph || filter.LinkPlan != nil) {
+		return QueryResult{}, fmt.Errorf("--project-origin requires --graph and cannot be combined with --simulate-links")
+	}
+	if filter.LinkPlan != nil && (!filter.Graph || filter.Destination != "" || filter.URLContains != "") {
+		return QueryResult{}, fmt.Errorf("simulation requires a full graph")
+	}
+	if filter.Destination != "" && (!filter.Graph || filter.URLContains != "") {
+		return QueryResult{}, fmt.Errorf("--to requires --graph without --url-contains")
+	}
 	snap, err := LoadRunSnapshot(db, filter.RunID, filter.EvaluateInMemory)
 	if err != nil {
 		return QueryResult{}, err
@@ -342,6 +517,143 @@ func QueryRun(db *storage.DB, filter QueryFilter) (QueryResult, error) {
 		SiteDomain: snap.BaseDomain,
 	}
 	urlSub := strings.ToLower(strings.TrimSpace(filter.URLContains))
+
+	if filter.Overlap {
+		overlap, err := AuditOverlap(db, filter.RunID, snap)
+		if err != nil {
+			return res, err
+		}
+		if overlap == nil {
+			return res, fmt.Errorf("run %d has no document text for overlap analysis", filter.RunID)
+		}
+		res.Overlap, res.TotalMatched = report.FilterOverlap(overlap, urlSub, limit)
+		return res, nil
+	}
+	if filter.Graph {
+		graph, err := AuditGraph(db, filter.RunID, snap)
+		if err != nil {
+			return res, err
+		}
+		if graph == nil {
+			return res, fmt.Errorf("run %d has no navigation graph", filter.RunID)
+		}
+		if filter.ProjectOrigin != "" {
+			res.ProjectedGraph, res.TotalMatched, err = projectGraph(snap, graph, filter)
+			return res, err
+		}
+		if filter.LinkPlan != nil {
+			res.Simulation, err = SimulateLinks(snap, graph, filter.LinkPlan)
+			if err != nil {
+				return res, err
+			}
+			res.TotalMatched = res.Simulation.Improved
+			return res, nil
+		}
+		if filter.Destination != "" {
+			res.GraphPath, err = report.GraphPath(graph, filter.Destination)
+			if err != nil {
+				return res, err
+			}
+			if res.GraphPath.Destination != "" {
+				res.TotalMatched = 1
+			}
+			return res, nil
+		}
+		res.Graph, res.TotalMatched = report.FilterGraph(graph, urlSub, limit)
+		return res, nil
+	}
+	if filter.Render {
+		if snap.Rendering == nil {
+			return res, fmt.Errorf("run %d has no browser observations; use --render-plan on a new crawl", filter.RunID)
+		}
+		var rows []seo.RenderObservation
+		for _, row := range snap.Rendering.Pages {
+			if !strings.Contains(strings.ToLower(row.URL), urlSub) {
+				continue
+			}
+			res.TotalMatched++
+			if len(rows) < limit {
+				rows = append(rows, row)
+			}
+		}
+		res.Rendering = report.RenderEvidence(snap.Rendering.Plan, rows)
+		return res, nil
+	}
+	if filter.Locales {
+		if snap.Locale == nil {
+			return res, fmt.Errorf("run %d has no locale evidence", filter.RunID)
+		}
+		v := *snap.Locale
+		v.Rows = nil
+		for _, row := range snap.Locale.Rows {
+			if !strings.Contains(strings.ToLower(row.URL), urlSub) {
+				continue
+			}
+			res.TotalMatched++
+			if len(v.Rows) < limit {
+				v.Rows = append(v.Rows, row)
+			}
+		}
+		v.Recount()
+		res.Locale = &v
+		return res, nil
+	}
+	if filter.Entities {
+		if snap.Entities == nil {
+			return res, fmt.Errorf("run %d has no entity evidence", filter.RunID)
+		}
+		res.Entities, res.TotalMatched = report.FilterEntities(snap.Entities, urlSub, limit)
+		return res, nil
+	}
+	if filter.Policy {
+		if snap.ProviderPolicy == nil {
+			return res, fmt.Errorf("run %d has no provider policy snapshot", filter.RunID)
+		}
+		snapshot := *snap.ProviderPolicy
+		snapshot.Decisions = nil
+		for _, r := range snap.ProviderPolicy.Decisions {
+			if !strings.Contains(strings.ToLower(r.URL), urlSub) {
+				continue
+			}
+			res.TotalMatched++
+			if len(snapshot.Decisions) < limit {
+				snapshot.Decisions = append(snapshot.Decisions, r)
+			}
+		}
+		res.Policy = &snapshot
+		return res, nil
+	}
+	if filter.Inventory {
+		audit := report.AuditDiscovery(snap)
+		if audit == nil {
+			return res, fmt.Errorf("run %d has no discovery or canonical audit evidence", filter.RunID)
+		}
+		matches := make([]report.RouteCheck, 0, min(limit, len(audit.Rows)))
+		for _, r := range audit.Rows {
+			if !strings.Contains(strings.ToLower(r.URL), urlSub) {
+				continue
+			}
+			res.TotalMatched++
+			if len(matches) < limit {
+				matches = append(matches, r)
+			}
+		}
+		audit.Rows = matches
+		res.Inventory = audit
+		return res, nil
+	}
+	if filter.Indexing {
+		for _, d := range snap.Indexing {
+			if urlSub != "" && !strings.Contains(strings.ToLower(d.URL), urlSub) {
+				continue
+			}
+			res.TotalMatched++
+			if len(res.Indexing) < limit {
+				res.Indexing = append(res.Indexing, d)
+			}
+		}
+		return res, nil
+	}
 
 	if strings.TrimSpace(filter.StatusFilter) != "" {
 		sf := strings.ToLower(strings.TrimSpace(filter.StatusFilter))
@@ -395,8 +707,23 @@ func QueryRun(db *storage.DB, filter QueryFilter) (QueryResult, error) {
 }
 
 func matchesStatusFilter(a report.AttemptFact, sf string) bool {
+	if sf == "all" {
+		return true
+	}
+	if sf == "3xx" && a.Redirected {
+		return true
+	}
+	for _, hop := range a.Hops {
+		if hop.StatusCode >= 300 && hop.StatusCode < 400 && fmt.Sprint(hop.StatusCode) == sf {
+			return true
+		}
+	}
+	switch seo.AttemptStatus(a.ErrorType) {
+	case seo.AttemptBudgetExceeded, seo.AttemptRobotsUnavailable, seo.AttemptRobotsDenied, seo.AttemptFilteredOut, seo.AttemptOutOfScope:
+		return sf == "blocked" || sf == a.ErrorType
+	}
 	if sf == "error" || sf == "broken" {
-		return a.StatusCode == nil || *a.StatusCode >= 400
+		return seo.AttemptStatus(a.ErrorType).IsRedirectFailure() || a.StatusCode == nil || *a.StatusCode >= 400
 	}
 	if a.StatusCode == nil {
 		return sf == "network" || sf == "0"

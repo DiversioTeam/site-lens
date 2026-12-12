@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "collected_at": "2026-10-01T12:00:00Z",
+  "pagespeed_records": [
+    {
+      "form_factor": "mobile",
+      "period_start": "2026-09-01",
+      "period_end": "2026-09-28",
+      "response": {
+        "kind": "pagespeedonline#result",
+        "id": "https://example.org/guide/",
+        "analysisUTCTimestamp": "2026-10-01T11:55:00Z",
+        "loadingExperience": {
+          "id": "https://example.org/guide/",
+          "initial_url": "https://example.org/guide/",
+          "metrics": {
+            "LARGEST_CONTENTFUL_PAINT_MS": {"percentile": 2700},
+            "INTERACTION_TO_NEXT_PAINT": {"percentile": 180},
+            "CUMULATIVE_LAYOUT_SHIFT_SCORE": {
+              "percentile": 8,
+              "distributions": [
+                {"min": 0, "max": 10, "proportion": 0.8},
+                {"min": 10, "max": 25, "proportion": 0.15},
+                {"min": 25, "proportion": 0.05}
+              ]
+            }
+          }
+        },
+        "originLoadingExperience": {
+          "id": "https://example.org",
+          "initial_url": "https://example.org/guide/",
+          "metrics": {
+            "LARGEST_CONTENTFUL_PAINT_MS": {"percentile": 1800},
+            "INTERACTION_TO_NEXT_PAINT": {"percentile": 190},
+            "CUMULATIVE_LAYOUT_SHIFT_SCORE": {"percentile": 0}
+          }
+        }
+      }
+    },
+    {
+      "form_factor": "desktop",
+      "period_start": "2026-09-01",
+      "period_end": "2026-09-28",
+      "response": {
+        "id": "https://example.org/guide/",
+        "loadingExperience": {
+          "id": "https://example.org",
+          "initial_url": "https://example.org/guide/",
+          "origin_fallback": true,
+          "metrics": {
+            "LARGEST_CONTENTFUL_PAINT_MS": {"percentile": 1700},
+            "CUMULATIVE_LAYOUT_SHIFT_SCORE": {"percentile": 9}
+          }
+        }
+      }
+    }
+  ]
+}

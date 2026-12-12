@@ -213,7 +213,7 @@ func TestIssueRuleEngine_CanonicalDifferenceNormalizationIgnoresEquivalentURLs(t
 		Title:           strings.Repeat("A", DefaultTitleTooShortMin),
 		MetaDescription: strings.Repeat("D", DefaultMetaDescriptionTooShortMin),
 		H1:              "Heading",
-		CanonicalURL:    "https://WWW.EXAMPLE.com/page?b=2&a=1#fragment",
+		CanonicalURL:    "https://EXAMPLE.com:443/page?a=1&b=2#fragment",
 		Lang:            "en",
 		Charset:         "utf-8",
 		Viewport:        "width=device-width, initial-scale=1",
@@ -315,7 +315,7 @@ func TestIssueRuleEngine_Wave2ALinkHealthRulesSkipUnknownAndEquivalentTargets(t 
 	status200 := 200
 	page.OutboundLinks = []IssueLink{
 		{TargetURL: "https://example.com/unknown", AnchorText: "Unknown target", Placement: "body", IsInternal: true},
-		{TargetURL: "https://example.com/canonical-ok?a=1&b=2", AnchorText: "Canonicalized", Placement: "body", IsInternal: true, TargetCanonicalURL: "https://www.example.com/canonical-ok?b=2&a=1#fragment"},
+		{TargetURL: "https://example.com/canonical-ok?a=1&b=2", AnchorText: "Canonicalized", Placement: "body", IsInternal: true, TargetCanonicalURL: "https://EXAMPLE.com/canonical-ok?a=1&b=2#fragment"},
 		{TargetURL: "https://example.com/image-link", AnchorText: "", Placement: "image", IsInternal: true, TargetStatusCode: &status200},
 	}
 
@@ -452,9 +452,7 @@ func TestIssueRuleEngine_HTMLFixtures(t *testing.T) {
 			},
 		},
 		{
-			// The extractor intentionally refuses to persist unsafe canonical URLs.
-			// Issue rules therefore see this fixture as a missing canonical fact,
-			// not as a stored invalid canonical URL.
+			// The raw declaration remains reviewable without becoming a destination.
 			name: fixtureCanonicalInvalid, url: "https://example.com/canonical-invalid",
 			codes: []string{
 				IssueCodeViewportMissing,
@@ -462,7 +460,7 @@ func TestIssueRuleEngine_HTMLFixtures(t *testing.T) {
 				IssueCodeOGDescriptionMissing,
 				IssueCodeOGImageMissing,
 				IssueCodeTwitterCardMissing,
-				IssueCodeCanonicalMissing,
+				IssueCodeCanonicalInvalid,
 				IssueCodeStructuredDataMissing,
 				IssueCodeAnswerReadinessWeak,
 				IssueCodeMainLandmarkMissing,
@@ -580,6 +578,7 @@ func issuePageFromHTMLFixture(t *testing.T, fixtureName, pageURL string) IssuePa
 		H2:              extraction.H2,
 		H3:              extraction.H3,
 		CanonicalURL:    extraction.CanonicalURL,
+		Canonicals:      extraction.Indexing.Canonicals,
 		RobotsMeta:      extraction.RobotsMeta,
 		WordCount:       extraction.WordCount,
 		TextHash:        extraction.TextHash,
@@ -656,4 +655,18 @@ func issueCodes(issues []seo.DetectedIssue) []string {
 		codes = append(codes, issue.Code)
 	}
 	return codes
+}
+
+func TestRedirectFailuresAreBrokenEvenWithHTTPStatus(t *testing.T) {
+	status := 302
+	for _, kind := range []seo.AttemptStatus{seo.AttemptRedirectLoop, seo.AttemptRedirectLimit, seo.AttemptInvalidRedirect, seo.AttemptRedirect} {
+		links := []IssueLink{{TargetURL: "https://example.org/old", TargetStatusCode: &status, TargetErrorType: string(kind), IsInternal: true}}
+		got := brokenInternalLinks(links)
+		if len(got) > 0 && !strings.Contains(brokenInternalLinkDetails(got), string(kind)) {
+			t.Fatal("missing terminal reason")
+		}
+		if (len(got) > 0) != (kind != seo.AttemptRedirect) {
+			t.Fatalf("classification %s: %+v", kind, got)
+		}
+	}
 }

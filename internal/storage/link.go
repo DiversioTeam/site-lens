@@ -28,8 +28,8 @@ type Link struct {
 //
 //	(run_id, source_url, target_url, placement)
 //
-// If future reports need positions or every anchor variant, add a separate
-// link_occurrences table rather than weakening this edge invariant.
+// Supply each source's complete links in document order. The occurrence
+// table stores anchor variants in the same transaction as unique edges.
 func (db *DB) InsertLinks(links []Link) (int, error) {
 	if len(links) == 0 {
 		return 0, nil
@@ -77,6 +77,9 @@ func (db *DB) InsertLinks(links []Link) (int, error) {
 		}
 	}
 
+	if err := insertGraphAnchors(tx, links); err != nil {
+		return 0, err
+	}
 	if err := tx.Commit(); err != nil {
 		return inserted, err
 	}

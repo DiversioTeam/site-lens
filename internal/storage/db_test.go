@@ -4,12 +4,51 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
+
+func TestSQLiteTreatsPathAsLiteralFilename(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	for _, folder := range []string{"private?review", "draft#2", "100%20complete", "café & tea"} {
+		t.Run(folder, func(t *testing.T) {
+			path := filepath.Join(folder, "sample?copy#1.db")
+			db, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.CreateProject("example", folder, ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(path); err != nil {
+				t.Fatal(err)
+			}
+			ro, err := OpenReadOnly(filepath.Join(dir, path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ro.Close()
+			project, err := ro.GetProjectBySlug("example")
+			if err != nil || project == nil || project.Name != folder {
+				t.Fatalf("wrong database: %+v, %v", project, err)
+			}
+			if _, err := ro.CreateProject("unexpected", "Read only", ""); err == nil {
+				t.Fatal("read-only connection allowed a write")
+			}
+		})
+	}
+	if _, err := os.Stat("private"); !os.IsNotExist(err) {
+		t.Fatal("wrote outside the chosen directory")
+	}
+}
 
 // testExtractionIssueRuleFamilyPrefix mirrors the production extraction issue
 // family prefix so the atomic family-replace test reads like the real upgrade

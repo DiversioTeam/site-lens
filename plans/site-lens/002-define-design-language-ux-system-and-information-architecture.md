@@ -80,5 +80,5 @@ Each screen directory contains `code.html` (Tailwind CSS + IBM Plex) and `screen
 
 ## Notes
 
-- The design system in `docs/design-reference/` is the canonical UI spec. All admin UI implementation (task 010) and report views (task 011) should reference these screens.
+- The original UI plan used the mockups in `docs/design-reference/` for the admin UI and reports. Public preview source can omit these historical assets pending rights review.
 - The trust model (fact vs AI visual separation) is a locked decision — implementation must enforce it at the component level.

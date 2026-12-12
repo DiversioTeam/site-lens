@@ -35,6 +35,8 @@ func TestAnalyticsSnapshotsAndSiteAIChecksRoundTrip(t *testing.T) {
 		LLMSTxtURL:    "https://example.com/llms.txt",
 		LLMSTxtStatus: 200,
 		LLMSTxtBytes:  142,
+		LLMSTxtKind:   "html",
+		RobotsHasHTML: true,
 		Crawlers: []seo.AICrawlerPolicy{
 			{UserAgent: "OAI-SearchBot", Role: seo.AICrawlerRoleSearch, Allowed: true},
 			{UserAgent: "GPTBot", Role: seo.AICrawlerRoleTraining, Allowed: false},
@@ -51,8 +53,21 @@ func TestAnalyticsSnapshotsAndSiteAIChecksRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetLatestSiteAIReadiness: %v", err)
 	}
-	if gotCheck == nil || len(gotCheck.Crawlers) != 2 || gotCheck.LLMSTxtBytes != 142 {
+	if gotCheck == nil || len(gotCheck.Crawlers) != 2 || gotCheck.LLMSTxtBytes != 142 || gotCheck.LLMSTxtKind != "html" || !gotCheck.RobotsHasHTML {
 		t.Fatalf("gotCheck = %+v, want 2 crawlers and 142 bytes", gotCheck)
+	}
+
+	invalid := *savedCheck
+	invalid.LLMSTxtKind = "unexpected"
+	if _, err := db.SaveSiteAIReadiness(invalid); err == nil {
+		t.Fatal("invalid document kind was accepted")
+	}
+	if _, err := db.Conn().Exec("DROP TABLE site_ai_document_checks"); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := db.GetLatestSiteAIReadiness(site.ID, &run.ID)
+	if err != nil || legacy == nil || legacy.ID != savedCheck.ID || legacy.LLMSTxtKind != "" || legacy.RobotsHasHTML {
+		t.Fatalf("legacy checks must have unknown content and the failed write must roll back: %+v, %v", legacy, err)
 	}
 
 	_, err = db.SaveAnalyticsSnapshot(seo.AnalyticsSnapshot{

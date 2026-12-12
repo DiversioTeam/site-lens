@@ -264,3 +264,33 @@ func TestEvaluateSiteAIReadiness(t *testing.T) {
 		t.Fatalf("search crawler details = %q, want OAI-SearchBot", issues[0].Details)
 	}
 }
+
+func TestAnalyzeRunRequiresRunBoundEvidence(t *testing.T) {
+	engine := NewIssueRuleEngine()
+	otherID := int64(2)
+	if _, err := engine.AnalyzeRun(1, []IssuePage{{RunID: otherID}}, nil, IssueAnalysisOptions{}); err == nil {
+		t.Fatal("accepted a page from another run")
+	}
+	for _, id := range []*int64{nil, &otherID} {
+		check := &seo.SiteAIReadiness{RunID: id, BaseURL: "https://example.com"}
+		if _, err := engine.AnalyzeRun(1, nil, check, IssueAnalysisOptions{}); err == nil {
+			t.Fatal("accepted site evidence without a matching run")
+		}
+	}
+}
+
+func TestEvaluateSiteAIReadinessSkipsUnavailableEvidence(t *testing.T) {
+	engine := NewIssueRuleEngine()
+	for _, status := range []int{0, 301, 403, 429, 503} {
+		got := engine.EvaluateSiteAIReadiness(1, seo.SiteAIReadiness{
+			BaseURL: "https://example.com", LLMSTxtStatus: status,
+			Crawlers: []seo.AICrawlerPolicy{
+				{UserAgent: "OAI-SearchBot", Role: seo.AICrawlerRoleSearch, Unknown: true},
+				{UserAgent: "GPTBot", Role: seo.AICrawlerRoleTraining, Unknown: true},
+			},
+		})
+		if len(got) != 0 {
+			t.Errorf("status %d: unknown policy or file availability produced findings: %+v", status, got)
+		}
+	}
+}

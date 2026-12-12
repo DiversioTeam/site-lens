@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "environment": "preview",
+  "base_origin": "https://example.org",
+  "target_origin": "https://preview.example.org",
+  "minimum_coverage_percent": 100,
+  "routes": [
+    {
+      "path": "/guide/",
+      "family": "guides",
+      "owner": "Editorial",
+      "visibility": "public",
+      "allowed_differences": ["preview_noindex", "production_canonical"]
+    }
+  ],
+  "waivers": [
+    {
+      "path": "/guide/",
+      "code": "missing_title",
+      "owner": "Editorial",
+      "reason": "Illustrative exception for a scheduled title correction",
+      "expires": "2026-01-15"
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import (
 
 // queueItem is a single entry in the crawl queue.
 type queueItem struct {
+	Parent   string `json:"parent,omitempty"`
 	RawURL   string `json:"raw_url"`  // original URL for HTTP fetch
 	NormURL  string `json:"norm_url"` // normalized URL for dedup key
 	Depth    int    `json:"depth"`
@@ -14,9 +15,10 @@ type queueItem struct {
 
 // urlQueue is a thread-safe priority-ordered URL queue.
 type urlQueue struct {
-	mu    sync.Mutex
-	items []queueItem
-	index map[string]bool // dedup keyed by normalized URL
+	mu      sync.Mutex
+	items   []queueItem
+	nonzero int             // items with explicit priority, including restored items
+	index   map[string]bool // dedup keyed by normalized URL
 }
 
 func newURLQueue() *urlQueue {
@@ -28,19 +30,21 @@ func newURLQueue() *urlQueue {
 // Push adds a URL to the queue if not already present.
 // normURL is the dedup key; rawURL is preserved for the HTTP fetcher.
 func (q *urlQueue) Push(rawURL, normURL string, depth, priority int) {
+	q.pushItem(queueItem{RawURL: rawURL, NormURL: normURL, Depth: depth, Priority: priority})
+}
+
+func (q *urlQueue) pushItem(item queueItem) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
-	if q.index[normURL] {
+	if q.index[item.NormURL] {
 		return
 	}
-	q.index[normURL] = true
-	q.items = append(q.items, queueItem{
-		RawURL:   rawURL,
-		NormURL:  normURL,
-		Depth:    depth,
-		Priority: priority,
-	})
+	if item.Priority != 0 {
+		q.nonzero++
+	}
+	q.index[item.NormURL] = true
+	q.items = append(q.items, item)
 }
 
 // Pop removes and returns the next URL (by priority, then FIFO).
@@ -53,6 +57,15 @@ func (q *urlQueue) Pop() (rawURL, normURL string, depth int) {
 		return "", "", 0
 	}
 
+	// All ordinary discoveries and sitemap seeds use FIFO. Avoid a
+	// linear scan and copy on every page of a large sitemap.
+	if q.nonzero == 0 {
+		item := q.items[0]
+		q.items[0] = queueItem{}
+		q.items = q.items[1:]
+		delete(q.index, item.NormURL)
+		return item.RawURL, item.NormURL, item.Depth
+	}
 	// Find highest priority item
 	best := 0
 	for i := 1; i < len(q.items); i++ {
@@ -62,6 +75,9 @@ func (q *urlQueue) Pop() (rawURL, normURL string, depth int) {
 	}
 
 	item := q.items[best]
+	if item.Priority != 0 {
+		q.nonzero--
+	}
 	q.items = append(q.items[:best], q.items[best+1:]...)
 	delete(q.index, item.NormURL)
 	return item.RawURL, item.NormURL, item.Depth
@@ -92,7 +108,11 @@ func (q *urlQueue) Restore(items []queueItem) {
 	q.items = make([]queueItem, len(items))
 	copy(q.items, items)
 	q.index = make(map[string]bool, len(items))
+	q.nonzero = 0
 	for _, item := range items {
+		if item.Priority != 0 {
+			q.nonzero++
+		}
 		q.index[item.NormURL] = true
 	}
 }

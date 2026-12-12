@@ -1,14 +1,12 @@
 #!/bin/sh
-# Install site-lens from GitHub Releases using the GitHub CLI (`gh`) and its
-# authentication (works for both private and public repositories):
-#
-#   gh api -H "Accept: application/vnd.github.raw" \
-#     "repos/DiversioTeam/site-lens/contents/scripts/install.sh?ref=main" | sh
-#
-# Environment:
-#   SITE_LENS_REPO         GitHub owner/repo (default: DiversioTeam/site-lens)
-#   SITE_LENS_VERSION      version to install, with or without leading "v" (default: latest release)
-#   SITE_LENS_INSTALL_DIR  directory to install into (default: ${INSTALL_DIR:-$HOME/.local/bin})
+# Install an authenticated GitHub release (default), a pinned public release,
+# or a local release rehearsal. See docs/runbooks/release.md for commands.
+#   SITE_LENS_INSTALL_MODE   gh | public | offline
+#   SITE_LENS_REPO           owner/repo, required in public mode
+#   SITE_LENS_VERSION        required for public and offline installs
+#   SITE_LENS_ARCHIVE_DIR    local archives and checksums.txt in offline mode
+#   SITE_LENS_SHA256         optional independent archive SHA-256 pin
+#   SITE_LENS_INSTALL_DIR    defaults to $HOME/.local/bin
 set -eu
 
 REPO="${SITE_LENS_REPO:-DiversioTeam/site-lens}"
@@ -24,8 +22,28 @@ say() {
   echo "site-lens install: $1"
 }
 
-command -v gh >/dev/null 2>&1 || fail "the GitHub CLI (gh) is required: https://cli.github.com, then run 'gh auth login'"
-gh auth status >/dev/null 2>&1 || fail "gh is not signed in; run 'gh auth login' first"
+MODE="${SITE_LENS_INSTALL_MODE:-gh}"
+case "$MODE" in
+  gh)
+    command -v gh >/dev/null 2>&1 || fail "install the GitHub CLI for private downloads, or select public or offline mode"
+    gh auth status >/dev/null 2>&1 || fail "gh is not signed in"
+    ;;
+  public)
+    command -v curl >/dev/null 2>&1 || fail "curl is required for public downloads"
+    [ -n "${SITE_LENS_REPO:-}" ] || fail "public install requires SITE_LENS_REPO"
+    case "$REPO" in
+      *[!a-zA-Z0-9._/-]*|*/*/*|/*|*/|.*|*/.*) fail "expected owner/repository" ;;
+      */*) ;;
+      *) fail "expected owner/repository" ;;
+    esac
+    [ -n "$VERSION" ] || fail "public install requires SITE_LENS_VERSION"
+    ;;
+  offline)
+    [ -n "${SITE_LENS_ARCHIVE_DIR:-}" ] || fail "offline install requires SITE_LENS_ARCHIVE_DIR"
+    [ -n "$VERSION" ] || fail "offline install requires SITE_LENS_VERSION"
+    ;;
+  *) fail "SITE_LENS_INSTALL_MODE must be gh, public or offline" ;;
+esac
 command -v tar >/dev/null 2>&1 || fail "'tar' is required"
 
 sha256_of() {
@@ -71,28 +89,48 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-say "downloading v${VERSION} for ${OS}/${ARCH} from ${REPO}"
-gh release download "v${VERSION}" --repo "$REPO" \
-  --pattern "$ARCHIVE" --pattern checksums.txt --dir "$WORK_DIR" \
-  || fail "could not download v${VERSION} (${ARCHIVE}) from ${REPO}"
+say "preparing v${VERSION} for ${OS}/${ARCH} ($MODE)"
+case "$MODE" in
+  gh)
+    gh release download "v${VERSION}" --repo "$REPO" \
+      --pattern "$ARCHIVE" --pattern checksums.txt --dir "$WORK_DIR" \
+      || fail "could not download v${VERSION} (${ARCHIVE}) from ${REPO}"
+    ;;
+  public)
+    for file in "$ARCHIVE" checksums.txt; do
+      curl --disable --fail --silent --show-error --location --max-time 120 \
+        --proto '=https' --proto-redir '=https' --output "$WORK_DIR/$file" \
+        "https://github.com/$REPO/releases/download/v$VERSION/$file" \
+        || fail "could not download $file"
+    done
+    ;;
+  offline)
+    for file in "$ARCHIVE" checksums.txt; do
+      cp "$SITE_LENS_ARCHIVE_DIR/$file" "$WORK_DIR/$file" || fail "cannot read local $file"
+    done
+    ;;
+esac
 
 EXPECTED="$(awk -v name="$ARCHIVE" '$2 == name || $2 == "*" name {print $1}' "$WORK_DIR/checksums.txt")"
 [ -n "$EXPECTED" ] || fail "checksums.txt does not list $ARCHIVE"
 ACTUAL="$(sha256_of "$WORK_DIR/$ARCHIVE")"
 [ "$ACTUAL" = "$EXPECTED" ] || fail "checksum mismatch for $ARCHIVE ($ACTUAL, expected $EXPECTED); nothing was installed"
 
-tar -xzf "$WORK_DIR/$ARCHIVE" -C "$WORK_DIR"
-BINARY="$WORK_DIR/$NAME/site-lens"
-[ -f "$BINARY" ] && [ ! -L "$BINARY" ] || fail "the archive has no regular site-lens binary"
+if [ -n "${SITE_LENS_SHA256:-}" ] && [ "$SITE_LENS_SHA256" != "$ACTUAL" ]; then
+  fail "independent SHA-256 pin mismatch for $ARCHIVE"
+fi
+
+# Only read the named member. Other archive paths are never materialized.
+BINARY="$WORK_DIR/site-lens"
+tar -xOzf "$WORK_DIR/$ARCHIVE" "$NAME/site-lens" >"$BINARY" || fail "cannot read expected binary"
+[ -s "$BINARY" ] || fail "empty binary"
+[ ! -d "$INSTALL_DIR/site-lens" ] || fail "installation target is a directory"
 
 mkdir -p "$INSTALL_DIR"
 STAGE_DIR="$(mktemp -d "$INSTALL_DIR/.site-lens-install.XXXXXXXX")"
 STAGED="$STAGE_DIR/site-lens"
 cp "$BINARY" "$STAGED"
 chmod 755 "$STAGED"
-if [ "$OS" = "darwin" ]; then
-  xattr -d com.apple.quarantine "$STAGED" 2>/dev/null || true
-fi
 
 if ! INSTALLED="$("$STAGED" version 2>/dev/null)"; then
   fail "the downloaded site-lens binary failed to run on this machine; nothing was replaced"

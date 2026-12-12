@@ -54,7 +54,7 @@ func TestBuildCompareAndRenderAllFormats(t *testing.T) {
 		RunID:           2,
 		State:           "completed",
 		CreatedAt:       "2026-02-15 10:00:00",
-		Attempted:       3,
+		Attempted:       4,
 		SavedPagesCount: 3,
 		FailedAttempts:  0,
 		Pages: []PageFact{
@@ -66,6 +66,7 @@ func TestBuildCompareAndRenderAllFormats(t *testing.T) {
 			{URL: "https://example.com/", StatusCode: &status200},
 			{URL: "https://example.com/old", StatusCode: &status200},
 			{URL: "https://example.com/new-guide", StatusCode: &status200},
+			{URL: "https://example.com/dead", StatusCode: &status200},
 		},
 		SiteAIReadiness: &seo.SiteAIReadiness{
 			BaseURL:       "https://example.com",
@@ -104,14 +105,14 @@ func TestBuildCompareAndRenderAllFormats(t *testing.T) {
 		GeneratedAt: "2026-02-15T12:00:00Z",
 	})
 
-	if data.Health.Overall != 100 {
-		t.Fatalf("clean run Overall score = %d, want 100", data.Health.Overall)
+	if data.Health.Overall == nil || *data.Health.Overall != 100 {
+		t.Fatalf("clean run Overall score = %s, want 100", FormatScore(data.Health.Overall))
 	}
-	if data.Diff == nil || data.Diff.FixedBrokenURLs[0] != "https://example.com/dead" {
+	if data.Diff == nil || len(data.Diff.FixedBrokenURLs) != 1 || data.Diff.FixedBrokenURLs[0] != "https://example.com/dead" {
 		t.Fatalf("diff = %+v, want fixed broken URL", data.Diff)
 	}
-	if data.Diff.OverallScoreDelta <= 0 {
-		t.Fatalf("expected positive OverallScoreDelta after fixing issues, got %d", data.Diff.OverallScoreDelta)
+	if data.Diff.OverallScoreDelta == nil || *data.Diff.OverallScoreDelta <= 0 {
+		t.Fatalf("expected positive OverallScoreDelta after fixing issues, got %s", scoreDelta(data.Diff.OverallScoreDelta))
 	}
 	if len(data.Trend) != 2 {
 		t.Fatalf("len(Trend) = %d, want 2", len(data.Trend))

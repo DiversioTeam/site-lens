@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "id": "weekly-audit",
+  "url": "https://example.org/",
+  "start_at": "2026-12-07T09:00:00Z",
+  "every_minutes": 10080,
+  "missed": "latest",
+  "retain": 4,
+  "max_urls": 25,
+  "max_depth": 2,
+  "max_requests": 75,
+  "max_bytes": 33554432,
+  "max_duration_seconds": 180,
+  "delay_seconds": 1
+}

@@ -1,0 +1,51 @@
+name: Native portability rehearsal
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    name: Replay on ${{ matrix.target }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: linux_amd64
+          - runner: ubuntu-24.04-arm
+            target: linux_arm64
+          - runner: macos-15
+            target: darwin_arm64
+          - runner: macos-15-intel
+            target: darwin_amd64
+    runs-on: ${{ matrix.runner }}
+    env:
+      EXPECTED_HOST: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Prepare the pinned toolchain and verify the native architecture
+        run: |
+          test "$(go env GOHOSTOS)_$(go env GOHOSTARCH)" = "$EXPECTED_HOST"
+          go mod download
+          go mod verify
+      - name: Compare normalized historical reports and graph digests
+        run: |
+          python3 scripts/portability.py --matrix --scale \
+            --compare testdata/portability/normalized.json --out "$RUNNER_TEMP/evidence"
+          cat "$RUNNER_TEMP/evidence/evidence.json"
+          cat "$RUNNER_TEMP/evidence/topology.txt"
+      - name: Rehearse local review and redaction
+        run: |
+          CGO_ENABLED=0 GOPROXY=off go build -mod=readonly -o "$RUNNER_TEMP/site-lens" ./cmd/site-lens
+          python3 scripts/desk-demo.py "$RUNNER_TEMP/site-lens" --out "$RUNNER_TEMP/desk"
+          python3 scripts/review-demo.py "$RUNNER_TEMP/site-lens" --out "$RUNNER_TEMP/reviews"

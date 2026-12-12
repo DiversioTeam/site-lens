@@ -1,0 +1,201 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+
+	"github.com/DiversioTeam/site-lens/internal/config"
+	"github.com/DiversioTeam/site-lens/internal/crawl"
+	"github.com/DiversioTeam/site-lens/internal/extract"
+	"github.com/DiversioTeam/site-lens/internal/normalize"
+	"github.com/DiversioTeam/site-lens/internal/render"
+	"github.com/DiversioTeam/site-lens/internal/storage"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+func pauseAfter(flags map[string]string) (int, error) {
+	s, ok := flags["pause-after"]
+	if !ok {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("--pause-after requires a positive number of additional attempts")
+	}
+	return n, nil
+}
+
+// With explicit opt-in the first interrupt requests a durable boundary. A
+// second interrupt or SIGTERM retains the CLI's ordinary cancellation path.
+func crawlContext(flags map[string]string) (context.Context, func(), <-chan struct{}) {
+	if !boolFlag(flags, "pause-on-interrupt") {
+		ctx, stop := signalContext()
+		return ctx, stop, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	pause := make(chan struct{})
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		case s := <-signals:
+			if s != os.Interrupt {
+				cancel()
+				return
+			}
+			close(pause)
+			fmt.Fprintln(os.Stderr, "Pause requested. Finishing the current operation. Interrupt again to stop.")
+		}
+		select {
+		case <-ctx.Done():
+		case <-signals:
+			cancel()
+		}
+	}()
+	return ctx, func() { signal.Stop(signals); cancel() }, pause
+}
+
+// Bind both the effective snapshot (including CLI overrides) and the
+// operator's original crawl inputs. Exclude local DB paths, analytics,
+// administrative settings and the invocation's chunk size.
+func progressHash(cfg *config.Config, runtime seo.RuntimeConfig, worker string) (string, error) {
+	inputs := []any{1, validatorVersion, normalize.Version, extract.DefaultIssueRuleVersion, runtime, cfg.Crawl, cfg.ProviderPolicy, cfg.LocaleProfiles, cfg.LocaleThresholds, cfg.EntityProfiles}
+	h := sha256.New()
+	if err := json.NewEncoder(h).Encode(inputs); err != nil {
+		return "", err
+	}
+	if worker != "" {
+		// No executable path is read back from storage. A resumed rendering
+		// job must explicitly supply a worker with matching contents.
+		info, err := os.Stat(worker)
+		if err != nil && !os.IsNotExist(err) {
+			return "", err
+		}
+		if err == nil && info.Mode().IsRegular() {
+			f, err := os.Open(worker)
+			if err != nil {
+				return "", err
+			}
+			defer f.Close()
+			io.WriteString(h, "worker\n")
+			if _, err = io.Copy(h, f); err != nil {
+				return "", err
+			}
+		} else {
+			io.WriteString(h, "unavailable\n")
+		}
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
+}
+
+func cmdCrawlResume(flags, globalFlags map[string]string) error {
+	id, err := requiredRunID("crawl resume", flags)
+	if err != nil {
+		return err
+	}
+	chunk, err := pauseAfter(flags)
+	if err != nil {
+		return err
+	}
+	db, cfg, err := openDB(globalFlags)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	run, err := db.GetRun(id)
+	if err != nil {
+		return err
+	}
+	if run == nil || run.State != string(seo.RunPaused) {
+		return fmt.Errorf("crawl resume: run %d must be paused", id)
+	}
+	cp, err := db.LoadCheckpoint(id)
+	if err != nil {
+		return err
+	}
+	if cp == nil {
+		return fmt.Errorf("run %d has no durable checkpoint", id)
+	}
+	settings, err := storage.UnmarshalConfig(run.ConfigJSON)
+	if err != nil || settings.SeedURL == "" || settings.NormalizationVersion != normalize.Version {
+		return fmt.Errorf("run %d uses incompatible saved settings", id)
+	}
+	if revision, ok := flags["revision"]; ok && (!config.ValidRevision(revision) || revision != settings.SourceRevision) {
+		return fmt.Errorf("run %d source revision differs from --revision", id)
+	}
+	hash, err := progressHash(cfg, *settings, flags["render-worker"])
+	if err != nil {
+		return err
+	}
+	if cp.ConfigHash != hash {
+		return fmt.Errorf("run %d has different crawl settings, versions or worker; supply the original --config and --render-worker when applicable", id)
+	}
+	site, err := db.GetSite(run.SiteID)
+	if err != nil {
+		return err
+	}
+	raw, u, err := ensureHTTPURL(settings.SeedURL)
+	if err != nil || site == nil || u.Host != site.BaseDomain || raw != settings.SeedURL {
+		return fmt.Errorf("run %d has inconsistent seed and site", id)
+	}
+	if settings.RevalidateRunID > 0 {
+		if err := validateSource(db, *settings, site.ID); err != nil {
+			return err
+		}
+	}
+	filters, err := cfg.Crawl.Filters.Compile()
+	if err != nil {
+		return err
+	}
+	scheduler := crawl.NewScheduler(*settings, filters)
+	var renderer crawl.PageRenderer
+	if settings.Render != nil {
+		r, err := render.New(scheduler, *settings, flags["render-worker"])
+		if err != nil {
+			return err
+		}
+		previous, err := db.ListRenders(id)
+		if err != nil {
+			return err
+		}
+		if err = r.RestoreUsage(len(previous)); err != nil {
+			return err
+		}
+		renderer = r
+	}
+	discovery, err := db.RunDiscovery(id)
+	if err != nil {
+		return err
+	}
+	priorities := []string{raw}
+	if discovery != nil && len(discovery.Inventory) > 0 {
+		b, err := json.Marshal(discovery.Inventory)
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(b)) != settings.InventoryDigest {
+			return fmt.Errorf("run %d has an inconsistent inventory", id)
+		}
+		for _, item := range discovery.Inventory {
+			if item.Priority > 0 {
+				priorities = append(priorities, item.URL)
+			}
+		}
+	} else if settings.InventoryDigest != "" {
+		return fmt.Errorf("run %d is missing its inventory", id)
+	}
+	if err = cfg.ProviderPolicy.ValidateTargets(priorities); err != nil {
+		return err
+	}
+	ctx, stop, pause := crawlContext(flags)
+	defer stop()
+	progress := crawl.ProgressOptions{PauseAfter: chunk, PauseRequested: pause, ConfigHash: hash, Resume: cp, ClosedFrontier: true}
+	fmt.Printf("Resuming run %d after %d attempts\n", id, run.Attempted)
+	return executeCrawl(ctx, db, cfg, run, *settings, scheduler, renderer, priorities, progress)
+}

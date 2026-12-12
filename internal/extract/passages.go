@@ -1,0 +1,147 @@
+package extract
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+
+	"golang.org/x/net/html"
+
+	"github.com/DiversioTeam/site-lens/internal/normalize"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+const (
+	maxPassages     = 512
+	maxPassageBytes = 4096
+)
+
+type passageWriter struct {
+	set       seo.PassageSet
+	remaining int
+	base      string
+	text      strings.Builder
+	current   seo.Passage
+}
+
+// Prefer the declared modification date. An absent source date stays empty
+// rather than inheriting a crawl timestamp.
+func sourceDate(tags []seo.MetaTag) string {
+	for _, name := range []string{"article:modified_time", "datemodified", "article:published_time", "datepublished", "date"} {
+		for _, tag := range tags {
+			if tag.Property == name || tag.Name == name {
+				if date, ok := parseDirectiveDate(tag.Content); ok {
+					return date.Format("2006-01-02")
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func extractPassages(root *html.Node, baseURL, locale string, tags []seo.MetaTag, limit int) *seo.PassageSet {
+	w := passageWriter{remaining: limit, base: baseURL}
+	w.current = seo.Passage{Kind: "body", Locale: locale, SourceDate: sourceDate(tags)}
+	body := findElement(root, "body")
+	if body == nil {
+		body = root
+	}
+	w.walk(body)
+	w.flush()
+	return &w.set
+}
+
+func (w *passageWriter) flush() {
+	if w.text.Len() == 0 {
+		w.current.Links = nil
+		return
+	}
+	text := normalize.Redact(w.text.String())
+	w.text.Reset()
+	item := w.current
+	w.current.Links = nil
+	if len(w.set.Items) >= maxPassages || len(text) > w.remaining || len(text) > maxPassageBytes {
+		// Never present a truncated price, qualifier or negation as a quote.
+		w.set.Truncated = true
+		return
+	}
+	w.remaining -= len(text)
+	item.Order = len(w.set.Items) + 1
+	sum := sha256.Sum256([]byte(text))
+	item.Hash = hex.EncodeToString(sum[:])
+	if item.Excluded {
+		item.Links = nil
+	} else {
+		item.Text = text
+	}
+	w.set.Items = append(w.set.Items, item)
+	if len(item.Kind) == 2 && item.Kind[0] == 'h' {
+		w.current.Section = truncateUTF8(item.Text, 256)
+	}
+	if item.Kind == "table_header" || item.Kind == "caption" {
+		w.current.TableHeader = truncateUTF8(item.Text, 512)
+	}
+}
+
+func (w *passageWriter) walk(n *html.Node) {
+	if n.Type == html.TextNode {
+		if part := cleanText(n.Data); part != "" {
+			if w.text.Len() > 0 {
+				w.text.WriteByte(' ')
+			}
+			w.text.WriteString(part)
+		}
+		return
+	}
+	if n.Type != html.ElementNode {
+		return
+	}
+	name := n.Data
+	if skippedTextElements[name] || hasAttr(n, "hidden") || name == "header" && n.Parent != nil && n.Parent.Data == "body" || name == "nav" || name == "footer" {
+		return
+	}
+	kind, locale, excluded := w.current.Kind, w.current.Locale, w.current.Excluded
+	block := false
+	switch name {
+	case "p", "li", "dt", "dd", "blockquote", "pre", "h1", "h2", "h3", "h4", "h5", "h6", "div", "section", "article", "main", "caption", "tr", "table", "figcaption":
+		block = true
+	}
+	// The text of one table row belongs together, even if the cells contain paragraphs.
+	if kind == "tr" || kind == "table_header" {
+		block = false
+	}
+	language := firstAttr(n, "lang", "xml:lang")
+	boundary := block || hasAttr(n, "data-nosnippet") || language != "" && !strings.EqualFold(language, locale)
+	if boundary {
+		w.flush()
+	}
+	if block {
+		w.current.Kind = name
+		if name == "tr" && hasDescendantElement(n, "th") && !hasDescendantElement(n, "td") {
+			w.current.Kind = "table_header"
+		}
+	}
+	previousHeader := w.current.TableHeader
+	if name == "table" {
+		w.current.TableHeader = ""
+	}
+	if language != "" {
+		w.current.Locale = truncateUTF8(language, 64)
+	}
+	w.current.Excluded = excluded || hasAttr(n, "data-nosnippet")
+	if name == "a" && !w.current.Excluded && len(w.current.Links) < 12 {
+		if u, _, ok := resolveHTTPLinkMustParse(w.base, attr(n, "href")); ok && len(u) <= 2048 {
+			w.current.Links = append(w.current.Links, normalize.Redact(u))
+		}
+	}
+	for child := n.FirstChild; child != nil; child = child.NextSibling {
+		w.walk(child)
+	}
+	if boundary {
+		w.flush()
+	}
+	if name == "table" {
+		w.current.TableHeader = previousHeader
+	}
+	w.current.Kind, w.current.Locale, w.current.Excluded = kind, locale, excluded
+}

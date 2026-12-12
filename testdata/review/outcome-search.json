@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "run_id": 1,
+  "revision": "guide-v2",
+  "release_date": "2026-10-29",
+  "url_mapping_version": "url-v3",
+  "timezone": "America/Los_Angeles",
+  "as_of": "2026-12-01",
+  "before": {"start": "2026-10-01", "end": "2026-10-28"},
+  "after": {"start": "2026-10-30", "end": "2026-11-26"},
+  "pairs": [
+    {
+      "id": "pricing",
+      "treatment": {
+        "before": "https://example.org/calculator/",
+        "after": "https://example.org/pricing/"
+      },
+      "control": {"before": "/product/", "after": "/product/"}
+    }
+  ],
+  "series": [
+    {"id": "web-search", "before_id": 2, "after_id": 3}
+  ]
+}

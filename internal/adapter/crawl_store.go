@@ -52,7 +52,9 @@ import (
 	"fmt"
 
 	"github.com/DiversioTeam/site-lens/internal/crawl"
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/internal/storage"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 // Saved-page JSON field names are duplicated here as adapter-local error
@@ -86,6 +88,14 @@ func NewCrawlStore(db *storage.DB) *CrawlStore {
 	return &CrawlStore{db: db}
 }
 
+func (s *CrawlStore) PauseRun(_ context.Context, runID int64, cp seo.CrawlCheckpoint, m seo.RunMetrics, coverage seo.CrawlCoverage) error {
+	return s.db.PauseRun(runID, cp, m, coverage)
+}
+
+func (s *CrawlStore) ResumeRun(_ context.Context, runID int64, cp seo.CrawlCheckpoint) error {
+	return s.db.ResumeRun(runID, cp)
+}
+
 // SaveAttempt records a URL fetch attempt via storage.InsertAttempts.
 //
 // Field mapping:
@@ -99,6 +109,8 @@ func NewCrawlStore(db *storage.DB) *CrawlStore {
 func (s *CrawlStore) SaveAttempt(ctx context.Context, a crawl.AttemptRecord) error {
 	return s.db.InsertAttempts([]storage.URLAttempt{{
 		RunID:             a.RunID,
+		FinalURL:          a.FinalURL,
+		Hops:              a.Hops,
 		RawURL:            a.RawURL,
 		NormalizedURL:     a.NormalizedURL,
 		AttemptNumber:     a.AttemptNumber,
@@ -128,7 +140,7 @@ func (s *CrawlStore) SaveLinks(ctx context.Context, links []crawl.LinkRecord) er
 			RunID:        link.RunID,
 			SourceURL:    link.SourceURL,
 			TargetURL:    link.TargetURL,
-			AnchorText:   link.AnchorText,
+			AnchorText:   normalize.Redact(link.AnchorText),
 			IsInternal:   link.IsInternal,
 			TargetDomain: link.TargetDomain,
 			Placement:    string(link.Placement),
@@ -152,6 +164,16 @@ func (s *CrawlStore) SaveLinks(ctx context.Context, links []crawl.LinkRecord) er
 // to decide whether to increment the savedPages counter. If the page
 // was a duplicate, we don't double-count it.
 func (s *CrawlStore) SavePage(ctx context.Context, p crawl.PageRecord) (bool, error) {
+	// URL-bearing payloads may include temporary access parameters.
+	for i := range p.Images {
+		p.Images[i].URL = normalize.Redact(p.Images[i].URL)
+	}
+	for i := range p.Hreflang {
+		p.Hreflang[i].URL = normalize.Redact(p.Hreflang[i].URL)
+	}
+	for i := range p.Accessibility.UnlabelledLinkExamples {
+		p.Accessibility.UnlabelledLinkExamples[i] = normalize.Redact(p.Accessibility.UnlabelledLinkExamples[i])
+	}
 	// Rich extraction payloads stay typed until this adapter boundary:
 	//
 	//	seo.PageExtraction typed fields ─▶ crawl.PageRecord ─▶ JSON TEXT for SQLite
@@ -197,6 +219,8 @@ func (s *CrawlStore) SavePage(ctx context.Context, p crawl.PageRecord) (bool, er
 	}
 
 	inserted, err := s.db.InsertPages([]storage.SavedPage{{
+		Passages:           p.Passages,
+		Indexing:           &p.Indexing,
 		RunID:              p.RunID,
 		RawURL:             p.RawURL,
 		NormalizedURL:      p.NormalizedURL,
@@ -277,4 +301,12 @@ func (s *CrawlStore) UpdateMetrics(ctx context.Context, runID int64,
 func (s *CrawlStore) TransitionRun(ctx context.Context, runID int64, from, to string) error {
 	_, err := s.db.TransitionRun(runID, from, to)
 	return err
+}
+
+func (s *CrawlStore) SaveCoverage(_ context.Context, runID int64, c seo.CrawlCoverage) error {
+	return s.db.SaveCoverage(runID, c)
+}
+
+func (s *CrawlStore) SaveRender(_ context.Context, runID int64, observation seo.RenderObservation) error {
+	return s.db.SaveRender(runID, observation)
 }

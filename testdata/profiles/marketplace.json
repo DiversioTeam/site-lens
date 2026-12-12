@@ -1,0 +1,49 @@
+{
+  "profile": "marketplace",
+  "cases": [
+    {
+      "name": "positive",
+      "status": "pass",
+      "pages": [
+        {
+          "path": "/listings/coordinator/",
+          "html": "<html lang=\"en\"><head><title>Market coordinator</title><link rel=\"canonical\" href=\"/listings/coordinator/\"><meta name=\"description\" content=\"Details for Market coordinator\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"JobPosting\",\"name\":\"Market coordinator\"}</script></head><body><main><h1>Market coordinator</h1></main></body></html>"
+        },
+        {
+          "path": "/listings/inactive/closed/",
+          "html": "<html lang=\"en\"><head><title>Closed role</title><link rel=\"canonical\" href=\"/listings/inactive/closed/\"><meta name=\"description\" content=\"Details for Closed role\"><meta name=\"robots\" content=\"noindex\"></head><body><main><h1>Closed role</h1></main></body></html>"
+        }
+      ]
+    },
+    {
+      "name": "negative",
+      "status": "fail",
+      "check": "intent",
+      "pages": [
+        {
+          "path": "/listings/coordinator/",
+          "html": "<html lang=\"en\"><head><title>Market coordinator</title><link rel=\"canonical\" href=\"/listings/coordinator/\"><meta name=\"description\" content=\"Details for Market coordinator\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"JobPosting\",\"name\":\"Market coordinator\"}</script></head><body><main><h1>Market coordinator</h1></main></body></html>"
+        },
+        {
+          "path": "/listings/inactive/closed/",
+          "html": "<html lang=\"en\"><head><title>Closed role</title><link rel=\"canonical\" href=\"/listings/inactive/closed/\"><meta name=\"description\" content=\"Details for Closed role\"></head><body><main><h1>Closed role</h1></main></body></html>"
+        }
+      ]
+    },
+    {
+      "name": "exception",
+      "status": "pass",
+      "check": "description",
+      "pages": [
+        {
+          "path": "/listings/apprentice/",
+          "html": "<html lang=\"en\"><head><title>Market coordinator</title><link rel=\"canonical\" href=\"/listings/apprentice/\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"JobPosting\",\"name\":\"Market coordinator\"}</script></head><body><main><h1>Market coordinator</h1></main></body></html>"
+        },
+        {
+          "path": "/listings/inactive/closed/",
+          "html": "<html lang=\"en\"><head><title>Closed role</title><link rel=\"canonical\" href=\"/listings/inactive/closed/\"><meta name=\"description\" content=\"Details for Closed role\"><meta name=\"robots\" content=\"noindex\"></head><body><main><h1>Closed role</h1></main></body></html>"
+        }
+      ]
+    }
+  ]
+}

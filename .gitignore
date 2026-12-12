@@ -8,3 +8,6 @@
 dist/
 .local-ci/
 *.out
+
+# Optional browser worker dependencies
+/tools/*/node_modules/

@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "run_id": 1,
+  "revision": "guide-v2",
+  "release_date": "2026-10-29",
+  "url_mapping_version": "url-v3",
+  "timezone": "America/Los_Angeles",
+  "as_of": "2026-12-01",
+  "before": {"start": "2026-10-01", "end": "2026-10-28"},
+  "after": {"start": "2026-10-30", "end": "2026-11-26"},
+  "pairs": [
+    {
+      "id": "pricing",
+      "treatment": {"before": "/calculator/", "after": "/pricing/"},
+      "control": {"before": "/product/", "after": "/product/"}
+    }
+  ],
+  "series": [],
+  "aggregates": [
+    {
+      "period": "before", "page": "/calculator/", "kind": "qualified",
+      "source": "organic", "scope": "demo_request", "method": "first_party",
+      "retrieved_at": "2026-10-30T12:00:00Z", "evidence": "events-oct",
+      "completeness": "complete", "count": 10, "denominator": 100
+    },
+    {
+      "period": "after", "page": "/pricing/", "kind": "qualified",
+      "source": "organic", "scope": "demo_request", "method": "first_party",
+      "retrieved_at": "2026-11-28T12:00:00Z", "evidence": "events-nov",
+      "completeness": "complete", "count": 30, "denominator": 100
+    },
+    {
+      "period": "before", "page": "/product/", "kind": "qualified",
+      "source": "organic", "scope": "demo_request", "method": "first_party",
+      "retrieved_at": "2026-10-30T12:00:00Z", "evidence": "events-oct",
+      "completeness": "complete", "count": 10, "denominator": 100
+    },
+    {
+      "period": "after", "page": "/product/", "kind": "qualified",
+      "source": "organic", "scope": "demo_request", "method": "first_party",
+      "retrieved_at": "2026-11-28T12:00:00Z", "evidence": "events-nov",
+      "completeness": "complete", "count": 15, "denominator": 100
+    },
+    {
+      "period": "after", "page": "/pricing/", "kind": "qualified",
+      "source": "unknown", "scope": "demo_request", "method": "first_party",
+      "retrieved_at": "2026-11-28T12:00:00Z", "evidence": "events-nov",
+      "completeness": "complete", "count": 1, "denominator": 14
+    },
+    {
+      "period": "after", "page": "/pricing/", "kind": "delivery",
+      "source": "examplebot", "scope": "search", "verification": "verified",
+      "method": "published_ip_ranges", "evidence": "edge-verified-nov",
+      "retrieved_at": "2026-11-28T12:00:00Z",
+      "completeness": "complete", "count": 16, "denominator": 20
+    },
+    {
+      "period": "after", "page": "/pricing/", "kind": "delivery",
+      "source": "examplebot", "scope": "search", "verification": "user_agent_only",
+      "method": "user_agent_only", "evidence": "edge-ua-nov",
+      "retrieved_at": "2026-11-28T12:00:00Z",
+      "completeness": "complete", "count": 8, "denominator": 9
+    },
+    {
+      "period": "after", "page": "/pricing/", "kind": "mentions",
+      "source": "answer_panel", "scope": "commercial", "method": "manual_review",
+      "retrieved_at": "2026-11-28T12:00:00Z", "evidence": "review-nov",
+      "completeness": "suppressed", "count": null, "denominator": 12
+    },
+    {
+      "period": "after", "page": "/pricing/", "kind": "branding",
+      "source": "search_export", "scope": "web", "brand": "nonbranded",
+      "method": "brand_dictionary", "evidence": "classifier-v2-nov",
+      "retrieved_at": "2026-11-28T12:00:00Z",
+      "completeness": "complete", "count": 92, "denominator": 120
+    }
+  ]
+}

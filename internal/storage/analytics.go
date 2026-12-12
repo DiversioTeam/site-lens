@@ -19,34 +19,59 @@ func (db *DB) SaveSiteAIReadiness(check seo.SiteAIReadiness) (*seo.SiteAIReadine
 		return nil, fmt.Errorf("marshal crawlers: %w", err)
 	}
 	out := check
-	err = db.conn.QueryRow(`
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	err = tx.QueryRow(`
 		INSERT INTO site_ai_checks (
 			site_id, run_id, base_url, robots_url, robots_status,
 			llms_txt_url, llms_txt_status, llms_txt_bytes, crawlers_json
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+		WHERE ? IS NULL OR EXISTS (
+			SELECT 1 FROM runs WHERE id = ? AND site_id = ?
+		)
 		RETURNING id, checked_at
 	`, check.SiteID, check.RunID, check.BaseURL, check.RobotsURL, check.RobotsStatus,
 		check.LLMSTxtURL, check.LLMSTxtStatus, check.LLMSTxtBytes, string(crawlersJSON),
+		check.RunID, check.RunID, check.SiteID,
 	).Scan(&out.ID, &out.CheckedAt)
+	if err == sql.ErrNoRows {
+		return nil, fmt.Errorf("site check run does not belong to site %d", check.SiteID)
+	}
 	if err != nil {
+		return nil, err
+	}
+	if check.RobotsHasHTML || check.LLMSTxtKind != "" {
+		if _, err := tx.Exec(`INSERT INTO site_ai_document_checks(check_id, robots_has_html, llms_txt_kind)
+			VALUES (?, ?, ?)`, out.ID, check.RobotsHasHTML, check.LLMSTxtKind); err != nil {
+			return nil, fmt.Errorf("save site document diagnostics: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// GetLatestSiteAIReadiness returns the most recent AI readiness check for a run
-// (preferred) or for the site when no run-linked check exists.
+// GetLatestSiteAIReadiness returns only evidence collected for the requested
+// site and run. Pass a nil runID for the latest observation across the site.
 func (db *DB) GetLatestSiteAIReadiness(siteID int64, runID *int64) (*seo.SiteAIReadiness, error) {
 	var row *sql.Row
-	if runID != nil && *runID > 0 {
+	if runID != nil {
+		if *runID <= 0 {
+			return nil, fmt.Errorf("run id is required")
+		}
 		row = db.conn.QueryRow(`
 			SELECT id, site_id, run_id, base_url, robots_url, robots_status,
 				llms_txt_url, llms_txt_status, llms_txt_bytes, COALESCE(crawlers_json, ''), checked_at
 			FROM site_ai_checks
-			WHERE site_id = ? AND (run_id = ? OR run_id IS NULL)
-			ORDER BY CASE WHEN run_id = ? THEN 0 ELSE 1 END, id DESC
+			WHERE site_id = ? AND run_id = ?
+			ORDER BY id DESC
 			LIMIT 1
-		`, siteID, *runID, *runID)
+		`, siteID, *runID)
 	} else {
 		row = db.conn.QueryRow(`
 			SELECT id, site_id, run_id, base_url, robots_url, robots_status,
@@ -83,6 +108,11 @@ func (db *DB) GetLatestSiteAIReadiness(siteID int64, runID *int64) (*seo.SiteAIR
 		if err := json.Unmarshal([]byte(crawlersJSON), &check.Crawlers); err != nil {
 			return nil, fmt.Errorf("decode crawlers_json: %w", err)
 		}
+	}
+	err := db.conn.QueryRow(`SELECT robots_has_html, llms_txt_kind FROM site_ai_document_checks WHERE check_id = ?`, check.ID).
+		Scan(&check.RobotsHasHTML, &check.LLMSTxtKind)
+	if err != nil && err != sql.ErrNoRows && !isMissingTableError(err, "site_ai_document_checks") {
+		return nil, fmt.Errorf("load site document diagnostics: %w", err)
 	}
 	return &check, nil
 }
@@ -188,12 +218,14 @@ func (db *DB) ListAnalyticsSnapshots(siteID int64) ([]seo.AnalyticsSnapshot, err
 	return snapshots, rows.Err()
 }
 
-// OpenReadOnly opens an existing SQLite database in strict read-only mode
-// without executing schema migrations or writing WAL files when immutable is
-// not required. This allows reporting/query commands to inspect historical
-// databases safely without mutating them.
+// OpenReadOnly opens an existing file without migrating it. SQLite may
+// still use sidecar files for a database in WAL mode.
 func OpenReadOnly(path string) (*DB, error) {
-	conn, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	uri, err := sqliteFileURI(path)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := sql.Open("sqlite", uri+"?mode=ro")
 	if err != nil {
 		return nil, fmt.Errorf("open read-only db: %w", err)
 	}

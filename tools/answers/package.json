@@ -1,0 +1,23 @@
+{
+  "name": "site-lens-local-answers",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "generate": "baml-cli generate",
+    "simulate": "tsx simulate.ts",
+    "test": "node --test simulate.test.mjs",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@boundaryml/baml": "0.226.3",
+    "tsx": "4.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "7.0.2"
+  }
+}

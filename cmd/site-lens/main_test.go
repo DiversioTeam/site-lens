@@ -1,11 +1,13 @@
 package main
 
 import (
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
+	"github.com/DiversioTeam/site-lens/internal/storage"
 )
 
 func TestEnsureHTTPURLAddsDefaultScheme(t *testing.T) {
@@ -31,6 +33,19 @@ func TestEnsureHTTPURLAcceptsSchemeRelativeURL(t *testing.T) {
 	}
 	if parsed.Host != "example.com" {
 		t.Fatalf("Host = %q, want example.com", parsed.Host)
+	}
+}
+
+func TestEnsureHTTPURLPreservesRequestTarget(t *testing.T) {
+	for input, want := range map[string]string{
+		"https://bücher.example:443/café/a%2fb?b=3&token=test&b=1": "https://xn--bcher-kva.example/caf%C3%A9/a%2fb?b=3&token=test&b=1",
+		"http://[::1]:8081/a%2Fb/":                                 "http://[::1]:8081/a%2Fb/",
+		"https://bücher.example:8443/":                             "https://xn--bcher-kva.example:8443/",
+	} {
+		got, parsed, err := ensureHTTPURL(input)
+		if err != nil || got != want || parsed.String() != want {
+			t.Fatalf("ensureHTTPURL(%q) = %q, %v, want %q", input, got, err, want)
+		}
 	}
 }
 
@@ -178,5 +193,52 @@ func TestVersionCommand(t *testing.T) {
 	}
 	if err := run([]string{"-v"}); err != nil {
 		t.Fatalf("run -v: %v", err)
+	}
+}
+
+func TestGlobalFlagsRejectAmbiguousPaths(t *testing.T) {
+	for _, args := range [][]string{
+		{"--db", "one", "check", "--db", "two"},
+		{"check", "--config="},
+		{"crawl", "run", "https://example.org", "--config", "--depth", "1"},
+		{"check", "--db"},
+	} {
+		if _, _, err := extractGlobalFlags(args); err == nil {
+			t.Errorf("invalid flag list accepted: %v", args)
+		}
+	}
+}
+
+func TestFailedReportRegistrationSurfacesError(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "fixture.db")
+	db, err := storage.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := db.CreateProject("demo", "Demo", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := db.CreateSite(p.ID, "https://example.org/", "example.org", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := db.CreateRun(s.ID, "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.SetRunState(r.ID, "completed"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Conn().Exec(`CREATE TRIGGER fail_package BEFORE INSERT ON report_packages BEGIN SELECT RAISE(ABORT,'registration fixture'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	err = run([]string{"--db", path, "report", "generate", "--run", "1", "--out", filepath.Join(dir, "private")})
+	if err == nil || !strings.Contains(err.Error(), "registration fixture") {
+		t.Fatalf("expected package registration failure, got %v", err)
 	}
 }

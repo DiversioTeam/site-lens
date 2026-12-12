@@ -40,29 +40,152 @@ site-lens --db ./site-lens.db compare --base 1 --target 2 --format markdown --re
 site-lens --db ./site-lens.db compare --base 1 --target 2 --format json --read-only
 ```
 
-## Deterministic Health Scores (`deterministic-v1`)
+## Reading a v2 report
 
-Every report calculates transparent 0–100 scores across five dimensions:
+The JSON provenance identifies `site-lens-report-v2`, `deterministic-v2`, the
+rule version and URL normalization version. The database schema version is
+independent. The Go JSON reader also accepts v1 reports and unversioned v1
+diffs. Existing numeric scores, including zero, retain their original meaning.
+When v1 discarded examples above a limit, only its saved sample sizes can be
+recovered.
 
-- **SEO** (35% weight): metadata, headings, canonicals, internal link health, social/content controls, and broken URLs.
-- **Technical** (25% weight): HTTP 4xx/5xx/network errors, charset, viewport, technical crawl hygiene.
-- **Accessibility** (20% weight): `<html lang>`, image `alt` attributes, `<main>` landmarks, heading hierarchy skips, and unlabelled/empty links.
-- **AI / GEO Readiness** (20% weight): JSON-LD structured data coverage & validity, raw CMS/encoded-markup pollution, answer-engine structure, and site-level AI crawler / `/llms.txt` checks.
-- **Overall**: weighted blend (`0.35*SEO + 0.25*Technical + 0.20*Accessibility + 0.20*AIGEO`).
+Start with `run.completion_reason`, `coverage.disposition_counts` and
+`coverage.dispositions`. They distinguish evaluation, failed requests,
+extraction failure, access restrictions, excluded scope, redirects, depth
+and exhausted budgets. Legacy runs may lack this evidence. An attempt counts
+once per requested URL, using its latest outcome. A followed redirect can
+contribute to the 2xx bucket and the redirect count at the same time. A loop,
+an invalid redirect or an exceeded redirect limit counts as a broken URL even
+when the last response was a 3xx. A deliberate no-follow remains a redirect.
+An incomplete response body withholds health scores and cannot resolve a
+previous failure, even when the response was HTTP 200. Robots
+denials, failed policy retrieval, filtered destinations and budget deferrals
+are excluded from broken URLs.
 
-Penalties are normalized by eligible HTML page count so small and large sites
-can be tracked consistently across runs throughout the year.
+`noindex_pages` and `nosnippet_pages` count distinct saved HTML pages with
+generic restrictions from meta tags or final response headers. Inspect
+`html_with_header_evidence` to distinguish missing historical headers from
+observed responses. Non-HTML resources with successful terminal responses are
+deduplicated by effective URL and counted separately in `noindex_non_html`,
+`nosnippet_non_html` and `non_html_with_header_evidence`.
 
-## Longitudinal Tracking Throughout the Year
+In v2 the existing `ai_geo.pages_with_valid_json_ld` count and
+`structured_data_coverage_pct` measure **typed JSON-LD**. A parsed document
+or graph must contain an explicit nonempty `@type` value. Empty JSON objects
+do not count. Invalid JSON syntax remains a separate control. These checks
+cannot establish rich result eligibility or citation likelihood.
 
-When a site accumulates multiple completed runs (for example, weekly or monthly
-scheduled crawls):
+## Deterministic health scores
 
-1. `report generate` automatically loads the previous completed run as the
-   baseline diff (unless `--compare <id>` overrides it) and loads all completed
-   runs chronologically into `trend[]`.
-2. `stakeholder.html` renders an inline SVG multi-series trend chart (Overall,
-   Accessibility, AI/GEO) with zero external charting dependencies.
-3. `summary.md` and `report.json` include the full run-over-run delta table and
-   chronological trend table alongside any imported GSC/GA4/AI-referral
-   analytics snapshots.
+All five scores are nullable. An empty HTML sample, interrupted crawl,
+untested budget remainder, extraction failure, inaccessible robots policy
+or partial, unknown or mixed rule evaluation can withhold scores. Read
+`health.unavailable_reason` before interpreting them. Markdown and HTML
+use N/A, and the chart leaves gaps. A measured zero is still a score.
+
+Error, warning and informational control weights are 35, 18 and 7. The
+penalty uses the fraction of eligible subjects affected by each check.
+`issue_groups[].scope` and `eligible_count` expose the denominator.
+For example, an image-alt check needs a known alt-attribute observation.
+A site-level search restriction applies to one site regardless of crawl
+size. Training restrictions, snippet preferences and absent optional
+`llms.txt` files are informational and score-neutral. Broken URL penalties
+use unique observed requests. Overall health combines SEO (35%), technical
+(25%), accessibility (20%) and AI/GEO (20%).
+
+## Comparing runs
+
+`report generate` uses the previous completed run for the same site by
+default. Specify `--compare <id>` to choose the baseline. To evaluate both
+runs using the current rules without changing stored issues, use
+
+```bash
+site-lens compare --base 1 --target 2 --format json --read-only --re-eval
+```
+
+- Check `incompatible_reason` first. Different sites, URL identity versions,
+  effective crawl profiles or rule versions preclude a comparison. Sampling
+  limits, concurrency, timing and retry settings may vary. Re-evaluating
+  cannot reconstruct evidence absent from the original crawl.
+- `comparable_pages` counts shared HTML pages. Score changes are null when
+  either score is unavailable, no HTML page overlaps or a baseline URL was
+  not retested. `score_unavailable_reason` explains the gap. Count deltas
+  describe changes in sample size and findings, not verified fixes.
+- A formerly broken URL needs a direct, successful 2xx retest to enter
+  `fixed_broken_urls`. A successful redirect to a new destination is a move.
+  A 410 or explicit withdrawal is reported separately. A URL that was
+  skipped, blocked or outside a smaller budget remains unobserved.
+  `removed_urls` requires positive removal evidence such as 404 or 410.
+  `url_counts` retains totals before each example list is limited to 50.
+- `finding_changes` compares scope, subject URL, rule and target. One
+  grouped source-link finding can describe several failed destinations.
+  The new and fixed targets remain visible even if the rule count stays
+  unchanged. `finding_counts` separates introduced, first seen, still
+  failing, fixed, moved, withdrawn and unobserved cases.
+- `trend[]` keeps chronological snapshots. A new series begins when
+  `break_reason` signals an incompatible run. Imported analytics snapshots
+  remain separate from these deterministic measurements.
+
+## Reading discovery and provider evidence
+
+Start with `discovery.inventory_counts` for the routes in the owner's
+[versioned inventory](route-inventory.md). `discovery.counts` includes
+the wider set of manifest and canonical observations. A small crawl can
+verify every owner route while leaving hundreds of sitemap entries
+unobserved. The technical report filters the displayed route sample by
+status, owner inventory, family or URL. The full JSON includes all rows.
+
+`indexing` separates actual fetch outcome from known indexing and preview
+controls. Each URL has a dated generic view and named product decisions.
+`provider_policy` is the [saved policy matrix](provider-policy.md), including
+registry version, current decisions, optional previews and owner inputs.
+Replay reads the original snapshot. It never substitutes a new registry or
+queries provider accounts. Legacy databases without these facts continue to
+load. Use a new crawl for missing observations.
+
+The eight evidence views are mutually exclusive. Each accepts `--url-contains`
+and `--limit`. A missing provider snapshot or absent discovery input with
+no canonical observations is reported explicitly.
+
+```sh
+site-lens query --run 1 --inventory --format json --read-only
+site-lens query --run 1 --policy --format markdown --read-only
+site-lens query --run 1 --indexing --format json --read-only
+site-lens query --run 1 --locales --format json --read-only
+site-lens query --run 1 --entities --format markdown --read-only
+site-lens query --run 1 --graph --format markdown --read-only
+site-lens query --run 1 --overlap --format json --read-only
+# Requires a run that selected browser pages.
+site-lens query --run 1 --render --format json --read-only
+```
+
+The [regional comparison](locales.md) pairs HTTP requests with different
+language preferences without calculating score changes. Read the
+[entity review](entities.md) alongside the original passages. A missing
+witness is inconclusive. [Browser differences](rendering.md) use the same
+page extractor on a separate DOM snapshot. Keep incomplete observations
+apart from unchanged pages. The [experience summary](experience.md)
+reports field, lab, automated and manual results independently.
+
+For real search and citation data, use the separate
+[observation commands](analytics-and-agent-integration.md#4-search-visibility-observations).
+Provider metrics never feed the deterministic crawl score.
+
+
+## Link and content reviews
+
+The [navigation graph](graph.md) walks real links from the effective
+starting document. Secondary seeds do not receive a synthetic path. Use
+`--graph --to` for one shortest path and `--graph --simulate-links` for
+a separate offline scenario. The [content overlap review](overlap.md)
+compares eligible text within relevant cohorts. Neither changes the
+health score. The [link stream](link-export.md) avoids materializing
+the detailed report. Private outputs may include URLs and page text.
+
+A [paused crawl](crawl-resume.md) reports incomplete coverage and can be
+read offline before it resumes. For [conditional crawls](conditional-crawls.md)
+the logical status describes the representation. Inspect the hop trace for
+the wire response, the source run and any inherited header evidence.
+`provenance.schema_version` identifies the schema supported by the
+report generator. It does not establish which optional observations were
+captured in an older database.

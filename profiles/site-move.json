@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "id": "site-move",
+  "revision": "1.0.0",
+  "owner": "Migration team",
+  "effective": "2026-01-01",
+  "expires": "2029-01-01",
+  "templates": [
+    {
+      "id": "old-guide",
+      "path": "/old-guide/",
+      "intent": "redirect",
+      "checks": [
+        "permanent_redirect"
+      ],
+      "evidence": {
+        "destination": "/guides/start/"
+      }
+    },
+    {
+      "id": "new-guide",
+      "path": "/guides/start/",
+      "intent": "public",
+      "checks": [
+        "title",
+        "description",
+        "single_h1",
+        "canonical",
+        "locale"
+      ],
+      "locales": [
+        "en"
+      ]
+    }
+  ],
+  "exceptions": [
+    {
+      "path": "/guides/start/",
+      "check": "description",
+      "owner": "Migration team",
+      "reason": "The destination has an approved short-term description exception during migration.",
+      "expires": "2028-01-01"
+    }
+  ]
+}

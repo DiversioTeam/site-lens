@@ -123,3 +123,35 @@ go test -race ./internal/crawl -count=1
 | `pkg/filter/dsl_test.go` | Unit tests for glob, regex, include, exclude, negate. |
 | `internal/crawl/scheduler.go` | Applies filters before queue insertion. |
 | `internal/crawl/scheduler_filter_test.go` | Scheduler-level tests proving filtered URLs are not scheduled. |
+
+## Configure the CLI
+
+Save this as a JSON configuration and pass it with `--config`. The filter
+set is compiled before scheduling. The source revision is saved per crawl.
+
+```json
+{
+  "crawl": {
+    "filters": {
+      "include": [{"type": "path", "pattern": "/guides/*"}],
+      "exclude": [
+        {"type": "query", "pattern": "*draft=true*"},
+        {"type": "path", "pattern": "/guides/archive/*"},
+        {"type": "path", "pattern": "/guides/archive/current/", "negate": true}
+      ]
+    }
+  }
+}
+```
+
+```sh
+site-lens --config filters.json crawl run https://example.org/guides/ --revision build-27
+```
+
+Only exclude rules can be negated. An unknown type, empty pattern, malformed
+regular expression or missing explicit file fails before the crawl. Filters
+apply when a page enters the queue. The separate [request policy](crawler-robots.md)
+governs connections, redirects and auxiliary resources. Never use a URL
+filter as an access control. Run settings include the number of active
+rules and a SHA-256 fingerprint of the ordered configuration. Different
+fingerprints prevent a clean [release comparison](release-checks.md).

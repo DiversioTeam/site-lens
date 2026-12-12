@@ -23,8 +23,7 @@ const (
 	fixtureNoindex = "noindex.html"
 
 	// fixtureCanonicalInvalid contains a javascript: canonical. The extractor
-	// drops unsafe canonicals, so downstream issue rules see this as a missing
-	// canonical fact.
+	// retains the invalid declaration without accepting it as a destination.
 	fixtureCanonicalInvalid = "canonical-invalid.html"
 
 	// fixtureLinksAndBase proves relative URL resolution respects <base href>

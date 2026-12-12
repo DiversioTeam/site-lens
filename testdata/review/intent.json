@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "reviews": [
+    {
+      "id": "installation",
+      "query": "install guide",
+      "observation_id": 1,
+      "owner": "Documentation",
+      "retest": "After deployment crawl both routes and compare the same query and device over a new equivalent window.",
+      "left": {"url": "/setup/", "audience": "administrators", "intent": "install the application"},
+      "right": {"url": "/install/", "audience": "administrators", "intent": "install the application"}
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "id": "documentation",
+  "revision": "1.0.0",
+  "owner": "Documentation editors",
+  "effective": "2026-01-01",
+  "expires": "2029-01-01",
+  "templates": [
+    {
+      "id": "guides",
+      "path_prefix": "/docs/",
+      "intent": "public",
+      "checks": [
+        "title",
+        "description",
+        "single_h1",
+        "canonical",
+        "locale",
+        "link_targets"
+      ],
+      "locales": [
+        "en"
+      ],
+      "evidence": {
+        "link_targets": [
+          "/support/"
+        ]
+      }
+    }
+  ],
+  "exceptions": [
+    {
+      "path": "/docs/archive/",
+      "check": "description",
+      "owner": "Documentation editors",
+      "reason": "The retained handbook predates the description field.",
+      "expires": "2028-01-01"
+    }
+  ]
+}

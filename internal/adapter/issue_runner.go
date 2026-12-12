@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/internal/storage"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -153,6 +154,13 @@ func (r *IssueRunner) RunWithOptions(ctx context.Context, runID int64, options I
 	if err != nil {
 		return IssueAnalysisResult{}, fmt.Errorf("get run %d: %w", runID, err)
 	}
+	if run == nil {
+		return IssueAnalysisResult{}, fmt.Errorf("run %d not found", runID)
+	}
+	siteAI, err := runPolicy(r.db, run.SiteID, runID)
+	if err != nil {
+		return IssueAnalysisResult{}, fmt.Errorf("get site check for run %d: %w", runID, err)
+	}
 	pages, err := r.db.ListPages(runID)
 	if err != nil {
 		return IssueAnalysisResult{}, fmt.Errorf("list saved pages for run %d: %w", runID, err)
@@ -170,21 +178,24 @@ func (r *IssueRunner) RunWithOptions(ctx context.Context, runID int64, options I
 		return IssueAnalysisResult{}, ctx.Err()
 	default:
 	}
-	inputs, err := issuePagesFromRunData(pages, links, attempts)
+	_, controls, err := indexDocuments(pages, attempts, run.CreatedAt)
+	if err != nil {
+		return IssueAnalysisResult{}, err
+	}
+	inputs, err := issuePagesFromRunData(pages, links, attempts, controls)
 	if err != nil {
 		return IssueAnalysisResult{}, fmt.Errorf("map run facts to issue inputs for run %d: %w", runID, err)
 	}
 	if err := ensureScopedPageURLsExist(inputs, options.PageURLs); err != nil {
 		return IssueAnalysisResult{}, err
 	}
-	engine := r.engine
-	if engine.ReferenceYear <= 0 && run != nil {
-		engine.ReferenceYear = parseRunReferenceYear(run.CreatedAt)
-	}
-	issues := engine.AnalyzePagesWithOptions(inputs, extract.IssueAnalysisOptions{
+	issues, err := evaluateRun(r.engine, run, inputs, siteAI, extract.IssueAnalysisOptions{
 		RuleCodes: options.RuleCodes,
 		PageURLs:  options.PageURLs,
 	})
+	if err != nil {
+		return IssueAnalysisResult{}, err
+	}
 	result := summarizeIssues(r.engine.RuleVersion, len(pages), issues)
 	select {
 	case <-ctx.Done():
@@ -216,6 +227,41 @@ func (r *IssueRunner) RunWithOptions(ctx context.Context, runID int64, options I
 	}
 	result.IssuesInserted = inserted
 	return result, nil
+}
+
+// runPolicy translates historical collection conventions at the adapter
+// boundary. Keep the original database rows and stored issue versions intact.
+func runPolicy(db *storage.DB, siteID, runID int64) (*seo.SiteAIReadiness, error) {
+	siteAI, err := db.GetLatestSiteAIReadiness(siteID, &runID)
+	if err != nil {
+		return nil, err
+	}
+	if siteAI != nil {
+		// Old snapshots classified ChatGPT-User as search and treated failed
+		// robots fetches as permission. Interpret these fields consistently on all read paths.
+		for i := range siteAI.Crawlers {
+			c := &siteAI.Crawlers[i]
+			if strings.EqualFold(c.UserAgent, "ChatGPT-User") {
+				c.Role = seo.AICrawlerRoleUser
+			}
+			if c.Target == "" && siteAI.RobotsStatus != 404 && siteAI.RobotsStatus != 410 && (siteAI.RobotsStatus < 200 || siteAI.RobotsStatus >= 300) {
+				c.Allowed = false
+				c.Unknown = true
+				c.Reason = "unavailable_legacy_policy"
+			}
+		}
+	}
+	return siteAI, nil
+}
+
+// Both a refresh and a read-only replay use the original run's reference
+// year. Only the writer replaces persisted evidence.
+func evaluateRun(engine extract.IssueRuleEngine, run *storage.Run, pages []extract.IssuePage, siteAI *seo.SiteAIReadiness, options extract.IssueAnalysisOptions) ([]seo.DetectedIssue, error) {
+	if engine.ReferenceYear <= 0 {
+		engine.ReferenceYear = parseRunReferenceYear(run.CreatedAt)
+	}
+	applyTemplateThresholds(pages, run.ConfigJSON)
+	return engine.AnalyzeRun(run.ID, pages, siteAI, options)
 }
 
 // ensureScopedPageURLsExist protects scoped reruns from URL typos.
@@ -363,7 +409,7 @@ func normalizeIssueEngine(engine extract.IssueRuleEngine) extract.IssueRuleEngin
 // If stored JSON has drifted, this function returns an error before rules run.
 // That is intentional: reports should not be produced from facts with an
 // unknown shape.
-func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, attempts []storage.URLAttempt) ([]extract.IssuePage, error) {
+func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, attempts []storage.URLAttempt, controls map[string]pageControls) ([]extract.IssuePage, error) {
 	inputs := make([]extract.IssuePage, 0, len(pages))
 	inputIndexByURL := make(map[string]int, len(pages))
 	canonicalByURL := make(map[string]string, len(pages))
@@ -372,7 +418,13 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 		if err != nil {
 			return nil, fmt.Errorf("decode extraction payloads for page %q: %w", page.NormalizedURL, err)
 		}
+		control := controls[normalize.Redact(page.NormalizedURL)]
+		var locale *seo.LocaleEvidence
+		if page.Indexing != nil {
+			locale = page.Indexing.Locale
+		}
 		inputs = append(inputs, extract.IssuePage{
+			Locale:          locale,
 			ID:              page.ID,
 			RunID:           page.RunID,
 			URL:             page.NormalizedURL,
@@ -384,8 +436,11 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 			H1Count:         page.H1Count,
 			H2:              page.H2,
 			H3:              page.H3,
-			CanonicalURL:    page.CanonicalURL,
+			CanonicalURL:    control.preferred,
+			Canonicals:      control.canonicals,
 			RobotsMeta:      page.RobotsMeta,
+			MetaTags:        payloads.MetaTags,
+			RobotsHeader:    control.header,
 			WordCount:       page.WordCount,
 			TextHash:        page.TextHash,
 			MainText:        page.MainText,
@@ -401,7 +456,7 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 			Images:          payloads.Images,
 		})
 		inputIndexByURL[page.NormalizedURL] = len(inputs) - 1
-		canonicalByURL[page.NormalizedURL] = page.CanonicalURL
+		canonicalByURL[page.NormalizedURL] = control.preferred
 	}
 
 	attemptStateByURL := latestAttemptByURL(attempts)
@@ -418,6 +473,7 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 			Placement:          link.Placement,
 			IsInternal:         link.IsInternal,
 			TargetStatusCode:   state.statusCode,
+			RedirectStatus:     state.redirectStatus,
 			TargetErrorType:    state.errorType,
 			TargetCanonicalURL: canonicalByURL[link.TargetURL],
 		})
@@ -426,8 +482,9 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 }
 
 type attemptTargetState struct {
-	statusCode *int
-	errorType  string
+	redirectStatus int
+	statusCode     *int
+	errorType      string
 }
 
 // latestAttemptByURL selects the final recorded attempt per normalized target
@@ -437,8 +494,9 @@ func latestAttemptByURL(attempts []storage.URLAttempt) map[string]attemptTargetS
 	attemptStateByURL := make(map[string]attemptTargetState, len(attempts))
 	for _, attempt := range attempts {
 		attemptStateByURL[attempt.NormalizedURL] = attemptTargetState{
-			statusCode: attempt.StatusCode,
-			errorType:  attempt.ErrorType,
+			statusCode:     attempt.StatusCode,
+			redirectStatus: attempt.RedirectStatus(),
+			errorType:      attempt.ErrorType,
 		}
 	}
 	return attemptStateByURL

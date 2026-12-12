@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "id": "marketplace",
+  "revision": "1.0.0",
+  "owner": "Listing operations",
+  "effective": "2026-01-01",
+  "expires": "2029-01-01",
+  "templates": [
+    {
+      "id": "active-listings",
+      "path_prefix": "/listings/",
+      "intent": "public",
+      "checks": [
+        "title",
+        "description",
+        "single_h1",
+        "canonical",
+        "locale",
+        "entity_types",
+        "visible_fields"
+      ],
+      "locales": [
+        "en"
+      ],
+      "evidence": {
+        "entity_types": [
+          "JobPosting"
+        ],
+        "visible_fields": [
+          "JobPosting.name"
+        ]
+      }
+    },
+    {
+      "id": "inactive-listings",
+      "path_prefix": "/listings/inactive/",
+      "intent": "excluded",
+      "checks": [
+        "title"
+      ]
+    }
+  ],
+  "exceptions": [
+    {
+      "path": "/listings/apprentice/",
+      "check": "description",
+      "owner": "Listing operations",
+      "reason": "The legacy apprenticeship listing is awaiting a reviewed summary.",
+      "expires": "2028-01-01"
+    }
+  ]
+}

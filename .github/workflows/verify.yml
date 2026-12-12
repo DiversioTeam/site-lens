@@ -1,0 +1,61 @@
+name: Verify source and release packages
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verification:
+    name: Local checks and parser fuzzing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Check formatting, boundaries and scripts
+        run: |
+          test -z "$(gofmt -l cmd internal pkg)"
+          bash scripts/check-constraints.sh
+          bash scripts/test-constraints.sh
+          for script in scripts/*.sh; do bash -n "$script"; done
+          sh -n scripts/install.sh
+          shellcheck scripts/*.sh
+          sh scripts/test-install.sh
+      - name: Verify dependencies, vet, test and build
+        run: |
+          go mod download
+          go mod verify
+          go vet ./...
+          go test -race ./...
+          go build -mod=readonly -o /dev/null ./cmd/site-lens
+          git diff --exit-code -- go.mod go.sum
+      - name: Exercise bounded parsers
+        run: |
+          go test ./internal/crawl -run='^$' -fuzz='^FuzzRobotsPolicy$' -fuzztime=10s
+          go test ./internal/crawl -run='^$' -fuzz='^FuzzXMLManifest$' -fuzztime=10s
+      - name: Check reachable Go advisories
+        run: |
+          GOBIN="$RUNNER_TEMP" go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          "$RUNNER_TEMP/govulncheck" ./...
+      - name: Cross-compile, verify and rehearse installation locally
+        run: |
+          scripts/release.sh --build-only
+          SITE_LENS_INSTALL_MODE=offline SITE_LENS_VERSION="$(cat VERSION)" \
+            SITE_LENS_ARCHIVE_DIR="$PWD/dist" SITE_LENS_INSTALL_DIR="$RUNNER_TEMP/install" \
+            sh scripts/install.sh
+          "$RUNNER_TEMP/install/site-lens" demo --out "$RUNNER_TEMP/demo"
+          python3 scripts/demo.py "$RUNNER_TEMP/install/site-lens" --out "$RUNNER_TEMP/cli-replay"

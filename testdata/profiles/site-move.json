@@ -1,0 +1,52 @@
+{
+  "profile": "site-move",
+  "cases": [
+    {
+      "name": "positive",
+      "status": "pass",
+      "pages": [
+        {
+          "path": "/old-guide/",
+          "redirect": "/guides/start/",
+          "status": 301
+        },
+        {
+          "path": "/guides/start/",
+          "html": "<html lang=\"en\"><head><title>Start here</title><link rel=\"canonical\" href=\"/guides/start/\"><meta name=\"description\" content=\"Details for Start here\"></head><body><main><h1>Start here</h1></main></body></html>"
+        }
+      ]
+    },
+    {
+      "name": "negative",
+      "status": "fail",
+      "check": "permanent_redirect",
+      "pages": [
+        {
+          "path": "/old-guide/",
+          "redirect": "/guides/start/",
+          "status": 302
+        },
+        {
+          "path": "/guides/start/",
+          "html": "<html lang=\"en\"><head><title>Start here</title><link rel=\"canonical\" href=\"/guides/start/\"><meta name=\"description\" content=\"Details for Start here\"></head><body><main><h1>Start here</h1></main></body></html>"
+        }
+      ]
+    },
+    {
+      "name": "exception",
+      "status": "pass",
+      "check": "description",
+      "pages": [
+        {
+          "path": "/old-guide/",
+          "redirect": "/guides/start/",
+          "status": 308
+        },
+        {
+          "path": "/guides/start/",
+          "html": "<html lang=\"en\"><head><title>Start here</title><link rel=\"canonical\" href=\"/guides/start/\"></head><body><main><h1>Start here</h1></main></body></html>"
+        }
+      ]
+    }
+  ]
+}

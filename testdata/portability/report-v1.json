@@ -1,0 +1,144 @@
+{
+  "provenance": {
+    "generator_version": "site-lens-report-v1",
+    "score_model": "deterministic-v1",
+    "rule_version": "extraction-issues-v11",
+    "schema_version": "3",
+    "generated_at": "2025-06-16T18:00:00Z"
+  },
+  "project": {
+    "slug": "handbook",
+    "name": "Example handbook"
+  },
+  "site": {
+    "id": 1,
+    "base_url": "https://example.org/",
+    "base_domain": "example.org"
+  },
+  "run": {
+    "id": 1,
+    "state": "completed",
+    "created_at": "2025-06-15 11:00:00",
+    "started_at": "2025-06-15 11:00:01",
+    "completed_at": "2025-06-15 11:00:05",
+    "discovered": 2,
+    "scheduled": 2,
+    "attempted": 2,
+    "saved_pages": 2,
+    "failed_attempts": 0,
+    "depth_reached": 1
+  },
+  "health": {
+    "overall": 97,
+    "seo": 91,
+    "technical": 100,
+    "accessibility": 100,
+    "ai_geo": 100
+  },
+  "coverage": {
+    "saved_html_pages": 2,
+    "status_buckets": {
+      "2xx": 2,
+      "3xx": 0,
+      "4xx": 0,
+      "5xx": 0,
+      "network_error": 0,
+      "robots_denied": 0
+    },
+    "broken_url_count": 0,
+    "redirect_url_count": 0,
+    "noindex_pages": 0,
+    "non_canonical_pages": 0,
+    "median_word_count": 15,
+    "avg_response_time_ms": 0
+  },
+  "severity_counts": {
+    "error": 0,
+    "info": 0,
+    "warning": 1
+  },
+  "category_counts": {
+    "SEO": 1
+  },
+  "issue_groups": [
+    {
+      "code": "missing_title",
+      "title": "Missing title tag",
+      "severity": "warning",
+      "category": "SEO",
+      "count": 1,
+      "affected_pct": 50,
+      "summary": "The page does not have an extracted title tag.",
+      "why_it_matters": "Titles are one of the clearest page-topic signals for search results, browser tabs, and AI summaries.",
+      "how_to_fix": [
+        "Add a concise, unique <title> element in the document <head>.",
+        "Make the title describe the page-specific topic or intent."
+      ],
+      "evidence_fields": [
+        "saved_pages.title"
+      ],
+      "examples": [
+        {
+          "url": "https://example.org/guide/",
+          "details": "No title in the captured document"
+        }
+      ]
+    }
+  ],
+  "priority_fixes": [
+    {
+      "priority": "P0",
+      "code": "missing_title",
+      "title": "Missing title tag",
+      "category": "SEO",
+      "severity": "warning",
+      "affected": 1,
+      "affected_pct": 50,
+      "why_it_matters": "Titles are one of the clearest page-topic signals for search results, browser tabs, and AI summaries.",
+      "how_to_fix": [
+        "Add a concise, unique <title> element in the document <head>.",
+        "Make the title describe the page-specific topic or intent."
+      ],
+      "sample_urls": [
+        "https://example.org/guide/"
+      ]
+    }
+  ],
+  "ai_geo": {
+    "pages_with_valid_json_ld": 0,
+    "structured_data_coverage_pct": 0,
+    "missing_structured_data": 0,
+    "invalid_json_ld_pages": 0,
+    "raw_markup_pollution_pages": 0,
+    "weak_answer_readiness_pages": 0
+  },
+  "accessibility": {
+    "missing_h1": 0,
+    "multiple_h1": 0,
+    "missing_html_lang": 0,
+    "missing_image_alt": 0,
+    "empty_anchor_text": 0,
+    "unlabelled_links": 0,
+    "missing_main_landmark": 0,
+    "multiple_main_landmarks": 0,
+    "heading_level_skips": 0
+  },
+  "trend": [
+    {
+      "run_id": 1,
+      "date": "2025-06-15",
+      "state": "completed",
+      "saved_pages": 2,
+      "broken_urls": 0,
+      "total_issues": 1,
+      "health": {
+        "overall": 97,
+        "seo": 91,
+        "technical": 100,
+        "accessibility": 100,
+        "ai_geo": 100
+      },
+      "json_ld_coverage_pct": 0
+    }
+  ]
+}

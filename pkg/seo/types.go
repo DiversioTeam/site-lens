@@ -23,18 +23,25 @@ const (
 type AttemptStatus string
 
 const (
-	AttemptSuccess      AttemptStatus = "success"
-	AttemptRedirect     AttemptStatus = "redirect"
-	AttemptClientError  AttemptStatus = "client_error"
-	AttemptServerError  AttemptStatus = "server_error"
-	AttemptDNSError     AttemptStatus = "dns_error"
-	AttemptTimeout      AttemptStatus = "timeout"
-	AttemptConnRefused  AttemptStatus = "conn_refused"
-	AttemptSSLError     AttemptStatus = "ssl_error"
-	AttemptConnError    AttemptStatus = "connection_error"
-	AttemptFileTooLarge AttemptStatus = "file_too_large"
-	AttemptRobotsDenied AttemptStatus = "robots_denied"
-	AttemptFilteredOut  AttemptStatus = "filtered_out"
+	AttemptSuccess           AttemptStatus = "success"
+	AttemptUnusable304       AttemptStatus = "unusable_304"
+	AttemptRedirect          AttemptStatus = "redirect"
+	AttemptClientError       AttemptStatus = "client_error"
+	AttemptServerError       AttemptStatus = "server_error"
+	AttemptDNSError          AttemptStatus = "dns_error"
+	AttemptTimeout           AttemptStatus = "timeout"
+	AttemptConnRefused       AttemptStatus = "conn_refused"
+	AttemptSSLError          AttemptStatus = "ssl_error"
+	AttemptConnError         AttemptStatus = "connection_error"
+	AttemptFileTooLarge      AttemptStatus = "file_too_large"
+	AttemptRobotsDenied      AttemptStatus = "robots_denied"
+	AttemptFilteredOut       AttemptStatus = "filtered_out"
+	AttemptBudgetExceeded    AttemptStatus = "budget_exceeded"
+	AttemptOutOfScope        AttemptStatus = "out_of_scope"
+	AttemptRobotsUnavailable AttemptStatus = "robots_unavailable"
+	AttemptRedirectLoop      AttemptStatus = "redirect_loop"
+	AttemptRedirectLimit     AttemptStatus = "redirect_limit"
+	AttemptInvalidRedirect   AttemptStatus = "invalid_redirect"
 )
 
 // IsNetworkError returns true if the status represents a network-level
@@ -146,18 +153,39 @@ type RunMetrics struct {
 
 // RuntimeConfig holds per-run crawl configuration.
 type RuntimeConfig struct {
-	MaxDepth        int      `json:"max_depth"`
-	MaxURLs         int      `json:"max_urls"`
-	Delay           float64  `json:"delay"`
-	FollowRedirects bool     `json:"follow_redirects"`
-	CrawlExternal   bool     `json:"crawl_external"`
-	UserAgent       string   `json:"user_agent"`
-	AcceptLanguage  string   `json:"accept_language"`
-	Timeout         int      `json:"timeout"`
-	Retries         int      `json:"retries"`
-	RespectRobots   bool     `json:"respect_robots"`
-	Concurrency     int      `json:"concurrency"`
-	SitemapURLs     []string `json:"sitemap_urls,omitempty"`
+	SiteProfile          *SiteProfile      `json:"site_profile,omitempty"`
+	ValidatorVersion     string            `json:"validator_version,omitempty"`
+	CaptureValidators    bool              `json:"capture_validators,omitempty"`
+	RevalidateRunID      int64             `json:"revalidate_run_id,omitempty"`
+	Growth               GrowthLimits      `json:"growth,omitzero"`
+	Render               *RenderPlan       `json:"render,omitempty"`
+	EntityProfiles       []EntityProfile   `json:"entity_profiles,omitempty"`
+	LocaleProfile        string            `json:"locale_profile,omitempty"`
+	LocaleThresholds     []LocaleThreshold `json:"locale_thresholds,omitempty"`
+	SourceRevision       string            `json:"source_revision,omitempty"`
+	FilterDigest         string            `json:"filter_digest,omitempty"`
+	IncludeRules         int               `json:"include_rules,omitempty"`
+	ExcludeRules         int               `json:"exclude_rules,omitempty"`
+	InventoryDigest      string            `json:"inventory_digest,omitempty"`
+	DiscoverSitemaps     bool              `json:"discover_sitemaps,omitempty"`
+	MaxRequests          int               `json:"max_requests"`
+	MaxRequestsPerOrigin int               `json:"max_requests_per_origin"`
+	MaxBytes             int64             `json:"max_bytes"`
+	MaxDurationSeconds   int               `json:"max_duration_seconds"`
+	NormalizationVersion string            `json:"normalization_version,omitempty"`
+	SeedURL              string            `json:"seed_url,omitempty"`
+	MaxDepth             int               `json:"max_depth"`
+	MaxURLs              int               `json:"max_urls"`
+	Delay                float64           `json:"delay"`
+	FollowRedirects      bool              `json:"follow_redirects"`
+	CrawlExternal        bool              `json:"crawl_external"`
+	UserAgent            string            `json:"user_agent"`
+	AcceptLanguage       string            `json:"accept_language"`
+	Timeout              int               `json:"timeout"`
+	Retries              int               `json:"retries"`
+	RespectRobots        bool              `json:"respect_robots"`
+	Concurrency          int               `json:"concurrency"`
+	SitemapURLs          []string          `json:"sitemap_urls,omitempty"`
 }
 
 // PageExtraction is the deterministic metadata and content-signal payload
@@ -168,6 +196,8 @@ type RuntimeConfig struct {
 // shared payload typed makes extraction tests clearer and prevents silent JSON
 // shape drift before data reaches SQLite.
 type PageExtraction struct {
+	Passages           *PassageSet          `json:"passages,omitempty"`
+	Indexing           HTMLIndexing         `json:"indexing"`
 	Title              string               `json:"title,omitempty"`
 	MetaDescription    string               `json:"meta_description,omitempty"`
 	H1                 string               `json:"h1,omitempty"`
@@ -270,8 +300,9 @@ type ImageReference struct {
 
 // HreflangReference is one rel=alternate hreflang target.
 type HreflangReference struct {
-	Lang string `json:"lang"`
-	URL  string `json:"url"`
+	Error string `json:"error,omitempty"`
+	Lang  string `json:"lang"`
+	URL   string `json:"url"`
 }
 
 // AnalyticsMarker is one deterministic analytics identifier found in HTML.
@@ -312,15 +343,20 @@ type AICrawlerRole string
 
 const (
 	AICrawlerRoleSearch   AICrawlerRole = "search"
+	AICrawlerRoleUser     AICrawlerRole = "user_request"
 	AICrawlerRoleTraining AICrawlerRole = "training"
 )
 
-// AICrawlerPolicy captures whether a site's robots.txt allows a specific AI
-// user agent to crawl the site root.
+// AICrawlerPolicy records simulated robots access for the requested target.
+// Unknown distinguishes failed policy retrieval from an explicit denial.
 type AICrawlerPolicy struct {
-	UserAgent string        `json:"user_agent"`
-	Role      AICrawlerRole `json:"role"`
-	Allowed   bool          `json:"allowed"`
+	UserAgent   string        `json:"user_agent"`
+	Role        AICrawlerRole `json:"role"`
+	Allowed     bool          `json:"allowed"`
+	Unknown     bool          `json:"unknown,omitempty"`
+	Target      string        `json:"target,omitempty"`
+	Reason      string        `json:"reason,omitempty"`
+	MatchedRule string        `json:"matched_rule,omitempty"`
 }
 
 // SiteAIReadiness captures site-level AI/GEO discovery facts from robots.txt
@@ -332,11 +368,33 @@ type SiteAIReadiness struct {
 	BaseURL       string            `json:"base_url"`
 	RobotsURL     string            `json:"robots_url"`
 	RobotsStatus  int               `json:"robots_status"`
+	RobotsHasHTML bool              `json:"robots_has_html,omitempty"`
 	LLMSTxtURL    string            `json:"llms_txt_url"`
 	LLMSTxtStatus int               `json:"llms_txt_status"`
 	LLMSTxtBytes  int               `json:"llms_txt_bytes"`
+	LLMSTxtKind   string            `json:"llms_txt_kind,omitempty"`
 	Crawlers      []AICrawlerPolicy `json:"crawlers,omitempty"`
 	CheckedAt     string            `json:"checked_at,omitempty"`
+}
+
+// DocumentNotes describes body evidence separately from HTTP status and
+// permission decisions. Old observations have neither classification.
+func (s SiteAIReadiness) DocumentNotes() []string {
+	var notes []string
+	if s.RobotsHasHTML {
+		notes = append(notes, "HTML document markup in /robots.txt. Check for an app fallback after proxy directives. Existing crawler rules were evaluated separately.")
+	}
+	switch s.LLMSTxtKind {
+	case "html":
+		notes = append(notes, "The /llms.txt response contains an HTML document. Check the fallback route before treating it as a guide.")
+	case "non_text":
+		notes = append(notes, "The /llms.txt body is not readable UTF-8 text.")
+	case "partial":
+		notes = append(notes, "Only part of /llms.txt was available. Guide content is unverified.")
+	case "empty":
+		notes = append(notes, "The /llms.txt response has no usable text.")
+	}
+	return notes
 }
 
 // AnalyticsSource identifies the origin of a stored analytics snapshot.
