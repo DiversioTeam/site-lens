@@ -40,6 +40,11 @@ database and isolated settings. Replay its observations without a server.
 ./site-lens --db ./demo-run/demo.db compare --base 1 --target 2 --format markdown --read-only
 ```
 
+<picture>
+  <source media="(max-width: 600px)" srcset="assets/verified-repairs-small.svg">
+  <img src="assets/verified-repairs.svg" alt="The homepage gained a title and the guide link went from HTTP 404 to 200.">
+</picture>
+
 ## Installation
 
 Build from source or follow the [installer and verification guide](runbooks/release.md#installation)

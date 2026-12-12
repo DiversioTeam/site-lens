@@ -1,61 +1,89 @@
 # Site Lens
 
-**Crawl a site, find what changed, and verify the fix.**
+**Audit a website for technical SEO, AI search and accessibility. Catch regressions before you ship.**
 
-Site Lens audits technical SEO, accessibility and AI search from the command
-line. A single Go binary records status codes, links and structured data in
-SQLite. Compare two crawls to see what broke, what recovered and what still
-needs a retest.
+Site Lens is a local-first CLI for developers, SEO teams and publishers.
+Crawl a public site or a local preview, then use the same saved evidence to
+explore internal links, check AI citations, compare releases and measure
+what changed.
+
+[Quick start](#quick-start) · [CLI guide](docs/cli.md) · [Reports](docs/reporting-and-longitudinal-tracking.md) · [CI](docs/release-checks.md)
 
 <picture>
-  <source media="(max-width: 600px)" srcset="docs/assets/verified-repairs-small.svg">
-  <img src="docs/assets/verified-repairs.svg" alt="Two verified repairs from the local demo. The homepage gained a title and the guide went from HTTP 404 to 200.">
+  <source media="(max-width: 600px)" srcset="docs/assets/site-lens-small.svg">
+  <img src="docs/assets/site-lens.svg" alt="Three synthetic examples. A broken guide link now returns 200. An AI answer quotes a monthly price as yearly. A release removes a required noindex directive.">
 </picture>
 
-## Try it locally
+## Explore your site
 
-If you already have the binary, run **`site-lens demo`**.
-To build from source, use Go 1.26.12 or newer.
+Start with **45 built-in checks** and [eight customizable site profiles](docs/profiles.md).
+Every finding includes the evidence behind it and guidance for fixing it.
+
+| Area | What you can do |
+| --- | --- |
+| [Technical SEO](docs/extraction-issue-rules.md) | Trace redirects and diagnose broken links, conflicting canonicals, indexing restrictions, metadata and social previews. |
+| [Site architecture](docs/graph.md) | Find the shortest path to a page, spot bottlenecks and simulate how many pages a new link would bring closer. |
+| [Content strategy](docs/intent.md) | Combine [near-duplicate text](docs/overlap.md), internal links and Search Console queries to see where pages compete. |
+| [Structured data](docs/entities.md) | Compare JSON-LD with visible text. Check prices, dates and research figures against [approved claims](docs/claims.md). |
+| [International and local SEO](docs/locales.md) | Check language variants and reciprocal hreflang links. Compare [business listings](docs/listings.md) with location pages. |
+| [Browser rendering](docs/rendering.md) | Compare HTML before and after JavaScript runs. Spot lost links, missing content and changes to search directives. |
+| [Accessibility and speed](docs/experience.md) | Review headings, labels, alt text and axe findings alongside Lighthouse runs and real-user Core Web Vitals. |
+
+## Investigate AI search and citations
+
+A recorded answer can cite the right pricing page and still say **per year**
+when the page says **per month**. [Follow that example](docs/answers.md#what-the-fixture-demonstrates)
+from the answer back to the source sentence.
+
+- **Access.** [Compare provider policies](docs/provider-policy.md) for search, user requests, grounding and training on specific URLs.
+- **Retrieval.** [Benchmark questions](docs/retrieval.md) against two local search methods or saved results. Check both page rank and passage matches.
+- **Citations.** [Replay recorded answers](docs/answers.md), verify quotes and inspect human judgments of factual support. Simulations stay separate.
+- **Consistency.** [Compare HTML with recorded Markdown and search responses](docs/agent-parity.md) to catch conflicting versions of a fact.
+
+## Protect releases and measure results
+
+**Before launch**, check a migration against a [route inventory](docs/route-inventory.md).
+Define which pages must remain public, which need `noindex` and where old
+URLs must redirect. [CI checks](docs/release-checks.md) distinguish a pass,
+a regression, incomplete evidence and an execution error.
+
+**After launch**, use the [release desk](docs/release-desk.md) to assign
+findings and verify repairs across crawls. A skipped page stays unverified.
+Bring in [Search Console, GA4, Bing citations and AI referrals](docs/analytics-and-agent-integration.md)
+to [compare outcomes](docs/outcomes.md) for changed pages and a control group.
+
+## Quick start
+
+Already have the binary? Run **`site-lens demo`** for a two-page audit and
+two verified repairs. To build from source, use Go 1.26.12 or newer.
 
 ```sh
 go build -o ./site-lens ./cmd/site-lens
 ./site-lens demo
 ```
 
-The demo crawls a temporary two-page site twice, verifies the repairs above
-and prints the paths to the HTML reports. The first build may download
-dependencies. The demo runs offline without an account or API key.
+The first build may download dependencies. The demo runs offline and
+prints the report paths. [See the demo results](docs/cli.md#build-and-try-it-offline).
 
-## Audit your site
+### Audit your site
 
-Choose a site you have permission to crawl. Start small and use the run ID
-printed by the first command in place of `1`.
+Use an authorized URL and replace `1` with the printed run ID.
 
 ```sh
 ./site-lens crawl run https://example.org/ --max-urls 50 --depth 2
 ./site-lens report generate --run 1 --out ./first-report --read-only
 ```
 
-Open **`technical.html`** for affected URLs and suggested fixes, or
-**`stakeholder.html`** for coverage and trends. Each report also includes
-JSON and Markdown. Keep detailed reports and the local SQLite database
-private. Use the [aggregate export](docs/shareable-reports.md) when sharing.
+Open **`technical.html`** for fixes or **`stakeholder.html`** for trends.
+Use JSON and Markdown for automation. Keep detailed reports private and
+[export aggregate counts](docs/shareable-reports.md) for sharing.
 
-## What can I check?
+## Run it on your terms
 
-| Question | Start here |
-| --- | --- |
-| Can someone get from the homepage to a key page? | [Trace paths and try proposed links](docs/graph.md) |
-| Can search and AI crawlers read that page? | [Check indexing](docs/extraction-issue-rules.md) and [compare provider policies](docs/provider-policy.md) |
-| What changes after JavaScript runs? | [Compare the rendered page](docs/rendering.md) and [review accessibility](docs/experience.md) |
-| Does a published claim have supporting evidence? | [Check claims](docs/claims.md) and [review recorded answers](docs/answers.md) |
-| Did a release break an important route? | [Set page expectations](docs/profiles.md) and [run release checks](docs/release-checks.md) |
+One Go binary stores crawl history in SQLite. The core audit needs no
+account, API key or model. Browser tests and answer simulations use optional
+workers. Set [crawl budgets](docs/crawler-robots.md), [pause and resume](docs/crawl-resume.md)
+large jobs, [revalidate unchanged pages](docs/conditional-crawls.md) or
+[schedule repeat audits](docs/scheduling.md).
 
-A skipped page stays **unknown** until a successful retest. Crawler access
-alone cannot establish indexing, rankings or AI citations.
-
-## Go deeper
-
-[Command guide](docs/cli.md) · [Installation](docs/runbooks/release.md#installation) · [Report formats](docs/reporting-and-longitudinal-tracking.md) · [Architecture](docs/architecture/overview.md)
-
-[Contributing](CONTRIBUTING.md) · [Agent guide](AGENTS.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Public preview status](docs/public-preview.md)
+[Installation](docs/runbooks/release.md#installation) · [Architecture](docs/architecture/overview.md) · [Contributing](CONTRIBUTING.md) · [Agent guide](AGENTS.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Preview status](docs/public-preview.md)
