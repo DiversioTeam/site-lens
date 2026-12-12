@@ -1,13 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 · 2026-12-12
+
+Site Lens now connects a crawl to the evidence behind a release decision.
+Trace how a reader reaches a page, check what an AI answer cites and verify
+a repair against a saved baseline. The core CLI works without an account or
+an external runtime.
+
+### Audit and retest
 
 - Run `site-lens demo` to crawl a two-page example and verify two repairs
   offline. Extracted binary packages include their own quickstart.
+- The rule catalogue now includes checks for unexpanded template variables
+  and outdated years in titles.
 - Database paths now preserve literal question marks, percent signs and
   fragments on both writes and read-only replays.
 - Accessibility reviews sum all initial scan findings deterministically.
-  A title-first HTML fallback cannot confirm a repaired guide.
 - Preview reviews can check a declared public canonical origin and
   project absolute links onto saved local pages without fetching public
   URLs. Observed and projected paths are reported separately.
@@ -25,20 +33,27 @@
 - Route inventories, sitemap and feed evidence, and dated analytics
   observations support offline audits. Aggregate exports keep detailed
   evidence local.
-- The public preview candidate adds a local demo, pinned public and
-  offline installation, package verification, per-platform SBOMs, notices
-  and unsigned build provenance.
+
+### Release decisions and search evidence
+
 - Release contracts provide owner-grouped verdicts with expiring waivers.
   A local passage benchmark tests exact search, BM25 and recorded results.
-- Schema 6 stores passage evidence for new crawls. Earlier snapshots can
+- Release checks use the same URL identity as the crawler. Missing baselines
+  stay incomplete for change-only checks. Direct violations on the new
+  build still block a release.
+- Numeric evidence checks distinguish a price of 8 from 88 or 8.8, even
+  when a phrase repeats within the same passage.
+- New crawls store passage evidence. Earlier snapshots can
   supply ranking observations but cannot certify absent passages.
 - Regional profiles support paired language comparisons, alternate link
   audits, script-aware text analysis and per-template thresholds.
 - Structured data reviews resolve local JSON-LD references and compare
   selected claims to recorded page evidence.
-- Schema 7 stores optional source-to-browser comparisons and versioned
+- Saved runs include optional source-to-browser comparisons and versioned
   field, lab and accessibility measurements. The Go binary remains
   independent of Node and browser installations.
+
+### Large sites and ongoing review
 
 - Schema 8 supports deliberate pause and resume, URL family limits,
   conditional HTTP retrieval and opt-in multi-origin workers.
@@ -62,7 +77,12 @@
 - Historical conformance checks exercise seven database shapes,
   archived reports, backup restore and a bounded graph calculation.
 
-### Upgrade notes
+### Packages and upgrades
+
+The macOS and Linux archives cover arm64 and amd64. Each target includes
+dependency notices and has a separate software bill of materials. Verify
+the archive against the checksums before installation. Build provenance is
+unsigned.
 
 Back up the database before opening it for writes. New URL identities retain
 host variants, path separators and query order. Version `url-v3` also
