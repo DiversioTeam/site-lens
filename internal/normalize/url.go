@@ -8,20 +8,21 @@ import (
 	"strings"
 )
 
-// Normalize returns a deterministic, deduplication-safe normalized URL.
-//
-// Rules:
-//   - Scheme and host are lowercased.
-//   - Default ports (80, 443) are stripped.
-//   - Fragments (#...) are removed.
-//   - Path is cleaned: double slashes collapsed, trailing slash behavior
-//     is config-preserving (no blanket trailing-slash removal because
-//     /page and /page/ may be distinct resources on some servers).
-//   - Query parameters are sorted alphabetically.
-//   - www. prefix is removed from the host portion.
-//
-// TODO: Strip known session/tracking query parameters (utm_*, fbclid,
-// gclid, msclkid, etc.) — not yet implemented.
+const Version = "url-v3"
+
+// HTTPHost returns a canonical DNS spelling with an optional non-default
+// port. Do not copy a comparison key's redacted query into a request.
+func HTTPHost(u *url.URL) (string, error) {
+	host, err := ASCIIHost(u.Hostname())
+	if err != nil {
+		return "", err
+	}
+	return stripDefaultPort(hostPort(host, u.Port()), u.Scheme), nil
+}
+
+// Normalize builds a comparison key without modifying the request. Keep the
+// original host, escaped path and query ordering. Even repeated slashes or
+// query keys can identify different resources. Never fetch this key.
 func Normalize(raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -30,26 +31,23 @@ func Normalize(raw string) (string, error) {
 
 	// Lowercase scheme and host
 	u.Scheme = strings.ToLower(u.Scheme)
-	u.Host = strings.ToLower(u.Host)
-
-	// Strip default ports
-	u.Host = stripDefaultPort(u.Host, u.Scheme)
-
-	// Strip www. prefix
-	u.Host = strings.TrimPrefix(u.Host, "www.")
-
-	// Strip fragment
-	u.Fragment = ""
-
-	// Clean path: collapse double slashes
-	u.Path = cleanPath(u.Path)
-
-	// Sort query parameters
-	if u.RawQuery != "" {
-		u.RawQuery = sortQuery(u.Query())
+	if u.Host != "" {
+		host, err := HTTPHost(u)
+		if err != nil {
+			return "", err
+		}
+		u.Host = host
 	}
+	u.RawPath = PathKey(*u)
 
-	return u.String(), nil
+	// HTTP origin-form serializes an empty request target as "/".
+	if u.Host != "" && u.Path == "" && (u.Scheme == "https" || u.Scheme == "http") {
+		u.Path = "/"
+	}
+	u.User = nil
+	u.Fragment = ""
+	u.RawFragment = ""
+	return Redact(u.String()), nil
 }
 
 // NormalizeKey is like Normalize but also removes the scheme for
@@ -64,8 +62,8 @@ func NormalizeKey(raw string) (string, error) {
 		return "", err
 	}
 	// Keep host+path+query only
-	result := u.Host + u.Path
-	if u.RawQuery != "" {
+	result := u.Host + u.EscapedPath()
+	if u.RawQuery != "" || u.ForceQuery {
 		result += "?" + u.RawQuery
 	}
 	return result, nil
@@ -89,16 +87,4 @@ func stripDefaultPort(host, scheme string) string {
 		return strings.TrimSuffix(host, ":443")
 	}
 	return host
-}
-
-func cleanPath(path string) string {
-	// Collapse double slashes
-	for strings.Contains(path, "//") {
-		path = strings.ReplaceAll(path, "//", "/")
-	}
-	return path
-}
-
-func sortQuery(values url.Values) string {
-	return values.Encode() // Go's Encode sorts keys alphabetically
 }

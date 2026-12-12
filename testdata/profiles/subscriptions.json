@@ -1,0 +1,28 @@
+{
+  "profile": "subscriptions",
+  "cases": [
+    {
+      "name": "positive",
+      "status": "pass",
+      "pages": [
+        {"path":"/plans/team/","html":"<html lang='fr-CA'><head><title>Forfait équipe</title><meta name='description' content='Tarif mensuel pour les équipes'><link rel='canonical' href='/plans/team/'></head><main><h1>Forfait équipe</h1><a href='/terms/'>Modalités</a></main></html>"}
+      ]
+    },
+    {
+      "name": "negative",
+      "status": "fail",
+      "check": "link_targets",
+      "pages": [
+        {"path":"/plans/team/","html":"<html lang='en-CA'><head><title>Team plan</title><meta name='description' content='Monthly team pricing'><link rel='canonical' href='/plans/team/'></head><main><h1>Team plan</h1><a href='/about/'>About us</a></main></html>"}
+      ]
+    },
+    {
+      "name": "exception",
+      "status": "pass",
+      "check": "description",
+      "pages": [
+        {"path":"/plans/legacy/","html":"<html lang='en-CA'><head><title>Legacy plan</title><link rel='canonical' href='/plans/legacy/'></head><main><h1>Legacy plan</h1><a href='/terms/'>Terms</a></main></html>"}
+      ]
+    }
+  ]
+}

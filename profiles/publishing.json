@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "id": "publishing",
+  "revision": "1.0.0",
+  "owner": "News desk",
+  "effective": "2026-01-01",
+  "expires": "2029-01-01",
+  "templates": [
+    {
+      "id": "subscriber-stories",
+      "path_prefix": "/members/",
+      "intent": "public",
+      "checks": [
+        "title",
+        "description",
+        "single_h1",
+        "canonical",
+        "locale",
+        "snippet",
+        "entity_types",
+        "visible_fields"
+      ],
+      "locales": [
+        "en"
+      ],
+      "evidence": {
+        "snippet": "restricted",
+        "entity_types": [
+          "NewsArticle"
+        ],
+        "visible_fields": [
+          "NewsArticle.headline"
+        ]
+      }
+    }
+  ],
+  "exceptions": [
+    {
+      "path": "/members/archive/",
+      "check": "description",
+      "owner": "News desk",
+      "reason": "The retained archive headline is the only available summary.",
+      "expires": "2028-01-01"
+    }
+  ]
+}

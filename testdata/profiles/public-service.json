@@ -1,0 +1,49 @@
+{
+  "profile": "public-service",
+  "cases": [
+    {
+      "name": "positive",
+      "status": "pass",
+      "pages": [
+        {
+          "path": "/benefits/en/",
+          "html": "<html lang=\"en-CA\"><head><title>Public benefit</title><link rel=\"canonical\" href=\"/benefits/en/\"><meta name=\"description\" content=\"Details for Public benefit\"><link rel=\"alternate\" hreflang=\"en-CA\" href=\"https://example.org/benefits/en/\"><link rel=\"alternate\" hreflang=\"fr-CA\" href=\"https://example.org/benefits/fr/\"></head><body><main><h1>Public benefit</h1><a href=\"/apply/\">Apply</a></main></body></html>"
+        },
+        {
+          "path": "/benefits/fr/",
+          "html": "<html lang=\"fr-CA\"><head><title>Aide publique</title><link rel=\"canonical\" href=\"/benefits/fr/\"><meta name=\"description\" content=\"Details for Aide publique\"><link rel=\"alternate\" hreflang=\"en-CA\" href=\"https://example.org/benefits/en/\"><link rel=\"alternate\" hreflang=\"fr-CA\" href=\"https://example.org/benefits/fr/\"></head><body><main><h1>Aide publique</h1><a href=\"/apply/\">Demande</a></main></body></html>"
+        }
+      ]
+    },
+    {
+      "name": "negative",
+      "status": "fail",
+      "check": "alternates",
+      "pages": [
+        {
+          "path": "/benefits/en/",
+          "html": "<html lang=\"en-CA\"><head><title>Public benefit</title><link rel=\"canonical\" href=\"/benefits/en/\"><meta name=\"description\" content=\"Details for Public benefit\"><link rel=\"alternate\" hreflang=\"en-CA\" href=\"https://example.org/benefits/en/\"><link rel=\"alternate\" hreflang=\"fr-CA\" href=\"https://example.org/benefits/fr/\"></head><body><main><h1>Public benefit</h1><a href=\"/apply/\">Apply</a></main></body></html>"
+        },
+        {
+          "path": "/benefits/fr/",
+          "html": "<html lang=\"fr-CA\"><head><title>Aide publique</title><link rel=\"canonical\" href=\"/benefits/fr/\"><meta name=\"description\" content=\"Details for Aide publique\"></head><body><main><h1>Aide publique</h1><a href=\"/apply/\">Demande</a></main></body></html>"
+        }
+      ]
+    },
+    {
+      "name": "exception",
+      "status": "pass",
+      "check": "description",
+      "pages": [
+        {
+          "path": "/benefits/en/",
+          "html": "<html lang=\"en-CA\"><head><title>Public benefit</title><link rel=\"canonical\" href=\"/benefits/en/\"><meta name=\"description\" content=\"Details for Public benefit\"><link rel=\"alternate\" hreflang=\"en-CA\" href=\"https://example.org/benefits/en/\"><link rel=\"alternate\" hreflang=\"fr-CA\" href=\"https://example.org/benefits/fr/\"></head><body><main><h1>Public benefit</h1><a href=\"/apply/\">Apply</a></main></body></html>"
+        },
+        {
+          "path": "/benefits/fr/",
+          "html": "<html lang=\"fr-CA\"><head><title>Aide publique</title><link rel=\"canonical\" href=\"/benefits/fr/\"><link rel=\"alternate\" hreflang=\"en-CA\" href=\"https://example.org/benefits/en/\"><link rel=\"alternate\" hreflang=\"fr-CA\" href=\"https://example.org/benefits/fr/\"></head><body><main><h1>Aide publique</h1><a href=\"/apply/\">Demande</a></main></body></html>"
+        }
+      ]
+    }
+  ]
+}

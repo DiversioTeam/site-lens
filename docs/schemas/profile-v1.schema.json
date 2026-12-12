@@ -1,0 +1,657 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Site Lens owner profile v1",
+  "description": "Use profile validate to check byte limits, normalized selectors, dates, locale syntax, variant relationships and exception scope.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "id",
+    "revision",
+    "owner",
+    "effective",
+    "expires",
+    "templates"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "#/$defs/id"
+    },
+    "revision": {
+      "$ref": "#/$defs/id"
+    },
+    "owner": {
+      "$ref": "#/$defs/owner"
+    },
+    "effective": {
+      "$ref": "#/$defs/date"
+    },
+    "expires": {
+      "$ref": "#/$defs/date"
+    },
+    "canonical_origin": {
+      "type": "string",
+      "format": "uri",
+      "description": "Optional HTTPS origin for checking declared canonicals only. No paths, credentials, query, fragment or default port. Does not change crawl scope.",
+      "minLength": 9,
+      "maxLength": 267,
+      "pattern": "^https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*|\\[[a-f0-9:.]*:[a-f0-9:.]*\\])(?::(?!443$)(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$",
+      "not": {"pattern": "[\\s\\u0000-\\u001f\\u007f-\\u009f]"}
+    },
+    "templates": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/template"
+      }
+    },
+    "variants": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 256,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/variant"
+      }
+    },
+    "exceptions": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 256,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/exception"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "owner": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "^/(?!/)[^#\\s\\\\<>*]*$"
+    },
+    "prefix": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "^/(?!/)[^?#\\s\\\\<>*]*$"
+    },
+    "check": {
+      "enum": [
+        "title",
+        "description",
+        "single_h1",
+        "canonical",
+        "locale",
+        "alternates",
+        "snippet",
+        "entity_types",
+        "visible_fields",
+        "link_targets",
+        "rendered_content",
+        "initial_axe",
+        "mobile_vitals",
+        "permanent_redirect"
+      ]
+    },
+    "template": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "intent",
+        "checks"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "path_prefix": {
+          "$ref": "#/$defs/prefix"
+        },
+        "intent": {
+          "enum": [
+            "public",
+            "excluded",
+            "redirect"
+          ]
+        },
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 14,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/check"
+          }
+        },
+        "locales": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$"
+          }
+        },
+        "evidence": {
+          "$ref": "#/$defs/evidence"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "path"
+          ]
+        },
+        {
+          "required": [
+            "path_prefix"
+          ]
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "intent": {
+                "const": "redirect"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "checks": {
+                "const": [
+                  "permanent_redirect"
+                ]
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "properties": {
+                "checks": {
+                  "contains": {
+                    "const": "permanent_redirect"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "intent": {
+                "const": "excluded"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "checks": {
+                      "contains": {
+                        "const": "canonical"
+                      }
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "checks": {
+                      "contains": {
+                        "const": "alternates"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "properties": {
+              "evidence": {
+                "properties": {
+                  "snippet": {
+                    "const": "restricted"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "contains": {
+                  "const": "locale"
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "locales"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "locales"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "contains": {
+                  "const": "alternates"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "checks": {
+                "contains": {
+                  "const": "locale"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "contains": {
+                  "const": "visible_fields"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "checks": {
+                "contains": {
+                  "const": "entity_types"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "checks": {
+                    "contains": {
+                      "const": "entity_types"
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "checks": {
+                    "contains": {
+                      "const": "visible_fields"
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "checks": {
+                    "contains": {
+                      "const": "link_targets"
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "checks": {
+                    "contains": {
+                      "const": "snippet"
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "checks": {
+                    "contains": {
+                      "const": "permanent_redirect"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "then": {
+            "required": [
+              "evidence"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "evidence"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "contains": {
+                  "const": "entity_types"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "evidence": {
+                "required": [
+                  "entity_types"
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "evidence": {
+                "not": {
+                  "required": [
+                    "entity_types"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "contains": {
+                  "const": "visible_fields"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "evidence": {
+                "required": [
+                  "visible_fields"
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "evidence": {
+                "not": {
+                  "required": [
+                    "visible_fields"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "contains": {
+                  "const": "link_targets"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "evidence": {
+                "required": [
+                  "link_targets"
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "evidence": {
+                "not": {
+                  "required": [
+                    "link_targets"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "contains": {
+                  "const": "snippet"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "evidence": {
+                "required": [
+                  "snippet"
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "evidence": {
+                "not": {
+                  "required": [
+                    "snippet"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "contains": {
+                  "const": "permanent_redirect"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "evidence": {
+                "required": [
+                  "destination"
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "evidence": {
+                "not": {
+                  "required": [
+                    "destination"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "entity_types": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Z][A-Za-z0-9]{0,63}$"
+          }
+        },
+        "visible_fields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[A-Z][A-Za-z0-9]{0,63}\\.(name|headline|identifier|sku|price|priceCurrency|unitText|availability|datePublished|dateModified)$"
+          }
+        },
+        "link_targets": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/path"
+          }
+        },
+        "snippet": {
+          "enum": [
+            "unrestricted",
+            "restricted"
+          ]
+        },
+        "destination": {
+          "$ref": "#/$defs/path"
+        }
+      },
+      "minProperties": 1
+    },
+    "variant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "canonical",
+        "reason"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "canonical": {
+          "$ref": "#/$defs/path"
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      }
+    },
+    "exception": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "check",
+        "owner",
+        "reason",
+        "expires"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "check": {
+          "enum": [
+            "title",
+            "description",
+            "single_h1",
+            "canonical",
+            "locale",
+            "alternates",
+            "snippet",
+            "entity_types",
+            "visible_fields",
+            "link_targets",
+            "rendered_content",
+            "initial_axe",
+            "mobile_vitals"
+          ]
+        },
+        "owner": {
+          "$ref": "#/$defs/owner"
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        },
+        "expires": {
+          "$ref": "#/$defs/date"
+        }
+      }
+    }
+  }
+}

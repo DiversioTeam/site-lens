@@ -1,0 +1,317 @@
+package extract
+
+import (
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+
+	"golang.org/x/text/currency"
+
+	"github.com/DiversioTeam/site-lens/internal/normalize"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+var (
+	entityCurrency    = regexp.MustCompile(`^[A-Z]{3}$`)
+	entityDecimal     = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)?$`)
+	entityPrice       = regexp.MustCompile(`\b([A-Z]{3})[\s$]*([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)\b|\b([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)\s*([A-Z]{3})\b`)
+	entityVisibleDate = regexp.MustCompile(`\b[0-9]{4}-[0-9]{2}-[0-9]{2}\b`)
+)
+
+type visibleBlock struct {
+	p                                           seo.Passage
+	words, context                              string
+	price, currency, period, availability, date string
+	basis                                       string
+	qualified                                   bool
+}
+
+func billingBasis(words string) string {
+	for _, basis := range []string{"employee", "seat", "learner", "license", "user", "organization", "account", "session", "team", "person"} {
+		if strings.Contains(words, " per "+basis+" ") || words == " "+basis+" " {
+			return basis
+		}
+	}
+	return ""
+}
+
+func validCurrency(raw string) bool {
+	if !entityCurrency.MatchString(raw) {
+		return false
+	}
+	_, err := currency.ParseISO(raw)
+	return err == nil
+}
+
+func entityWords(s string) string {
+	return " " + strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }), " ") + " "
+}
+
+func period(words string) string {
+	var found string
+	for _, p := range []struct {
+		value string
+		forms []string
+	}{
+		{"monthly", []string{" monthly ", " month ", " p1m ", " mon ", " mo "}},
+		{"annual", []string{" yearly ", " annually ", " year ", " annual ", " p1y ", " ann ", " yr "}},
+		{"weekly", []string{" weekly ", " week ", " p1w "}},
+	} {
+		for _, s := range p.forms {
+			if strings.Contains(words, s) {
+				if found != "" && found != p.value {
+					return ""
+				}
+				found = p.value
+			}
+		}
+	}
+	return found
+}
+
+func stock(words string) string {
+	for _, v := range []string{"in stock", "out of stock", "sold out", "pre order", "discontinued", "limited availability", "back order"} {
+		compact := strings.ReplaceAll(v, " ", "")
+		if strings.Contains(words, " "+v+" ") || strings.Contains(words, " "+compact+" ") {
+			return v
+		}
+	}
+	return ""
+}
+
+func amount(raw string) string {
+	whole, fraction, _ := strings.Cut(raw, ".")
+	whole = strings.TrimLeft(whole, "0")
+	if whole == "" {
+		whole = "0"
+	}
+	if f := strings.TrimRight(fraction, "0"); f != "" {
+		return whole + "." + f
+	}
+	return whole
+}
+
+func visibleBlocks(passages seo.PassageSet) []visibleBlock {
+	var out []visibleBlock
+	for _, p := range passages.Items {
+		if p.Excluded || p.Text == "" {
+			continue
+		}
+		b := visibleBlock{p: p, words: entityWords(p.Text)}
+		b.context = entityWords(p.Section+" "+p.TableHeader) + b.words
+		b.period = period(b.context)
+		b.basis = billingBasis(b.context)
+		b.availability = stock(b.words)
+		b.date = entityVisibleDate.FindString(p.Text)
+		if values := entityPrice.FindAllStringIndex(p.Text, 2); len(values) == 1 {
+			start, end := values[0][0], values[0][1]
+			v := entityPrice.FindStringSubmatch(p.Text[start:end])
+			b.currency, b.price = v[1], v[2]
+			if b.price == "" {
+				b.price, b.currency = v[3], v[4]
+			}
+			b.price = amount(strings.ReplaceAll(b.price, ",", ""))
+			// Ignore ambiguous decimal commas and unrelated capitalized IDs.
+			if !validCurrency(b.currency) || (end+1 < len(p.Text) && p.Text[end] == ',' && p.Text[end+1] >= '0' && p.Text[end+1] <= '9') ||
+				(start >= 2 && p.Text[start-1] == ',' && p.Text[start-2] >= '0' && p.Text[start-2] <= '9') {
+				b.currency, b.price = "", ""
+			}
+			b.qualified = strings.Contains(b.words, " from ") || strings.Contains(b.words, " starting at ") || strings.Contains(b.words, " starts at ") || strings.Contains(b.words, " as low as ")
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+func (n *graphNode) contextValue(keys ...string) string {
+	// Read a single nested price specification, never combine several tiers.
+	if n == nil {
+		return ""
+	}
+	for _, key := range keys {
+		if v := n.first(key); v != "" {
+			return v
+		}
+		if specs := n.fields["priceSpecification"]; len(specs) == 1 {
+			if v := specs[0].target.first(key); v != "" {
+				return v
+			}
+		}
+		if v := n.parent.first(key); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func (n *graphNode) subject() string {
+	for node, i := n, 0; node != nil && i < 3; node, i = node.parent, i+1 {
+		for _, key := range []string{"name", "headline", "sku"} {
+			if s := node.first(key); s != "" {
+				return entityWords(s)
+			}
+		}
+	}
+	return ""
+}
+
+func checkEntityValue(name, value string) bool {
+	switch name {
+	case "price", "lowPrice", "highPrice", "minPrice", "maxPrice":
+		return entityDecimal.MatchString(value)
+	case "datePublished", "dateModified", "priceValidUntil", "validFrom", "validThrough":
+		_, ok := parseDirectiveDate(value)
+		return ok
+	case "name", "headline", "identifier", "sku", "gtin", "isbn", "mpn", "priceCurrency", "unitText", "unitCode", "billingDuration", "availability", "author":
+		return true
+	}
+	return false
+}
+
+func witness(b visibleBlock) *seo.EntityWitness {
+	return &seo.EntityWitness{Passage: b.p.Order, Hash: b.p.Hash, Text: normalize.Redact(b.p.Text)}
+}
+
+func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, blocks []visibleBlock) {
+	if v.value == "" {
+		return
+	}
+	switch key {
+	case "price", "lowPrice", "highPrice", "minPrice", "maxPrice", "datePublished", "dateModified", "validFrom", "validThrough", "priceValidUntil":
+		if !checkEntityValue(key, v.value) {
+			g.finding(seo.EntityFinding{Layer: "vocabulary", Source: v.source, Field: key, Value: v.value, State: "invalid", Code: "invalid_literal", Reason: "Expected a decimal amount or a recognized date in this field."})
+			return
+		}
+	default:
+		if !checkEntityValue(key, v.value) {
+			return
+		}
+	}
+	f := seo.EntityField{Name: key, Value: v.value, Source: v.source, State: "unknown"}
+	if key == "priceCurrency" && !validCurrency(v.value) {
+		g.finding(seo.EntityFinding{Layer: "provider", Source: v.source, Field: key, Value: v.value, State: "review", Code: "currency_format", Reason: "Check the currency code against the applicable offer profile."})
+	}
+	if !sameLanguage(v.locale, g.page.Locale) || len(blocks) == 0 {
+		n.data.Fields = append(n.data.Fields, f)
+		return
+	}
+	anchor := n.subject()
+	money, currency := n.contextValue("price", "lowPrice", "minPrice"), n.contextValue("priceCurrency")
+	expectedPeriod := period(entityWords(n.contextValue("billingDuration") + " " + n.contextValue("unitText") + " " + n.contextValue("unitCode")))
+	expectedBasis := billingBasis(entityWords(n.contextValue("unitText")))
+	expected := entityWords(v.value)
+	var disagreement *seo.EntityWitness
+	conflicting := 0
+	seenSubject := false
+	for _, b := range blocks {
+		if !sameLanguage(b.p.Locale, v.locale) {
+			continue
+		}
+		matched, mismatch := false, false
+		anchored := anchor != "  " && anchor != "" && strings.Contains(b.context, anchor)
+		sameUnit := (expectedPeriod == "" || b.period == expectedPeriod) && (expectedBasis == "" || expectedBasis == b.basis)
+		switch key {
+		case "name", "headline", "identifier", "sku", "gtin", "isbn", "mpn", "author":
+			matched = expected != "  " && strings.Contains(b.words, expected)
+		case "price", "lowPrice", "minPrice", "highPrice", "maxPrice":
+			if b.price == "" || !sameUnit || currency != "" && currency != b.currency {
+				continue
+			}
+			matched = b.price == amount(v.value)
+			mismatch = anchored && !matched
+		case "priceCurrency":
+			if b.currency == "" || !sameUnit {
+				continue
+			}
+			// A changed amount does not erase a clear currency match on
+			// the same labeled plan. Require comparable amounts to call a
+			// contradictory currency, keeping unrelated offers separate.
+			comparable := money == "" || b.price == amount(money)
+			matched = b.currency == v.value && (anchored || comparable)
+			mismatch = anchored && comparable && !matched
+		case "unitText", "unitCode", "billingDuration":
+			if b.price == "" && money != "" {
+				continue
+			}
+			comparable := (money == "" || b.price == amount(money)) && (currency == "" || b.currency == currency)
+			matched = (anchored || comparable) && sameUnit && (strings.Contains(b.context, expected) || expectedPeriod != "" && expectedPeriod == b.period)
+			mismatch = anchored && comparable && !matched && (expectedPeriod != "" && b.period != "" && expectedPeriod != b.period || expectedBasis != "" && b.basis != "" && expectedBasis != b.basis)
+		case "availability":
+			s := stock(expected)
+			if b.availability == "" || s == "" {
+				continue
+			}
+			matched = b.availability == s
+			mismatch = anchored && !matched
+		default:
+			at, _ := parseDirectiveDate(v.value)
+			d := at.Format(time.DateOnly)
+			matched = strings.Contains(b.p.Text, d)
+			labelled := key == "datePublished" && strings.Contains(b.words, " published ") || key == "dateModified" && strings.Contains(b.words, " updated ")
+			mismatch = anchored && labelled && b.date != "" && !matched
+		}
+		if anchored {
+			seenSubject = true
+		}
+		if matched && (anchored || anchor == "" || key == "name" || key == "headline" || key == "author" || key == "identifier" || key == "sku") {
+			f.State = "matched"
+			f.Visible = witness(b)
+			if b.qualified && key == "price" {
+				g.finding(seo.EntityFinding{Layer: "visible", Source: v.source, Field: key, Value: v.value, Visible: f.Visible, State: "review", Code: "price_qualifier", Reason: "The passage presents a starting price. Check whether the offer describes the same conditions."})
+			}
+			break
+		}
+		if mismatch {
+			conflicting++
+			if disagreement == nil {
+				disagreement = witness(b)
+			}
+		}
+	}
+	if f.Visible == nil {
+		f.State = "unverified"
+		if seenSubject && conflicting == 1 && !g.page.Truncated {
+			f.State = "conflict"
+			f.Visible = disagreement
+			g.finding(seo.EntityFinding{Layer: "visible", Source: v.source, Field: key, Value: v.value, Visible: f.Visible, State: "review", Code: "visible_conflict", Reason: "One same-subject passage differs. Verify the entity, period and conditions against both sources."})
+		} else {
+			g.finding(seo.EntityFinding{Layer: "visible", Source: v.source, Field: key, Value: v.value, State: "unknown", Code: "unverified_field", Reason: "No unambiguous match in the available same-language passages. Absence alone cannot establish an error."})
+		}
+	}
+	n.data.Fields = append(n.data.Fields, f)
+}
+
+// AuditEntityPage consumes saved observations only. This review has no
+// influence on any crawl score or release decision.
+func AuditEntityPage(pageURL, locale string, markup *seo.EntityMarkup, blocks []seo.JSONLDRecord, passages *seo.PassageSet, profiles []seo.EntityProfile) seo.EntityPage {
+	g := entityGraph{page: seo.EntityPage{URL: normalize.Redact(pageURL), Locale: locale, Markup: markup}, ids: map[string]*graphNode{}}
+	g.parse(blocks)
+	var visible []visibleBlock
+	if passages != nil {
+		g.page.PassagesObserved = true
+		g.page.Truncated = g.page.Truncated || passages.Truncated
+		if len(g.nodes) > 0 {
+			visible = visibleBlocks(*passages)
+		}
+	}
+	fields := 0
+	for _, n := range g.nodes {
+		g.profiles(n)
+		if n.data.Vocabulary != "unsupported" {
+			for _, key := range n.keys() {
+				for _, v := range n.fields[key] {
+					if fields >= 256 {
+						g.page.Truncated = true
+						break
+					}
+					g.inspectField(n, key, v, visible)
+					fields++
+				}
+			}
+		}
+		g.page.Nodes = append(g.page.Nodes, n.data)
+	}
+	g.ownerChecks(profiles)
+	return g.page
+}

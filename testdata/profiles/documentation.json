@@ -1,0 +1,37 @@
+{
+  "profile": "documentation",
+  "cases": [
+    {
+      "name": "positive",
+      "status": "pass",
+      "pages": [
+        {
+          "path": "/docs/install/",
+          "html": "<html lang=\"en\"><head><title>Installation instructions</title><link rel=\"canonical\" href=\"/docs/install/\"><meta name=\"description\" content=\"Details for Installation instructions\"></head><body><main><h1>Installation instructions</h1><a href=\"/support/\">Support</a></main></body></html>"
+        }
+      ]
+    },
+    {
+      "name": "negative",
+      "status": "fail",
+      "check": "link_targets",
+      "pages": [
+        {
+          "path": "/docs/install/",
+          "html": "<html lang=\"en\"><head><title>Installation instructions</title><link rel=\"canonical\" href=\"/docs/install/\"><meta name=\"description\" content=\"Details for Installation instructions\"></head><body><main><h1>Installation instructions</h1><a href=\"/about/\">Support</a></main></body></html>"
+        }
+      ]
+    },
+    {
+      "name": "exception",
+      "status": "pass",
+      "check": "description",
+      "pages": [
+        {
+          "path": "/docs/archive/",
+          "html": "<html lang=\"en\"><head><title>Installation instructions</title><link rel=\"canonical\" href=\"/docs/archive/\"></head><body><main><h1>Installation instructions</h1><a href=\"/support/\">Support</a></main></body></html>"
+        }
+      ]
+    }
+  ]
+}

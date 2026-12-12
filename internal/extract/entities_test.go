@@ -1,0 +1,154 @@
+package extract
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+func entityFixture(t *testing.T, blocks []string, body string, profiles ...seo.EntityProfile) seo.EntityPage {
+	t.Helper()
+	page := "https://example.org/plans/"
+	doc := `<html lang="en"><head>`
+	for _, block := range blocks {
+		doc += `<script type="application/ld+json">` + block + `</script>`
+	}
+	doc += "</head><body><main>" + body + "</main></body></html>"
+	raw, err := NewHTMLExtractor().Extract(context.Background(), page, []byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return AuditEntityPage(page, "en", raw.Indexing.Markup, raw.JSONLD, raw.Passages, profiles)
+}
+
+func entityFinding(p seo.EntityPage, code, key string) *seo.EntityFinding {
+	for i, f := range p.Findings {
+		if f.Code == code && (key == "" || f.Field == key) {
+			return &p.Findings[i]
+		}
+	}
+	return nil
+}
+
+func TestEntityGraphAndMultiAuthor(t *testing.T) {
+	blocks := []string{"{}", "{bad", `{"@context":{"@vocab":"https://schema.org/","s":"https://schema.org/","titleAlias":"s:headline"},"@graph":[
+		{"@id":"#post","@type":["Article","BlogPosting"],"titleAlias":"Team report","author":[{"@id":"#first"},{"@id":"#second"}],"datePublished":"2026-01-02"},
+		{"@type":"s:Person","@id":"#first","name":"Robin"},
+		{"@type":"Person","@id":"#second","name":"Alex"}
+	]}`, `[{"@context":"https://schema.org","@id":"#post","@type":"Article","identifier":"R-17"}]`}
+	body := `<h1>Team report</h1><p>Robin and Alex</p><p>Published 2026-01-02</p><p>R-17</p>`
+	owner := seo.EntityProfile{Type: "article", Prefix: "/plans", Required: []string{"headline", "author.name", "datePublished", "identifier"}}
+	p := entityFixture(t, blocks, body, owner)
+	if len(p.Blocks) != 4 || p.Blocks[0].Status != "untyped" || p.Blocks[1].Status != "malformed" || p.Blocks[2].Status != "typed" || p.Blocks[1].SHA256 == "" {
+		t.Fatalf("blocks = %+v", p.Blocks)
+	}
+	if len(p.Nodes) != 3 || len(p.Nodes[0].Types) != 2 || len(p.Nodes[0].References) != 2 || !slices.Equal(p.Nodes[0].Profiles, []string{"article"}) {
+		t.Fatalf("nodes = %+v", p.Nodes)
+	}
+	for _, r := range p.Nodes[0].References {
+		if r.Target == "" || r.Property != "author" {
+			t.Fatalf("unresolved author %+v", r)
+		}
+	}
+	for _, n := range p.Nodes {
+		for _, field := range n.Fields {
+			if field.State != "matched" || field.Visible == nil || field.Visible.Hash == "" {
+				t.Fatalf("field = %+v", field)
+			}
+		}
+	}
+	if len(p.Checks) != 2 || p.Checks[0].State != "fields_observed" || p.Checks[1].Layer != "owner" || p.Checks[1].State != "fields_observed" || len(p.Findings) != 1 || p.Findings[0].Code != "malformed_jsonld" {
+		t.Fatalf("checks = %+v findings = %+v", p.Checks, p.Findings)
+	}
+	if !reflect.DeepEqual(p, entityFixture(t, blocks, body, owner)) {
+		t.Fatal("same evidence produced different graph")
+	}
+}
+
+func TestOfferEvidenceUsesMatchingUnitsAndVisiblePassages(t *testing.T) {
+	raw := `{"@context":"https://schema.org","@graph":[
+		{"@type":"Product","name":"Basic","offers":{"@id":"#basic"}},
+		{"@type":"Offer","@id":"#basic","availability":"https://schema.org/InStock","priceSpecification":{"@id":"#monthly"}},
+		{"@id":"#monthly","@type":"UnitPriceSpecification","price":"8.00","priceCurrency":"CAD","unitText":"per month"}]}`
+	for _, tc := range []struct{ name, body, code, field string }{
+		{"monthly", "Basic CAD 8 monthly in stock", "", ""},
+		{"price mismatch", "Basic CAD 18 monthly in stock", "visible_conflict", "price"},
+		{"currency mismatch", "Basic USD 8 monthly in stock", "visible_conflict", "priceCurrency"},
+		{"availability", "Basic CAD 8 monthly out of stock", "visible_conflict", "availability"},
+		{"different period", "Basic CAD 96 per year in stock", "unverified_field", "price"},
+		{"unit mismatch", "Basic CAD 8 per year in stock", "visible_conflict", "unitText"},
+		{"different subject", "Advanced CAD 18 monthly in stock", "unverified_field", "price"},
+		{"qualifier", "Basic starting at CAD 8 monthly in stock", "price_qualifier", "price"},
+		{"hidden", "Basic in stock <span hidden>Basic CAD 8 monthly</span>", "unverified_field", "price"},
+		{"excluded", "Basic in stock <span data-nosnippet>Basic CAD 8 monthly</span>", "unverified_field", "price"},
+		{"second language", `Basic in stock <span lang="fr">Basic CAD 10 monthly</span>`, "unverified_field", "price"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := entityFixture(t, []string{raw}, "<p>"+tc.body+"</p>")
+			if tc.code == "" {
+				if len(p.Findings) > 0 {
+					t.Fatalf("valid offer flagged: %+v", p.Findings)
+				}
+				return
+			}
+			f := entityFinding(p, tc.code, tc.field)
+			if f == nil || !strings.HasPrefix(f.Source, "script[1]/@graph/") {
+				t.Fatalf("expected %s/%s, got %+v", tc.code, tc.field, p.Findings)
+			}
+			if tc.code == "visible_conflict" && (f.Visible == nil || f.Visible.Text != tc.body || f.Visible.Hash == "" || f.Visible.Passage == 0 || f.Value == "") {
+				t.Fatalf("conflict lacks both sources: %+v", f)
+			}
+			if tc.code == "unverified_field" && (f.Visible != nil || entityFinding(p, "visible_conflict", "") != nil) {
+				t.Fatalf("incomparable prices marked as conflicts: %+v", p.Findings)
+			}
+		})
+	}
+}
+
+func TestEntityRequirementsAndVocabularyStayIndependent(t *testing.T) {
+	body := `<p>Workshop</p><div itemscope itemtype="https://schema.org/Organization"></div><p typeof="schema:Course">Lesson</p>`
+	p := entityFixture(t, []string{`{"@context":"https://schema.org","@type":"Course","name":"Workshop","description":"A workshop","provider":{"@type":"Organization","name":"Academy"}}`}, body,
+		seo.EntityProfile{Prefix: "/plans/", Type: "course", Required: []string{"provider.name", "identifier"}},
+		seo.EntityProfile{Prefix: "/not-this-page/", Type: "offer"})
+	if !p.Markup.Microdata || !p.Markup.RDFa || len(p.Checks) != 3 {
+		t.Fatalf("checks %+v markup %+v", p.Checks, p.Markup)
+	}
+	if p.Checks[0].Profile != "course" || p.Checks[0].State != "fields_observed" || p.Checks[1].State != "advisory" || p.Checks[2].Layer != "owner" || !slices.Equal(p.Checks[2].Missing, []string{"identifier"}) {
+		t.Fatalf("profile checks: %+v", p.Checks)
+	}
+
+	p = entityFixture(t, []string{`{"@context":"https://schema.org","@type":"Offer","price":"bad","priceCurrency":"not-code","priceValidUntil":"not-date"}`}, "",
+		seo.EntityProfile{Prefix: "/", Type: "article"})
+	if entityFinding(p, "invalid_literal", "price") == nil || entityFinding(p, "invalid_literal", "priceValidUntil") == nil || entityFinding(p, "currency_format", "priceCurrency") == nil || entityFinding(p, "missing_fields", "@type") == nil {
+		t.Fatal(p.Findings)
+	}
+}
+
+func TestEntityBoundaryAndLocaleIsolation(t *testing.T) {
+	raw := `[{"@id":"#org","@type":"Organization","name":"English firm","url":"https://example.org/"},
+	{"@id":"#org","@type":"Organization","name":"Autre entreprise","url":"https://example.org/fr/","inLanguage":"fr"},
+	{"@context":"https://example.net/unknown","@type":"Offer","price":"500"},
+	{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://example.org/"},{"@type":"ListItem","position":2,"name":"Plans"}]}]`
+	p := entityFixture(t, []string{raw}, "<p>English firm Home Plans</p>")
+	if len(p.Nodes) < 4 || p.Nodes[0].Locale == p.Nodes[1].Locale || len(p.Findings) != 1 || p.Findings[0].Code != "unsupported_context" {
+		t.Fatalf("unexpected mixed graph: %+v", p)
+	}
+	for _, c := range p.Checks {
+		if c.Profile == "offer" || c.State != "fields_observed" {
+			t.Fatalf("incorrect scope %+v", c)
+		}
+	}
+	s, err := json.Marshal(p)
+	if err != nil || strings.Contains(string(s), "https://example.net/unknown") {
+		t.Fatalf("unexpected context exposure %s", s)
+	}
+	large := "[" + strings.Repeat(`{"@type":"Article"},`, 120) + "{}]"
+	if p = entityFixture(t, []string{large}, ""); !p.Truncated || len(p.Nodes) > 96 || len(p.Findings) > 96 {
+		t.Fatalf("limits not applied: %+v", p)
+	}
+}

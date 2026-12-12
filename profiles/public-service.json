@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "id": "public-service",
+  "revision": "1.0.0",
+  "owner": "Public information office",
+  "effective": "2026-01-01",
+  "expires": "2029-01-01",
+  "templates": [
+    {
+      "id": "benefits",
+      "path_prefix": "/benefits/",
+      "intent": "public",
+      "checks": [
+        "title",
+        "description",
+        "single_h1",
+        "canonical",
+        "locale",
+        "alternates",
+        "link_targets"
+      ],
+      "locales": [
+        "en-CA",
+        "fr-CA"
+      ],
+      "evidence": {
+        "link_targets": [
+          "/apply/"
+        ]
+      }
+    }
+  ],
+  "exceptions": [
+    {
+      "path": "/benefits/fr/",
+      "check": "description",
+      "owner": "Public information office",
+      "reason": "The translated description is pending independent review.",
+      "expires": "2028-01-01"
+    }
+  ]
+}

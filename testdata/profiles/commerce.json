@@ -1,0 +1,49 @@
+{
+  "profile": "commerce",
+  "cases": [
+    {
+      "name": "positive",
+      "status": "pass",
+      "pages": [
+        {
+          "path": "/products/mug/",
+          "html": "<html lang=\"en\"><head><title>Travel mug</title><link rel=\"canonical\" href=\"/products/mug/\"><meta name=\"description\" content=\"Details for Travel mug\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Product\",\"name\":\"Travel mug\",\"offers\":{\"@type\":\"Offer\",\"price\":\"18\",\"priceCurrency\":\"CAD\"}}</script></head><body><main><h1>Travel mug</h1><p>Travel mug costs CAD 18.</p></main></body></html>"
+        },
+        {
+          "path": "/products/mug/?color=navy",
+          "html": "<html lang=\"en\"><head><title>Travel mug</title><link rel=\"canonical\" href=\"/products/mug/\"><meta name=\"description\" content=\"Details for Travel mug\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Product\",\"name\":\"Travel mug\",\"offers\":{\"@type\":\"Offer\",\"price\":\"18\",\"priceCurrency\":\"CAD\"}}</script></head><body><main><h1>Travel mug</h1><p>Travel mug costs CAD 18.</p></main></body></html>"
+        }
+      ]
+    },
+    {
+      "name": "negative",
+      "status": "fail",
+      "check": "canonical",
+      "pages": [
+        {
+          "path": "/products/mug/",
+          "html": "<html lang=\"en\"><head><title>Travel mug</title><link rel=\"canonical\" href=\"/products/mug/\"><meta name=\"description\" content=\"Details for Travel mug\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Product\",\"name\":\"Travel mug\",\"offers\":{\"@type\":\"Offer\",\"price\":\"18\",\"priceCurrency\":\"CAD\"}}</script></head><body><main><h1>Travel mug</h1><p>Travel mug costs CAD 18.</p></main></body></html>"
+        },
+        {
+          "path": "/products/mug/?color=navy",
+          "html": "<html lang=\"en\"><head><title>Travel mug</title><link rel=\"canonical\" href=\"/products/mug/?color=navy\"><meta name=\"description\" content=\"Details for Travel mug\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Product\",\"name\":\"Travel mug\",\"offers\":{\"@type\":\"Offer\",\"price\":\"18\",\"priceCurrency\":\"CAD\"}}</script></head><body><main><h1>Travel mug</h1><p>Travel mug costs CAD 18.</p></main></body></html>"
+        }
+      ]
+    },
+    {
+      "name": "exception",
+      "status": "pass",
+      "check": "description",
+      "pages": [
+        {
+          "path": "/products/mug/",
+          "html": "<html lang=\"en\"><head><title>Travel mug</title><link rel=\"canonical\" href=\"/products/mug/\"><meta name=\"description\" content=\"Details for Travel mug\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Product\",\"name\":\"Travel mug\",\"offers\":{\"@type\":\"Offer\",\"price\":\"18\",\"priceCurrency\":\"CAD\"}}</script></head><body><main><h1>Travel mug</h1><p>Travel mug costs CAD 18.</p></main></body></html>"
+        },
+        {
+          "path": "/products/mug/?color=navy",
+          "html": "<html lang=\"en\"><head><title>Travel mug</title><link rel=\"canonical\" href=\"/products/mug/\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"Product\",\"name\":\"Travel mug\",\"offers\":{\"@type\":\"Offer\",\"price\":\"18\",\"priceCurrency\":\"CAD\"}}</script></head><body><main><h1>Travel mug</h1><p>Travel mug costs CAD 18.</p></main></body></html>"
+        }
+      ]
+    }
+  ]
+}

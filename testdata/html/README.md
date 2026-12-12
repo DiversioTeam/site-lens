@@ -38,29 +38,17 @@ test fails
 | `canonical-invalid.html` | Unsafe `javascript:` canonical. | canonical safety extraction + issue tests |
 | `links-and-base.html` | `<base href>` relative link/image/canonical resolution. | base/link extraction tests |
 
-## Why canonical-invalid becomes canonical_missing
+## How invalid canonical evidence works
 
-The extractor refuses to persist unsafe canonical URLs:
+The fixture contains an unsupported scheme.
 
 ```html
 <link rel="canonical" href="javascript:alert(1)">
 ```
 
-So the stored fact becomes:
-
-```text
-canonical_url = ""
-```
-
-That means issue rules see this fixture as:
-
-```text
-canonical_missing
-```
-
-not `canonical_invalid`. The `canonical_invalid` rule is reserved for invalid
-canonical facts that already exist in the rule input, for example from legacy or
-future non-extractor data sources.
+The extractor leaves `canonical_url` empty and retains the invalid declaration
+in `indexing_json`. This produces one `canonical_invalid` finding.
+`canonical_missing` applies when there is no declaration.
 
 ## When to add a fixture
 

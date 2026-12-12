@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "id": "local",
+  "revision": "1.0.0",
+  "owner": "Branch directory",
+  "effective": "2026-01-01",
+  "expires": "2029-01-01",
+  "templates": [
+    {
+      "id": "branches",
+      "path_prefix": "/branches/",
+      "intent": "public",
+      "checks": [
+        "title",
+        "description",
+        "single_h1",
+        "canonical",
+        "locale",
+        "entity_types",
+        "visible_fields",
+        "link_targets"
+      ],
+      "locales": [
+        "en"
+      ],
+      "evidence": {
+        "entity_types": [
+          "LocalBusiness"
+        ],
+        "visible_fields": [
+          "LocalBusiness.name"
+        ],
+        "link_targets": [
+          "/contact/"
+        ]
+      }
+    }
+  ],
+  "exceptions": [
+    {
+      "path": "/branches/temporary/",
+      "check": "description",
+      "owner": "Branch directory",
+      "reason": "Temporary locations use the directory description during renovation.",
+      "expires": "2028-01-01"
+    }
+  ]
+}

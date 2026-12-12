@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "id": "commerce",
+  "revision": "1.0.0",
+  "owner": "Catalog editors",
+  "effective": "2026-01-01",
+  "expires": "2029-01-01",
+  "templates": [
+    {
+      "id": "products",
+      "path_prefix": "/products/",
+      "intent": "public",
+      "checks": [
+        "title",
+        "description",
+        "single_h1",
+        "canonical",
+        "locale",
+        "entity_types",
+        "visible_fields"
+      ],
+      "locales": [
+        "en"
+      ],
+      "evidence": {
+        "entity_types": [
+          "Product",
+          "Offer"
+        ],
+        "visible_fields": [
+          "Product.name",
+          "Offer.price",
+          "Offer.priceCurrency"
+        ]
+      }
+    }
+  ],
+  "variants": [
+    {
+      "path": "/products/mug/?color=navy",
+      "canonical": "/products/mug/",
+      "reason": "The color selector changes the image only."
+    }
+  ],
+  "exceptions": [
+    {
+      "path": "/products/mug/?color=navy",
+      "check": "description",
+      "owner": "Catalog editors",
+      "reason": "The color option shares its parent description during the catalog migration.",
+      "expires": "2028-01-01"
+    }
+  ]
+}

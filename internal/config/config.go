@@ -4,13 +4,32 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/DiversioTeam/site-lens/pkg/filter"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+// Network budgets are independent of the logical page cap. Retries, redirects
+// and auxiliary resources also spend these budgets.
+const (
+	DefaultMaxRequests                = 20_000
+	DefaultMaxRequestsPerOrigin       = 10_000
+	DefaultMaxBytes             int64 = 1 << 30
+	DefaultMaxDurationSeconds         = 24 * 60 * 60
 )
 
 // Config is the top-level configuration structure.
 type Config struct {
+	EntityProfiles   []seo.EntityProfile          `json:"entity_profiles,omitempty"`
+	LocaleProfiles   map[string]seo.LocaleProfile `json:"locale_profiles,omitempty"`
+	LocaleThresholds []seo.LocaleThreshold        `json:"locale_thresholds,omitempty"`
+	ProviderPolicy   seo.ProviderPolicyConfig     `json:"provider_policy,omitempty"`
 	// Database path (SQLite file)
 	DBPath string `json:"db_path"`
 
@@ -49,17 +68,23 @@ type ServerConfig struct {
 
 // CrawlDefaults holds default crawl configuration values.
 type CrawlDefaults struct {
-	MaxDepth        int     `json:"max_depth"`
-	MaxURLs         int     `json:"max_urls"`
-	Delay           float64 `json:"delay"`
-	FollowRedirects bool    `json:"follow_redirects"`
-	CrawlExternal   bool    `json:"crawl_external"`
-	UserAgent       string  `json:"user_agent"`
-	Timeout         int     `json:"timeout"`
-	Retries         int     `json:"retries"`
-	RespectRobots   bool    `json:"respect_robots"`
-	Concurrency     int     `json:"concurrency"`
-	AcceptLanguage  string  `json:"accept_language"`
+	Growth               seo.GrowthLimits `json:"growth,omitzero"`
+	Filters              filter.FilterSet `json:"filters,omitempty"`
+	MaxRequests          int              `json:"max_requests"`
+	MaxRequestsPerOrigin int              `json:"max_requests_per_origin"`
+	MaxBytes             int64            `json:"max_bytes"`
+	MaxDurationSeconds   int              `json:"max_duration_seconds"`
+	MaxDepth             int              `json:"max_depth"`
+	MaxURLs              int              `json:"max_urls"`
+	Delay                float64          `json:"delay"`
+	FollowRedirects      bool             `json:"follow_redirects"`
+	CrawlExternal        bool             `json:"crawl_external"`
+	UserAgent            string           `json:"user_agent"`
+	Timeout              int              `json:"timeout"`
+	Retries              int              `json:"retries"`
+	RespectRobots        bool             `json:"respect_robots"`
+	Concurrency          int              `json:"concurrency"`
+	AcceptLanguage       string           `json:"accept_language"`
 }
 
 // AIConfig holds AI/GEO analysis and BAML configuration.
@@ -105,17 +130,21 @@ func Default() *Config {
 			Port: 8842,
 		},
 		Crawl: CrawlDefaults{
-			MaxDepth:        3,
-			MaxURLs:         5000,
-			Delay:           1.0,
-			FollowRedirects: true,
-			CrawlExternal:   false,
-			UserAgent:       "SiteLens/1.0 (Site Lens)",
-			Timeout:         15,
-			Retries:         3,
-			RespectRobots:   true,
-			Concurrency:     5,
-			AcceptLanguage:  "en-US,en;q=0.9",
+			MaxRequests:          DefaultMaxRequests,
+			MaxRequestsPerOrigin: DefaultMaxRequestsPerOrigin,
+			MaxBytes:             DefaultMaxBytes,
+			MaxDurationSeconds:   DefaultMaxDurationSeconds,
+			MaxDepth:             3,
+			MaxURLs:              5000,
+			Delay:                1.0,
+			FollowRedirects:      true,
+			CrawlExternal:        false,
+			UserAgent:            "SiteLens/1.0 (Site Lens)",
+			Timeout:              15,
+			Retries:              3,
+			RespectRobots:        true,
+			Concurrency:          5,
+			AcceptLanguage:       "en-US,en;q=0.9",
 		},
 		AI: AIConfig{
 			BAMLDir:            "baml",
@@ -135,14 +164,38 @@ func Load(path string) (*Config, error) {
 
 	data, err := os.ReadFile(path)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return cfg, nil // return defaults
-		}
 		return nil, err
 	}
 
-	if err := json.Unmarshal(data, cfg); err != nil {
+	if len(bytes.TrimSpace(data)) == 0 || bytes.TrimSpace(data)[0] != '{' {
+		return nil, fmt.Errorf("expected a configuration object")
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(cfg); err != nil {
 		return nil, err
+	}
+	if dec.Decode(new(any)) != io.EOF {
+		return nil, fmt.Errorf("expected one configuration object")
+	}
+	if _, err := cfg.Crawl.Filters.Compile(); err != nil {
+		return nil, err
+	}
+	if err := cfg.validateLocales(); err != nil {
+		return nil, err
+	}
+	if err := seo.ValidateEntityProfiles(cfg.EntityProfiles); err != nil {
+		return nil, err
+	}
+	if err := cfg.ProviderPolicy.Validate(); err != nil {
+		return nil, err
+	}
+	if err := cfg.Crawl.Growth.Validate(); err != nil {
+		return nil, err
+	}
+	c := cfg.Crawl
+	if c.MaxRequests <= 0 || c.MaxRequestsPerOrigin <= 0 || c.MaxBytes <= 0 || c.MaxDurationSeconds <= 0 || int64(c.MaxDurationSeconds) > (1<<63-1)/1_000_000_000 {
+		return nil, fmt.Errorf("crawl request, byte, and duration budgets must be positive and fit their units")
 	}
 
 	return cfg, nil

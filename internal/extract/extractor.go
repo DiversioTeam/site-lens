@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/net/html"
 
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -117,11 +118,12 @@ func (e *HTMLExtractor) Extract(ctx context.Context, pageURL string, body []byte
 
 	baseURL := effectiveBaseURL(root, pageURL)
 
-	out := seo.PageExtraction{}
+	out := seo.PageExtraction{Indexing: seo.HTMLIndexing{Locale: &seo.LocaleEvidence{}}}
 	extractDocumentMetadata(root, baseURL, body, &out)
 	extractDocumentLinks(root, pageURL, baseURL, &out)
 	extractDocumentAccessibility(root, &out)
 	extractDocumentText(root, limit, &out)
+	out.Passages = extractPassages(root, baseURL, out.Lang, out.MetaTags, limit)
 	return out, nil
 }
 
@@ -153,6 +155,7 @@ func effectiveBaseURL(root *html.Node, pageURL string) string {
 // useful later in reports. It keeps rich values typed in seo.PageExtraction;
 // the adapter serializes typed slices/maps only at the storage boundary.
 func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *seo.PageExtraction) {
+	out.Indexing.Markup = &seo.EntityMarkup{}
 	metaTags := make([]seo.MetaTag, 0)
 	ogTags := make(map[string][]string)
 	twitterTags := make(map[string][]string)
@@ -163,8 +166,13 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
 		if n.Type == html.ElementNode {
+			observeEntityMarkup(n, out.Indexing.Markup)
 			switch strings.ToLower(n.Data) {
 			case "html":
+				if out.Indexing.Locale == nil {
+					out.Indexing.Locale = &seo.LocaleEvidence{}
+				}
+				out.Indexing.Locale.Direction = strings.ToLower(strings.TrimSpace(attr(n, "dir")))
 				if out.Lang == "" {
 					out.Lang = firstAttr(n, "lang", "xml:lang")
 				}
@@ -179,21 +187,16 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 					collectSocialMeta(tag, ogTags, twitterTags)
 				}
 			case "link":
-				if out.CanonicalURL == "" && hasRel(n, "canonical") {
-					if canonicalURL, _, ok := resolveHTTPLinkMustParse(baseURL, attr(n, "href")); ok {
-						out.CanonicalURL = canonicalURL
-					}
+				if hasRel(n, "canonical") {
+					out.Indexing.Canonicals = append(out.Indexing.Canonicals, htmlCanonical(baseURL, n))
 				}
-				if hasRel(n, "alternate") && attr(n, "hreflang") != "" {
-					if linkURL, _, ok := resolveHTTPLinkMustParse(baseURL, attr(n, "href")); ok {
-						hreflang = append(hreflang, seo.HreflangReference{Lang: strings.TrimSpace(attr(n, "hreflang")), URL: linkURL})
-					}
+				if hasRel(n, "alternate") && hasAttr(n, "hreflang") {
+					hreflang = append(hreflang, htmlAlternate(baseURL, n))
 				}
 			case "script":
 				if strings.EqualFold(cleanContentType(attr(n, "type")), "application/ld+json") {
-					if raw := strings.TrimSpace(rawTextContent(n)); raw != "" {
-						jsonLD = append(jsonLD, seo.JSONLDRecord{Raw: raw, Valid: json.Valid([]byte(raw))})
-					}
+					raw := strings.TrimSpace(rawTextContent(n))
+					jsonLD = append(jsonLD, seo.JSONLDRecord{Raw: raw, Valid: json.Valid([]byte(raw))})
 				}
 			case "img":
 				if imageURL, _, ok := resolveHTTPLinkMustParse(baseURL, attr(n, "src")); ok {
@@ -254,6 +257,7 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 	walk(root)
 
 	out.MetaTags = metaTags
+	out.CanonicalURL, _ = UniqueCanonical(out.Indexing.Canonicals)
 	out.OGTags = ogTags
 	out.TwitterTags = twitterTags
 	out.JSONLD = jsonLD
@@ -268,7 +272,7 @@ func metaTagFromNode(n *html.Node) (seo.MetaTag, bool) {
 		Property:  strings.ToLower(strings.TrimSpace(attr(n, "property"))),
 		HTTPEquiv: strings.ToLower(strings.TrimSpace(attr(n, "http-equiv"))),
 		Charset:   strings.ToLower(strings.TrimSpace(attr(n, "charset"))),
-		Content:   strings.TrimSpace(attr(n, "content")),
+		Content:   normalize.Redact(strings.TrimSpace(attr(n, "content"))),
 	}
 	ok := tag.Name != "" || tag.Property != "" || tag.HTTPEquiv != "" || tag.Charset != "" || tag.Content != ""
 	return tag, ok
@@ -313,7 +317,7 @@ func extractMeta(n *html.Node, out *seo.PageExtraction) {
 		}
 	case "robots":
 		if out.RobotsMeta == "" {
-			out.RobotsMeta = content
+			out.RobotsMeta = normalize.Redact(content)
 		}
 	case "viewport":
 		if out.Viewport == "" {
@@ -388,6 +392,8 @@ func resolveHTTPLink(base *url.URL, rawHref string) (string, *url.URL, bool) {
 	if err != nil {
 		return "", nil, false
 	}
+	normalize.PreserveEncodedPath(ref)
+	normalize.PreserveEncodedPath(base)
 	resolved := base.ResolveReference(ref)
 	resolved.Fragment = ""
 	resolved.Scheme = strings.ToLower(resolved.Scheme)
@@ -395,14 +401,18 @@ func resolveHTTPLink(base *url.URL, rawHref string) (string, *url.URL, bool) {
 	if resolved.Scheme != "http" && resolved.Scheme != "https" {
 		return "", nil, false
 	}
-	if resolved.Host == "" {
+	if resolved.Host == "" || resolved.User != nil {
 		return "", nil, false
 	}
 	return resolved.String(), resolved, true
 }
 
 func normalizedDomain(u *url.URL) string {
-	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	host, err := normalize.ASCIIHost(u.Hostname())
+	if err != nil {
+		return ""
+	}
+	return host
 }
 
 func linkPlacement(n *html.Node) seo.LinkPlacement {
@@ -595,17 +605,25 @@ func extractDocumentText(root *html.Node, limit int, out *seo.PageExtraction) {
 		body = root
 	}
 
-	var parts []string
-	collectVisibleText(body, &parts)
-	mainText := cleanText(strings.Join(parts, " "))
+	var text strings.Builder
+	collectVisibleText(body, &text, &out.Indexing.Exclusions)
+	mainText := text.String()
+	locale := DetectLocale(mainText, out.Lang)
+	if out.Indexing.Locale != nil {
+		locale.Direction = out.Indexing.Locale.Direction
+	}
+	out.Indexing.Locale = &locale
 	if mainText == "" {
 		return
 	}
-
-	out.WordCount = len(strings.Fields(mainText))
+	if locale.Segmentation == "whitespace" {
+		out.WordCount = len(strings.Fields(mainText))
+	}
+	tokens := localeTokens(mainText, out.Lang, locale.Segmentation)
+	locale.Tokens = len(tokens)
 	sum := sha256.Sum256([]byte(mainText))
 	out.TextHash = hex.EncodeToString(sum[:])
-	out.ContentSignals = buildContentSignals(mainText, DefaultContentSignalLimit)
+	out.ContentSignals = contentSignalsFromTokens(tokens, DefaultContentSignalLimit)
 
 	if len(mainText) > limit {
 		out.MainText = truncateUTF8(mainText, limit)
@@ -615,18 +633,37 @@ func extractDocumentText(root *html.Node, limit int, out *seo.PageExtraction) {
 	out.MainText = mainText
 }
 
-func collectVisibleText(n *html.Node, parts *[]string) {
+// Exclusion offsets are half-open UTF-8 byte ranges in the full cleaned
+// document text before MainText truncation. Nesting preserves DOM order.
+func collectVisibleText(n *html.Node, text *strings.Builder, excluded *[]seo.PassageExclusion) {
 	if n.Type == html.ElementNode && skippedTextElements[strings.ToLower(n.Data)] {
 		return
 	}
 	if n.Type == html.TextNode {
-		if text := cleanText(n.Data); text != "" {
-			*parts = append(*parts, text)
+		if piece := cleanText(n.Data); piece != "" {
+			if text.Len() > 0 {
+				text.WriteByte(' ')
+			}
+			text.WriteString(piece)
 		}
 		return
 	}
+	pos := -1
+	if n.Type == html.ElementNode && hasAttr(n, "data-nosnippet") {
+		pos = len(*excluded)
+		*excluded = append(*excluded, seo.PassageExclusion{
+			Element: n.Data, Ordinal: pos + 1, Start: text.Len(),
+		})
+	}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		collectVisibleText(c, parts)
+		collectVisibleText(c, text, excluded)
+	}
+	if pos >= 0 {
+		x := &(*excluded)[pos]
+		x.End = text.Len()
+		if x.Start > 0 && x.End > x.Start {
+			x.Start++ // separator belongs to neither adjacent text span
+		}
 	}
 }
 
@@ -756,11 +793,14 @@ func detectAnalytics(body []byte) []seo.AnalyticsMarker {
 //   - `top_terms` / `top_bigrams` give humans and future prompts quick content
 //     hints without rescanning all page text.
 func buildContentSignals(text string, limit int) seo.ContentSignals {
+	return contentSignalsFromTokens(tokenizeContentText(text), limit)
+}
+
+func contentSignalsFromTokens(tokens []string, limit int) seo.ContentSignals {
 	if limit <= 0 {
 		limit = DefaultContentSignalLimit
 	}
 
-	tokens := tokenizeContentText(text)
 	if len(tokens) == 0 {
 		return seo.ContentSignals{}
 	}

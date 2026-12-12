@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "environment": "production",
+  "base_origin": "https://example.org",
+  "target_origin": "https://example.org",
+  "source_revision": "release-27",
+  "minimum_coverage_percent": 75,
+  "routes": [
+    {"path": "/", "family": "home", "owner": "Web", "visibility": "public"},
+    {"path": "/confirmation/", "family": "forms", "owner": "Growth", "visibility": "excluded"},
+    {"path": "/old/", "family": "migration", "owner": "Web", "visibility": "redirect", "migration_target": "/guide/"},
+    {"path": "/guide/", "family": "guides", "owner": "Editorial", "visibility": "public", "optional": true}
+  ]
+}

@@ -1,6 +1,9 @@
 package normalize
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestNormalize(t *testing.T) {
 	tests := []struct {
@@ -34,24 +37,24 @@ func TestNormalize(t *testing.T) {
 			want: "http://example.com/page",
 		},
 		{
-			name: "collapse double slashes",
+			name: "keep double slashes",
 			raw:  "http://example.com//a//b",
-			want: "http://example.com/a/b",
+			want: "http://example.com//a//b",
 		},
 		{
-			name: "sort query params",
+			name: "preserve query params",
 			raw:  "http://example.com?a=1&c=3&b=2",
-			want: "http://example.com?a=1&b=2&c=3",
+			want: "http://example.com/?a=1&c=3&b=2",
 		},
 		{
-			name: "strip www prefix",
+			name: "preserve www prefix",
 			raw:  "http://www.example.com/page",
-			want: "http://example.com/page",
+			want: "http://www.example.com/page",
 		},
 		{
 			name: "full normalization",
 			raw:  "HTTP://www.Example.Com:80//a//b?z=1&a=2#foo",
-			want: "http://example.com/a/b?a=2&z=1",
+			want: "http://www.example.com//a//b?z=1&a=2",
 		},
 	}
 
@@ -73,8 +76,8 @@ func TestNormalizeKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if key != "example.com/page?x=1" {
-		t.Errorf("NormalizeKey = %q, want %q", key, "example.com/page?x=1")
+	if key != "www.example.com/page?x=1" {
+		t.Errorf("NormalizeKey = %q, want %q", key, "www.example.com/page?x=1")
 	}
 }
 
@@ -82,5 +85,24 @@ func TestNormalize_Invalid(t *testing.T) {
 	_, err := Normalize("://bad-url")
 	if err == nil {
 		t.Error("expected error for invalid URL")
+	}
+}
+
+func TestDistinctRequestIdentities(t *testing.T) {
+	seen := map[string]bool{}
+	for _, path := range []string{"/a/b", "/a//b", "/a//alice@team", "/a//bob@team", "/a%2Fb", "/a/b?a=2&b=1", "/a/b?b=1&a=2", "/a/b?a=1&a=2", "/a/b?a=2&a=1", "/a/b?sig=abc", "/a/b?sig=def"} {
+		key, err := NormalizeKey("https://example.org" + path)
+		if err != nil || seen[key] {
+			t.Fatalf("%s shares a key or failed: %q %v", path, key, err)
+		}
+		seen[key] = true
+	}
+}
+
+func TestRedactURLAndExamples(t *testing.T) {
+	const raw = "visit https://me:secret@example.org/item?access_token=hidden&color=blue&%73ig=hidden or /pdf?X-Amz-Signature=hidden"
+	got := Redact(raw)
+	if strings.Contains(got, "hidden") || strings.Contains(got, "secret") || !strings.Contains(got, "color=blue") || Redact(got) != got {
+		t.Fatal(got)
 	}
 }

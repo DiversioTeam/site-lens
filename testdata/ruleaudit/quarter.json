@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "quarter": "2026-Q4",
+  "as_of": "2026-12-31",
+  "evidence_type": "synthetic",
+  "rule_version": "extraction-issues-v14",
+  "provider_registry": "2026-12-11.1",
+  "rules": [
+    {
+      "code": "missing_title", "evidence": "fixture-labels-a",
+      "tp": 99, "fp": 1, "tn": 96, "fn": 4, "unjudged": 3,
+      "templates": 3, "locales": 2, "misses_reviewed": 2,
+      "fixes": {"eligible": 6, "minutes": [4, 10, 0, 2]},
+      "adoption": {"eligible": 8, "applied": 5}
+    },
+    {
+      "code": "canonical_conflict", "evidence": "fixture-labels-b",
+      "tp": 0, "fp": 0, "tn": 12, "fn": 2, "unjudged": 0,
+      "templates": 1, "locales": 1, "misses_reviewed": 2
+    },
+    {
+      "code": "ai_training_crawler_blocked", "evidence": "fixture-policy",
+      "tp": 6, "fp": 2, "tn": 2, "fn": 0, "unjudged": 0,
+      "fixes": {"eligible": 0, "minutes": []},
+      "adoption": {"eligible": 0, "applied": 0}
+    }
+  ],
+  "provider_checks": [
+    {
+      "product": "chatgpt", "purpose": "training", "token": "GPTBot",
+      "checked_on": "2026-12-11", "state": "uncertain",
+      "evidence": "fixture-provider-review",
+      "note": "Synthetic exercise. Check the publisher's intended training policy before recommending any change."
+    }
+  ]
+}

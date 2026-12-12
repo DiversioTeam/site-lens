@@ -1,0 +1,37 @@
+{
+  "profile": "publishing",
+  "cases": [
+    {
+      "name": "positive",
+      "status": "pass",
+      "pages": [
+        {
+          "path": "/members/winter/",
+          "html": "<html lang=\"en\"><head><title>An orchard in winter</title><link rel=\"canonical\" href=\"/members/winter/\"><meta name=\"description\" content=\"Details for An orchard in winter\"><meta name=\"robots\" content=\"nosnippet\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"NewsArticle\",\"headline\":\"An orchard in winter\"}</script></head><body><main><h1>An orchard in winter</h1></main></body></html>"
+        }
+      ]
+    },
+    {
+      "name": "negative",
+      "status": "fail",
+      "check": "snippet",
+      "pages": [
+        {
+          "path": "/members/winter/",
+          "html": "<html lang=\"en\"><head><title>An orchard in winter</title><link rel=\"canonical\" href=\"/members/winter/\"><meta name=\"description\" content=\"Details for An orchard in winter\"><meta name=\"robots\" content=\"index\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"NewsArticle\",\"headline\":\"An orchard in winter\"}</script></head><body><main><h1>An orchard in winter</h1></main></body></html>"
+        }
+      ]
+    },
+    {
+      "name": "exception",
+      "status": "pass",
+      "check": "description",
+      "pages": [
+        {
+          "path": "/members/archive/",
+          "html": "<html lang=\"en\"><head><title>An orchard in winter</title><link rel=\"canonical\" href=\"/members/archive/\"><meta name=\"robots\" content=\"nosnippet\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"NewsArticle\",\"headline\":\"An orchard in winter\"}</script></head><body><main><h1>An orchard in winter</h1></main></body></html>"
+        }
+      ]
+    }
+  ]
+}

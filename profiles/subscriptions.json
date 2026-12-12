@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "subscriptions",
+  "revision": "1.0.0",
+  "owner": "Plan editors",
+  "effective": "2026-01-01",
+  "expires": "2029-01-01",
+  "templates": [
+    {
+      "id": "plans",
+      "path_prefix": "/plans/",
+      "intent": "public",
+      "checks": ["title", "description", "single_h1", "canonical", "locale", "link_targets", "snippet"],
+      "locales": ["en-CA", "fr-CA"],
+      "evidence": {
+        "link_targets": ["/terms/"],
+        "snippet": "unrestricted"
+      }
+    }
+  ],
+  "exceptions": [
+    {
+      "path": "/plans/legacy/",
+      "check": "description",
+      "owner": "Plan editors",
+      "reason": "The retained plan is awaiting a reviewed description during migration.",
+      "expires": "2028-01-01"
+    }
+  ]
+}
