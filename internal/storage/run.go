@@ -38,8 +38,19 @@ type Run struct {
 
 // CreateRun creates a new run in 'queued' state.
 func (db *DB) CreateRun(siteID int64, configJSON string) (*Run, error) {
+	return db.CreateRunWithDiscovery(siteID, configJSON, nil)
+}
+
+// CreateRunWithDiscovery atomically freezes the inputs that produced the
+// queue. A failed inventory write must not leave an orphaned queued run.
+func (db *DB) CreateRunWithDiscovery(siteID int64, configJSON string, d *seo.Discovery) (*Run, error) {
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
 	r := &Run{}
-	err := db.conn.QueryRow(`
+	err = tx.QueryRow(`
 		INSERT INTO runs (site_id, config_json, state)
 		VALUES (?, ?, 'queued')
 		RETURNING id, site_id, state, config_json,
@@ -53,6 +64,12 @@ func (db *DB) CreateRun(siteID int64, configJSON string) (*Run, error) {
 		&r.CheckpointJSON, &r.CreatedAt,
 	)
 	if err != nil {
+		return nil, err
+	}
+	if err = saveRunDiscovery(tx, r.ID, d); err != nil {
+		return nil, fmt.Errorf("save discovery: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
 	return r, nil

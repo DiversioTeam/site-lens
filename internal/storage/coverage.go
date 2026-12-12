@@ -1,0 +1,65 @@
+package storage
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+func (db *DB) SaveCoverage(runID int64, c seo.CrawlCoverage) error {
+	data, err := json.Marshal(c.Dispositions)
+	if err != nil {
+		return err
+	}
+	_, err = db.conn.Exec(`INSERT INTO crawl_coverage(run_id, normalization_version, completion_reason, dispositions_json)
+ VALUES (?, ?, ?, ?)`, runID, c.NormalizationVersion, c.CompletionReason, string(data))
+	return err
+}
+
+// RunCoverage returns no inferred completion reason for databases created
+// before coverage collection or for a crawl that has not finished yet.
+func (db *DB) RunCoverage(runID int64) (seo.CrawlCoverage, error) {
+	var c seo.CrawlCoverage
+	var raw string
+	err := db.conn.QueryRow(`SELECT normalization_version, completion_reason, dispositions_json FROM crawl_coverage WHERE run_id=?`, runID).Scan(&c.NormalizationVersion, &c.CompletionReason, &raw)
+	if err == sql.ErrNoRows || (err != nil && isMissingTableError(err, "crawl_coverage")) {
+		return c, nil
+	}
+	if err != nil {
+		return c, err
+	}
+	if err = json.Unmarshal([]byte(raw), &c.Dispositions); err != nil {
+		return c, fmt.Errorf("decode coverage for run %d: %w", runID, err)
+	}
+	return c, nil
+}
+
+func validateHops(hops []seo.ResponseHop) error {
+	for i, h := range hops {
+		if h.Sequence != i+1 || h.Parent != i || h.Try < 1 || h.RequestURL == "" || h.Termination == "" || h.ElapsedMs < 0 ||
+			(h.StatusCode != 0 && (h.StatusCode < 100 || h.StatusCode > 599)) ||
+			(i == 0 && h.Try != 1) || (i > 0 && (h.Try < hops[i-1].Try || h.Try > hops[i-1].Try+1)) {
+			return fmt.Errorf("invalid response hop %d", i+1)
+		}
+	}
+	return nil
+}
+
+// RedirectStatus uses the first redirect on the final try. The terminal
+// status remains available independently, including a redirected 404.
+func (a URLAttempt) RedirectStatus() int {
+	if len(a.Hops) > 0 {
+		lastTry := a.Hops[len(a.Hops)-1].Try
+		for _, h := range a.Hops {
+			if h.Try == lastTry && h.StatusCode >= 300 && h.StatusCode < 400 && h.StatusCode != 304 {
+				return h.StatusCode
+			}
+		}
+	}
+	if a.StatusCode != nil && *a.StatusCode >= 300 && *a.StatusCode < 400 && *a.StatusCode != 304 {
+		return *a.StatusCode
+	}
+	return 0
+}

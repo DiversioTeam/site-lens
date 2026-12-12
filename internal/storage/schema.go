@@ -13,7 +13,7 @@
 package storage
 
 // Schema version for migration tracking.
-const SchemaVersion = 3
+const SchemaVersion = 8
 
 // InitSQL returns the complete DDL for the current schema version.
 // Migrations will be applied incrementally in production; this
@@ -122,6 +122,46 @@ CREATE TABLE IF NOT EXISTS url_attempts (
     FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE
 );
 
+-- Optional companion rows allow historical databases to keep their original facts.
+CREATE TABLE IF NOT EXISTS attempt_history (
+    attempt_id INTEGER PRIMARY KEY REFERENCES url_attempts(id) ON DELETE CASCADE,
+    final_url  TEXT NOT NULL,
+    hops_json  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS crawl_coverage (
+    run_id INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+    normalization_version TEXT NOT NULL,
+    completion_reason TEXT NOT NULL,
+    dispositions_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS provider_policies (
+    run_id INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+    snapshot_json TEXT NOT NULL CHECK(json_valid(snapshot_json))
+);
+
+CREATE TABLE IF NOT EXISTS render_observations (
+    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    observation_json TEXT NOT NULL CHECK(json_valid(observation_json)),
+    PRIMARY KEY(run_id,url)
+);
+
+CREATE TABLE IF NOT EXISTS run_discovery (
+    run_id INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+    evidence_json TEXT NOT NULL CHECK(json_valid(evidence_json))
+);
+
+CREATE TABLE IF NOT EXISTS issue_evaluations (
+    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    family TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    rule_version TEXT NOT NULL,
+    evaluated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY(run_id, family, scope)
+);
+
 CREATE INDEX IF NOT EXISTS idx_attempts_run ON url_attempts(run_id);
 CREATE INDEX IF NOT EXISTS idx_attempts_norm ON url_attempts(run_id, normalized_url);
 
@@ -176,6 +216,7 @@ CREATE TABLE IF NOT EXISTS saved_pages (
 
     -- Deterministic accessibility signals
     accessibility_json  TEXT,
+    indexing_json       TEXT,
 
     -- Classification
     is_internal     INTEGER NOT NULL DEFAULT 1,
@@ -202,6 +243,13 @@ CREATE TABLE IF NOT EXISTS saved_pages (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pages_run_norm ON saved_pages(run_id, normalized_url);
 CREATE INDEX IF NOT EXISTS idx_pages_run ON saved_pages(run_id);
 CREATE INDEX IF NOT EXISTS idx_pages_status ON saved_pages(run_id, status_code);
+
+-- Passage evidence is loaded only for offline retrieval. Legacy rows have no
+-- snapshot and remain distinguishable from evaluated pages with zero blocks.
+CREATE TABLE IF NOT EXISTS page_passages (
+    page_id INTEGER PRIMARY KEY REFERENCES saved_pages(id) ON DELETE CASCADE,
+    payload_json TEXT NOT NULL
+);
 
 -- ────────────────────────────────────────────────────────────────
 -- Links: source→target edges within a run.
@@ -376,6 +424,13 @@ CREATE TABLE IF NOT EXISTS site_ai_checks (
 CREATE INDEX IF NOT EXISTS idx_site_ai_checks_site ON site_ai_checks(site_id);
 CREATE INDEX IF NOT EXISTS idx_site_ai_checks_run ON site_ai_checks(run_id);
 
+-- Optional response diagnostics. Legacy checks retain unknown body types.
+CREATE TABLE IF NOT EXISTS site_ai_document_checks (
+    check_id         INTEGER PRIMARY KEY REFERENCES site_ai_checks(id) ON DELETE CASCADE,
+    robots_has_html  INTEGER NOT NULL CHECK (robots_has_html IN (0,1)),
+    llms_txt_kind    TEXT NOT NULL CHECK (llms_txt_kind IN ('','text','empty','partial','html','non_text'))
+);
+
 -- ────────────────────────────────────────────────────────────────
 -- Analytics Snapshots: longitudinal GSC / GA4 / AI referral windows
 -- ────────────────────────────────────────────────────────────────
@@ -400,5 +455,5 @@ CREATE INDEX IF NOT EXISTS idx_analytics_source ON analytics_snapshots(site_id, 
 -- locations, listings, citations, reviews, rank_observations
 -- will be added via migrations.
 -- ────────────────────────────────────────────────────────────────
-`
+` + observationSchema + experienceSchema + checkpointSchema + graphSchema + validatorSchema
 }

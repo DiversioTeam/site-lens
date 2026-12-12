@@ -104,14 +104,7 @@ func (db *DB) ReplaceIssuesForRunVersion(runID int64, ruleVersion string, issues
 		return 0, fmt.Errorf("delete existing issues: %w", err)
 	}
 
-	inserted, err := insertIssuesForReplaceTx(tx, runID, ruleVersion, issues)
-	if err != nil {
-		return inserted, err
-	}
-	if err := tx.Commit(); err != nil {
-		return inserted, err
-	}
-	return inserted, nil
+	return commitIssueReplacement(tx, runID, "", ruleVersion, "", issues)
 }
 
 // ReplaceIssuesForRunVersionFamily atomically replaces all issues for a run
@@ -163,14 +156,7 @@ func (db *DB) ReplaceIssuesForRunVersionFamily(runID int64, prefix, ruleVersion 
 		return 0, fmt.Errorf("delete existing issue family: %w", err)
 	}
 
-	inserted, err := insertIssuesForReplaceTx(tx, runID, ruleVersion, issues)
-	if err != nil {
-		return inserted, err
-	}
-	if err := tx.Commit(); err != nil {
-		return inserted, err
-	}
-	return inserted, nil
+	return commitIssueReplacement(tx, runID, prefix, ruleVersion, "", issues)
 }
 
 // ReplaceIssuesForRunVersionFamilyScope atomically replaces only the issue rows
@@ -191,6 +177,9 @@ func (db *DB) ReplaceIssuesForRunVersionFamilyScope(runID int64, prefix, ruleVer
 	}
 	for i := range issues {
 		issue := &issues[i]
+		if len(codeSet) == 0 && issue.PageID == nil {
+			return 0, fmt.Errorf("issue %q without a page ID is outside page replacement scope", issue.Code)
+		}
 		if len(codeSet) > 0 && !codeSet[strings.TrimSpace(issue.Code)] {
 			return 0, fmt.Errorf("issue %q is outside replacement issue_code scope", issue.Code)
 		}
@@ -209,12 +198,19 @@ func (db *DB) ReplaceIssuesForRunVersionFamilyScope(runID int64, prefix, ruleVer
 		return 0, err
 	}
 
+	return commitIssueReplacement(tx, runID, prefix, ruleVersion, scopeFingerprint(codeSet, urlSet), issues)
+}
+
+func commitIssueReplacement(tx *sql.Tx, runID int64, prefix, ruleVersion, scope string, issues []seo.DetectedIssue) (int, error) {
 	inserted, err := insertIssuesForReplaceTx(tx, runID, ruleVersion, issues)
 	if err != nil {
-		return inserted, err
+		return 0, err
+	}
+	if err := recordIssueEvaluation(tx, runID, prefix, ruleVersion, scope); err != nil {
+		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
-		return inserted, err
+		return 0, err
 	}
 	return inserted, nil
 }
@@ -261,9 +257,12 @@ func deleteScopedIssueFamilyTx(tx *sql.Tx, runID int64, prefix string, codeSet, 
 		return nil
 	}
 
+	// A site's root may also be a saved page. URL-only refreshes own
+	// page-linked findings exclusively. Explicit codes above are already
+	// subject-specific, including legacy page findings with no page ID.
 	for _, pageURL := range urlValues {
 		if _, err := tx.Exec(
-			`DELETE FROM issues WHERE run_id = ? AND COALESCE(rule_version, '') LIKE ? AND url = ?`,
+			`DELETE FROM issues WHERE run_id = ? AND COALESCE(rule_version, '') LIKE ? AND url = ? AND page_id IS NOT NULL`,
 			runID, ruleVersionPattern, pageURL,
 		); err != nil {
 			return fmt.Errorf("delete scoped issue family for url %q: %w", pageURL, err)

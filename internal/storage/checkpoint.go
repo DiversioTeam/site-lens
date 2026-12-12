@@ -1,0 +1,205 @@
+package storage
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"unicode/utf8"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+// Keep potentially large frontier state out of ordinary run listings.
+const checkpointSchema = `
+CREATE TABLE IF NOT EXISTS crawl_checkpoints (
+    run_id INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    config_sha256 TEXT NOT NULL,
+    payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
+    digest TEXT NOT NULL
+);
+`
+
+const maxCheckpointBytes = 64 << 20
+
+var checkpointHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func validateCheckpoint(c seo.CrawlCheckpoint) error {
+	if c.Version != 1 {
+		return fmt.Errorf("unsupported crawl checkpoint version %d", c.Version)
+	}
+	if !checkpointHash.MatchString(c.ConfigHash) {
+		return errors.New("invalid checkpoint configuration hash")
+	}
+	if len(c.Payload) > maxCheckpointBytes {
+		return errors.New("checkpoint exceeds 64 MiB")
+	}
+	body := bytes.TrimSpace(c.Payload)
+	if len(body) == 0 || body[0] != '{' || !utf8.Valid(c.Payload) || !json.Valid(c.Payload) {
+		return errors.New("checkpoint payload must be one JSON object")
+	}
+	return nil
+}
+
+func validCheckpointMetrics(m seo.RunMetrics) bool {
+	return m.DepthReached >= 0 && m.SavedPages >= 0 && m.FailedAttempts >= 0 &&
+		m.Attempted >= m.SavedPages && m.FailedAttempts <= m.Attempted-m.SavedPages &&
+		m.Scheduled >= m.Attempted && m.Discovered >= m.Scheduled
+}
+
+// Include the run's persistent inputs and progress as well as the opaque
+// payload. Lengths delimit variable fields. This detects inconsistent records
+// and accidental corruption, without treating a local digest as a signature.
+func checkpointDigest(id int64, c seo.CrawlCheckpoint, m seo.RunMetrics, config, normalization string, coverage []byte) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "crawl:%d:%d:%s:%d:%d:%d:%d:%d:%d:", id, c.Version, c.ConfigHash,
+		m.Discovered, m.Scheduled, m.Attempted, m.SavedPages, m.FailedAttempts, m.DepthReached)
+	fmt.Fprintf(h, "%d:%s%d:%s%d:", len(config), config, len(normalization), normalization, len(coverage))
+	h.Write(coverage)
+	h.Write(c.Payload)
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+// PauseRun commits a previously completed attempt boundary. Once the writer
+// owns the run, no observer can see a paused state with stale progress or a
+// partial snapshot. A rollback leaves all existing page and attempt rows intact.
+func (db *DB) PauseRun(id int64, c seo.CrawlCheckpoint, m seo.RunMetrics, coverage seo.CrawlCoverage) error {
+	if id < 1 || !validCheckpointMetrics(m) || coverage.CompletionReason != "paused" || coverage.NormalizationVersion == "" {
+		return errors.New("invalid paused run progress")
+	}
+	if err := validateCheckpoint(c); err != nil {
+		return err
+	}
+	data, err := json.Marshal(coverage.Dispositions)
+	if err != nil {
+		return err
+	}
+	if len(data) > maxCheckpointBytes {
+		return errors.New("paused coverage exceeds 64 MiB")
+	}
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var config string
+	err = tx.QueryRow(`UPDATE runs SET
+		state='paused', paused_at=datetime('now'), checkpoint_json=NULL,
+		discovered=?, scheduled=?, attempted=?, saved_pages=?, failed_attempts=?, depth_reached=?
+		WHERE id=? AND state='running'
+		AND (SELECT count(*) FROM url_attempts WHERE run_id=runs.id)=?
+		AND (SELECT count(*) FROM saved_pages WHERE run_id=runs.id)=?
+		RETURNING config_json`, m.Discovered, m.Scheduled, m.Attempted, m.SavedPages, m.FailedAttempts, m.DepthReached, id, m.Attempted, m.SavedPages).Scan(&config)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("cannot pause run %d: state or stored evidence count changed", id)
+	}
+	if err != nil {
+		return fmt.Errorf("pause run %d: %w", id, err)
+	}
+	if _, err = tx.Exec(`INSERT INTO crawl_coverage(run_id,normalization_version,completion_reason,dispositions_json)
+		VALUES(?,?,'paused',?)`, id, coverage.NormalizationVersion, string(data)); err != nil {
+		return fmt.Errorf("save paused coverage: %w", err)
+	}
+	digest := checkpointDigest(id, c, m, config, coverage.NormalizationVersion, data)
+	if _, err = tx.Exec(`INSERT INTO crawl_checkpoints(run_id,version,config_sha256,payload_json,digest)
+		VALUES(?,?,?,?,?)`, id, c.Version, c.ConfigHash, string(c.Payload), digest); err != nil {
+		return fmt.Errorf("save crawl checkpoint: %w", err)
+	}
+	return tx.Commit()
+}
+
+type checkpointReader interface {
+	QueryRow(string, ...any) *sql.Row
+}
+
+// LoadCheckpoint reads a single consistent SQLite snapshot, including on a
+// read-only connection. A pre-checkpoint database has no resumable runs.
+func (db *DB) LoadCheckpoint(id int64) (*seo.CrawlCheckpoint, error) {
+	if id < 1 {
+		return nil, errors.New("checkpoint requires a positive run ID")
+	}
+	c, err := readCheckpoint(db.conn, id)
+	if err != nil && isMissingTableError(err, "crawl_checkpoints") {
+		return nil, nil
+	}
+	return c, err
+}
+
+func readCheckpoint(q checkpointReader, id int64) (*seo.CrawlCheckpoint, error) {
+	var c seo.CrawlCheckpoint
+	var m seo.RunMetrics
+	var config, state, normalization, reason, digest string
+	var payload, coverage []byte
+	var attempts, pages int
+	err := q.QueryRow(`SELECT c.version, c.config_sha256,
+		CASE WHEN length(CAST(c.payload_json AS BLOB))<=? THEN c.payload_json END, c.digest,
+		r.config_json,r.state,r.discovered,r.scheduled,r.attempted,r.saved_pages,r.failed_attempts,r.depth_reached,
+		v.normalization_version,v.completion_reason,
+		CASE WHEN length(CAST(v.dispositions_json AS BLOB))<=? THEN v.dispositions_json END,
+		(SELECT count(*) FROM url_attempts WHERE run_id=c.run_id),
+		(SELECT count(*) FROM saved_pages WHERE run_id=c.run_id)
+		FROM crawl_checkpoints c LEFT JOIN runs r ON r.id=c.run_id
+		LEFT JOIN crawl_coverage v ON v.run_id=c.run_id WHERE c.run_id=?`,
+		maxCheckpointBytes, maxCheckpointBytes, id).Scan(&c.Version, &c.ConfigHash, &payload, &digest,
+		&config, &state, &m.Discovered, &m.Scheduled, &m.Attempted, &m.SavedPages, &m.FailedAttempts, &m.DepthReached,
+		&normalization, &reason, &coverage, &attempts, &pages)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load checkpoint for run %d: %w", id, err)
+	}
+	c.Payload = payload
+	if err := validateCheckpoint(c); err != nil {
+		return nil, err
+	}
+	if state != "paused" || reason != "paused" || !validCheckpointMetrics(m) || m.Attempted != attempts || m.SavedPages != pages ||
+		len(coverage) == 0 || digest != checkpointDigest(id, c, m, config, normalization, coverage) {
+		return nil, fmt.Errorf("inconsistent checkpoint or stored progress for run %d", id)
+	}
+	return &c, nil
+}
+
+// ResumeRun consumes exactly the checkpoint already validated by the caller.
+// Read and compare inside the same transaction as the guarded state update.
+// Competing resumptions can only succeed once. Final coverage replaces the
+// partial record when the resumed crawl stops at its next boundary.
+func (db *DB) ResumeRun(id int64, expected seo.CrawlCheckpoint) error {
+	if id < 1 {
+		return errors.New("checkpoint requires a positive run ID")
+	}
+	if err := validateCheckpoint(expected); err != nil {
+		return err
+	}
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	actual, err := readCheckpoint(tx, id)
+	if err != nil {
+		return err
+	}
+	if actual == nil || expected.Version != actual.Version || expected.ConfigHash != actual.ConfigHash || !bytes.Equal(expected.Payload, actual.Payload) {
+		return fmt.Errorf("run %d: missing or stale checkpoint", id)
+	}
+	for _, query := range []string{
+		`UPDATE runs SET state='running',resumed_at=datetime('now'),checkpoint_json=NULL WHERE id=? AND state='paused'`,
+		`DELETE FROM crawl_coverage WHERE run_id=? AND completion_reason='paused'`,
+		`DELETE FROM crawl_checkpoints WHERE run_id=?`,
+	} {
+		result, err := tx.Exec(query, id)
+		if err != nil {
+			return fmt.Errorf("resume run %d: %w", id, err)
+		}
+		n, err := result.RowsAffected()
+		if err != nil || n != 1 {
+			return fmt.Errorf("resume run %d: state or checkpoint changed", id)
+		}
+	}
+	return tx.Commit()
+}

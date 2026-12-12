@@ -4,6 +4,7 @@ package storage
 import (
 	"database/sql"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 
@@ -50,6 +51,7 @@ var savedPagesAdditiveColumns = []savedPagesAdditiveColumn{
 	{Name: savedPagesH1CountColumn, SQL: addSavedPagesH1CountSQL},
 	{Name: extractionJSONFieldContentSignals, SQL: addSavedPagesContentSignalsSQL},
 	{Name: extractionJSONFieldAccessibility, SQL: addSavedPagesAccessibilitySQL},
+	{Name: "indexing_json", SQL: "ALTER TABLE saved_pages ADD COLUMN indexing_json TEXT"},
 }
 
 // DB wraps a SQLite connection with application-specific operations.
@@ -58,14 +60,32 @@ type DB struct {
 	path string
 }
 
+// Keep a filesystem name separate from SQLite's URI options. In particular,
+// a '?' in a parent directory must never redirect a write outside it.
+func sqliteFileURI(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve database path: %w", err)
+	}
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}
+	return u.String(), nil
+}
+
 // Open opens (or creates) the SQLite database at the given path,
 // applies the schema, and enables WAL mode.
 func Open(path string) (*DB, error) {
+	if path == ":memory:" {
+		return OpenTemp()
+	}
+	uri, err := sqliteFileURI(path)
+	if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("create db dir: %w", err)
 	}
 
-	conn, err := sql.Open("sqlite", path+"?_journal_mode=WAL&_foreign_keys=on")
+	conn, err := sql.Open("sqlite", uri+"?_journal_mode=WAL&_foreign_keys=on")
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}

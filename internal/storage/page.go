@@ -4,35 +4,41 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 // URLAttempt represents a single fetch attempt, success or failure.
 type URLAttempt struct {
-	RunID             int64  `json:"run_id"`
-	RawURL            string `json:"raw_url"`
-	NormalizedURL     string `json:"normalized_url"`
-	AttemptNumber     int    `json:"attempt_number"`
-	StatusCode        *int   `json:"status_code,omitempty"`
-	ContentType       string `json:"content_type,omitempty"`
-	ContentLength     int64  `json:"content_length,omitempty"`
-	ErrorType         string `json:"error_type,omitempty"`
-	ErrorMessage      string `json:"error_message,omitempty"`
-	ResponseTimeMs    int    `json:"response_time_ms,omitempty"`
-	JsRendered        bool   `json:"js_rendered"`
-	RobotsAllowed     *bool  `json:"robots_allowed,omitempty"`
-	RedirectChainJSON string `json:"redirect_chain_json,omitempty"`
+	FinalURL          string            `json:"final_url,omitempty"`
+	Hops              []seo.ResponseHop `json:"hops,omitempty"`
+	RunID             int64             `json:"run_id"`
+	RawURL            string            `json:"raw_url"`
+	NormalizedURL     string            `json:"normalized_url"`
+	AttemptNumber     int               `json:"attempt_number"`
+	StatusCode        *int              `json:"status_code,omitempty"`
+	ContentType       string            `json:"content_type,omitempty"`
+	ContentLength     int64             `json:"content_length,omitempty"`
+	ErrorType         string            `json:"error_type,omitempty"`
+	ErrorMessage      string            `json:"error_message,omitempty"`
+	ResponseTimeMs    int               `json:"response_time_ms,omitempty"`
+	JsRendered        bool              `json:"js_rendered"`
+	RobotsAllowed     *bool             `json:"robots_allowed,omitempty"`
+	RedirectChainJSON string            `json:"redirect_chain_json,omitempty"`
 }
 
 // SavedPage represents one unique successful page per run.
 type SavedPage struct {
-	ID            int64  `json:"id,omitempty"`
-	RunID         int64  `json:"run_id"`
-	RawURL        string `json:"raw_url"`
-	NormalizedURL string `json:"normalized_url"`
-	CanonicalURL  string `json:"canonical_url,omitempty"`
-	StatusCode    int    `json:"status_code"`
-	ContentType   string `json:"content_type,omitempty"`
-	ContentLength int64  `json:"content_length,omitempty"`
+	Passages      *seo.PassageSet   `json:"passages,omitempty"` // write only, see ListPassages
+	Indexing      *seo.HTMLIndexing `json:"indexing,omitempty"`
+	ID            int64             `json:"id,omitempty"`
+	RunID         int64             `json:"run_id"`
+	RawURL        string            `json:"raw_url"`
+	NormalizedURL string            `json:"normalized_url"`
+	CanonicalURL  string            `json:"canonical_url,omitempty"`
+	StatusCode    int               `json:"status_code"`
+	ContentType   string            `json:"content_type,omitempty"`
+	ContentLength int64             `json:"content_length,omitempty"`
 
 	// Extracted metadata
 	Title           string `json:"title,omitempty"`
@@ -120,13 +126,30 @@ func (db *DB) InsertAttempts(attempts []URLAttempt) error {
 			jsRendered = 1
 		}
 
-		if _, err := stmt.Exec(
+		result, err := stmt.Exec(
 			a.RunID, a.RawURL, a.NormalizedURL, a.AttemptNumber,
 			a.StatusCode, nullStr(a.ContentType), a.ContentLength,
 			nullStr(a.ErrorType), nullStr(a.ErrorMessage), a.ResponseTimeMs,
 			jsRendered, robotsAllowed, nullStr(a.RedirectChainJSON),
-		); err != nil {
+		)
+		if err != nil {
 			return fmt.Errorf("insert attempt %q: %w", a.RawURL, err)
+		}
+		if a.FinalURL != "" || len(a.Hops) > 0 {
+			if err := validateHops(a.Hops); err != nil {
+				return err
+			}
+			raw, err := json.Marshal(a.Hops)
+			if err != nil {
+				return err
+			}
+			id, err := result.LastInsertId()
+			if err != nil {
+				return err
+			}
+			if _, err = tx.Exec("INSERT INTO attempt_history(attempt_id, final_url, hops_json) VALUES (?, ?, ?)", id, a.FinalURL, string(raw)); err != nil {
+				return fmt.Errorf("save response history: %w", err)
+			}
 		}
 	}
 
@@ -157,9 +180,9 @@ func (db *DB) InsertPages(pages []SavedPage) (int, error) {
 			json_ld_json, schema_org_json, analytics_json,
 			images_json, hreflang_json, content_signals_json, accessibility_json,
 			internal_links_count, external_links_count,
-			text_hash, main_text, main_text_truncated,
+			text_hash, main_text, main_text_truncated, indexing_json,
 			is_internal, depth, response_time_ms, js_rendered
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`)
 	if err != nil {
 		return 0, err
@@ -194,6 +217,14 @@ func (db *DB) InsertPages(pages []SavedPage) (int, error) {
 		if err := p.ValidateExtractionJSON(); err != nil {
 			return inserted, fmt.Errorf("validate extraction JSON for page %q: %w", p.NormalizedURL, err)
 		}
+		var indexing string
+		if p.Indexing != nil {
+			data, err := json.Marshal(p.Indexing)
+			if err != nil {
+				return inserted, fmt.Errorf("marshal indexing evidence: %w", err)
+			}
+			indexing = string(data)
+		}
 
 		result, err := stmt.Exec(
 			p.RunID, p.RawURL, p.NormalizedURL, nullStr(p.CanonicalURL),
@@ -205,7 +236,7 @@ func (db *DB) InsertPages(pages []SavedPage) (int, error) {
 			nullStr(p.JSONLDJSON), nullStr(p.SchemaOrgJSON), nullStr(p.AnalyticsJSON),
 			nullStr(p.ImagesJSON), nullStr(p.HreflangJSON), nullStr(p.ContentSignalsJSON), nullStr(p.AccessibilityJSON),
 			p.InternalLinksCount, p.ExternalLinksCount,
-			nullStr(p.TextHash), nullStr(p.MainText), mainTextTruncated,
+			nullStr(p.TextHash), nullStr(p.MainText), mainTextTruncated, nullStr(indexing),
 			isInternal, p.Depth, p.ResponseTimeMs, jsRendered,
 		)
 		if err != nil {
@@ -214,6 +245,15 @@ func (db *DB) InsertPages(pages []SavedPage) (int, error) {
 
 		n, _ := result.RowsAffected()
 		if n > 0 {
+			if p.Passages != nil {
+				id, err := result.LastInsertId()
+				if err != nil {
+					return 0, err
+				}
+				if err := insertPassages(tx, id, *p.Passages); err != nil {
+					return 0, err
+				}
+			}
 			inserted++
 		}
 	}
@@ -252,12 +292,22 @@ func (db *DB) AttemptPageStats(runID int64) (attempts, saved, unsaved int, err e
 
 // ListAttempts returns all attempts for a run.
 func (db *DB) ListAttempts(runID int64) ([]URLAttempt, error) {
+	// Old read-only files cannot be migrated. Missing history stays unknown.
+	var hasHistory bool
+	if err := db.conn.QueryRow("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='attempt_history')").Scan(&hasHistory); err != nil {
+		return nil, err
+	}
+	fields, join := "'', ''", ""
+	if hasHistory {
+		fields = "COALESCE(h.final_url,''), COALESCE(h.hops_json,'')"
+		join = "LEFT JOIN attempt_history h ON h.attempt_id = url_attempts.id"
+	}
 	rows, err := db.conn.Query(`
-		SELECT run_id, raw_url, normalized_url, attempt_number,
+        SELECT run_id, raw_url, normalized_url, attempt_number,
 			status_code, COALESCE(content_type,''), COALESCE(content_length, 0),
 			COALESCE(error_type,''), COALESCE(error_message,''), COALESCE(response_time_ms, 0),
-			js_rendered, robots_allowed, COALESCE(redirect_chain_json,'')
-		FROM url_attempts WHERE run_id = ? ORDER BY id
+			js_rendered, robots_allowed, COALESCE(redirect_chain_json,''), `+fields+`
+        FROM url_attempts `+join+` WHERE run_id = ? ORDER BY id
 	`, runID)
 	if err != nil {
 		return nil, err
@@ -267,15 +317,24 @@ func (db *DB) ListAttempts(runID int64) ([]URLAttempt, error) {
 	var attempts []URLAttempt
 	for rows.Next() {
 		var a URLAttempt
+		var history string
 		var jsRendered int
 		var robotsAllowed *int
 		if err := rows.Scan(
 			&a.RunID, &a.RawURL, &a.NormalizedURL, &a.AttemptNumber,
 			&a.StatusCode, &a.ContentType, &a.ContentLength,
 			&a.ErrorType, &a.ErrorMessage, &a.ResponseTimeMs,
-			&jsRendered, &robotsAllowed, &a.RedirectChainJSON,
+			&jsRendered, &robotsAllowed, &a.RedirectChainJSON, &a.FinalURL, &history,
 		); err != nil {
 			return nil, err
+		}
+		if history != "" {
+			if err := json.Unmarshal([]byte(history), &a.Hops); err != nil {
+				return nil, fmt.Errorf("decode response history: %w", err)
+			}
+			if err := validateHops(a.Hops); err != nil {
+				return nil, err
+			}
 		}
 		a.JsRendered = jsRendered == 1
 		if robotsAllowed != nil {
@@ -318,8 +377,36 @@ func (db *DB) ListPages(runID int64) ([]SavedPage, error) {
 	if hasAccessibility {
 		accessibilityExpr = "COALESCE(accessibility_json,'')"
 	}
+	indexingExpr := "''"
+	if ok, err := db.savedPagesHasColumn("indexing_json"); err != nil {
+		return nil, err
+	} else if ok {
+		indexingExpr = "COALESCE(indexing_json,'')"
+	}
 
-	query := fmt.Sprintf(`
+	query := savedPageSelect(h1CountExpr, contentSignalsExpr, accessibilityExpr, indexingExpr) + " WHERE run_id=? ORDER BY id"
+	rows, err := db.conn.Query(query, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var pages []SavedPage
+	for rows.Next() {
+		p, err := scanSavedPage(rows)
+		if err != nil {
+			return nil, err
+		}
+		pages = append(pages, p)
+	}
+	return pages, rows.Err()
+}
+
+// savedPageSelect shares the typed projection between legacy-aware listing
+// and indexed lookups of single current-schema pages. The caller supplies
+// internal SQL fragments for four additive columns and the selection clause.
+func savedPageSelect(h1CountExpr, contentSignalsExpr, accessibilityExpr, indexingExpr string) string {
+	return fmt.Sprintf(`
 		SELECT id, run_id, raw_url, normalized_url, COALESCE(canonical_url,''),
 			status_code, COALESCE(content_type,''), COALESCE(content_length, 0),
 			COALESCE(title,''), COALESCE(meta_description,''),
@@ -329,54 +416,50 @@ func (db *DB) ListPages(runID int64) ([]SavedPage, error) {
 			COALESCE(json_ld_json,''), COALESCE(schema_org_json,''), COALESCE(analytics_json,''),
 			COALESCE(images_json,''), COALESCE(hreflang_json,''), %s, %s,
 			internal_links_count, external_links_count,
-			COALESCE(text_hash,''), COALESCE(main_text,''), main_text_truncated,
+			COALESCE(text_hash,''), COALESCE(main_text,''), main_text_truncated, %s,
 			is_internal, depth, COALESCE(response_time_ms, 0), js_rendered
-		FROM saved_pages WHERE run_id = ? ORDER BY id
-	`, h1CountExpr, contentSignalsExpr, accessibilityExpr)
+		FROM saved_pages
+	`, h1CountExpr, contentSignalsExpr, accessibilityExpr, indexingExpr)
+}
 
-	rows, err := db.conn.Query(query, runID)
+func scanSavedPage(row interface{ Scan(...any) error }) (SavedPage, error) {
+	var p SavedPage
+	var isInternal, jsRendered, mainTextTruncated int
+	var h2JSON, h3JSON, indexingJSON string
+	if err := row.Scan(
+		&p.ID, &p.RunID, &p.RawURL, &p.NormalizedURL, &p.CanonicalURL,
+		&p.StatusCode, &p.ContentType, &p.ContentLength,
+		&p.Title, &p.MetaDescription, &p.H1, &p.H1Count, &h2JSON, &h3JSON, &p.WordCount,
+		&p.Lang, &p.Charset, &p.Viewport, &p.RobotsMeta,
+		&p.MetaTagsJSON, &p.OGTagsJSON, &p.TwitterTagsJSON,
+		&p.JSONLDJSON, &p.SchemaOrgJSON, &p.AnalyticsJSON,
+		&p.ImagesJSON, &p.HreflangJSON, &p.ContentSignalsJSON, &p.AccessibilityJSON,
+		&p.InternalLinksCount, &p.ExternalLinksCount,
+		&p.TextHash, &p.MainText, &mainTextTruncated, &indexingJSON,
+		&isInternal, &p.Depth, &p.ResponseTimeMs, &jsRendered,
+	); err != nil {
+		return SavedPage{}, err
+	}
+	var err error
+	p.Indexing, err = decodeExtractionJSON[*seo.HTMLIndexing]("indexing_json", indexingJSON)
 	if err != nil {
-		return nil, err
+		return SavedPage{}, fmt.Errorf("decode indexing evidence for page %d: %w", p.ID, err)
 	}
-	defer rows.Close()
-
-	var pages []SavedPage
-	for rows.Next() {
-		var p SavedPage
-		var isInternal, jsRendered, mainTextTruncated int
-		var h2JSON, h3JSON string
-		if err := rows.Scan(
-			&p.ID, &p.RunID, &p.RawURL, &p.NormalizedURL, &p.CanonicalURL,
-			&p.StatusCode, &p.ContentType, &p.ContentLength,
-			&p.Title, &p.MetaDescription, &p.H1, &p.H1Count, &h2JSON, &h3JSON, &p.WordCount,
-			&p.Lang, &p.Charset, &p.Viewport, &p.RobotsMeta,
-			&p.MetaTagsJSON, &p.OGTagsJSON, &p.TwitterTagsJSON,
-			&p.JSONLDJSON, &p.SchemaOrgJSON, &p.AnalyticsJSON,
-			&p.ImagesJSON, &p.HreflangJSON, &p.ContentSignalsJSON, &p.AccessibilityJSON,
-			&p.InternalLinksCount, &p.ExternalLinksCount,
-			&p.TextHash, &p.MainText, &mainTextTruncated,
-			&isInternal, &p.Depth, &p.ResponseTimeMs, &jsRendered,
-		); err != nil {
-			return nil, err
-		}
-		var err error
-		p.H2, err = stringSliceFromJSON(h2JSON)
-		if err != nil {
-			return nil, fmt.Errorf("decode h2 for page %q: %w", p.NormalizedURL, err)
-		}
-		p.H3, err = stringSliceFromJSON(h3JSON)
-		if err != nil {
-			return nil, fmt.Errorf("decode h3 for page %q: %w", p.NormalizedURL, err)
-		}
-		p.IsInternal = isInternal == 1
-		p.JsRendered = jsRendered == 1
-		p.MainTextTruncated = mainTextTruncated == 1
-		if err := p.ValidateExtractionJSON(); err != nil {
-			return nil, fmt.Errorf("decode extraction JSON for page %q: %w", p.NormalizedURL, err)
-		}
-		pages = append(pages, p)
+	p.H2, err = stringSliceFromJSON(h2JSON)
+	if err != nil {
+		return SavedPage{}, fmt.Errorf("decode h2 for page %q: %w", p.NormalizedURL, err)
 	}
-	return pages, rows.Err()
+	p.H3, err = stringSliceFromJSON(h3JSON)
+	if err != nil {
+		return SavedPage{}, fmt.Errorf("decode h3 for page %q: %w", p.NormalizedURL, err)
+	}
+	p.IsInternal = isInternal == 1
+	p.JsRendered = jsRendered == 1
+	p.MainTextTruncated = mainTextTruncated == 1
+	if err := p.ValidateExtractionJSON(); err != nil {
+		return SavedPage{}, fmt.Errorf("decode extraction JSON for page %q: %w", p.NormalizedURL, err)
+	}
+	return p, nil
 }
 
 // nullStr returns nil if s is empty, otherwise &s. This converts Go
