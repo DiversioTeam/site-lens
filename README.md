@@ -1,86 +1,61 @@
 # Site Lens
 
-Fast, lightweight SEO, accessibility, technical hygiene, and AI/GEO site intelligence CLI written in Go.
+**Crawl a site, find what changed, and verify the fix.**
 
-Site Lens runs as a single static binary backed by SQLite (pure Go, zero CGO). It crawls any website, extracts deterministic HTML/metadata/structured-data signals, evaluates versioned issue rules, checks AI crawler and `/llms.txt` readiness, tracks longitudinal crawl trends alongside imported analytics snapshots (GSC, GA4, AI/LLM referrals), and produces offline-readable report packages.
+Site Lens audits technical SEO, accessibility and AI search from the command
+line. A single Go binary records status codes, links and structured data in
+SQLite. Compare two crawls to see what broke, what recovered and what still
+needs a retest.
 
-## Features
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/verified-repairs-small.svg">
+  <img src="docs/assets/verified-repairs.svg" alt="Two verified repairs from the local demo. The homepage gained a title and the guide went from HTTP 404 to 200.">
+</picture>
 
-- **Deterministic crawler**: URL normalization, sitemap and sitemap-index expansion, robots.txt handling with crawl-delay, filter DSL, backoff, and checkpointed run state.
-- **Versioned issue rule engine**: Deterministic SEO, Technical, Accessibility, Content, Mobile, Social, and AI/GEO checks with severity, evidence fields, and remediation guidance (`site-lens crawl rules`).
-- **AI/GEO readiness checks**: Live `robots.txt` AI crawler policy and `/llms.txt` inspection (`site-lens crawl ai-readiness`).
-- **Offline report packages**: Dated report bundles containing `manifest.json`, `report.json`, `summary.md`, `stakeholder.html` (with inline SVG longitudinal trend charts), and `technical.html` (filterable action plan).
-- **Longitudinal tracking**: Run-over-run comparisons (`site-lens compare`) and multi-run health scoring across SEO, Technical, Accessibility, and AI/GEO dimensions.
-- **Provider-agnostic analytics ingestion**: Import normalized GSC, GA4, and AI/LLM referral snapshots (`site-lens analytics import`) and correlate them with crawl health.
-- **Read-only automation contract**: `--read-only` (SQLite `mode=ro`) and `--re-eval` (in-memory rule re-evaluation) support for CI pipelines, scheduled jobs, and AI assistants (`site-lens query`).
+## Try it locally
 
-## Installation
-
-### Prebuilt Binary (macOS & Linux)
-
-Install the latest release binary via the GitHub CLI (`gh`), which handles authentication for private repositories and verifies SHA-256 checksums:
+If you already have the binary, run **`site-lens demo`**.
+To build from source, use Go 1.26.12 or newer.
 
 ```sh
-gh api -H "Accept: application/vnd.github.raw" \
-  "repos/DiversioTeam/site-lens/contents/scripts/install.sh?ref=main" | sh
+go build -o ./site-lens ./cmd/site-lens
+./site-lens demo
 ```
 
-Optional environment variables:
+The demo crawls a temporary two-page site twice, verifies the repairs above
+and prints the paths to the HTML reports. The first build may download
+dependencies. The demo runs offline without an account or API key.
 
-- `SITE_LENS_REPO`: GitHub `owner/repo` to download from (default: `DiversioTeam/site-lens`).
-- `SITE_LENS_VERSION`: specific SemVer to install, e.g. `0.1.0` (default: latest release).
-- `SITE_LENS_INSTALL_DIR`: install directory (default: `$HOME/.local/bin`).
+## Audit your site
 
-### Build from Source
+Choose a site you have permission to crawl. Start small and use the run ID
+printed by the first command in place of `1`.
 
-Requires Go 1.26+:
-
-```bash
-go build -o site-lens ./cmd/site-lens
-./site-lens version
+```sh
+./site-lens crawl run https://example.org/ --max-urls 50 --depth 2
+./site-lens report generate --run 1 --out ./first-report --read-only
 ```
 
-## Quick Start
+Open **`technical.html`** for affected URLs and suggested fixes, or
+**`stakeholder.html`** for coverage and trends. Each report also includes
+JSON and Markdown. Keep detailed reports and the local SQLite database
+private. Use the [aggregate export](docs/shareable-reports.md) when sharing.
 
-```bash
-# Crawl a site (auto-creates a project and runs deterministic issue analysis)
-site-lens crawl run https://example.com --max-urls 200 --depth 3
+## What can I check?
 
-# Inspect live robots.txt AI crawler access and /llms.txt readiness
-site-lens crawl ai-readiness https://example.com
+| Question | Start here |
+| --- | --- |
+| Can someone get from the homepage to a key page? | [Trace paths and try proposed links](docs/graph.md) |
+| Can search and AI crawlers read that page? | [Check indexing](docs/extraction-issue-rules.md) and [compare provider policies](docs/provider-policy.md) |
+| What changes after JavaScript runs? | [Compare the rendered page](docs/rendering.md) and [review accessibility](docs/experience.md) |
+| Does a published claim have supporting evidence? | [Check claims](docs/claims.md) and [review recorded answers](docs/answers.md) |
+| Did a release break an important route? | [Set page expectations](docs/profiles.md) and [run release checks](docs/release-checks.md) |
 
-# Browse deterministic rules and remediation steps
-site-lens crawl rules
-site-lens crawl rules --rule missing_h1
+A skipped page stays **unknown** until a successful retest. Crawler access
+alone cannot establish indexing, rankings or AI citations.
 
-# Generate a dated report package (JSON, Markdown, stakeholder HTML, technical HTML)
-site-lens report generate --run 1 --out ./reports/2026-06-01
+## Go deeper
 
-# Stream a Markdown digest without modifying the database
-site-lens report generate --run 1 --format markdown --read-only --re-eval
+[Command guide](docs/cli.md) · [Installation](docs/runbooks/release.md#installation) · [Report formats](docs/reporting-and-longitudinal-tracking.md) · [Architecture](docs/architecture/overview.md)
 
-# Compare two runs longitudinally
-site-lens compare --base 1 --target 2 --format markdown --read-only
-
-# Query stored issues or broken URLs in JSON/Markdown
-site-lens query --run 1 --category AI/GEO --format json --read-only
-site-lens query --run 1 --status broken --format markdown --read-only
-
-# Import and summarize search/web/AI-referral analytics snapshots
-site-lens analytics import --site example.com --source combined --file ./snapshot.json
-site-lens analytics summary --site example.com --format json --read-only
-```
-
-## Configuration
-
-Global flags `--db <path>` and `--config <path>` can be placed before or after any command. Defaults come from `internal/config.Default()` (`~/.site-lens/site-lens.db` and `~/.site-lens/config.json`).
-
-## Documentation
-
-- Agent entrypoint and routing map: [AGENTS.md](AGENTS.md)
-- Architecture overview and package boundaries: [docs/architecture/overview.md](docs/architecture/overview.md)
-- Quality gates and `local-ci` verification: [docs/quality/gates.md](docs/quality/gates.md)
-- Release and distribution runbook: [docs/runbooks/release.md](docs/runbooks/release.md)
-- Reporting and longitudinal tracking: [docs/reporting-and-longitudinal-tracking.md](docs/reporting-and-longitudinal-tracking.md)
-- Analytics ingestion and agent CLI contract: [docs/analytics-and-agent-integration.md](docs/analytics-and-agent-integration.md)
-- Extraction pipeline and issue rules: [docs/extraction-pipeline.md](docs/extraction-pipeline.md), [docs/extraction-issue-rules.md](docs/extraction-issue-rules.md)
+[Contributing](CONTRIBUTING.md) · [Agent guide](AGENTS.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Public preview status](docs/public-preview.md)

@@ -1,31 +1,15 @@
 # Crawler sitemap discovery
 
-Sitemaps are a low-noise way to give the crawler more starting URLs.
+A sitemap supplies discovery candidates. Each XML request, including
+a nested file or redirect, shares the [request policy](crawler-robots.md),
+remaining budgets, configured crawler identity and robots checks of the
+crawl. An explicit sitemap must fall within the approved scope. Entries
+inside it cannot expand scope. Skipped out-of-scope locations are available
+in scheduler dispositions.
 
-They do not bypass normal crawl policy. They are just another producer of scheduler seeds.
-
-## First principle
-
-A sitemap says:
-
-```text
-"Here are URLs this site knows about. Consider crawling them."
-```
-
-It does **not** say:
-
-```text
-"Fetch these no matter what."
-```
-
-Every page URL from a sitemap still goes through:
-
-1. raw discovery counting,
-2. URL normalization,
-3. normalized dedupe,
-4. filter rules,
-5. queue insertion,
-6. later depth and robots checks in `Next`.
+Each page URL enters ordinary scheduling at depth zero after discovery,
+normalization, filtering, scope checks and deduplication. The scheduler
+checks robots before the page fetch.
 
 ## Flow
 
@@ -38,18 +22,18 @@ Scheduler.AddSitemap("https://example.com/sitemap.xml")
         │      │
         │      └─ each <url><loc>...</loc></url>
         │             │
-        │             └─ AddSeed(loc, 0)
+        │             └─ schedule(loc, 0, false, true)
         │
         └─ root is <sitemapindex>?
                │
                └─ each <sitemap><loc>...</loc></sitemap>
                       │
-                      └─ recursively AddSitemap(nested loc)
+                      └─ validate scope, then recurse within the same budget
 ```
 
 ## How to use it from Go
 
-`AddSitemap` is called on the scheduler before the orchestrator starts:
+Use the run context for cancellable discovery before the orchestrator starts.
 
 ```go
 scheduler := crawl.NewScheduler(runtimeCfg, compiledFilters)
@@ -60,14 +44,14 @@ if err := scheduler.AddSeed("https://example.com", 0); err != nil {
 }
 
 // Optional sitemap seed expansion.
-if err := scheduler.AddSitemap("https://example.com/sitemap.xml"); err != nil {
+if err := scheduler.AddSitemapContext(ctx, "https://example.com/sitemap.xml"); err != nil {
     return err
 }
 ```
 
-The CLI calls `AddSitemap` during crawl setup when `--sitemap` is provided, before the run row is created and before `orch.Run(...)` creates fetch attempts.
+The CLI calls `AddSitemapContext` during crawl setup when `--sitemap` is provided, before the run row is created and before `orch.Run(...)` creates fetch attempts.
 
-Why that order matters:
+This order prevents a failed sitemap from creating an orphaned run.
 
 ```text
 load sitemap first
@@ -96,20 +80,6 @@ site-lens crawl run --sitemap example.com/sitemap.xml example.com
 # becomes sitemap=https://example.com/sitemap.xml and site=https://example.com
 ```
 
-## Why page URLs call `AddSeed`
-
-`AddSeed` already owns the scheduling invariants:
-
-```text
-raw URL seen?      -> discovered metric
-normalize URL      -> stable dedupe key
-filter allowed?    -> only target URLs enter queue
-seen normalized?   -> avoid duplicate scheduled pages
-queue push         -> pending work
-```
-
-So sitemap discovery stays small. It fetches and parses XML, then hands page URLs to the existing scheduler gate.
-
 ## Sitemap indexes and loops
 
 Sitemap indexes can point to other sitemaps:
@@ -121,15 +91,26 @@ Sitemap indexes can point to other sitemaps:
 </sitemapindex>
 ```
 
-The crawler keeps a per-call visited set so this loop is safe:
+The crawler keeps a per-scheduler visited set so this loop is safe:
 
 ```text
 /sitemap.xml -> /sitemap.xml -> /sitemap.xml
 ```
 
-The visited key is intentionally a **sitemap fetch key**, not the saved-page normalization key. Page normalization may collapse hosts like `www.example.com` and `example.com`; sitemap fetching does not, because those may be different XML resources.
+The sitemap fetch key preserves distinct hosts such as `www.example.com` and `example.com`. It ignores fragments.
 
-It also has a defensive nesting cap. Real sitemap indexes are usually shallow; the cap prevents hostile or broken chains from recursing forever.
+The crawler limits nested indexes to ten levels. Each decoded XML document
+can contain up to 50,000 members and 50 MiB. These match the size limits in
+the [sitemaps protocol](https://www.sitemaps.org/protocol.html). The shared
+byte budget can stop a request earlier. A raw gzip file spends both compressed
+input and expanded XML against the shared byte budget. An HTTP response
+already decompressed by the transport spends decoded bytes once.
+
+The scheduler retains up to 2,048 manifest records and 250,000 page memberships
+across the run, including repeated entries. URLs are bounded to 8,192 bytes
+and alternate links to 1,024 per entry. Sitemap pages enter the ordinary FIFO
+queue. The XML reader processes one entry at a time and follows child manifests
+after closing the parent response.
 
 ## Failure behavior
 
@@ -141,16 +122,13 @@ It also has a defensive nesting cap. Real sitemap indexes are usually shallow; t
 | non-2xx HTTP status | returns error |
 | XML parse error | returns error |
 | unsupported root element | returns error |
-| invalid `<loc>` URL | returns error with context |
+| missing, repeated or invalid member location | marks the document partial and skips that member |
+| disallowed explicit sitemap, denied redirect or unavailable robots policy | returns error before fetching the protected destination |
+| out-of-scope nested file or page | records a scope skip and continues with other entries |
+| exhausted network budget | returns an error before starting the crawl run |
 
-This differs from robots.txt fail-open behavior. Robots.txt is a politeness policy file; a missing robots file should not block crawling. A sitemap is an explicit input source; if it cannot be read, the caller should know.
-
-Visual rule of thumb:
-
-```text
-robots.txt missing  -> keep crawling politely with "allow all"
-sitemap.xml missing -> tell the caller the seed expansion failed
-```
+A 404 or 410 for robots.txt permits crawling. A missing explicit sitemap
+fails discovery. This distinction keeps requested coverage visible.
 
 ## Relative `<loc>` values
 
@@ -181,11 +159,36 @@ The CLI uses a small manual flag parser. Most scalar flags are last-write-wins:
 
 A bare `--sitemap` without a value is rejected with a clear error.
 
-## Current limitations
+## Declared sitemaps, feeds and replay
 
-- `.xml.gz` files served as raw gzip files are not explicitly decompressed yet.
-- `lastmod`, `changefreq`, and `priority` are intentionally ignored until they become useful scheduling signals.
-- CLI support accepts comma-separated sitemap URLs and repeated `--sitemap` flags. The simple flag parser merges repeated sitemap values before validation.
+```bash
+site-lens crawl run https://example.org/ --discover-sitemaps --inventory ./routes.json
+site-lens query --run 1 --inventory --format json --limit 500 --read-only
+```
+
+The discovery flag is opt-in. It reads the actual origin's robots declarations,
+deduplicating files already supplied via `--sitemap`. It does not guess an
+undeclared endpoint. A failed declared source leaves a reason in
+`discovery.manifests` and marks the audit partial. Working sources can still
+contribute observations. Missing entries in partial manifests remain unknown
+and health scores are unavailable. An explicit unreadable `--sitemap` remains
+a preflight error.
+
+Supply an XML URL set, index, RSS 2.0 or Atom 1.0 feed with `--sitemap`.
+RSS items use the link text and pubDate. Atom entries use an alternate URL
+and updated. Feed membership alone cannot establish that a page is missing
+from a full sitemap. Site Lens accepts date-only or RFC 3339 sitemap
+modification times and flags malformed dates. Timestamps are publisher
+claims. An entry's freshness requires independent evidence. Sitemap
+`changefreq` and `priority` never alter the crawl order. See
+[Google's sitemap guidance](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap).
+
+The saved evidence retains the requested and effective source URLs, parent
+file, status, count, modification dates, incomplete-source reasons, entry
+position and alternate language references. A membership points to the
+zero-based manifest index and uses a one-based position within that file.
+Duplicate occurrences are retained even when they produce one HTTP request.
+See [route inventory and migration checks](route-inventory.md).
 
 ## Verify
 
@@ -214,7 +217,7 @@ go test -race ./... -count=1
 
 | File | Purpose |
 |---|---|
-| `internal/crawl/sitemap.go` | Fetches/parses sitemap XML and feeds page URLs into `AddSeed`. |
+| `internal/crawl/sitemap.go` | Fetches/parses sitemap XML and feeds scoped page URLs into the scheduler. |
 | `internal/crawl/sitemap_test.go` | Tests URL sets, sitemap indexes, dedupe, filters, bad XML, HTTP errors, and loops. |
 | `internal/crawl/scheduler.go` | Owns seed scheduling, filters, dedupe, robots checks, metrics, and resume state. |
 | `docs/crawler-scheduler.md` | Explains scheduler counts, locks, and resume state. |

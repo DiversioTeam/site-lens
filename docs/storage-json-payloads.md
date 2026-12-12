@@ -456,3 +456,61 @@ old local DB file
    -> open through current code
    -> missing additive column now exists
 ```
+
+## Indexing and discovery evidence in schema 5
+
+The optional `saved_pages.indexing_json` stores `seo.HTMLIndexing`
+with declared HTML canonical targets, parse errors and excluded passage
+positions. The value can be absent for earlier runs. Header declarations
+remain on the relevant response hop in `attempt_history`. The adapter
+combines terminal-hop and HTML evidence using the run timestamp.
+
+`run_discovery` records one versioned `seo.Discovery` document in the
+same transaction as the run. Memberships point to the manifest list by
+zero-based index. `provider_policies` freezes the policy registry and
+decisions at the end of a crawl. `observation_sets` stores separate
+measurements keyed by site, series, observation window and revision.
+Replaying crawl evidence never modifies any of these records.
+
+## Passage storage in schema 6
+
+`page_passages` stores a bounded, ordered `seo.PassageSet` keyed by saved
+page ID. The page insert and its passage insert commit together.
+Excluded passages omit searchable text and links. The benchmark checks
+order and SHA-256 hashes before indexing. Earlier runs have unknown
+passage coverage. Re-crawl to collect the missing evidence. See the
+[retrieval guide](retrieval.md).
+
+## Browser observations and experience evidence in schema 7
+
+`render_observations` stores one immutable versioned measurement for each
+selected run and final saved URL. Source and DOM fingerprints, counts,
+version pins, limited diagnostics and an optional reduced accessibility
+scan are validated on write and read. An unknown outcome can have source
+facts alone. The executable path and raw browser output stay out of
+SQLite. See [browser comparison](rendering.md).
+
+`experience_evidence` stores versioned local imports by run and SHA-256
+digest. Identical imports are idempotent. The [experience guide](experience.md)
+documents scope, dates, methods and expected sample fields. Both new tables
+are optional on older read-only databases. Language hints and alternate
+markup coverage use optional fields in the HTML indexing payload.
+
+
+## Durable crawl evidence in schema 8
+
+`crawl_checkpoints` stores the [paused frontier](crawl-resume.md) and
+a digest that also binds the run counters, configuration and partial
+coverage. The comparison on resume uses the original payload bytes.
+The obsolete inline run checkpoint field stays unused.
+`link_occurrences` records the ordinal and label of each captured HTTP
+anchor under its existing link edge. Older edges retain unknown ordinals.
+The optional `page_validators` table binds a private strong ETag to a
+successful representation and its typed extraction. The HTTP trace keeps
+the [revalidation source](conditional-crawls.md) and actual status.
+
+The optional `site_ai_document_checks` row belongs to a single
+`site_ai_checks` record. Both are written in one transaction. It stores
+an HTML marker for robots and a bounded body classification for the
+optional guide. No response body is retained. Historical checks lacking
+the companion table or row have unknown document types.

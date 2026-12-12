@@ -78,15 +78,15 @@ cmd/site-lens
     │     └─ adapter.CrawlStore ──▶ storage saved_pages / links
     │
     └─ adapter.IssueRunner
-          ├─ storage.ListPages(run_id)
-          ├─ extract.IssueRuleEngine
-          │     └─ []IssuePage ──▶ []seo.DetectedIssue
+          ├─ pages, links, attempts and optional site check from this run
+          ├─ extract.IssueRuleEngine.AnalyzeRun
+          │     └─ page and site facts ──▶ []seo.DetectedIssue
           └─ storage replace helper
                 ├─ exact version replace
                 └─ family replace for extraction-issues-v*
                        │
                        ▼
-                  issues table
+                  issues + issue_evaluations
 ```
 
 The important boundary rule is:
@@ -99,12 +99,27 @@ internal/crawl does not import internal/extract or internal/storage
 The adapter maps storage rows into `extract.IssuePage` outside the rule engine.
 That keeps rules easy to test and avoids hidden database reads.
 
-Current integration status:
+## Stored results and replay
 
-```text
-implemented now:  rule engine + issue storage helpers + adapter runner + CLI command
-deferred next:    admin/report workflow that presents stored issues
-```
+The crawl refresh and read-only replay use the same evaluator, with the
+original run year as the freshness reference. A site observation must match
+both the site and run. A standalone check or a check from a different run
+cannot fill a missing snapshot. A run with no saved HTML pages may still
+have site findings.
+
+- A full refresh writes findings and evaluation metadata in one transaction,
+  including when all rules pass. An empty result with recorded metadata keeps
+  its original version in reports.
+- A URL selector retests page findings only, even when the same URL identifies
+  the origin. Use `--rule llms_txt_missing` without `--url` to retest a site
+  control. A site-specific retest requires a matching site snapshot.
+- A scoped refresh alone produces `partial (...)` provenance. A refresh
+  covering different versions produces `mixed (...)` until a full refresh
+  replaces the family.
+- A legacy database may have neither findings nor evaluation metadata.
+  In that case reports evaluate the available facts in memory. Explicit
+  `--re-eval` always uses current rules. Both paths avoid network requests and
+  database writes. Use `--read-only` to skip migrations when opening the file.
 
 ## How callers use it
 
@@ -147,8 +162,8 @@ saved_pages already stored
       ▼
 adapter.IssueRunner.Run(run_id)
       │
-      ├─ load saved pages
-      ├─ run extraction-issues-v9
+      ├─ load saved pages, links, attempts and any run-bound site check
+      ├─ run extraction-issues-v14
       └─ replace stored deterministic findings
 ```
 
@@ -205,7 +220,7 @@ Example output shape:
 ```text
 Deterministic issue analysis for run 1
   State:          completed
-  Rule version:   extraction-issues-v9
+  Rule version:   extraction-issues-v14
   Pages scanned:  12
   Issues found:   7
   Rows inserted:  7
@@ -301,7 +316,7 @@ adding a catalog entry with evidence fields
 Rule version:
 
 ```text
-extraction-issues-v11
+extraction-issues-v14
 ```
 
 | Code | Category | Severity | Why it exists |
@@ -333,21 +348,41 @@ extraction-issues-v11
 | `internal_link_to_noncanonical_url` | SEO | info | Internal links should usually reinforce the target page's preferred canonical URL. |
 | `missing_image_alt` | Accessibility | warning | Stored image references that are known to be missing an alt attribute should be reviewed for accessibility. |
 | `noindex_robots_meta` | SEO | warning | A crawlable page marked noindex may be intentionally or accidentally hidden from search. |
+| `x_robots_noindex` | SEO | warning | The terminal response supplies an indexing restriction absent from the page's generic robots meta tags. |
+| `nosnippet` | SEO | info | A generic response header or meta tag restricts text snippets. |
 | `canonical_missing` | SEO | warning | Canonical facts are needed for duplicate/variant analysis. |
-| `canonical_invalid` | SEO | warning | Canonical URLs must be absolute HTTP(S) facts. |
+| `canonical_invalid` | SEO | warning | A declaration has a malformed target, unsupported scheme or invalid placement. |
+| `canonical_conflict` | SEO | warning | Multiple distinct valid destinations remain after normalizing all declarations. |
 | `canonical_points_to_different_url` | SEO | info | A same-host canonical that points to a different URL may be intentional, but it changes which URL is treated as preferred. |
 | `canonical_host_differs` | SEO | info | A canonical on a different host or subdomain is a bigger preference signal and should be reviewed explicitly. |
 | `thin_content` | Content | warning | Pages with very little extracted text may not answer a search intent. |
 | `duplicate_title` | Content | warning | Reused titles make pages harder to distinguish. |
 | `duplicate_meta_description` | Content | warning | Reused descriptions weaken page-specific summaries. |
 | `duplicate_content_normalized` | Content | warning | Matching normalized content fingerprints identify pages with the same token-level body content. |
-| `structured_data_missing` | AI/GEO | info | Pages without JSON-LD or Schema.org markup give search and AI answer engines less machine-readable entity context. |
+| `structured_data_missing` | AI/GEO | info | No typed JSON-LD node or Schema.org data was found. An empty JSON object cannot establish entity coverage. |
 | `jsonld_invalid` | AI/GEO | warning | Malformed `application/ld+json` blocks are ignored by search and AI crawlers. |
 | `raw_markup_pollution` | AI/GEO | warning | Unrendered CMS/page-builder shortcodes (`[vc_row]`, `[et_pb_*]`, etc.) or base64-encoded HTML payloads in visible text dilute topical relevance. |
-| `answer_readiness_weak` | AI/GEO | info | Substantial indexable pages lacking both `<h2>`/`<h3>` subheadings and valid JSON-LD are harder for answer engines to chunk and cite. |
-| `ai_search_crawler_blocked` | AI/GEO | warning | Site-level `robots.txt` blocks one or more AI search/retrieval crawlers (`OAI-SearchBot`, `ChatGPT-User`, `PerplexityBot`, `Claude-SearchBot`). |
+| `answer_readiness_weak` | AI/GEO | info | Review substantial unsectioned pages without a typed structured entity. Pages with observed indexing or snippet exclusions are skipped. |
+| `ai_search_crawler_blocked` | AI/GEO | warning | The observed policy disallows an automated search crawler on the tested path. Unknown policy is excluded. |
 | `ai_training_crawler_blocked` | AI/GEO | info | Site-level `robots.txt` blocks one or more AI model-training crawlers (`GPTBot`, `ClaudeBot`, `Google-Extended`, `Applebot-Extended`, `CCBot`). |
-| `llms_txt_missing` | AI/GEO | info | Site root does not serve a non-empty `/llms.txt` index for LLM agents. |
+| `llms_txt_missing` | AI/GEO | info | The optional guide returned 404, 410 or an empty successful response. A failed request leaves availability unknown. |
+
+### Check a successful response for HTML fallbacks
+
+Run `site-lens crawl ai-readiness https://example.org/ --format json`
+with an authorized origin. An application may send the home page for
+every unknown path. The HTTP status and byte count can look healthy.
+Check `llms_txt_kind` for `html`, `empty`, `non_text` or `partial`.
+Only a successful, nonempty `text` observation can verify a previous
+missing-guide repair. This heuristic checks the opening document markup
+and text encoding. It does not validate the guide's accuracy or usefulness.
+
+If `robots_has_html` is true, inspect the origin fallback and any proxy
+that prepends directives. The crawler still evaluates the recorded rules.
+These diagnostics are independent of scoring and the versioned absence
+check. A historical byte count alone cannot confirm a repair.
+
+### Length checks
 
 Length rules use normalized text length in runes after whitespace cleanup. Empty
 fields are handled by `missing_title` / `missing_meta_description` and do not
@@ -364,6 +399,67 @@ DefaultDuplicateContentMinWordCount = 50
 ```
 
 ## Metadata and social presence rules
+
+### Index and preview restrictions
+
+Site Lens evaluates generic `robots` meta tags and the final successful
+response's `X-Robots-Tag` fields. It uses the first stored HTML response for
+each destination. Redirects and prior retries keep their own headers in
+history. An agent prefix applies through the end of that header field. Named
+agent rules remain available in the original evidence for separate review.
+See the [robots directives reference](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag).
+
+- `noindex` and `none` exclude indexing. A repeated `index` cannot undo
+  those restrictions. `max-image-preview: none` affects images only.
+- `nosnippet` and `max-snippet:0` exclude text snippets. The rule reports
+  one finding with all matching source types. A page excluded from indexing
+  by both sources has one `noindex_robots_meta` finding with both sources.
+- The report counts HTML and non-HTML resources separately. For a PDF or
+  another asset, inspect `query --run 1 --status 2xx --format json`. The
+  attempt flags describe the terminal headers only. An absent or failed
+  observation has `directives_observed=false`. A blocked URL has no verdict.
+- Older runs without response history can still supply meta restrictions.
+  A lack of observed exclusions cannot prove that a search engine indexed
+  the page.
+
+### Per-URL decisions
+
+```bash
+site-lens query --run 1 --indexing --url-contains /guide --format json --read-only
+```
+
+The JSON view includes all matched documents up to the requested limit.
+Each decision has the original run timestamp in UTC, the observed crawl
+outcome, generic index and preview controls, canonical declarations,
+passage ranges and separate Googlebot, Googlebot-News and Bingbot results.
+A page-level decision is independent of the publisher's account settings
+or the provider's actual index. A blocked or failed fetch leaves both
+directive states unknown. Old snapshots with incomplete evidence can
+establish an observed restriction but cannot prove unrestricted access.
+
+- A directive carries its source, one-based position in `meta_tags_json` or the
+  last response's `X-Robots-Tag` list, agent and parsed token. Invalid limits,
+  dates and preferences carry an error. Generic restrictions apply alongside
+  named restrictions. Site Lens uses the smallest nonnegative text limit.
+  `-1` requests an unlimited snippet, a positive limit gives `limited` and
+  zero gives `restricted`.
+- [Google search directives](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag)
+  include `unavailable_after`. The generic and Google views mark a restriction
+  from the earliest valid expiry, evaluated against the run's creation time.
+  Date-only input starts at midnight UTC. Explicit time offsets take priority.
+  The Bing view leaves this Google-specific expiry out. The news view applies
+  Googlebot restrictions and additional Googlebot-News restrictions.
+- `data-nosnippet` contributes a `partial` preview when a nonempty marked
+  range exists without a stronger document limit. Generic and Google views
+  use span, div and section. [Bing supports additional elements](https://blogs.bing.com/webmaster/2025/10/Bing-Introduces-Support-for-the-data-nosnippet-HTML-Attribute/).
+  The attribute's presence counts even with value `false`. Ranges reference
+  UTF-8 bytes in the full cleaned text before storage truncation, including
+  the start and excluding the end. No excerpt is copied into the decision.
+- The Bing view records `noarchive`, `nocache` and the declared page-level
+  [training and grounding controls](https://blogs.bing.com/search/2026/10/your-content-your-choice-clearer-preferences-for-training-and-grounding/).
+  The provider policy view handles activation dates and owner intent.
+
+### Other metadata
 
 The newest Wave-1 rules follow a simple first principle:
 
@@ -481,8 +577,8 @@ Important fail-closed semantics:
 - unknown/unattempted internal targets are not called broken yet
 - image-placement links are excluded from `empty_anchor_text` until richer
   image-link accessibility evidence exists
-- noncanonical-link checks compare normalized URLs, so host case, `www`, query
-  order, and fragments do not create false positives
+- noncanonical-link checks use URL identity rules that preserve distinct
+  subdomains and query order while ignoring host case and fragments
 
 Quick inspection commands:
 
@@ -550,6 +646,16 @@ sqlite3 /tmp/site-lens.db \
 
 ## Canonical comparison rule
 
+HTML links resolve against the document base. HTTP Link references resolve
+against the response URL. Each declaration records its source, redacted
+input, resolved URL or reason for rejection. See [canonical guidance](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls)
+and [HTTP web linking](https://www.rfc-editor.org/rfc/rfc8288.html).
+A later valid value never hides an earlier malformed declaration. Multiple
+valid destinations produce a single `canonical_conflict` without selecting a
+winner. Otherwise a malformed declaration produces `canonical_invalid`.
+Only a complete absence of declarations can produce `canonical_missing`.
+Repeated equivalent values are retained as corroborating evidence.
+
 `canonical_points_to_different_url` is intentionally conservative.
 
 It does **not** say the canonical is wrong. It says:
@@ -560,14 +666,9 @@ after shared normalization
 on the same host
 ```
 
-Normalization removes noise such as:
-
-```text
-host case differences
-www vs non-www
-fragment differences
-query parameter order differences
-```
+Current URL identity ignores host case, default ports and fragments. It
+preserves `www.`, repeated slashes, encoded separators and query parameter
+order because these may identify distinct destinations.
 
 So this rule is best read as:
 
@@ -673,7 +774,10 @@ So the thin-content rule requires a text signal before it fires:
 word_count > 0 OR text_hash != ""
 ```
 
-Then it compares `word_count` to the default threshold:
+Version 14 skips this check for unsupported word segmentation and
+character-based token counts. For eligible pages, [locale and template
+thresholds](locales.md) can override the default. A zero template
+threshold disables this review. Without an override the default is
 
 ```text
 DefaultThinContentWordThreshold = 300
@@ -803,6 +907,7 @@ That operation does this atomically:
 ```text
 DELETE existing issues for (run_id, rule_version)
 INSERT replacement issues
+RECORD evaluation scope and rule version, even for zero rows
 COMMIT
 ```
 
@@ -847,7 +952,7 @@ url != ""
 issue_code != ""
 issue_title != ""
 severity is one of: error, warning, info
-category is one of: SEO, Technical, Content, Mobile, Accessibility, Social, Performance
+category is one of: SEO, Technical, Content, Mobile, Accessibility, Social, Performance, AI/GEO
 page_id is nil or > 0
 ```
 

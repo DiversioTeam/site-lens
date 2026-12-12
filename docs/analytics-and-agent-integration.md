@@ -136,7 +136,10 @@ using read-only, deterministic commands:
 | Compare two runs | `site-lens --db <db> compare --base <id1> --target <id2> --format json --read-only` | `report.RunDiff` JSON |
 | Query specific issue code | `site-lens --db <db> query --run <id> --issue missing_h1 --limit 25 --format json --read-only` | `adapter.QueryResult` JSON |
 | Query by category | `site-lens --db <db> query --run <id> --category AI/GEO --format markdown --read-only` | Filtered Markdown table |
-| Query broken URLs | `site-lens --db <db> query --run <id> --status broken --format json --read-only` | 4xx/5xx/network failures |
+| Query broken URLs | `site-lens --db <db> query --run <id> --status broken --format json --read-only` | 4xx, 5xx, network or redirect failures |
+| Query redirects including followed hops | `site-lens --db <db> query --run <id> --status 3xx --format json --read-only` | Logical attempts with redacted hop history |
+| Query access restrictions | `site-lens --db <db> query --run <id> --status blocked --format json --read-only` | Denials, deferrals and scope or budget stops |
+| Query all attempts | `site-lens --db <db> query --run <id> --status all --format json --read-only` | Latest attempt per URL, default limit 50 |
 | Live AI crawler & `/llms.txt` check | `site-lens crawl ai-readiness https://example.com --format json` | Live `robots.txt` + `/llms.txt` JSON |
 | List rule definitions & fixes | `site-lens crawl rules --rule <code >` | GRC remediation guidance |
 | Longitudinal analytics summary | `site-lens --db <db> analytics summary --site <domain> --format json --read-only` | Latest + delta JSON |
@@ -152,3 +155,182 @@ using read-only, deterministic commands:
 - **Clear trust separation:** Confirmed crawl facts, deterministic rule
   findings, and analytics snapshots are stored and rendered in separate typed
   fields.
+
+
+## Compatibility with v2
+
+Check the [report and comparison contract](reporting-and-longitudinal-tracking.md)
+before using scores in automation. A missing observation is distinct from
+a measured zero. Resolve analytics site references using the exact host
+(including a leading `www.`) or numeric site ID. Use an ID when the same
+host belongs to multiple projects. Ambiguous domain lookups are rejected.
+
+## 4. Search visibility observations
+
+Use `analytics import-observations` for provider-specific exports. The
+legacy `analytics import` and `analytics summary` paths retain their
+existing snapshot format. Observation sets stay separate from those
+unscoped totals. In particular, an overall Google performance observation
+already includes the generative AI subset. Never add the two.
+
+### A first offline import
+
+Create the local site first or select an existing numeric site ID. Save this
+example as `search.json`.
+
+```json
+{
+  "version": 1,
+  "source": "gsc",
+  "property_id": "sc-domain:example.com",
+  "scope": "generativeAi",
+  "type": "web",
+  "grain": "page",
+  "timezone": "America/Los_Angeles",
+  "period_start": "2026-10-01",
+  "period_end": "2026-10-07",
+  "revision": 1,
+  "retrieved_at": "2026-10-12T10:00:00Z",
+  "completeness": "partial",
+  "filters": {"device": "MOBILE"},
+  "rows": [
+    {"page": "https://example.com/guide/", "clicks": 3, "impressions": 30},
+    {"page": "https://example.com/pricing/", "clicks": 0, "impressions": 0},
+    {"page": "https://example.com/archive/", "clicks": null}
+  ]
+}
+```
+
+```bash
+site-lens project init --slug example --url https://example.com
+site-lens analytics import-observations --site example.com --file search.json
+site-lens analytics observations --site example.com --source gsc --scope generativeAi --read-only
+```
+
+Each import returns a JSON receipt with a local observation ID. Use an
+inclusive start and end date, the provider's named timezone, an RFC 3339
+retrieval time, a positive revision and one completeness value from
+`complete`, `partial`, `suppressed` or `unknown`. Missing and null measurements
+are unavailable and are omitted on output. A measured zero survives. With
+both counts present, CTR is clicks divided by impressions. Zero impressions
+leave CTR unavailable.
+
+For version 1, `property_id` is the site's public URL prefix with a trailing
+slash or a covering domain property. Use this binding for web and Bing
+exports too. Page keys are absolute URLs within the property. Inspection
+canonicals may point elsewhere. The URL normalizer redacts known credential
+parameters and keeps the declared and Google-selected canonical separate.
+Optional filters describe exact page, country, device or query matches
+where supported. The manifest supplies the export's context. Verify its
+property, dimensions, requested filters and period against the provider.
+
+| Source | Scope and type | Grain | Available measurements |
+|---|---|---|---|
+| `gsc` | `overall` with `web`, `webMultimodal`, `image`, `video`, `news`, `googleNews` or `discover` | `property`, `page` or `query` | clicks, impressions, CTR and position where available |
+| `gsc` | `generativeAi` with `web`, `webMultimodal` or `discover` | `property` or `page` | clicks, impressions and CTR from 18 May 2026. Query grouping, query filters and position are unavailable. |
+| `inspection` | `indexed` and `index` | `page` | One day's inspection of the manifest's `inspection_url`. Indexed verdict, coverage, robots, indexing and page fetch states, last crawl, declared and Google-selected canonical. |
+| `bing` | `ai` and `citations` | `property`, `page` or `query` | citations, query-level citation share, property-level average cited pages |
+| `web` | `visits` and `aggregate` | `property`, `page` or `page_source` | sessions, views, active users and key events. Use `session_source` with `page_source`. |
+
+Google Search Analytics uses Pacific dates. The optional Google
+`aggregation` is `byPage` or `byProperty`. The importer records the response's
+aggregation when provided and rejects conflicts with the requested grain.
+The importer requires
+`America/Los_Angeles` and omits query and position for Discover and Google
+News. Google documents [search scopes and available types](https://developers.google.com/webmaster-tools/v1/searchanalytics/query)
+and [generative search measurement limits](https://developers.google.com/search/blog/2026/12/search-console-api-ai-platforms).
+[URL Inspection](https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect)
+describes the indexed version, which may predate a release.
+[Bing citation counts and sampled grounding queries](https://blogs.bing.com/webmaster/2026/2/Introducing-AI-Performance-in-Bing-Webmaster-Tools-Public-Preview/)
+and [query-specific citation share](https://blogs.bing.com/search/2026/6/New-AI-Visibility-Insights-in-Bing-Webmaster-Tools-Intents-Topics-Citation-Share-Compare/)
+measure appearances. Keep [visit and key-event metrics](https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema)
+separate. Never sum unique users across page rows.
+
+### Provider exports and optional API reads
+
+For a separate export omit `rows` from the manifest and pass `--data`.
+Google inputs accept the Search Analytics JSON response (one key per
+page or query, no key for property totals) or an inspection response with
+`inspectionResult.indexStatusResult`. Bing and web exports use UTF-8 CSV,
+one dataset per file. Normalize localized or extra columns before import.
+For example, the Bing query CSV can contain
+
+```csv
+Grounding Query,Total Citations,Citation Share
+how does the service work,12,7.5%
+```
+
+For Bing page exports use `Page URL,Citations`. Property exports can use
+`Citations,Avg Cited Pages`. The web adapter accepts `Landing Page,Session Source,Sessions,Active Users,Views,Key Events`.
+Omit dimensions outside the grain. Leave suppressed numbers blank and use
+fractional rates or an explicit percent suffix on CSV citation share.
+
+```bash
+site-lens analytics import-observations --site example.com --file google-manifest.json --data response.json
+site-lens analytics import-observations --site example.com --file bing-manifest.json --data citations.csv
+site-lens analytics import-observations --site example.com --file visits-manifest.json --data visits.csv
+```
+
+For a single live Google read, also omit `retrieved_at`. Live inspection
+requires today's date in the selected timezone because Google cannot
+return a historical inspection. For older observations use a saved response.
+Supply the name
+of an environment variable containing a short-lived OAuth access token
+with the `webmasters.readonly` scope. The CLI never discovers credentials,
+refreshes tokens, follows redirects or accepts a custom endpoint. The
+Google query and inspection methods use POST for reads. The CLI saves the
+validated result locally, so `--read-only` rejects this command and all
+imports before database access.
+
+```bash
+site-lens analytics fetch --site example.com --file fetch-manifest.json --token-env SITE_LENS_SEARCH_TOKEN
+```
+
+One invocation makes at most one provider request with a 20-second timeout.
+Responses and local files have a 16 MiB limit and a set holds up to 25,000
+rows. Search requests ask for finalized data and no pagination. Grouped
+reads are marked partial because the API may return only top rows. Recent
+days can lag. Check [provider quotas](https://developers.google.com/webmaster-tools/limits)
+before scheduling. As of December 2026, Search Analytics allows up to
+1,200 queries per minute per user and per site, subject to additional load
+limits. URL Inspection limits each site to 600 per minute and 2,000 per day. The client never retries automatically. After a quota
+or transient failure, respect provider backoff guidance and retry later.
+An unsuccessful provider response creates no observation set.
+
+### Revisions and comparison
+
+```bash
+site-lens analytics observations --site example.com --history --read-only
+site-lens analytics compare --site example.com --base 1 --target 2 --read-only
+```
+
+Use IDs from two successive comparable windows. A set is identified by
+site, version, source, property, scope, type, grain, aggregation, timezone, filters,
+URL mapping version, inspection URL where applicable and dates. Reimporting identical data at
+the same revision retains the original ID and retrieval time. Conflicting
+data at that revision is rejected. Supply a higher revision for a complete
+replacement of the window. The default list selects the highest revision
+and `--history` includes older versions.
+
+Overlapping windows remain separate. Comparisons require ordered, disjoint,
+equal-length windows with matching series. Deltas use only matched row
+keys and measures available on both sides. Unmatched keys are marked
+`base_only` or `target_only`. Rates change in fractional units. Index
+observations retain before and after values. Imported revisions remain in
+the local database until removed with the site or database. Keep exports
+aggregated and de-identified before import. Redacting URL credentials
+cannot remove personal data from arbitrary search queries or labels.
+
+
+## 5. Compare site changes and answer evidence
+
+Select observation receipts explicitly. [Search intent reviews](intent.md)
+use one provider set filtered to the exact query. [Release outcomes](outcomes.md)
+use paired windows with compatible series and independent outcome
+measurements. Neither mode joins an unrelated query total to page totals.
+
+[Claim history](claims.md) applies dated owner input to the saved page
+evidence. [Answer reviews](answers.md) require the frozen question panel
+and an authorized recording. Simulations, actual observations and human
+assessments remain distinct. For local examples, see the
+[review walkthrough](review-demo.md) and [recording guide](answers-data.md).

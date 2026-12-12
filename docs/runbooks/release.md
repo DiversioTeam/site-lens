@@ -1,71 +1,122 @@
-# Release Runbook
+# Release and rollback
 
-Site Lens releases are built from `main` using `scripts/release.sh`, gated by `local-ci run`, and published as GitHub Releases with SHA-256 checksums.
+## Local rehearsal
 
-## Prerequisites
-
-- Go 1.26+ installed locally (`go version`).
-- `local-ci` installed and configured (`local-ci --version`).
-- GitHub CLI (`gh`) installed and authenticated (`gh auth status`) with write access to the target repository.
-- Clean `main` branch synced with `origin/main`.
-
-## Release Version
-
-The release SemVer lives in the root `VERSION` file (without a leading `v`, for example `0.1.0`). At build time, `scripts/release.sh` injects `main.version` via `-ldflags "-s -w -X main.version=<VERSION>"`, so `site-lens version` outputs `site-lens <VERSION>`.
-
-## Test a Build Locally (No Tag or Upload)
-
-Run from any branch (dirty worktree allowed) to cross-compile all release archives into `dist/` and verify the host binary:
+Use the patched Go toolchain in `go.mod`, Python 3.9+, Bash, tar and
+a SHA-256 utility. Release tooling is independent of the installed CLI.
+A local rehearsal can use a dirty tree. The build script replaces its
+own `dist/` directory. Use this isolated copy to keep existing files.
 
 ```bash
-scripts/release.sh --build-only
+scratch="$(mktemp -d)"
+mkdir "$scratch/source"
+cp -R cmd internal pkg scripts go.mod go.sum VERSION README.md SECURITY.md "$scratch/source/"
+for file in LICENSE LICENSE.md NOTICE; do
+  if [ -f "$file" ]; then cp "$file" "$scratch/source/"; fi
+done
+(
+  cd "$scratch/source"
+  scripts/release.sh --build-only
+  SITE_LENS_INSTALL_MODE=offline SITE_LENS_ARCHIVE_DIR="$PWD/dist" \
+    SITE_LENS_INSTALL_DIR="$scratch/bin" SITE_LENS_VERSION="$(cat VERSION)" \
+    sh scripts/install.sh
+  "$scratch/bin/site-lens" demo --out "$scratch/demo"
+)
+sh scripts/test-install.sh
 ```
 
-Clean up `dist/` afterwards if you do not need the local archives (`dist/` is gitignored).
+With the selected Go toolchain and modules already cached, set
+`GOPROXY=off` to verify the build offline. The demo uses an isolated
+loopback server. The installer tests replace the download clients with
+local fixtures and reject a bad independent digest, altered archive and
+incorrect binary version without replacing a known-good installation.
 
-## Cut and Publish a Release
+## Inspect the artifacts
 
-1. Update `VERSION` to the new SemVer (for example, `0.2.0`), commit, and push `main`.
-2. Verify the working tree is clean and `HEAD` matches `origin/main`:
+`scripts/release.sh --build-only` builds with CGO disabled, `-trimpath`,
+`-buildvcs=false` and the version in `VERSION`. It executes the matching
+host binary when available. It builds four archives for macOS and Linux
+on arm64 and amd64. Each includes selected documentation, the executable,
+the Go license and discovered root license or notice files from linked Go
+modules. The archive uses [the binary quickstart](../../scripts/archive-readme.md)
+as its README. Its demo runs from the executable alone. The repository
+README and its illustrations stay in the source checkout.
+Root project license and notice files are included when present.
+Review obligations and embedded assets separately before redistribution.
 
-   ```bash
-   git switch main && git pull
-   git status
-   ```
-
-3. Run the release script:
-
-   ```bash
-   scripts/release.sh
-   ```
-
-   Set `SITE_LENS_REPO=<owner>/<repo>` if publishing to a fork or alternate repository (default: `DiversioTeam/site-lens`).
-
-### What `scripts/release.sh` Does
-
-1. Verifies preconditions: on `main`, clean working tree, `HEAD == origin/main`, and tag `v<VERSION>` does not exist locally or on GitHub.
-2. Runs `local-ci run` as a mandatory verification gate (publishing `local/verify` and per-step statuses to GitHub).
-3. Cross-compiles static `CGO_ENABLED=0` binaries (pure-Go SQLite via `modernc.org/sqlite`) for four targets:
-   - `site-lens_<VERSION>_darwin_arm64.tar.gz`
-   - `site-lens_<VERSION>_darwin_amd64.tar.gz`
-   - `site-lens_<VERSION>_linux_arm64.tar.gz`
-   - `site-lens_<VERSION>_linux_amd64.tar.gz`
-4. Executes the host platform binary and asserts `site-lens version` matches `site-lens <VERSION>`.
-5. Writes `dist/checksums.txt` containing SHA-256 digests for all archives.
-6. Creates annotated tag `v<VERSION>`, pushes it to `origin`, and publishes the GitHub Release via `gh release create --verify-tag --generate-notes`.
-
-## Installing and Verifying a Release
-
-`scripts/install.sh` downloads the matching platform archive and `checksums.txt` via `gh release download` (supporting private repositories), verifies the SHA-256 checksum, validates the staged binary's `site-lens version` output, and installs it atomically into `$HOME/.local/bin/site-lens` (override with `SITE_LENS_INSTALL_DIR`).
+For every platform the build reads the binary's module table and emits a
+[CycloneDX 1.6](https://cyclonedx.org/docs/1.6/json/) `.cdx.json` file
+with versions, module sums and the executable digest. The adjacent
+`provenance.intoto.jsonl` describes all eight archive and SBOM subjects
+using the [SLSA provenance predicate](https://slsa.dev/spec/v1.2/build-provenance).
+The source digest covers a sorted SHA-256 manifest of the Go files, module
+files, version, packaging inputs and selected documentation. The publishing
+path also records the clean revision. Packaging fixes archive metadata and
+member order. Toolchain and compressor differences may affect output bytes.
 
 ```sh
-# Install directly from the repository
-sh scripts/install.sh
-
-# Or via gh api from any machine with repo access
-gh api -H "Accept: application/vnd.github.raw" \
-  "repos/DiversioTeam/site-lens/contents/scripts/install.sh?ref=main" | sh
-
-# Verify installed binary
-site-lens version
+python3 scripts/verify-release.py ./dist
 ```
+
+The verifier checks the nine SHA-256 entries, expected archive names and
+contents, binary and SBOM correlation and provenance subjects. The local
+statement is **unsigned**. These checks cannot establish publisher identity.
+Before first public distribution, maintainers must choose a protected signing
+identity and independently verify a signed artifact from the intended
+repository. For [GitHub attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations),
+a consumer can use `gh attestation verify "$archive" --repo "$owner_repo"`
+with a trusted repository name after signed attestations exist. Neither the
+local script nor the read-only verification workflow issues attestations.
+
+## Installation
+
+Operate from a reviewed checkout. Avoid executing installer content from
+a moving branch. Install a public release after one is available by setting
+the approved owner and repository, pinned version and ideally a SHA-256
+digest obtained through an independent trusted source.
+
+```sh
+SITE_LENS_INSTALL_MODE=public SITE_LENS_REPO="$owner_repo" \
+  SITE_LENS_VERSION="$version" SITE_LENS_SHA256="$archive_sha256" \
+  sh scripts/install.sh
+```
+
+The public mode uses HTTPS curl downloads without a GitHub login. The
+default authenticated path remains `sh scripts/install.sh` with `gh`
+signed in. It accepts `SITE_LENS_REPO` or the configured private default
+and an optional `SITE_LENS_VERSION`. Both paths verify the release checksum,
+an optional independent pin and the staged version before installing
+atomically into `SITE_LENS_INSTALL_DIR`, which defaults to `$HOME/.local/bin`.
+Run `site-lens version` to confirm the executable on the active PATH.
+
+## Rollback
+
+1. Stop scheduled jobs and close all writers. Before an upgrade, make a
+   SQLite backup with the SQLite shell's `.backup` command. Keep the backup,
+   old binary, config, version and known-good checksum together in a private
+   folder. Copying a database file while WAL writes are active can lose data.
+2. Verify the backup's integrity on a separate copy. Test the new version
+   against the copy before using the original data.
+3. To revert, install the previous verified version in a new directory,
+   restoring its database backup to a separate path. Check `version` and
+   run a read-only report on that restored copy. Keep the upgraded database
+   until the team has reconciled later writes. Avoid using a previous binary
+   to write a database migrated by newer code.
+4. Switch PATH and job configuration back only after the smoke test passes.
+   Document lost changes and any backfill work before resuming jobs.
+
+## Authorized publication only
+
+Review the [public preview checklist](../public-preview.md) before any
+visibility change. Local verification requires no push, tag, GitHub status
+or upload. The steps below change remote state and require explicit approval.
+
+For the existing authenticated release process, use an approved clean
+`main` with a new SemVer in `VERSION`, synced with `origin/main`. Check the
+configured remote and release repository separately. `SITE_LENS_REPO`
+controls the release destination and does not change the Git push remote.
+The unflagged `scripts/release.sh` fetches current refs, checks that the
+tag is unused, runs `local-ci run` with GitHub statuses, builds and verifies
+the package, creates and pushes an annotated tag and uploads release assets.
+A partial publication requires maintainer review before retrying. Never
+move or delete a published tag as a routine recovery step.

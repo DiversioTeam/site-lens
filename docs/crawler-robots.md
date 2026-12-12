@@ -1,207 +1,147 @@
-# Crawler robots.txt policy
+# Request policy and robots.txt
 
-This document explains how the crawler decides whether it may fetch a URL.
-It is intentionally simple: future changes should preserve these invariants unless the plan is updated first.
+The scheduler owns the crawl's origin, remaining network budgets and
+robots cache. Page attempts, retries, redirects, sitemap indexes, nested
+sitemaps, robots requests and the optional `/llms.txt` check use the
+same policy. A crawl's final AI check reuses its scheduler. A standalone
+`crawl ai-readiness` command starts a separate policy.
 
-## The first principle
+## Scope
 
-A crawler has two jobs that can conflict:
+The configured seed, or first approved explicit seed for a Go caller,
+establishes the origin. An initial standalone sitemap or readiness check
+can also establish it. Discovered links and sitemap entries cannot grant
+access to new private destinations.
 
-1. **Collect useful SEO facts.**
-2. **Be polite to the site being crawled.**
+- Only absolute HTTP and HTTPS URLs without user credentials are eligible.
+  Scope includes scheme, hostname and port. Default ports are equivalent
+  to an omitted port. A public default-port HTTP origin may upgrade to
+  HTTPS on the same host. The bare host and its `www` variant remain
+  distinct.
+- By default a redirect to another origin stops before the destination
+  receives a request. `crawl.crawl_external` permits other public origins.
+  An explicit literal loopback address or `localhost` seed authorizes one
+  exact preview origin. A redirect to a different local port is denied
+  even with external crawling enabled. Private network previews beyond
+  loopback are unsupported.
+- Production HTTP transports resolve DNS at connection time. Each address
+  must pass the destination check. The connection uses a validated numeric
+  address, with the original hostname retained for HTTPS. System proxies
+  are disabled on these transports. Redirects drop credentials and the
+  referring URL. See [OWASP destination validation guidance](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
+- Scope also applies to redirects of `robots.txt`. The HTTP client follows
+  in-scope redirects up to its normal limit and applies the resulting rules
+  to the initial origin. A disallowed destination leaves the original
+  policy unknown.
 
-`robots.txt` is the site owner's public politeness file. It tells crawlers:
+## Network budgets
 
-- which paths should not be fetched, and
-- whether requests should be spaced out with `Crawl-delay`.
+These positive integer settings live inside the JSON configuration's
+`crawl` object. Omitted fields keep their defaults.
 
-It is **not security**. A disallowed page may still exist, and the crawler should record that it was skipped by policy rather than pretending it never existed.
+| Field | Default | Unit |
+|---|---:|---|
+| `max_requests` | 20000 | Requests across origins |
+| `max_requests_per_origin` | 10000 | Requests to one scheme, host and port |
+| `max_bytes` | 1073741824 | Decoded response body bytes read across resources |
+| `max_duration_seconds` | 86400 | Seconds since scheduler creation |
 
-## Request flow
+`max_urls` limits logical attempts. For example, a fresh robots lookup
+followed by one page redirect and a successful destination spends three
+requests for one logical URL. Response headers, wire overhead and bodies
+discarded without reading fall outside the byte counter. A body interrupted
+by the budget cannot become a saved page. A budget stop keeps an explicit
+completion reason and records pending URLs as unobserved due to budget.
+
+## Robots decisions
+
+With `respect_robots` enabled, the policy transport authorizes each page
+at dispatch, including every retry and redirect. It also
+reserves the crawl-delay slot. Only robots discovery itself skips the
+recursive policy lookup. The same configured crawler identity is used
+for page, sitemap, robots and optional file requests. Simulated provider
+decisions use the downloaded policy without making requests under provider
+identities.
+
+[The Robots Exclusion Protocol](https://www.rfc-editor.org/rfc/rfc9309.html)
+distinguishes unavailable files from unreachable services. Site Lens takes
+a conservative approach for ambiguous statuses and incomplete files.
+
+| Observed response | Site Lens action | Simulated crawler evidence |
+|---|---|---|
+| 2xx with a usable UTF-8 file | Apply the rules | Matching decision or no matching rule |
+| 404 or 410 | Continue | Missing policy |
+| 429 | Defer during the bounded Retry-After interval | Unknown, rate limited |
+| Other 4xx, 5xx, unresolved redirects, timeout, DNS or read error | Defer while the policy is unavailable | Unknown with a reason |
+| Invalid UTF-8 or more than 512 KiB | Defer instead of trusting incomplete rules | Unknown, invalid encoding or oversize |
+
+A direct robots denial records `robots_denied`. A failed policy retrieval
+records `robots_unavailable` unless a scope or budget error applies.
+The current crawl records the deferred URL and moves on. It does not
+schedule a later automatic revisit. A subsequent crawl can retest it.
+Robots rules govern crawler behavior. Restrict access to confidential
+content at the server.
+
+Each scheduler caches by origin for at most 24 hours. A shorter
+`Cache-Control: max-age`, `no-cache` or `no-store` shortens that window.
+An expired entry is refreshed before a decision. Failures are cached for
+one minute, except HTTP 429. The client accepts seconds or an HTTP date
+in `Retry-After`, bounds the wait to one second through one hour and
+honors cancellation and request deadlines.
+
+## Matching and evidence
+
+Product tokens match case-insensitively. All matching groups are merged.
+The wildcard group applies when no named group matches. Unknown records
+such as `Sitemap` do not end a group. Rules compare the escaped path and
+query, preserve encoded delimiters and normalize UTF-8 bytes and escapes
+of unreserved ASCII. Matching starts at the first path byte. A wildcard
+matches zero or more characters, and a final `$` anchors the end. Longest
+literal match wins, with allow winning ties.
+
+For example, this policy permits the home page, denies the guides and
+permits the listed exception.
 
 ```text
-seed/discovered URL
-      │
-      ▼
-Scheduler.Next()
-      │
-      ├─ skip if depth > MaxDepth
-      │
-      ├─ robotsCache.IsAllowed(url, userAgent)
-      │      │
-      │      ├─ cache hit and fresh? use parsed rules
-      │      │
-      │      └─ cache miss/expired? GET {origin}/robots.txt
-      │
-      ├─ denied?
-      │      │
-      │      └─ return errRobotsDenied
-      │             │
-      │             └─ Orchestrator records url_attempts row:
-      │                    error_type = "robots_denied"
-      │                    robots_allowed = false
-      │
-      └─ allowed?
-             │
-             ├─ robotsCache.WaitUntil(url) applies Crawl-delay
-             │
-             └─ Fetcher.Fetch(url)
-```
-
-Why this shape:
-
-- The **scheduler** decides what may be fetched.
-- The **fetcher** only performs HTTP requests for pages.
-- The **orchestrator** records every outcome, including policy denials.
-- The **storage adapter** persists those records. `internal/crawl` does not import storage.
-
-## Cache scope
-
-A robots file belongs to an **origin**:
-
-```text
-origin = scheme + host + optional port
-```
-
-Examples:
-
-| Page URL | robots.txt URL |
-|---|---|
-| `https://example.com/a` | `https://example.com/robots.txt` |
-| `http://example.com/a` | `http://example.com/robots.txt` |
-| `https://example.com:8443/a` | `https://example.com:8443/robots.txt` |
-
-Those are three different origins and can have different policies.
-
-Default cache TTL is 24 hours. That prevents re-fetching `/robots.txt` for every page while still allowing sites to update crawl policy.
-
-## Fail-open behavior
-
-If `/robots.txt` is missing or unavailable, the crawler allows the URL.
-
-```text
-404 /robots.txt      -> allow all
-DNS/timeout/error    -> allow all
-malformed URL check  -> allow all from robots perspective
-```
-
-Why: a missing politeness file should not make a crawl impossible. Fetcher and URL normalization still handle malformed URLs and network failures in their own layers.
-
-## Rule matching
-
-Given this file:
-
-```text
-User-agent: *
-Disallow: /private
-Allow: /private/help
-Disallow: /*.pdf$
-
 User-agent: SiteLens
-Allow: /private
-Disallow: /private/beta
+Disallow: /guides/
+Allow: /guides/public/
 Crawl-delay: 0.5
 ```
 
-For `SiteLens/1.0`, the crawler chooses the `SiteLens` group because it is more specific than `*`.
+Crawl-delay is a pacing extension expressed in seconds. Only authorized
+requests reserve a slot. Network and response backoff are additional
+limits.
 
-For another bot, it chooses `*`.
+The readiness command evaluates the supplied path and query. Its crawler
+records include `target`, `reason`, an optional `matched_rule` and
+`unknown` for unavailable policy. The original query participates in
+matching. Evidence replaces the full query with `?[redacted]`. If
+`unknown` is true, ignore the compatibility boolean `allowed`.
+A missing optional guide differs from a blocked or unavailable guide
+with status zero. These observations establish declared policy only.
+Attributing a provider visit requires independent evidence.
 
-Within a selected group:
-
-1. Paths are prefix matches by default.
-2. `*` means any characters.
-3. A trailing `$` means end of target.
-4. The longest matching rule wins.
-5. If `Allow` and `Disallow` tie, `Allow` wins.
-
-Visual example for `User-agent: *`:
-
-```text
-URL path                 matching rules                         result
-/private/page            Disallow: /private                     denied
-/private/help/start      Disallow: /private + Allow: /private/help allowed
-/files/report.pdf        Disallow: /*.pdf$                      denied
-/files/report.pdf?x=1    /*.pdf$ does not end-match target      allowed
-```
-
-The target matched by robots rules is the escaped path plus query string, for example `/files/report.pdf?x=1`.
-
-## Crawl-delay
-
-`Crawl-delay` is seconds between allowed requests to the same origin.
-
-```text
-Crawl-delay: 1    -> wait about 1 second between allowed requests
-Crawl-delay: 0.5  -> wait about 500ms between allowed requests
-```
-
-Denied URLs do **not** reserve delay slots because they are not fetched.
-
-If several goroutines ask for the same origin later, `WaitUntil` reserves the next slot under a mutex so they do not all wake up and hit the site at once.
-
-## How to run and verify
-
-Run package tests:
+## Verification
 
 ```bash
-go test ./internal/crawl -count=1
+go test -race ./internal/crawl ./internal/config ./cmd/site-lens
 ```
 
-Run the race detector for cache safety:
+See `internal/crawl/request_policy_test.go` for end-to-end budget and
+redirect cases, and `internal/crawl/robots_test.go` for caching,
+admission and pacing examples. Tests use loopback sites, injected
+transports and controlled clocks.
 
-```bash
-go test -race ./internal/crawl -count=1
-```
+## User-directed retrieval
 
-Run all project checks:
-
-```bash
-go test ./... -count=1
-go vet ./...
-go build ./...
-go test -race ./... -count=1
-```
-
-Smoke crawl with robots enabled (default config enables it):
-
-```bash
-rm -f /tmp/site-lens-robots-smoke.db
-go run ./cmd/site-lens --db /tmp/site-lens-robots-smoke.db \
-  crawl run --max-urls 3 --depth 0 https://example.com
-
-go run ./cmd/site-lens --db /tmp/site-lens-robots-smoke.db \
-  crawl status --run 1
-```
-
-## Where to look in code
-
-| File | Purpose |
-|---|---|
-| `internal/crawl/robots.go` | Fetch, parse, cache, match, and pace by robots.txt. |
-| `internal/crawl/scheduler.go` | Calls robots checks before returning the next allowed URL. |
-| `internal/crawl/orchestrator.go` | Records denied URLs as attempts with `robots_denied`. |
-| `internal/crawl/robots_test.go` | Documents expected behavior with local `httptest` servers. |
-| `internal/crawl/backoff.go` | Separate adaptive backoff for server/network errors after real fetches. |
-
-## Maintenance checklist
-
-When changing robots behavior, add or update tests for:
-
-- allowed path
-- disallowed path
-- `Allow` overriding broader `Disallow`
-- missing robots file fail-open
-- fetch error fail-open
-- TTL expiry/refetch
-- specific user-agent vs wildcard user-agent
-- crawl-delay pacing
-- denied URLs being recorded in run metrics
-
-Also re-check import boundaries:
-
-```bash
-rg --glob '*.go' '"\.\.?/' || true
-rg --glob '*.go' '^\s*"github.com/DiversioTeam/site-lens/internal/storage"' internal/crawl || true
-go list ./... >/dev/null
-```
+The role `user_request` distinguishes ChatGPT-User, Claude-User and
+Perplexity-User from the automated search crawlers. Site Lens displays
+their simulated robots matches without treating the result as a search
+restriction or proof that a user request will succeed. Provider handling
+differs, especially for requests initiated directly by users. See the
+[OpenAI](https://developers.openai.com/api/docs/bots),
+[Anthropic](https://support.claude.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler)
+and [Perplexity](https://docs.perplexity.ai/docs/resources/perplexity-crawlers)
+references. Site checks cover the supplied seed path only. Saved page
+requests use the actual Site Lens identity.

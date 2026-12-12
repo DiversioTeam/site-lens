@@ -1,0 +1,73 @@
+# Changelog
+
+## Unreleased
+
+- Run `site-lens demo` to crawl a two-page example and verify two repairs
+  offline. Extracted binary packages include their own quickstart.
+- Database paths now preserve literal question marks, percent signs and
+  fragments on both writes and read-only replays.
+- Accessibility reviews sum all initial scan findings deterministically.
+  A title-first HTML fallback cannot confirm a repaired guide.
+- Preview reviews can check a declared public canonical origin and
+  project absolute links onto saved local pages without fetching public
+  URLs. Observed and projected paths are reported separately.
+- Robots and guide checks flag HTML fallback documents. Comparisons
+  require positive text evidence to confirm a missing guide was repaired.
+- Field data imports accept archived PageSpeed Insights responses with
+  explicit devices and collection dates.
+- Crawl attempts preserve redirect hops, retries and final destinations.
+  Request budgets and robots policy also cover sitemap and auxiliary files.
+- Stored and replayed findings share evaluation logic. Coverage-aware
+  comparisons distinguish confirmed repairs from missing observations.
+- Reports expose indexing and snippet controls, owner intent and provider
+  simulations separately. Optional training exclusions and missing guides
+  no longer reduce health. Incomplete evidence can produce null scores.
+- Route inventories, sitemap and feed evidence, and dated analytics
+  observations support offline audits. Aggregate exports keep detailed
+  evidence local.
+- The public preview candidate adds a local demo, pinned public and
+  offline installation, package verification, per-platform SBOMs, notices
+  and unsigned build provenance.
+- Release contracts provide owner-grouped verdicts with expiring waivers.
+  A local passage benchmark tests exact search, BM25 and recorded results.
+- Schema 6 stores passage evidence for new crawls. Earlier snapshots can
+  supply ranking observations but cannot certify absent passages.
+- Regional profiles support paired language comparisons, alternate link
+  audits, script-aware text analysis and per-template thresholds.
+- Structured data reviews resolve local JSON-LD references and compare
+  selected claims to recorded page evidence.
+- Schema 7 stores optional source-to-browser comparisons and versioned
+  field, lab and accessibility measurements. The Go binary remains
+  independent of Node and browser installations.
+
+- Schema 8 supports deliberate pause and resume, URL family limits,
+  conditional HTTP retrieval and opt-in multi-origin workers.
+- Link occurrence exports, shortest paths, bottlenecks, proposed-link
+  simulations and text overlap reviews operate on saved evidence offline.
+  Previously deduplicated link anchors have unknown original positions.
+
+- Four read-only reviews now cover dated claims, search intent, matched
+  release outcomes and answer citations. Each supports private HTML,
+  Markdown and JSON bundles with SHA-256 receipts.
+- The optional local BAML worker produces simulated trials from stored
+  retrieval results. A separate offline evaluator checks quoted text
+  against captured passages and keeps human judgments independent.
+
+- Versioned profiles check captured routes against owner expectations.
+  Repeated runs support a keyboard-accessible release review with
+  assignments, expiring exceptions and per-subject retest evidence.
+- Local schedules support no-write previews, locking, missed slots and
+  retention of verified report packages. Listing exports, experimental
+  channel comparisons and quarterly rule reviews are separate inputs.
+- Historical conformance checks exercise seven database shapes,
+  archived reports, backup restore and a bounded graph calculation.
+
+### Upgrade notes
+
+Back up the database before opening it for writes. New URL identities retain
+host variants, path separators and query order. Version `url-v3` also
+unifies IDNA names and escape casing. A fresh crawl records facts
+absent from older snapshots. Automation should handle missing metrics and
+incompatible comparisons explicitly. See the
+[report contract](docs/reporting-and-longitudinal-tracking.md) and
+[rollback procedure](docs/runbooks/release.md#rollback).

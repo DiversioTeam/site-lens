@@ -1,0 +1,132 @@
+# Quarterly rule review
+
+Run an evidence review when a quarter closes and before changing a rule's
+severity, retirement status or release implications. This is a manual
+workflow. Site Lens collects no usage telemetry, schedules no job and
+changes no production policy through this command.
+
+```sh
+site-lens rules review --file testdata/ruleaudit/quarter.json --format markdown
+site-lens rules review --file testdata/ruleaudit/unmeasured.json --format json
+```
+
+The [quarter example](../testdata/ruleaudit/quarter.json) uses fabricated
+measurements solely to demonstrate the calculation. The
+[empty example](../testdata/ruleaudit/unmeasured.json) shows how to report
+a quarter with no observations. JSON is the default. Store private review
+files and results outside the repository.
+
+## Collect evidence
+
+1. Choose an owner and freeze the quarter, rule version, eligible document
+   types, templates and locales. Define the unit, such as one page or one
+   referring-page and destination pair. Preserve the sample selection,
+   source revision and adjudication method in a private register.
+2. Independently label both flagged and unflagged cases. Use representative
+   traffic and deliberately difficult counterexamples. Keep each sample
+   population explicit. A collection of flagged cases alone cannot reveal
+   missed defects in unflagged cases. A second reviewer should adjudicate
+   disputed outcomes.
+3. Separate unavailable evidence from known negatives. Break out distinct
+   populations in separate plans if they use different units or sampling
+   methods. Convert confirmed misses and false alarms into safe regression
+   examples following the [rule authoring guide](rule-authoring.md).
+4. Define a consistent repair clock and eligibility denominator for adoption.
+   Record completed durations without user identifiers and retain how many
+   eligible cases lack a duration. Track an accepted recommendation separately
+   from a verified repair.
+5. Check the [provider registry](provider-policy.md) against primary guidance.
+   Record changes, uncertainty, applicable dates and retest plans. A provider
+   change can invalidate an otherwise strong historical result. Review
+   registry dates between quarterly evaluations as well.
+6. Archive the input, output, exact tool version, source revision, sample
+   selection, receipts and human decisions together. Compare only equivalent
+   samples. A rate from one quarter cannot establish what caused its change.
+
+## Input contract
+
+Supply one UTF-8 object of at most 1 MiB with unique lowercase keys. Omit
+unobserved optional blocks. Nulls, extra fields and repeated codes are
+rejected. Receipt IDs use 1–96 ASCII letters, digits, dots, underscores or
+hyphens and begin with a letter or digit. Use opaque receipt IDs without
+names, tokens, request payloads or individual records.
+
+- `version` is 1. `quarter` uses `YYYY-Q1` through `YYYY-Q4`. The inclusive
+  `as_of` date must fall within that calendar quarter. The report flags a
+  partial quarter. Use the cutoff date even when reviewing later.
+- `evidence_type` must be `synthetic` or `reviewed`. The latter is an owner
+  declaration. The tool cannot independently authenticate a receipt.
+- `rule_version` must match the compiled extraction catalog. A historical
+  comparison needs the reader and sample definitions appropriate to that
+  version. An empty `rules` array is valid. Omitted active rules appear in
+  `unmeasured`.
+- Each rule sample needs an active `code`, an `evidence` ID, and explicit
+  nonnegative integer `tp`, `fp`, `tn`, `fn` and `unjudged` counts. At least
+  one case must have a judgement. Each input count is capped at one billion.
+  Optional `templates` and `locales` count distinct groups represented among
+  judged cases. `misses_reviewed` counts reviewed false negatives.
+- Optional `fixes` requires `eligible` and `minutes`, an array of up to
+  10,000 nonnegative integer durations, one per completed and timed fix.
+  The median averages the two middle durations for an even sample. The
+  90th percentile uses the nearest rank rounded up. These statistics cover
+  timed fixes only. Missing or unresolved cases can bias them downward.
+- Optional `adoption` requires `applied` and `eligible`. Both are independent
+  of the labelled sample size. Applied recommendations cannot exceed the
+  eligible population.
+- With `provider_checks`, supply the compiled `provider_registry` version.
+  Each check identifies a unique registered `product`, `purpose` and
+  `token`. Include an in-quarter `checked_on` through the cutoff, an
+  `evidence` ID, a plain-text `note` of at most 512 bytes and a `state`
+  of `changed`, `unchanged` or `uncertain`. The JSON report includes each
+  selected registry reference. The command performs no live verification.
+
+| Measurement | Calculation |
+|---|---|
+| Judged | TP + FP + TN + FN. Unjudged cases stay separate. |
+| Precision | True positives / all positive findings labelled by a reviewer, TP / (TP + FP) |
+| Recall | True positives / all labelled defects, TP / (TP + FN) |
+| Miss rate | False negatives / all labelled defects, FN / (TP + FN) |
+| Adoption | Applied recommendations / eligible recommendations |
+
+JSON rates are fractions. Markdown displays percentages. A zero denominator
+returns null and displays as unavailable. In the synthetic missing-title
+sample, precision is 99/100 and recall is 99/103. Only two of four misses
+have been reviewed. The median is three minutes across four timed cases
+out of six eligible. Adoption is five of eight.
+
+The [review targets](search-intelligence-review.md) suggest inspecting
+samples below 100 flagged cases, precision below 98%, unreviewed misses
+and narrow template or language coverage. These are local prompts for
+further investigation. The figures do not establish statistical confidence
+or approve a release gate. AI access checks also require review of the
+publisher's intent. A deliberate training exclusion can be correct.
+
+## Retirement and aliases
+
+The [source registry](../internal/ruleaudit/catalog.go) freezes 42 codes
+from `fda8690` at `extraction-issues-v11`. All 42 are still present in
+`extraction-issues-v14`. Three additional codes are active, giving 45
+total. **No code was removed or renamed in this comparison.** The retirement
+and alias lists are empty. This comparison covers identifiers. Eligibility,
+scoring or severity can change while an identifier survives.
+
+| Added code | Review focus |
+|---|---|
+| `canonical_conflict` | Conflicting declared destinations |
+| `nosnippet` | Observed preview restrictions |
+| `x_robots_noindex` | HTTP indexing restrictions |
+
+When adding a rule, register its code in the source history alongside its
+definition. Retain all previous identifiers. A removal requires a reviewed
+`Retirement` record with the old code, `retired_in` extraction version,
+reason and migration guidance. Use `replacement` only for a direct alias
+to an active code. Leave it absent when the semantics differ and document
+the replacement procedure. Duplicate retirements, active or unknown retired
+codes, missing migrations, cycles, alias chains and unknown replacements
+fail validation. Neither user input nor the registry silently rewrites old
+findings. Re-evaluate only the facts available in the original capture.
+
+```sh
+go test -race ./internal/ruleaudit
+go vet ./internal/ruleaudit
+```

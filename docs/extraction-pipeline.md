@@ -127,7 +127,7 @@ even if extraction returns partial facts.
 | Fact group | Examples | Stored on |
 |---|---|---|
 | Basic metadata | title, meta description, first H1, H1 count, h2, h3 | `saved_pages` |
-| URL metadata | canonical URL, robots meta | `saved_pages` |
+| URL metadata | all HTML canonical declarations, generic and named meta directives, passage exclusions | `saved_pages` including `indexing_json` and `meta_tags_json` |
 | Document metadata | lang, charset, viewport | `saved_pages` |
 | Social metadata | Open Graph and Twitter tags | JSON fields on `saved_pages` |
 | Structured data | JSON-LD script payloads and validity | `json_ld_json` |
@@ -314,8 +314,9 @@ Current rules:
 | `internal_link_to_noncanonical_url` | one or more internal links point to a saved target URL whose own canonical points elsewhere. |
 | `missing_image_alt` | one or more stored image references are known to be missing an alt attribute. |
 | `noindex_robots_meta` | robots meta contains `noindex` or `none`. |
-| `canonical_missing` | canonical URL is empty. |
-| `canonical_invalid` | canonical URL is present but not an absolute HTTP(S) URL. |
+| `canonical_missing` | no canonical declaration was found in available evidence. |
+| `canonical_invalid` | at least one declaration has an invalid target, syntax or placement. |
+| `canonical_conflict` | valid HTML and HTTP declarations collectively identify multiple destinations. |
 | `canonical_points_to_different_url` | canonical URL is valid, stays on the same host, and normalizes to a different URL than the saved page URL. |
 | `canonical_host_differs` | canonical URL is valid but normalizes to a different host than the saved page URL. |
 | `thin_content` | text extraction produced a signal and word count is below the configured threshold. |
@@ -442,7 +443,7 @@ Why this matters:
 The Wave-2A link rules also fail closed by design:
 
 - unknown/unattempted internal targets are not called broken
-- redirect checks use the exact target URL's stored attempt outcome
+- redirect checks use the first redirect of the final try, retaining the terminal status for broken-link detection
 - image-placement links are excluded from `empty_anchor_text`
 - noncanonical-link checks compare normalized URLs before deciding the target points elsewhere
 
@@ -613,10 +614,12 @@ Canonical URLs are only accepted when they resolve to HTTP(S):
 
 ```html
 <link rel="canonical" href="/page">              <!-- accepted -->
-<link rel="canonical" href="javascript:alert(1)"> <!-- ignored -->
+<link rel="canonical" href="javascript:alert(1)"> <!-- invalid -->
 ```
 
-This prevents invalid or unsafe schemes from becoming report facts.
+All declarations remain visible as redacted text. Only valid destinations
+participate in preferred URL comparisons. HTTP Link fields are evaluated
+from the final successful response for HTML and other resources.
 
 ## HTML fixtures
 
@@ -723,3 +726,32 @@ site-lens --db /tmp/site-lens-extraction-smoke.db crawl issues --run 1
 | `internal/adapter/crawl_store.go` | Maps crawl records to storage records while preserving package boundaries. |
 | `internal/adapter/issue_runner.go` | Maps stored pages into issue-rule inputs and refreshes persisted findings. |
 | `docs/crawler-scheduler.md` | Explains discovered/scheduled/pending metrics and depth gates. |
+
+## Evidence in extraction-issues-v13
+
+Repeated generic robots meta tags are combined with generic
+`X-Robots-Tag` lines from the terminal successful response. The rule engine
+keeps page and site findings separate when a page shares the origin URL.
+Named controls and passage exclusions also appear in the separate indexing
+view. See [indexing and snippet checks](extraction-issue-rules.md#index-and-preview-restrictions)
+for interpretation and replay semantics.
+
+A JSON-LD block's recorded `valid` flag describes JSON syntax. Coverage and
+the structure heuristic additionally require a nonempty string type, or
+an array containing one, in an explicit document or graph node. Empty objects,
+scalars and context-only blocks cannot establish coverage. This check never
+fetches remote contexts or validates individual rich-result properties.
+
+## Evidence in extraction-issues-v14
+
+The locale observation records script, text language confidence, direction,
+word-count availability and the method used for segmentation. Word-based
+reviews skip unsupported segmentation. A named profile controls the request
+language and template-specific thresholds are saved with the run. See
+[regional audits](locales.md).
+
+HTML extraction also records alternate markup presence. The separate
+[entity review](entities.md) can inspect typed claims in the saved JSON-LD
+alongside permitted passages. An [optional browser comparison](rendering.md)
+runs the extractor again on a bounded DOM snapshot without replacing source
+metadata, links or issue evidence.

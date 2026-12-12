@@ -16,7 +16,10 @@ The scheduler answers three questions in order:
 3. If robots.txt is enabled, may we fetch it now?
 ```
 
-Only after those checks does the orchestrator call the HTTP fetcher.
+Standalone `Next` callers receive an authorization decision. In a crawl,
+the orchestrator asks for the next scoped candidate and its policy transport
+checks robots at dispatch. This avoids duplicate revalidation when an origin
+returns `max-age=0`. Every retry and redirect is checked independently.
 
 ## Mental model
 
@@ -30,7 +33,7 @@ normalize URL for dedupe key                       ├─ defensive depth check
         │                                           │
 filter path/query/domain                           ├─ robots denied? return policy error
         │                                           │
-depth gate (MaxDepth=0 means seed URLs only)       ├─ crawl-delay? wait
+depth gate (MaxDepth=0 means seed URLs only)       ├─ policy unavailable? defer
         │                                           │
 mark normalized URL as scheduled                   └─ return URL to orchestrator
         │                                           │
@@ -60,11 +63,56 @@ Example:
 
 ```text
 raw:        https://www.Example.com/page?b=2&a=1#section
-normalized: https://example.com/page?a=1&b=2
+normalized: https://www.example.com/page?b=2&a=1
 ```
 
 We use raw URLs for user-facing filter behavior and HTTP fetching.
 We use normalized URLs for deduplication and saved-page uniqueness.
+
+New runs use `url-v3`. The key lowercases the scheme, uses IDNA lookup
+for DNS names, normalizes escape hex case in paths, drops default ports
+and fragments, and maps the empty origin path to `/`. It preserves `www.`,
+repeated slashes, encoded separators, repeated parameters and query order.
+Older runs keep their existing keys. Start a fresh baseline for comparisons
+across identity versions. See [regional audits](locales.md).
+
+## Response history
+
+A logical request has one `url_attempts` summary. Its raw URL is the
+absolute input supplied to the fetcher. Its normalized URL is the comparison
+key used by the scheduler and by inbound links. Schema 4 stores an optional
+`attempt_history` row keyed by that attempt's ID in the same transaction.
+It contains the last responding URL and ordered hop evidence.
+
+- Each hop has a sequence number, previous sequence as parent, try number,
+  request URL, status when available, elapsed milliseconds and terminal reason.
+  `location` retains the header value and `resolved_url` its absolute target.
+  The trace includes policy stops and failed requests without a response.
+- `content_type`, repeated `link` and `x_robots_tag` values support inspection
+  without retaining a complete header dump. Cookies and authorization headers
+  stay out of the trace. URL credentials are refused. Common credential query
+  names use stable hashed replacements in recorded identities and examples.
+  This is a limited safeguard. Free text, arbitrary custom parameters and
+  extracted page payloads can still contain sensitive information. Keep
+  databases and exported reports private until reviewed.
+- Successful HTML and its outbound edges use the final document URL.
+  Relative links resolve there or against an explicit HTML base. Inbound links
+  keep the requested alias. Redirect counts and source-link findings follow
+  the recorded chain even when the destination returns HTTP 200.
+- Set `crawl.follow_redirects` to `false` to stop at the first redirect.
+  The default follows up to ten redirects. Loops, malformed destinations,
+  blocked targets and deliberate stops carry separate reasons. A 204, 205,
+  partial response or truncated body never creates a saved HTML page.
+- Historical attempts without a trace have unknown hop and header evidence.
+  Replaying them makes no new requests. The optional `crawl_coverage` row
+  records completion and URL dispositions separately from the attempt log.
+
+```sh
+site-lens query --run 1 --status 3xx --format json --read-only
+site-lens query --run 1 --status all --url-contains /guide --format json --read-only
+```
+
+See [request policy](crawler-robots.md) and [coverage and diffs](reporting-and-longitudinal-tracking.md).
 
 `MaxDepth=0` means only depth-0 seeds are fetched. Deeper discovered links still
 count as discovered, but they are not scheduled.
@@ -110,7 +158,12 @@ Current code copies scheduler metadata, releases `Scheduler.mu`, then snapshots 
 
 ## Resume state
 
-`ResumeState` stores enough information to restart scheduling without inflating counters:
+The in-memory `ResumeState` utility preserves scheduler membership and pending
+items. [CLI checkpoints](crawl-resume.md) also retain active budgets,
+priority, parents, first-party policy timing, discovery inputs and
+[URL family allowances](crawl-growth.md). Pause only at a completed
+attempt or batch boundary. The following illustration omits optional
+fields and the surrounding persistence envelope.
 
 ```json
 {
@@ -125,6 +178,12 @@ Why both `discovered` and `seen`?
 
 - `discovered` prevents duplicate raw URLs after resume from inflating metrics.
 - `seen` prevents duplicate normalized URLs from being scheduled again.
+
+For [bounded multi-origin work](crawl-workers.md), one coordinator owns
+admission and commit order. When setup is complete and no external
+producers remain, the CLI ends immediately on an empty queue. Independent
+scheduler users can retain the idle timeout. [Conditional crawls](conditional-crawls.md)
+can reuse typed extractions on a matching strong ETag.
 
 ## Verify
 
