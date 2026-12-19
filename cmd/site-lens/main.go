@@ -117,11 +117,25 @@ func run(args []string) error {
 
 	switch command {
 	case "help", "-h", "--help":
+		if len(rest) > 0 && printCommandHelp(rest[0]) {
+			return nil
+		}
 		printUsage()
 		return nil
 	case "version", "--version", "-v":
+		if requestsHelp(rest) {
+			printCommandHelp("version")
+			return nil
+		}
 		fmt.Printf("site-lens %s\n", version)
 		return nil
+	}
+
+	if requestsHelp(rest) && printCommandHelp(command) {
+		return nil
+	}
+
+	switch command {
 	case "demo":
 		return cmdDemo(rest, globalFlags)
 	case "project":
@@ -604,7 +618,7 @@ func cmdProjectList(flags map[string]string, globalFlags map[string]string) erro
 
 func cmdCrawl(args []string, globalFlags map[string]string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("crawl: expected subcommand (run, resume, issues, rules, status, list)")
+		return fmt.Errorf("crawl: expected subcommand (run, resume, ai-readiness, issues, rules, status, list)")
 	}
 
 	fl, positional := parseFlags(args)
