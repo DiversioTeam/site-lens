@@ -91,7 +91,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   h2 { margin: 28px 0 12px; font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
   .mono { font-family: ui-monospace, SFMono-Regular, "IBM Plex Mono", Menlo, monospace; font-size: 12px; }
   .muted { color: var(--muted); }
-  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap; }
   .pill-fact { background: rgba(59,130,246,0.16); color: #93c5fd; border: 1px solid rgba(59,130,246,0.35); }
   .pill-rule { background: rgba(245,158,11,0.16); color: #fcd34d; border: 1px solid rgba(245,158,11,0.35); }
   .pill-ai { background: rgba(139,92,246,0.18); color: #d8b4fe; border: 1px solid rgba(139,92,246,0.35); }
@@ -105,7 +105,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   .bar > span { display: block; height: 100%; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
   th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
-  th { background: var(--raised); color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+  th { background: var(--raised); color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; overflow-wrap: normal; }
   tr:last-child td { border-bottom: none; }
   .badge-error { background: rgba(225,29,72,0.18); color: #fda4af; }
   .badge-warn { background: rgba(245,158,11,0.18); color: #fde68a; }
@@ -328,8 +328,9 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   input, select { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 13px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface); border: 1px solid var(--border); }
   th, td { text-align: left; padding: 9px 11px; border-bottom: 1px solid var(--border); vertical-align: top; }
-  th { background: var(--raised); color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
-  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; text-transform: uppercase; }
+  th { background: var(--raised); color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; overflow-wrap: normal; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; text-transform: uppercase; white-space: nowrap; }
+  #issues-table th, #issues-table td:nth-child(1), #issues-table td:nth-child(2), #issues-table td:nth-child(4) { white-space: nowrap; overflow-wrap: normal; }
   .badge-error { background: rgba(225,29,72,0.2); color: #fda4af; }
   .badge-warn { background: rgba(245,158,11,0.2); color: #fde68a; }
   .badge-info { background: rgba(59,130,246,0.2); color: #bfdbfe; }
