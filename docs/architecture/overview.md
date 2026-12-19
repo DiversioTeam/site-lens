@@ -11,6 +11,8 @@ Site Lens is a single-binary Go CLI designed around strict package isolation, de
   </picture>
 </p>
 
+*Simplified layered view: `cmd/site-lens` directly wires the isolated domain packages (`internal/crawl`, `internal/extract`, `internal/analytics`, `internal/storage`, `internal/report`) at the composition root, and `internal/review` also uses `internal/adapter` to load run snapshots.*
+
 ## Dependency Inversion Rules
 
 1. `cmd/site-lens` is the sole composition root. Nothing under `internal/` or `pkg/` may import `cmd/site-lens`.

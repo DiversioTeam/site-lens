@@ -52,7 +52,7 @@ Modern website audits usually fracture across slow desktop crawlers, paid SaaS d
 3. **Honest, coverage-aware diffs and CI release gates.**
    Run-over-run comparisons distinguish confirmed repairs from skipped or unobserved URLs so missing pages never look like "fixed issues." `site-lens check` enforces versioned release contracts with explicit CI exit codes (`0`, `1`, `2`, `3`).
 4. **Local-first privacy with safe redacted sharing.**
-   Detailed databases and full report bundles are written with private permissions (`0600` / `0700`) and support `--read-only` (`mode=ro`) and `--re-eval` without mutating crawl history. When you need to share status outside engineering, `site-lens report export` emits a minimized, aggregate-only bundle containing zero URLs or secrets.
+   Full report bundles and exports are written with private permissions (`0700` directories / `0600` files), and queries and reports support `--read-only` (`mode=ro`) and `--re-eval` without mutating crawl history. When you need to share status outside engineering, `site-lens report export` emits a minimized, aggregate-only bundle containing zero URLs or secrets.
 
 ---
 
@@ -118,25 +118,27 @@ on:
 jobs:
   verify-preview:
     runs-on: ubuntu-latest
+    env:
+      PREVIEW_URL: ${{ vars.PREVIEW_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26.12"
 
-      - name: Build Site Lens
-        run: go build -o ./bin/site-lens ./cmd/site-lens
+      - name: Install Site Lens (pinned release once published)
+        run: go install github.com/DiversioTeam/site-lens/cmd/site-lens@v0.2.0
 
       - name: Crawl baseline and preview builds
         run: |
-          ./bin/site-lens --db release.db crawl run https://example.org/ \
+          site-lens --db release.db crawl run https://example.org/ \
             --revision baseline --inventory ./routes.json --max-urls 100
-          ./bin/site-lens --db release.db crawl run "${PREVIEW_URL}" \
+          site-lens --db release.db crawl run "${PREVIEW_URL}" \
             --revision "pr-${{ github.event.pull_request.number }}" --inventory ./routes.json --max-urls 100
 
       - name: Enforce release contract
         run: |
-          ./bin/site-lens --db release.db check \
+          site-lens --db release.db check \
             --base 1 --target 2 \
             --contract ./release-contract.json \
             --format markdown
@@ -146,6 +148,7 @@ See [Release Checks](docs/release-checks.md) for the full contract schema, previ
 
 ---
 
+<a id="quick-start"></a>
 ## 10-Second Quick Start
 
 Try Site Lens completely offline — **no target website or network access required**:
