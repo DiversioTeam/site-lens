@@ -2,19 +2,18 @@
 
 ## Report a concern privately
 
-Use **Security → Advisories → Report a vulnerability** in the repository
-if enabled. [GitHub describes the confidential reporting process](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability).
-If the control is missing, request a private contact from a maintainer
-without disclosing the underlying issue. Never put sensitive details in a
-public issue, pull request, workflow log or report attachment.
+Use GitHub's private advisory flow at
+[Report a vulnerability](https://github.com/DiversioTeam/site-lens/security/advisories/new)
+(**Security → Advisories → Report a vulnerability**).
+[GitHub describes the confidential reporting process](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability).
+Never put sensitive details in a public issue, pull request, workflow log or report attachment.
 
 Include the version and operating system, the observed impact, the affected
 command, and a minimal synthetic reproduction where safe. Omit credentials,
 customer data, raw databases, request headers and private URLs. Maintainers
-should acknowledge the report privately, agree on a disclosure timeline,
+will acknowledge the report privately, agree on a disclosure timeline,
 work on a fix in a restricted workspace and publish an advisory with the
-affected and corrected versions when ready. Confirm the reporting channel
-works before making the project public.
+affected and corrected versions when ready.
 
 ## Coverage during the preview
 

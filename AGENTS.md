@@ -51,7 +51,7 @@ internal/config/      Configuration defaults and JSON config loading
 internal/normalize/   URL normalization shared across crawl and storage
 pkg/seo/              Public domain types (URL, page, run, issue, rule definition)
 pkg/filter/           Filter DSL (include/exclude patterns, glob, regex)
-scripts/              check-constraints.sh, release.sh, install.sh
+scripts/              check-constraints.sh, release.sh, install.sh, write-homebrew-formula.sh
 docs/                 Architecture, quality gates, runbooks, and subsystem guides
 plans/                Design and roadmap planning documents
 ```
@@ -59,7 +59,7 @@ plans/                Design and roadmap planning documents
 ## Non-Negotiable Boundaries
 
 - Keep 100% of code, tests, scripts, and tool docs company-agnostic (no employer brand names, internal URLs, or private crawl data).
-- Never commit local SQLite databases (`*.db`, `*.db-shm`, `*.db-wal`) or AI attribution in commits or tracked files.
+- Never commit local SQLite databases (`*.db`, `*.db-shm`, `*.db-wal`), hardcoded home paths (`/Users/...`, `/home/...`), private tap references, webhook-shaped URLs, or AI attribution in commits or tracked files.
 - `cmd/site-lens` wires packages together; nothing imports from `cmd/site-lens`.
 - `internal/crawl` must NOT import `internal/storage`, `internal/extract`, `internal/analysis`, `internal/ai`, `internal/report`, or `internal/adapter`. Add methods to `crawl.Store` and implement them in `internal/adapter`.
 - `internal/storage` must NOT import `internal/crawl`, `internal/extract`, `internal/analysis`, `internal/ai`, `internal/report`, or `internal/adapter`.

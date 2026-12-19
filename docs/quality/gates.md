@@ -54,7 +54,7 @@ shellcheck scripts/check-constraints.sh scripts/test-constraints.sh
 | `vet` | `local/vet` | `go vet ./...` | Static correctness checks (runs after `fmt`) |
 | `test` | `local/test` | `go test -race ./...` | Full unit and integration test suite with Go race detector (runs after `fmt`) |
 | `build` | `local/build` | `go build -o /dev/null ./cmd/site-lens` | Verifies the CLI binary compiles without dirtying the worktree |
-| `scripts` | `local/scripts` | `bash -n scripts/release.sh scripts/check-constraints.sh && sh -n scripts/install.sh` | Shell syntax checks for release, constraint, and install scripts |
+| `scripts` | `local/scripts` | `for script in scripts/*.sh; do bash -n "$script"; done; sh -n scripts/install.sh; bash scripts/test-constraints.sh` | Shell syntax checks for all scripts plus offline constraint regression tests |
 | `constraints` | `local/constraints` | `bash scripts/check-constraints.sh` | Mechanical architecture, attribution, and repo-hygiene checks |
 
 When `local-ci run` finishes on a clean pushed commit, it publishes each step context plus the aggregate context `local/verify`.
@@ -64,10 +64,11 @@ When `local-ci run` finishes on a clean pushed commit, it publishes each step co
 `scripts/check-constraints.sh` fails on any of the following:
 
 1. AI attribution markers in commits or tracked files.
-2. Tracked SQLite database files (`*.db`, `*.db-shm`, `*.db-wal`).
-3. Relative Go imports (`"./..."` or `"../..."`).
-4. Imports of `cmd/site-lens` from `internal/` or `pkg/`.
-5. Dependency boundary violations:
+2. Hardcoded machine home paths (`/Users/...`, `/home/...`), private tap references, or webhook-shaped URLs in tracked files.
+3. Tracked SQLite database files (`*.db`, `*.db-shm`, `*.db-wal`).
+4. Relative Go imports (`"./..."` or `"../..."`).
+5. Imports of `cmd/site-lens` from `internal/` or `pkg/`.
+6. Dependency boundary violations:
    - `internal/crawl` importing `storage`, `extract`, `analysis`, `ai`, `report`, or `adapter`.
    - `internal/storage` importing `crawl`, `extract`, `analysis`, `ai`, `report`, or `adapter`.
    - `internal/cli` and `internal/admin` importing each other.

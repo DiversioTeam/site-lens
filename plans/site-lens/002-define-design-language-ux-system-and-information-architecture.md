@@ -45,27 +45,15 @@ Create the product design language and IA so the CLI, admin UI, and report views
 
 ## Canonical Design System
 
-The complete design system is now available in-repo:
+The text-only design strategy and token specification remain in-repo:
 
 ```
 docs/design-reference/
   website_intelligence_design_strategy.md    # North star, principles, IA, color, typography, trust model
   quiet_authority/DESIGN.md                  # Full design tokens (colors, spacing, radius, typography), component specs
-  main_dashboard_website_intelligence/       # Dashboard: 3-col grid, projects, live jobs, reports, AI feed
-  crawl_run_detail_live_monitor/             # Crawl monitor: CLI-style live stream, real-time issues, AI signal
-  ai_analysis_lab_geo_entity_intelligence/   # AI Lab: readiness score, conversational simulator, entity table
-  comparison_view_run_diff_analysis/         # Diff view: side-by-side comparison, green/red changes
-  entity_detail_acme_cloud_platform_analysis/# Entity detail: deep analysis with provenance markers
-  report_package_acme_corp_global_oct_12/    # Report package: dated, self-contained, stakeholder-ready
-  onboarding_step_1_through_4/               # Onboarding wizard: project, engine, AI modules, review
-  project_configuration_settings/            # Settings: crawl config, schedules, integrations
-  crawl_scheduler_automation_control/        # Scheduler: recurring jobs, cron-like control
-  local_seo_module_storefront_intelligence/  # Local SEO: modular, optional, storefront views
-  alert_rules_notification_center/           # Alerts: rules, thresholds, integrations
-  integration_settings_slack_webhook/        # Slack integration: webhooks, payload customization
 ```
 
-Each screen directory contains `code.html` (Tailwind CSS + IBM Plex) and `screen.png` (rendered screenshot).
+Historical static HTML/PNG admin mockups that referenced external CDNs were removed prior to open-source release while preserving the text-only design decisions below.
 
 ### Key design decisions encoded in this system
 

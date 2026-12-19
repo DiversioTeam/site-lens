@@ -1,10 +1,9 @@
 # Contributing to Site Lens
 
-Start with [the offline demo](docs/public-preview.md#try-the-local-demo),
-the [architecture](docs/architecture/overview.md) and the
-[rule author guide](docs/rule-authoring.md). During private development,
-coordinate changes with the maintainers. Public contributions will open
-after the project has a license and an approved contribution policy.
+Start with [the offline demo](README.md#quick-start),
+the [architecture](docs/architecture/overview.md), and the
+[rule author guide](docs/rule-authoring.md). Contributions are licensed
+under the project's [MIT License](LICENSE).
 
 ## Report a problem
 
