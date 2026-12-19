@@ -126,8 +126,8 @@ jobs:
         with:
           go-version: "1.26.12"
 
-      - name: Install Site Lens (pinned release once published)
-        run: go install github.com/DiversioTeam/site-lens/cmd/site-lens@v0.2.0
+      - name: Install Site Lens
+        run: go install github.com/DiversioTeam/site-lens/cmd/site-lens@v0.3.0
 
       - name: Crawl baseline and preview builds
         run: |
@@ -176,16 +176,7 @@ site-lens --db ./demo-run/demo.db compare --base 1 --target 2 --format markdown 
 
 Site Lens distributes as a single static binary for macOS and Linux (`arm64` and `amd64`), or compiles from source with Go `1.26.12+`.
 
-### Build from source (works today)
-
-```sh
-git clone https://github.com/DiversioTeam/site-lens.git
-cd site-lens
-go build -o ./site-lens ./cmd/site-lens
-./site-lens version
-```
-
-### Homebrew (macOS & Linux, once published to tap)
+### Homebrew (macOS & Linux)
 
 ```sh
 brew tap DiversioTeam/tap
@@ -193,7 +184,7 @@ brew install site-lens
 site-lens version
 ```
 
-### Go install (once repository is public)
+### Go install
 
 ```sh
 go install github.com/DiversioTeam/site-lens/cmd/site-lens@latest
@@ -208,11 +199,20 @@ Install a pinned release archive into `~/.local/bin` with checksum verification 
 # Public release (requires explicit repository and pinned version; optional SITE_LENS_SHA256 pin)
 SITE_LENS_INSTALL_MODE=public \
   SITE_LENS_REPO=DiversioTeam/site-lens \
-  SITE_LENS_VERSION=0.2.0 \
+  SITE_LENS_VERSION=0.3.0 \
   sh scripts/install.sh
 
 # Authenticated download via GitHub CLI (`gh`)
 sh scripts/install.sh
+```
+
+### Build from source
+
+```sh
+git clone https://github.com/DiversioTeam/site-lens.git
+cd site-lens
+go build -o ./site-lens ./cmd/site-lens
+./site-lens version
 ```
 
 ---
