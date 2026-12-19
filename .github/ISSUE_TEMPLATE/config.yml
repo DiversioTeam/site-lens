@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/DiversioTeam/site-lens/security/advisories/new
+    about: Privately report security issues instead of opening a public issue.
+  - name: Documentation & CLI guide
+    url: https://github.com/DiversioTeam/site-lens/blob/main/docs/cli.md
+    about: Browse CLI workflows, profiles, reports, and release checks.
