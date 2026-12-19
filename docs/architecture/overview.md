@@ -1,125 +1,76 @@
 # Architecture Overview
 
-Site Lens is a single-binary Go CLI designed around strict package isolation, deterministic extraction/scoring, and pure-Go SQLite persistence.
+Site Lens is a single-binary Go CLI designed around strict package isolation, deterministic extraction and scoring, and pure-Go SQLite persistence.
 
 ## Package Dependency Graph
 
-```text
-                       cmd/site-lens
-        +-----------+--------+--------+-----------+
-        |           |        |        |           |
-        v           v        v        v           v
-internal/crawl  internal/  internal/  internal/  internal/
-  (fetcher,      adapter    extract    report    analytics
-   scheduler,   (bridges)  (HTML +    (scores,   (GSC/GA4/
-   robots,         |        rules)     diffs,     AI refs)
-   sitemaps,       |          |        HTML/MD)      |
-   AI check)       v          |           |          |
-        |   internal/storage  |           |          |
-        |      (SQLite DB)    |           |          |
-        +----------+----------+-----------+----------+
-                   |
-                   v
-      internal/normalize, pkg/filter, pkg/seo
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/architecture-dark.svg" />
+    <img src="../assets/architecture-light.svg" alt="Site Lens Go package dependency graph showing cmd/site-lens wiring internal/adapter and internal/review over isolated domain packages internal/crawl, internal/extract, internal/analytics, internal/storage, and internal/report, grounded on pkg/seo, pkg/filter, and internal/normalize." width="920" />
+  </picture>
+</p>
 
 ## Dependency Inversion Rules
 
 1. `cmd/site-lens` is the sole composition root. Nothing under `internal/` or `pkg/` may import `cmd/site-lens`.
-2. `internal/crawl` defines `crawl.Store`, `crawl.PageExtractor` and `crawl.PageRenderer`. The CLI injects an optional `internal/render` worker that obtains a policy-bound resource transport from the scheduler.
+2. `internal/crawl` defines `crawl.Store`, `crawl.PageExtractor`, and `crawl.PageRenderer`. The CLI injects an optional `internal/render` worker that obtains a policy-bound resource transport from the scheduler.
 3. `internal/storage` persists typed records and validates stored JSON columns (`ExtractionPayloads`), without knowing about crawler orchestration, issue rules, or report templates.
-4. `internal/adapter` bridges `internal/crawl`, `internal/extract`, `internal/report`, and `internal/storage`:
+4. `internal/adapter` bridges `internal/crawl`, `internal/extract`, `internal/report`, `internal/analytics`, and `internal/storage`:
    - `adapter.CrawlStore` implements `crawl.Store` over `*storage.DB`.
    - `adapter.IssueRunner` loads `saved_pages`, runs deterministic rules from `internal/extract`, and atomically replaces findings per rule version family.
    - `adapter.ReportLoader` loads runs, pages, attempts, issues, AI readiness checks, and analytics snapshots for reporting, diffing, and read-only queries.
-5. `pkg/seo` and `pkg/filter` form the shared, dependency-light public domain layer.
+5. `pkg/seo`, `pkg/filter`, and `internal/normalize` form the shared, dependency-light domain layer.
 
-These boundaries are mechanically verified by `scripts/check-constraints.sh`.
+These boundaries are mechanically verified on every commit by [`scripts/check-constraints.sh`](../../scripts/check-constraints.sh).
 
 ## Core Data Flows
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/pipeline-dark.svg" />
+    <img src="../assets/pipeline-light.svg" alt="Site Lens end-to-end data pipeline from target site or sitemap through the crawler, HTML5 extractor, 45-rule analysis engine, and local SQLite evidence store to offline HTML reports, diffs, and CI release gates." width="960" />
+  </picture>
+</p>
+
 ### Crawl and Extraction
 
-```text
-Seed URL / Optional route inventory / XML sitemaps and feeds
-  -> crawl.Scheduler (normalize, filter DSL, dedupe, depth budget)
-  -> storage.DB (run_discovery and run created in one transaction by CLI)
-  -> crawl.Fetcher (shared request policy, backoff, retries, HTTP fetch)
-  -> extract.HTMLExtractor (HTML5 parse -> typed seo.PageExtraction + links)
-  -> adapter.CrawlStore -> storage.DB (url_attempts, attempt_history, saved_pages, links, crawl_coverage)
-  -> optional render.Runner -> isolated worker -> adapter.CrawlStore (render_observations)
-  -> crawl.Scheduler.CheckSiteAIReadiness -> storage.DB (site_ai_checks)
-  -> adapter.CaptureProviderPolicy -> storage.DB (provider_policies)
-  -> adapter.IssueRunner -> storage.DB (issues and issue_evaluations by rule family)
-```
+1. **Discovery & Scheduling:** Seed URLs, optional route inventories, XML sitemaps, and feeds enter `crawl.Scheduler` (URL normalization, filter DSL, deduplication, and depth budget). The CLI creates `run_discovery` and the run row in one transaction in `storage.DB`.
+2. **Fetch & Parse:** `crawl.Fetcher` applies shared request policy, backoff, retries, and HTTP fetching. `extract.HTMLExtractor` parses HTML5 into typed `seo.PageExtraction` records and outbound links.
+3. **Persistence & Optional Rendering:** `adapter.CrawlStore` persists `url_attempts`, `attempt_history`, `saved_pages`, `links`, and `crawl_coverage` into `storage.DB`. When enabled, `render.Runner` invokes an isolated browser worker and records `render_observations` via `adapter.CrawlStore`.
+4. **Finalization:** `crawl.Scheduler.CheckSiteAIReadiness` stores `site_ai_checks`, `adapter.CaptureProviderPolicy` stores `provider_policies`, and `adapter.IssueRunner` writes versioned findings into `issues` and `issue_evaluations` by rule family.
 
 ### Reporting, Diffing, and Read-Only Queries
 
-```text
-SQLite DB (mode=ro when --read-only is passed)
-  -> adapter.ReportLoader (optional --re-eval runs extract rules in memory)
-  -> report.Build (deterministic-v2 health scores, run-over-run RunDiff, multi-run trend[])
-  -> report outputs: manifest.json, report.json, summary.md, stakeholder.html, technical.html
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/report-bundle-dark.svg" />
+    <img src="../assets/report-bundle-light.svg" alt="Site Lens report generation and export flows from read-only Local SQLite DB: report generate outputs private chmod 0700 stakeholder.html, technical.html, report.json, summary.md, and manifest.json; report export outputs shareable aggregate-only index.html, summary.json, and summary.md." width="820" />
+  </picture>
+</p>
 
-The v5 schema adds `saved_pages.indexing_json`, `run_discovery`,
-`provider_policies` and `observation_sets` additively. Old runs do not
-acquire fabricated directives, provider decisions or source membership.
-Provider observations are independently versioned datasets, separate
-from crawl-derived reports and legacy analytics snapshots.
+1. **Read-Only Loading:** `storage.DB` opens with `mode=ro` whenever `--read-only` is passed. `adapter.ReportLoader` loads immutable run snapshots and optionally runs `internal/extract` rules in memory when `--re-eval` is set.
+2. **Scoring & Diffing:** `report.Build` computes `deterministic-v2` health scores, coverage-aware `RunDiff` comparisons, and multi-run `trend[]` series.
+3. **Private vs. Redacted Outputs:** `report generate` writes private (`0700`) bundles (`manifest.json`, `report.json`, `summary.md`, `stakeholder.html`, `technical.html`). `report export` emits minimized aggregate-only bundles (`index.html`, `summary.json`, `summary.md`).
 
-Schema 6 adds per-page passage sets for offline retrieval. The benchmark
-uses a separate, disposable SQLite FTS5 index. The release check joins two
-saved runs to a versioned local contract. Both commands leave the evidence
-database read-only. The separate aggregate export path uses a fixed list
-of counters and private file permissions.
+### Additive Schema Evolution
 
-Schema 7 adds per-document [browser observations](../rendering.md) and
-append-only [experience datasets](../experience.md). Render failures can
-retain partial evidence without replacing the source extraction. Ordinary
-reports never launch an executable. [Locale](../locales.md) and
-[entity](../entities.md) reviews join the recorded settings, HTML evidence,
-response headers, discovery data and passages offline. URL identity
-`url-v3` accounts for IDNA hostnames and escaped path bytes.
+- **Schema v5** adds `saved_pages.indexing_json`, `run_discovery`, `provider_policies`, and `observation_sets` additively. Old runs do not acquire fabricated directives, provider decisions, or source membership. Provider observations are independently versioned datasets, separate from crawl-derived reports and legacy analytics snapshots.
+- **Schema v6** adds per-page passage sets for offline retrieval. The benchmark uses a separate, disposable SQLite FTS5 index. The release check joins two saved runs to a versioned local contract. Both commands leave the evidence database read-only. The separate aggregate export path uses a fixed list of counters and private file permissions.
+- **Schema v7** adds per-document [browser observations](../rendering.md) and append-only [experience datasets](../experience.md). Render failures can retain partial evidence without replacing the source extraction. Ordinary reports never launch an executable. [Locale](../locales.md) and [entity](../entities.md) reviews join the recorded settings, HTML evidence, response headers, discovery data, and passages offline. URL identity `url-v3` accounts for IDNA hostnames and escaped path bytes.
+- **Schema v8** adds [durable pause points](../crawl-resume.md), repeated [link occurrences](../graph.md), and private [HTTP validators](../conditional-crawls.md). A single coordinator commits results and owns the queue. Multiple authorized hosts can fetch in bounded batches. The CLI supplies a finalization hook for policy and issue collection before a successful terminal transition. A private [link export](../link-export.md) reads a consistent snapshot without loading a complete report.
 
-Schema 8 adds [durable pause points](../crawl-resume.md), repeated
-[link occurrences](../graph.md) and private [HTTP validators](../conditional-crawls.md).
-A single coordinator commits results and owns the queue. Multiple authorized
-hosts can fetch in bounded batches. The CLI supplies a finalization hook
-for policy and issue collection before a successful terminal transition.
-A private [link export](../link-export.md) reads a consistent snapshot
-without loading a complete report.
+### Private Reviews and Model Isolation
 
-### Private reviews and model isolation
+The CLI loads one or more immutable run snapshots, then applies a local [claim plan](../claims.md), [intent plan](../intent.md), [measurement plan](../outcome-data.md), or [answer recording](../answers-data.md). Typed inputs and outcomes have separate versioned contracts. The adapter binds observations to stored evidence. Report code computes matched statistics and renders escaped output. The review path has no provider credentials, external retrieval, or write access to the evidence database.
 
-The CLI loads one or more immutable run snapshots, then applies a local
-[claim plan](../claims.md), [intent plan](../intent.md), [measurement
-plan](../outcome-data.md) or [answer recording](../answers-data.md).
-Typed inputs and outcomes have separate versioned contracts. The adapter
-binds observations to stored evidence. Report code computes matched
-statistics and renders escaped output. The review path has no provider
-credentials, external retrieval or write access to the evidence database.
+The optional [answer worker](../answer-worker.md) runs as a separate Node job with a generated TypeScript BAML client. It reads a saved benchmark artifact, builds a bounded local request, and writes a separate simulation recording. This deliberately keeps the native BAML runtime out of the static Go build. It cannot call the crawler or score a page.
 
-The optional [answer worker](../answer-worker.md) runs as a separate
-Node job with a generated TypeScript BAML client. It reads a saved
-benchmark artifact, builds a bounded local request and writes a separate
-simulation recording. This deliberately keeps the native BAML runtime
-out of the static Go build. It cannot call the crawler or score a page.
+### Shared Review Operations
 
-### Shared review operations
+`internal/review` exposes run, inventory, compare, release, explain, assign, waive, and retest operations. A [local desk](../release-desk.md) and the CLI share the release engine and route-control identities. The interface uses native HTML controls and requires no service. History and owner changes live in versioned plans outside the crawl database. A [local schedule](../scheduling.md) calls the same crawl executor with restricted inputs and one job lock. It has no delivery API.
 
-`internal/review` exposes run, inventory, compare, release, explain,
-assign, waive and retest operations. A [local desk](../release-desk.md)
-and the CLI share the release engine and route-control identities.
-The interface uses native HTML controls and requires no service.
-History and owner changes live in versioned plans outside the crawl
-database. A [local schedule](../scheduling.md) calls the same crawl
-executor with restricted inputs and one job lock. It has no delivery API.
-
-A [site profile](../profiles.md) supplied at capture is validated
-before scheduling, saved in the run configuration and evaluated against
-the captured facts at report time. It cannot modify admission or scores.
-Listing, channel and rule reviews remain separate local evidence streams.
+A [site profile](../profiles.md) supplied at capture is validated before scheduling, saved in the run configuration, and evaluated against the captured facts at report time. It cannot modify admission or scores. Listing, channel, and rule reviews remain separate local evidence streams.
 
 ## Locked Design Decisions
 

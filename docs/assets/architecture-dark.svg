@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="pele pele-flowchart" viewBox="0 0 1120 546" width="1120" height="546" role="img" aria-label="Site Lens diagram">
+<style>
+  svg.pele {
+    --pele-bg: #161b22;
+    --pele-fg: #e6edf3;
+    --pele-muted: #9198a1;
+    --pele-line: #8b949e;
+    --pele-surface: #21262d;
+    --pele-surface-alt: #0d1117;
+    --pele-border: #444c56;
+    --pele-accent: #58a6ff;
+    --pele-radius: 8px;
+    --pele-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --pele-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --_bg: var(--pele-bg);
+    --_fg: var(--pele-fg);
+    --_m: var(--pele-muted);
+    --_l: var(--pele-line);
+    --_s: var(--pele-surface);
+    --_a: var(--pele-surface-alt);
+    --_b: var(--pele-border);
+    --_c: var(--pele-accent);
+    --_r: var(--pele-radius);
+    --_fm: var(--pele-font-mono);
+    --_w: 600;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    font-size: 13.5px;
+    color: #e6edf3;
+  }
+  .pele-cluster-label {
+    font-weight: 600;
+    font-size: 12px;
+    fill: #9198a1;
+  }
+  .pele-cluster > rect {
+    rx: 10px;
+    ry: 10px;
+    stroke-dasharray: 5 4;
+    stroke: #444c56;
+    fill: #0d1117;
+  }
+  .pele-edge-label rect {
+    rx: 4px;
+    ry: 4px;
+    fill: #161b22;
+  }
+  .pele-edge-label text {
+    font-size: 12px;
+    font-weight: 500;
+    fill: #9198a1;
+  }
+  .pele-edge path:not(.pele-marker) {
+    stroke-width: 1.6px;
+  }
+</style>
+<rect x="0.75" y="0.75" width="1118.5" height="544.5" rx="12" ry="12" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+<g transform="translate(20, 20)"><g class="pele-edges" fill="none" stroke="var(--_l)" stroke-linecap="round"><g class="pele-edge" data-id="L_CLI_Adapter_0"><path d="M711.59,74C711.59,91.5 537.33,91.5 537.33,109L537.33,115"/><path class="pele-marker" d="M537.33,122L533.97,114L540.69,114Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_CLI_Review_0"><path d="M799.53,74C799.53,95.75 881.21,95.75 881.21,117.5L881.21,123.5"/><path class="pele-marker" d="M881.21,130.5L877.85,122.5L884.57,122.5Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Adapter_Crawl_0"><path d="M473.01,197C473.01,214.36 403.99,225 291.39,225C178.78,225 109.76,239.82 109.76,264L109.76,270"/><path class="pele-marker" d="M109.76,277L106.4,269L113.12,269Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Adapter_Extract_0"><path d="M489.01,197C489.01,221.8 457.59,237 406.32,237C355.05,237 323.63,250.49 323.63,272.5L323.63,278.5"/><path class="pele-marker" d="M323.63,285.5L320.27,277.5L326.99,277.5Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Adapter_Storage_0"><path d="M585.65,197C585.65,221.8 613.41,237 658.71,237C704,237 731.76,243.02 731.76,252.84L731.76,258.12"/><path class="pele-marker" d="M731.76,265.12L728.4,257.12L735.12,257.12Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Adapter_Report_0"><path d="M601.65,197C601.65,214.36 663.28,225 763.83,225C864.39,225 926.02,243.05 926.02,272.5L926.02,278.5"/><path class="pele-marker" d="M926.02,285.5L922.66,277.5L929.38,277.5Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Adapter_Analytics_0"><path d="M530.22,197L530.22,278.5"/><path class="pele-marker" d="M530.22,285.5L526.86,277.5L533.58,277.5Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Review_Storage_0"><path d="M794.48,188.5L794.48,260.16"/><path class="pele-marker" d="M794.48,267.16L791.12,259.16L797.84,259.16Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Review_Report_0"><path d="M942.02,188.5L942.02,278.5"/><path class="pele-marker" d="M942.02,285.5L938.66,277.5L945.38,277.5Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Crawl_Shared_0"><path d="M109.76,352C109.76,384.24 167.08,404 260.61,404C354.13,404 411.45,409.99 411.45,419.75L411.45,425"/><path class="pele-marker" d="M411.45,432L408.09,424L414.81,424Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Extract_Shared_0"><path d="M323.63,343.5C323.63,373.57 343.36,392 375.54,392C407.72,392 427.45,402.26 427.45,419L427.45,425"/><path class="pele-marker" d="M427.45,432L424.09,424L430.81,424Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Storage_Shared_0"><path d="M744.35,364C744.35,381.36 723.19,392 688.67,392C654.15,392 632.99,402.26 632.99,419L632.99,425"/><path class="pele-marker" d="M632.99,432L629.63,424L636.35,424Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Report_Shared_0"><path d="M968.93,343.5C968.93,381.01 908.14,404 808.96,404C709.78,404 648.99,409.99 648.99,419.75L648.99,425"/><path class="pele-marker" d="M648.99,432L645.63,424L652.35,424Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Analytics_Shared_0"><path d="M530.22,343.5L530.22,425"/><path class="pele-marker" d="M530.22,432L526.86,424L533.58,424Z" fill="var(--_l)" stroke="none"/></g></g><g class="pele-nodes"><g class="pele-node pele-shape-rect primary" data-id="CLI" transform="translate(755.56,45)"><rect x="-95.97" y="-29" width="191.94" height="58" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#172554;stroke:#60a5fa;stroke-width:1.6px;"/><text class="pele-label" style="fill:#dbeafe;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-3.95" font-weight="var(--_w)">cmd/site-lens</tspan><tspan x="0" y="13.05">Sole Composition Root</tspan></text></g><g class="pele-node pele-shape-rect accent" data-id="Adapter" transform="translate(537.33,159.5)"><rect x="-108.32" y="-37.5" width="216.64" height="75" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#2e1065;stroke:#a78bfa;stroke-width:1.6px;"/><text class="pele-label" style="fill:#ede9fe;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-12.45" font-weight="var(--_w)">internal/adapter</tspan><tspan x="0" y="4.55">CrawlStore · IssueRunner</tspan><tspan x="0" y="21.55">ReportLoader</tspan></text></g><g class="pele-node pele-shape-rect accent" data-id="Review" transform="translate(881.21,159.5)"><rect x="-102.99" y="-29" width="205.98" height="58" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#2e1065;stroke:#a78bfa;stroke-width:1.6px;"/><text class="pele-label" style="fill:#ede9fe;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-3.95" font-weight="var(--_w)">internal/review</tspan><tspan x="0" y="13.05">Release Desk &amp; Profiles</tspan></text></g><g class="pele-node pele-shape-rect neutral" data-id="Crawl" transform="translate(109.76,314.5)"><rect x="-93.76" y="-37.5" width="187.52" height="75" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#21262d;stroke:#6e7681;stroke-width:1.4px;"/><text class="pele-label" style="fill:#e6edf3;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-12.45" font-weight="var(--_w)">internal/crawl</tspan><tspan x="0" y="4.55">Fetcher · Robots · AI</tspan><tspan x="0" y="21.55">Isolated from storage</tspan></text></g><g class="pele-node pele-shape-rect neutral" data-id="Extract" transform="translate(323.63,314.5)"><rect x="-80.11" y="-29" width="160.22" height="58" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#21262d;stroke:#6e7681;stroke-width:1.4px;"/><text class="pele-label" style="fill:#e6edf3;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-3.95" font-weight="var(--_w)">internal/extract</tspan><tspan x="0" y="13.05">HTML5 · 45 Rules</tspan></text></g><g class="pele-node pele-shape-cyl store" data-id="Storage" transform="translate(744.35,314.5)"><path d="M-87.65,-37.5A87.65,12 0 0 1 87.65,-37.5V37.5A87.65,12 0 0 1 -87.65,37.5Z" fill="var(--_s)" stroke="var(--_b)" style="fill:#064e3b;stroke:#34d399;stroke-width:1.6px;"/><path d="M-87.65,-37.5A87.65,12 0 0 0 87.65,-37.5" fill="none" stroke="var(--_b)" style="stroke:#34d399;stroke-width:1.6px;"/><text class="pele-label" style="fill:#d1fae5;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-6.45" font-weight="var(--_w)">internal/storage</tspan><tspan x="0" y="10.55">Pure-Go SQLite</tspan><tspan x="0" y="27.55">Isolated from crawl</tspan></text></g><g class="pele-node pele-shape-rect neutral" data-id="Report" transform="translate(968.93,314.5)"><rect x="-94.67" y="-29" width="189.34" height="58" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#21262d;stroke:#6e7681;stroke-width:1.4px;"/><text class="pele-label" style="fill:#e6edf3;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-3.95" font-weight="var(--_w)">internal/report</tspan><tspan x="0" y="13.05">Scores · Diffs · HTML</tspan></text></g><g class="pele-node pele-shape-rect neutral" data-id="Analytics" transform="translate(530.22,314.5)"><rect x="-86.48" y="-29" width="172.96" height="58" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#21262d;stroke:#6e7681;stroke-width:1.4px;"/><text class="pele-label" style="fill:#e6edf3;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-3.95" font-weight="var(--_w)">internal/analytics</tspan><tspan x="0" y="13.05">GSC · GA4 · AI Refs</tspan></text></g><g class="pele-node pele-shape-rect foundation" data-id="Shared" transform="translate(530.22,461)"><rect x="-162.77" y="-29" width="325.54" height="58" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#0d1117;stroke:#6e7681;stroke-width:1.4px;"/><text class="pele-label" style="fill:#c9d1d9;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-3.95" font-weight="var(--_w)">pkg/seo · pkg/filter · internal/normalize</tspan><tspan x="0" y="13.05">Domain Types · Filter DSL · URL Identity</tspan></text></g></g></g>
+</svg>
