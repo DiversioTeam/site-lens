@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 · 2026-12-19
+
+First public open-source release under the MIT license.
+
+### Highlights
+
+- Added root MIT `LICENSE`, GitHub issue/PR templates, pinned workflow security checks (`pinact` and `zizmor`), and a multi-platform Homebrew tap formula generator (`scripts/write-homebrew-formula.sh`).
+- Fixed per-command `--help` / `-h` rendering across all 16 CLI commands so every command prints clean usage text with exit code `0`.
+- Prevented mid-word wrapping on severity pills, column headers, and compact metadata columns in offline HTML reports (`stakeholder.html` and `technical.html`).
+- Overhauled `README.md` and `docs/architecture/overview.md` with light/dark vector diagrams and real high-DPI offline report screenshots, and removed unused design mockup assets from the repository.
+
 ## 0.2.0 · 2026-12-12
 
 Site Lens now connects a crawl to the evidence behind a release decision.
