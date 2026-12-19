@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest a new deterministic check, report view, or CLI workflow
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What site-audit or release-verification problem are you trying to solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the CLI interface, rule behavior, or report output you have in mind.
+    validations:
+      required: true
+
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Determinism & offline considerations
+      description: Can this check run deterministically on captured crawl/import evidence without external SaaS dependencies?
+    validations:
+      required: false

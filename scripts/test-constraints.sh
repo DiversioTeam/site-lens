@@ -52,6 +52,11 @@ for tree in "$work/outside/clean copy" "$work/parent/nested copy"; do
   printf 'Co-%s-by: %s\n' authored Codex >"$tree/.hidden/check-constraints.sh"
   archive_checks "$tree" 'an extracted file carries AI attribution'
   rm "$tree/.hidden/check-constraints.sh"
+  printf '%s/%s/work\n' '/Users' 'alice' >"$tree/leak.txt"
+  archive_checks "$tree" 'hardcoded home path, private tap, or webhook-shaped URL'
+  printf '%s-%s\n' 'homebrew' 'private' >"$tree/leak.txt"
+  archive_checks "$tree" 'hardcoded home path, private tap, or webhook-shaped URL'
+  rm "$tree/leak.txt"
   printf '%s\n' 'package crawl' 'import "sample.test/internal/storage"' > "$tree/internal/crawl/sample.go"
   archive_checks "$tree" 'internal/crawl violates dependency boundaries'
 done

@@ -89,6 +89,19 @@ an optional independent pin and the staged version before installing
 atomically into `SITE_LENS_INSTALL_DIR`, which defaults to `$HOME/.local/bin`.
 Run `site-lens version` to confirm the executable on the active PATH.
 
+## Homebrew formula generation
+
+Once a public GitHub release exists, generate a multi-platform Homebrew formula
+for `DiversioTeam/homebrew-tap` from the verified `dist/checksums.txt`:
+
+```sh
+scripts/write-homebrew-formula.sh "$(cat VERSION)" ./dist /tmp/site-lens.rb DiversioTeam/site-lens
+```
+
+This writes `Formula/site-lens.rb` covering `darwin/arm64`, `darwin/amd64`,
+`linux/arm64`, and `linux/amd64` using the exact SHA-256 checksums produced by
+`scripts/release.sh`.
+
 ## Rollback
 
 1. Stop scheduled jobs and close all writers. Before an upgrade, make a

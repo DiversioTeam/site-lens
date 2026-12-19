@@ -14,6 +14,7 @@ fail() {
 # 1–2. A source archive may be extracted under another checkout. Only the
 # project root's own .git directory or worktree pointer grants Git context.
 attribution='co-authored-by:.*(claude|anthropic|codex|copilot|gpt|gemini|cursor)|generated with.*(claude|codex|copilot|cursor)|claude\.com/claude-code|noreply@anthropic\.com'
+portability_leaks='(/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|homebrew-private|hooks\.slack\.com/services/T[A-Za-z0-9]+/B[A-Za-z0-9]+/)'
 if [ -e .git ] || [ -L .git ]; then
   if ! top="$(git rev-parse --show-toplevel)" || [ "$(cd "$top" && pwd -P)" != "$(pwd -P)" ]; then
     printf '%s\n' 'constraint broken: cannot verify the project Git root' >&2
@@ -33,6 +34,11 @@ if [ -e .git ] || [ -L .git ]; then
   elif [ "$?" -ne 1 ]; then
     fail "could not inspect tracked files"
   fi
+  if git grep -nE "$portability_leaks" -- . ':!scripts/check-constraints.sh' ':!scripts/test-constraints.sh'; then
+    fail "a tracked file carries a hardcoded home path, private tap, or webhook-shaped URL"
+  elif [ "$?" -ne 1 ]; then
+    fail "could not inspect tracked files for portability leaks"
+  fi
   databases="$(git ls-files '*.db' '*.db-shm' '*.db-wal')"
 else
   printf '%s\n' 'Source archive: Git history unavailable. Checking files in the extracted tree.' >&2
@@ -45,6 +51,15 @@ else
   ' sh "$attribution" {} +)"
   if [ -n "$marked" ]; then
     fail "an extracted file carries AI attribution"
+  fi
+  leaked="$(find . -type f ! -path './scripts/check-constraints.sh' ! -path './scripts/test-constraints.sh' -exec sh -c '
+    pattern=$1
+    shift
+    LC_ALL=C grep -alE "$pattern" "$@" || [ "$?" -eq 1 ]
+  ' sh "$portability_leaks" {} +)"
+  if [ -n "$leaked" ]; then
+    printf '%s\n' "$leaked" >&2
+    fail "an extracted file carries a hardcoded home path, private tap, or webhook-shaped URL"
   fi
   databases="$(find . \( -type f -o -type l \) \( -name '*.db' -o -name '*.db-shm' -o -name '*.db-wal' \) -print)"
 fi
