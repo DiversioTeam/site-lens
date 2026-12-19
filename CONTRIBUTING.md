@@ -1,6 +1,6 @@
 # Contributing to Site Lens
 
-Start with [the offline demo](README.md#quick-start),
+Start with [the offline demo](README.md#10-second-quick-start),
 the [architecture](docs/architecture/overview.md), and the
 [rule author guide](docs/rule-authoring.md). Contributions are licensed
 under the project's [MIT License](LICENSE).

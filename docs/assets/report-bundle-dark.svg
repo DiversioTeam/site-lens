@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="pele pele-flowchart" viewBox="0 0 819 680" width="819" height="680" role="img" aria-label="Site Lens diagram">
+<style>
+  svg.pele {
+    --pele-bg: #161b22;
+    --pele-fg: #e6edf3;
+    --pele-muted: #9198a1;
+    --pele-line: #8b949e;
+    --pele-surface: #21262d;
+    --pele-surface-alt: #0d1117;
+    --pele-border: #444c56;
+    --pele-accent: #58a6ff;
+    --pele-radius: 8px;
+    --pele-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --pele-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --_bg: var(--pele-bg);
+    --_fg: var(--pele-fg);
+    --_m: var(--pele-muted);
+    --_l: var(--pele-line);
+    --_s: var(--pele-surface);
+    --_a: var(--pele-surface-alt);
+    --_b: var(--pele-border);
+    --_c: var(--pele-accent);
+    --_r: var(--pele-radius);
+    --_fm: var(--pele-font-mono);
+    --_w: 600;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    font-size: 13.5px;
+    color: #e6edf3;
+  }
+  .pele-cluster-label {
+    font-weight: 600;
+    font-size: 12px;
+    fill: #9198a1;
+  }
+  .pele-cluster > rect {
+    rx: 10px;
+    ry: 10px;
+    stroke-dasharray: 5 4;
+    stroke: #444c56;
+    fill: #0d1117;
+  }
+  .pele-edge-label rect {
+    rx: 4px;
+    ry: 4px;
+    fill: #161b22;
+  }
+  .pele-edge-label text {
+    font-size: 12px;
+    font-weight: 500;
+    fill: #9198a1;
+  }
+  .pele-edge path:not(.pele-marker) {
+    stroke-width: 1.6px;
+  }
+</style>
+<rect x="0.75" y="0.75" width="817.5" height="678.5" rx="12" ry="12" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+<g transform="translate(20, 20)"><g class="pele-clusters"><g class="pele-cluster" data-id="Public"><rect x="460.97" y="390" width="301.64" height="234" fill="var(--_a)" fill-opacity="0.5" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-cluster-label" fill="var(--_m)" x="598.98" y="412.73" text-anchor="middle">Aggregate-Only Output (Shareable)</text></g><g class="pele-cluster" data-id="Private"><rect x="460.97" y="16" width="298.4" height="334" fill="var(--_a)" fill-opacity="0.5" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-cluster-label" fill="var(--_m)" x="596.15" y="38.73" text-anchor="middle">Private Local Output (Keep Local)</text></g></g><g class="pele-edges" fill="none" stroke="var(--_l)" stroke-linecap="round"><g class="pele-edge" data-id="L_DB_Gen_0"><path d="M181.63,443.5C199.13,443.5 199.13,228.5 216.63,228.5L222.63,228.5"/><path class="pele-marker" d="M229.63,228.5L221.63,231.86L221.63,225.14Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_DB_Exp_0"><path d="M181.63,459.5C200.54,459.5 200.54,510.5 219.46,510.5L225.46,510.5"/><path class="pele-marker" d="M232.46,510.5L224.46,513.86L224.46,507.14Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Gen_Stakeholder_0"><path d="M392.97,212.5C410.33,212.5 420.97,187.71 420.97,147.25C420.97,106.8 436.17,82 460.97,82L493.97,82"/><path class="pele-marker" d="M500.97,82L492.97,85.36L492.97,78.64Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Gen_Technical_0"><path d="M392.97,228.5L420.97,228.5C440.97,228.5 440.97,182 460.97,182L493.97,182"/><path class="pele-marker" d="M500.97,182L492.97,185.36L492.97,178.64Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Gen_Data_0"><path d="M392.97,244.5C426.97,244.5 426.97,291 460.97,291L493.97,291"/><path class="pele-marker" d="M500.97,291L492.97,294.36L492.97,287.64Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Exp_ShareHTML_0"><path d="M390.13,502.5C425.55,502.5 425.55,456 460.97,456L493.97,456"/><path class="pele-marker" d="M500.97,456L492.97,459.36L492.97,452.64Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Exp_ShareData_0"><path d="M390.13,518.5C425.55,518.5 425.55,565 460.97,565L493.97,565"/><path class="pele-marker" d="M500.97,565L492.97,568.36L492.97,561.64Z" fill="var(--_l)" stroke="none"/></g></g><g class="pele-nodes"><g class="pele-node pele-shape-cyl store" data-id="DB" transform="translate(98.81,451.5)"><path d="M-82.81,-30A82.81,11.83 0 0 1 82.81,-30V30A82.81,11.83 0 0 1 -82.81,30Z" fill="var(--_s)" stroke="var(--_b)" style="fill:#064e3b;stroke:#34d399;stroke-width:1.6px;"/><path d="M-82.81,-30A82.81,11.83 0 0 0 82.81,-30" fill="none" stroke="var(--_b)" style="stroke:#34d399;stroke-width:1.6px;"/><text class="pele-label" style="fill:#d1fae5;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="1.64" font-weight="var(--_w)">Local SQLite DB</tspan><tspan x="0" y="19.64">mode=ro · Local</tspan></text></g><g class="pele-node pele-shape-rect primary" data-id="Gen" transform="translate(311.3,228.5)"><rect x="-81.67" y="-39" width="163.34" height="78" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#172554;stroke:#60a5fa;stroke-width:1.6px;"/><text class="pele-label" style="fill:#dbeafe;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-13.27" font-weight="var(--_w)">report generate</tspan><tspan x="0" y="4.72">Full Local Bundle</tspan><tspan x="0" y="22.73">chmod 0700</tspan></text></g><g class="pele-node pele-shape-rect pass" data-id="Exp" transform="translate(311.3,510.5)"><rect x="-78.84" y="-39" width="157.67" height="78" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#052e16;stroke:#4ade80;stroke-width:1.6px;"/><text class="pele-label" style="fill:#dcfce7;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-13.27" font-weight="var(--_w)">report export</tspan><tspan x="0" y="4.72">Redacted Export</tspan><tspan x="0" y="22.73">Safe to Share</tspan></text></g><g class="pele-node pele-shape-rect neutral" data-id="Stakeholder" transform="translate(620.17,82)"><rect x="-119.2" y="-30" width="238.4" height="60" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#21262d;stroke:#6e7681;stroke-width:1.4px;"/><text class="pele-label" style="fill:#e6edf3;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-4.28" font-weight="var(--_w)">stakeholder.html</tspan><tspan x="0" y="13.73">Scores &amp; Inline SVG Trends</tspan></text></g><g class="pele-node pele-shape-rect neutral" data-id="Technical" transform="translate(598.43,182)"><rect x="-97.46" y="-30" width="194.93" height="60" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#21262d;stroke:#6e7681;stroke-width:1.4px;"/><text class="pele-label" style="fill:#e6edf3;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-4.28" font-weight="var(--_w)">technical.html</tspan><tspan x="0" y="13.73">Filterable Action Plan</tspan></text></g><g class="pele-node pele-shape-rect neutral" data-id="Data" transform="translate(612.74,291)"><rect x="-111.78" y="-39" width="223.55" height="78" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#21262d;stroke:#6e7681;stroke-width:1.4px;"/><text class="pele-label" style="fill:#e6edf3;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-13.27" font-weight="var(--_w)">Machine &amp; PR Outputs</tspan><tspan x="0" y="4.72">report.json · summary.md</tspan><tspan x="0" y="22.73">manifest.json</tspan></text></g><g class="pele-node pele-shape-rect pass" data-id="ShareHTML" transform="translate(592.63,456)"><rect x="-91.66" y="-30" width="183.32" height="60" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#052e16;stroke:#4ade80;stroke-width:1.6px;"/><text class="pele-label" style="fill:#dcfce7;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-4.28" font-weight="var(--_w)">index.html</tspan><tspan x="0" y="13.73">Redacted Dashboard</tspan></text></g><g class="pele-node pele-shape-rect pass" data-id="ShareData" transform="translate(621.79,565)"><rect x="-120.82" y="-39" width="241.64" height="78" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#052e16;stroke:#4ade80;stroke-width:1.6px;"/><text class="pele-label" style="fill:#dcfce7;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-13.27" font-weight="var(--_w)">Aggregate Data</tspan><tspan x="0" y="4.72">summary.json · summary.md</tspan><tspan x="0" y="22.73">Counters Only · Zero URLs</tspan></text></g></g></g>
+</svg>

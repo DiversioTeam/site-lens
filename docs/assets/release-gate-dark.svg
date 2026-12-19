@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="pele pele-flowchart" viewBox="0 0 953 488" width="953" height="488" role="img" aria-label="Site Lens diagram">
+<style>
+  svg.pele {
+    --pele-bg: #161b22;
+    --pele-fg: #e6edf3;
+    --pele-muted: #9198a1;
+    --pele-line: #8b949e;
+    --pele-surface: #21262d;
+    --pele-surface-alt: #0d1117;
+    --pele-border: #444c56;
+    --pele-accent: #58a6ff;
+    --pele-radius: 8px;
+    --pele-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --pele-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --_bg: var(--pele-bg);
+    --_fg: var(--pele-fg);
+    --_m: var(--pele-muted);
+    --_l: var(--pele-line);
+    --_s: var(--pele-surface);
+    --_a: var(--pele-surface-alt);
+    --_b: var(--pele-border);
+    --_c: var(--pele-accent);
+    --_r: var(--pele-radius);
+    --_fm: var(--pele-font-mono);
+    --_w: 600;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    font-size: 13.5px;
+    color: #e6edf3;
+  }
+  .pele-cluster-label {
+    font-weight: 600;
+    font-size: 12px;
+    fill: #9198a1;
+  }
+  .pele-cluster > rect {
+    rx: 10px;
+    ry: 10px;
+    stroke-dasharray: 5 4;
+    stroke: #444c56;
+    fill: #0d1117;
+  }
+  .pele-edge-label rect {
+    rx: 4px;
+    ry: 4px;
+    fill: #161b22;
+  }
+  .pele-edge-label text {
+    font-size: 12px;
+    font-weight: 500;
+    fill: #9198a1;
+  }
+  .pele-edge path:not(.pele-marker) {
+    stroke-width: 1.6px;
+  }
+</style>
+<rect x="0.75" y="0.75" width="951.5" height="486.5" rx="12" ry="12" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+<g transform="translate(20, 20)"><g class="pele-clusters"><g class="pele-cluster" data-id="Outcomes"><rect x="618.04" y="16" width="278.78" height="416" fill="var(--_a)" fill-opacity="0.5" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-cluster-label" fill="var(--_m)" x="731.35" y="38.73" text-anchor="middle">Deterministic CI Exit Codes</text></g><g class="pele-cluster" data-id="Inputs"><rect x="16" y="66" width="288.68" height="316" fill="var(--_a)" fill-opacity="0.5" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-cluster-label" fill="var(--_m)" x="105.28" y="88.73" text-anchor="middle">Evidence &amp; Contract</text></g></g><g class="pele-edges" fill="none" stroke="var(--_l)" stroke-linecap="round"><g class="pele-edge" data-id="L_Base_Engine_0"><path d="M264.68,132L304.68,132C322.18,132 322.18,216 339.68,216L345.68,216"/><path class="pele-marker" d="M352.68,216L344.68,219.36L344.68,212.64Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Cand_Engine_0"><path d="M264.68,232L345.68,232"/><path class="pele-marker" d="M352.68,232L344.68,235.36L344.68,228.64Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Contract_Engine_0"><path d="M264.68,332L304.68,332C322.18,332 322.18,248 339.68,248L345.68,248"/><path class="pele-marker" d="M352.68,248L344.68,251.36L344.68,244.64Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Engine_Pass_0"><path d="M550.04,208C567.4,208 578.04,184.06 578.04,145C578.04,105.94 593.24,82 618.04,82L651.04,82"/><path class="pele-marker" d="M658.04,82L650.04,85.36L650.04,78.64Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Engine_Reg_0"><path d="M550.04,224L578.04,224C598.04,224 598.04,182 618.04,182L651.04,182"/><path class="pele-marker" d="M658.04,182L650.04,185.36L650.04,178.64Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Engine_Inc_0"><path d="M550.04,240L578.04,240C598.04,240 598.04,282 618.04,282L651.04,282"/><path class="pele-marker" d="M658.04,282L650.04,285.36L650.04,278.64Z" fill="var(--_l)" stroke="none"/></g><g class="pele-edge" data-id="L_Engine_Err_0"><path d="M550.04,256C567.4,256 578.04,279.94 578.04,319C578.04,358.06 593.24,382 618.04,382L651.04,382"/><path class="pele-marker" d="M658.04,382L650.04,385.36L650.04,378.64Z" fill="var(--_l)" stroke="none"/></g></g><g class="pele-nodes"><g class="pele-node pele-shape-rect neutral" data-id="Base" transform="translate(175.18,132)"><rect x="-89.5" y="-30" width="179" height="60" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#21262d;stroke:#6e7681;stroke-width:1.4px;"/><text class="pele-label" style="fill:#e6edf3;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-4.28" font-weight="var(--_w)">Baseline Crawl</tspan><tspan x="0" y="13.73">Run #1 · Production</tspan></text></g><g class="pele-node pele-shape-rect neutral" data-id="Cand" transform="translate(165.06,232)"><rect x="-99.62" y="-30" width="199.25" height="60" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#21262d;stroke:#6e7681;stroke-width:1.4px;"/><text class="pele-label" style="fill:#e6edf3;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-4.28" font-weight="var(--_w)">Candidate Crawl</tspan><tspan x="0" y="13.73">Run #2 · Preview / PR</tspan></text></g><g class="pele-node pele-shape-rect accent" data-id="Contract" transform="translate(150.34,332)"><rect x="-114.34" y="-30" width="228.68" height="60" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#2e1065;stroke:#a78bfa;stroke-width:1.6px;"/><text class="pele-label" style="fill:#ede9fe;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-4.28" font-weight="var(--_w)">Release Contract</tspan><tspan x="0" y="13.73">Routes · Policies · Waivers</tspan></text></g><g class="pele-node pele-shape-rect primary" data-id="Engine" transform="translate(451.36,232)"><rect x="-98.68" y="-39" width="197.36" height="78" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#172554;stroke:#60a5fa;stroke-width:1.6px;"/><text class="pele-label" style="fill:#dbeafe;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-13.27" font-weight="var(--_w)">site-lens check</tspan><tspan x="0" y="4.72">Coverage-Aware Diffs</tspan><tspan x="0" y="22.73">Read-Only · --contract</tspan></text></g><g class="pele-node pele-shape-rect pass" data-id="Pass" transform="translate(750.92,82)"><rect x="-92.87" y="-30" width="185.75" height="60" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#052e16;stroke:#4ade80;stroke-width:1.6px;"/><text class="pele-label" style="fill:#dcfce7;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-4.28" font-weight="var(--_w)">Exit 0 · Pass</tspan><tspan x="0" y="13.73">All Expectations Met</tspan></text></g><g class="pele-node pele-shape-rect fail" data-id="Reg" transform="translate(750.1,182)"><rect x="-92.06" y="-30" width="184.12" height="60" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#450a0a;stroke:#f87171;stroke-width:1.6px;"/><text class="pele-label" style="fill:#fee2e2;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-4.28" font-weight="var(--_w)">Exit 2 · Regression</tspan><tspan x="0" y="13.73">Unwaived Violation</tspan></text></g><g class="pele-node pele-shape-rect warn" data-id="Inc" transform="translate(767.12,282)"><rect x="-109.07" y="-30" width="218.15" height="60" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#451a03;stroke:#fbbf24;stroke-width:1.6px;"/><text class="pele-label" style="fill:#fef3c7;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-4.28" font-weight="var(--_w)">Exit 3 · Incomplete</tspan><tspan x="0" y="13.73">Missing Evidence / Scope</tspan></text></g><g class="pele-node pele-shape-rect muted" data-id="Err" transform="translate(767.43,382)"><rect x="-109.39" y="-30" width="218.78" height="60" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r);fill:#1c2128;stroke:#6e7681;stroke-width:1.4px;"/><text class="pele-label" style="fill:#c9d1d9;" text-anchor="middle" xml:space="preserve"><tspan x="0" y="-4.28" font-weight="var(--_w)">Exit 1 · Execution Error</tspan><tspan x="0" y="13.73">Invalid Flags or DB</tspan></text></g></g></g>
+</svg>
