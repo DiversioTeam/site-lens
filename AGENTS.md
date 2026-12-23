@@ -58,7 +58,7 @@ plans/                Design and roadmap planning documents
 
 ## Non-Negotiable Boundaries
 
-- Keep 100% of code, tests, scripts, and tool docs company-agnostic (no employer brand names, internal URLs, or private crawl data).
+- Keep 100% of code, tests, scripts, and tool docs company-agnostic (no employer brand names, internal URLs, or private crawl data). The one exception is the logo in the README (`docs/assets/site-lens-logo.png`), which is built around the Diversio symbol.
 - Never commit local SQLite databases (`*.db`, `*.db-shm`, `*.db-wal`), hardcoded home paths (`/Users/...`, `/home/...`), private tap references, webhook-shaped URLs, or AI attribution in commits or tracked files.
 - `cmd/site-lens` wires packages together; nothing imports from `cmd/site-lens`.
 - `internal/crawl` must NOT import `internal/storage`, `internal/extract`, `internal/analysis`, `internal/ai`, `internal/report`, or `internal/adapter`. Add methods to `crawl.Store` and implement them in `internal/adapter`.
