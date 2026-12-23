@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./docs/assets/site-lens-logo.png" alt="Site Lens logo" width="180" />
+</p>
+
 # Site Lens
 
 **Audit websites for technical SEO, WCAG accessibility, and AI/GEO search readiness — from a single static Go binary, completely local-first.**
