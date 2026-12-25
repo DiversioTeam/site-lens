@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### The first run
+
+- `site-lens audit example.org` is one command for a first audit: it crawls,
+  writes the reports and prints the three findings to look at first.
+- `example.org` that forwards to `www.example.org` is crawled there. A seed
+  that forwards to any other host stops with the command to use.
+- A `robots.txt` that redirects to another public host is followed, and a
+  4xx answer means that there are no rules, as RFC 9309 asks. Files over
+  512 KiB or with letters in another encoding are read as far as possible.
+- A crawl that saved no page exits with code 1 and says why and what to do.
+  It used to exit with 0 and "No deterministic issues found". Reports of
+  such a run are refused.
+- Progress and `crawl status` show one set of numbers: read of limit, saved,
+  waiting.
+
+### Findings and reports
+
+- A link with an accessible name is not reported for its missing text, and
+  a link without one is reported once (rules version 15).
+- P0 is for errors and broken key pages alone, and reports say what P0, P1
+  and P2 mean.
+- `compare` begins with pages and issues before and after.
+- Unknown values of `--severity`, `--category`, `--issue` and `--rule` are
+  errors that name the valid ones.
+- The README has a complete CI check for a page that loses its title.
+
+## Unreleased
+
 - Check link names once. Crawl again to check that each aria-labelledby points to text.
 
 ## 0.3.0 · 2026-12-19
