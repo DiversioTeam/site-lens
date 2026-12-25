@@ -48,6 +48,10 @@ func moveHost(raw, from, to string) string {
 // nothingSaved says why a crawl has no page, and what can be done about it. A
 // report about nothing would look like a clean bill of health.
 func nothingSaved(attempts []storage.URLAttempt) string {
+	return noPagesReason(attempts, true)
+}
+
+func noPagesReason(attempts []storage.URLAttempt, includeServerText bool) string {
 	if len(attempts) == 0 {
 		return "No address was allowed by the filters, the depth or the inventory. Check those settings."
 	}
@@ -105,7 +109,13 @@ func nothingSaved(attempts []storage.URLAttempt) string {
 	case status >= 400:
 		return fmt.Sprintf("It answered HTTP %d. Check the address.", status)
 	case first.ContentType != "" && !strings.Contains(strings.ToLower(first.ContentType), "html"):
+		if !includeServerText {
+			return "The response was not HTML. Try a web page."
+		}
 		return fmt.Sprintf("It sent %q and no HTML page.", first.ContentType)
+	}
+	if !includeServerText {
+		return "Check the saved requests with query --status all."
 	}
 	return "The reason is not known. " + first.ErrorMessage
 }

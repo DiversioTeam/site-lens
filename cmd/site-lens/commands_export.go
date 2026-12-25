@@ -36,6 +36,9 @@ func cmdReportExport(flags, globalFlags map[string]string) error {
 	}
 	defer db.Close()
 
+	if err := requireReportPages(db, runID); err != nil {
+		return err
+	}
 	data, err := adapter.LoadReportData(db, runID, adapter.ReportLoadOptions{EvaluateInMemory: boolFlag(flags, "re-eval")})
 	if err != nil {
 		// Adapter errors can contain raw stored URLs. Diagnose them privately.

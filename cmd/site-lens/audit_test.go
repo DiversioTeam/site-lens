@@ -70,3 +70,24 @@ func TestCrawlProgressAndStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestReportsRefuseEmptyRun(t *testing.T) {
+	t.Chdir(t.TempDir())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	defer srv.Close()
+	cli := func(args ...string) error { return run(append([]string{"--db", "run.db"}, args...)) }
+	if err := cli("crawl", "run", srv.URL); err == nil || !strings.Contains(err.Error(), "204") {
+		t.Fatalf("crawl: %v", err)
+	}
+	for _, args := range [][]string{
+		{"generate", "--format", "markdown", "--read-only"},
+		{"generate", "--out", "bundle"},
+		{"export", "--out", "summary"},
+		{"export-links", "--out", "links.jsonl"},
+	} {
+		out, err := captureStdout(t, func() error { return cli(append([]string{"report", args[0], "--run", "1"}, args[1:]...)...) })
+		if err == nil || !strings.Contains(err.Error(), "no pages") || !strings.Contains(err.Error(), "204") || out != "" {
+			t.Errorf("%s: err=%v, output bytes=%d", args, err, len(out))
+		}
+	}
+}

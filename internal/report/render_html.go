@@ -285,7 +285,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     </tbody>
   </table>
   {{else}}
-  <div class="card muted">No deterministic issues detected in this run.</div>
+  <div class="card muted">{{if .Coverage.SavedHTMLPages}}No deterministic issues detected in this run.{{else}}No pages to check. Review the saved attempts.{{end}}</div>
   {{end}}
 
   <footer>
@@ -414,7 +414,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
     </tbody>
   </table>
   {{else}}
-  <div class="card muted">No broken URLs detected.</div>
+  <div class="card muted">{{if .Coverage.SavedHTMLPages}}No broken URLs detected.{{else}}No pages to check. Review the saved attempts.{{end}}</div>
   {{end}}
 
   {{with .Discovery}}

@@ -184,6 +184,11 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 	}
 	defer db.Close()
 
+	if compareRunID == nil {
+		if err := requireReportPages(db, runID); err != nil {
+			return err
+		}
+	}
 	data, err := adapter.LoadReportData(db, runID, adapter.ReportLoadOptions{
 		CompareRunID:       compareRunID,
 		EvaluateInMemory:   reEval,
@@ -809,4 +814,32 @@ func lookupSiteByRef(db *storage.DB, ref string) (*storage.Site, error) {
 		return match, nil
 	}
 	return nil, fmt.Errorf("site %q not found", ref)
+}
+
+// Check saved rows even when a run stopped before its counters were updated.
+// Comparisons and release checks handle missing evidence separately.
+func requireReportPages(db *storage.DB, id int64) error {
+	_, pages, _, err := db.AttemptPageStats(id)
+	if err != nil {
+		return fmt.Errorf("count saved pages: %w", err)
+	}
+	if pages > 0 {
+		return nil
+	}
+	r, err := db.GetRun(id)
+	if err != nil {
+		return err
+	}
+	if r == nil {
+		return fmt.Errorf("run %d not found", id)
+	}
+	attempts, err := db.ListAttempts(id)
+	if err != nil {
+		return err
+	}
+	reason := "Check the start address and crawl settings, then try again."
+	if len(attempts) > 0 {
+		reason = noPagesReason(attempts, false)
+	}
+	return fmt.Errorf("run %d saved no pages. There is nothing to report. %s", id, reason)
 }

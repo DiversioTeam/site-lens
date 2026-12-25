@@ -63,7 +63,9 @@ func RenderMarkdown(data ReportData) string {
 
 	b.WriteString(DiscoveryMarkdown(data.Discovery))
 	b.WriteString("## Top Priority Fixes\n\n" + priorityGuide + "\n\n")
-	if len(data.PriorityFixes) == 0 {
+	if len(data.PriorityFixes) == 0 && data.Coverage.SavedHTMLPages == 0 {
+		b.WriteString("No pages to check. Review the crawl and try again.\n\n")
+	} else if len(data.PriorityFixes) == 0 {
 		b.WriteString("No deterministic issues detected in this run.\n\n")
 	} else {
 		b.WriteString("| Priority | Control | Category | Affected | Share |\n")
@@ -76,7 +78,9 @@ func RenderMarkdown(data ReportData) string {
 	}
 
 	b.WriteString("## Broken URLs & Fetch Failures\n\n")
-	if len(data.BrokenURLs) == 0 {
+	if len(data.BrokenURLs) == 0 && data.Coverage.SavedHTMLPages == 0 {
+		b.WriteString("No pages to check. Review the saved attempts.\n\n")
+	} else if len(data.BrokenURLs) == 0 {
 		b.WriteString("No HTTP, redirect or network failures recorded.\n\n")
 	} else {
 		b.WriteString("| URL | Status / Error | Referring Internal Pages |\n")

@@ -231,6 +231,9 @@ func TestFailedReportRegistrationSurfacesError(t *testing.T) {
 	if err = db.SetRunState(r.ID, "completed"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.InsertPages([]storage.SavedPage{{RunID: r.ID, RawURL: s.BaseURL, NormalizedURL: s.BaseURL, ContentType: "text/html", StatusCode: 200}}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = db.Conn().Exec(`CREATE TRIGGER fail_package BEFORE INSERT ON report_packages BEGIN SELECT RAISE(ABORT,'registration fixture'); END`); err != nil {
 		t.Fatal(err)
 	}

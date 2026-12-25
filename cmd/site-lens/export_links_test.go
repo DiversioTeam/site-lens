@@ -37,6 +37,9 @@ func TestReportExportLinksCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.InsertPages([]storage.SavedPage{{RunID: rec.ID, RawURL: site.BaseURL, NormalizedURL: site.BaseURL, ContentType: "text/html", StatusCode: 200}}); err != nil {
+		t.Fatal(err)
+	}
 	link := storage.Link{RunID: rec.ID, SourceURL: site.BaseURL, TargetURL: site.BaseURL + "guide?token=private", AnchorText: "first\nline", Placement: "navigation", IsInternal: true}
 	second := link
 	second.AnchorText = "second"
