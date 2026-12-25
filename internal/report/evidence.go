@@ -227,6 +227,10 @@ func (e evidence) eligible(p PageFact, code string) bool {
 		return p.Accessible.HasMainLandmark != nil
 	case extract.IssueCodeHeadingLevelSkip:
 		return p.Accessible.HeadingOutlineEvaluated
+	case extract.IssueCodeUnnamedButton:
+		return p.Accessible.Controls != nil && p.Accessible.Controls.Buttons > 0
+	case extract.IssueCodeUnlabelledFormField:
+		return p.Accessible.Controls != nil && p.Accessible.Controls.Fields > 0
 	case extract.IssueCodeUnlabelledLink:
 		return p.Accessible.UnlabelledLinksEvaluated
 	case extract.IssueCodeMissingImageAlt:

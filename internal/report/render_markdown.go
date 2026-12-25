@@ -56,6 +56,8 @@ func RenderMarkdown(data ReportData) string {
 	writeScoreRow(&b, "AI / GEO Readiness", data.Health.AIGEO, data.Diff != nil, func() *int { return data.Diff.AIGEOScoreDelta })
 	b.WriteString("\n")
 
+	fmt.Fprintln(&b, data.Accessibility.Scope)
+	b.WriteString("\n")
 	if data.Diff != nil {
 		b.WriteString(RenderDiffMarkdown(*data.Diff))
 		b.WriteString("\n")
@@ -153,6 +155,12 @@ func RenderMarkdown(data ReportData) string {
 		b.WriteString(ExperienceMarkdown(data.Experience))
 	}
 	b.WriteString("## Accessibility Snapshot\n\n")
+	if n := data.Accessibility.UnnamedButtons; n != nil {
+		fmt.Fprintf(&b, "- **%d** pages with unnamed buttons\n", *n)
+	}
+	if n := data.Accessibility.UnlabelledFields; n != nil {
+		fmt.Fprintf(&b, "- **%d** pages with unlabelled fields\n", *n)
+	}
 	fmt.Fprintf(&b, "- Missing `<h1>`: **%d** | Multiple `<h1>`: **%d** | Missing `<html lang>`: **%d**\n",
 		data.Accessibility.MissingH1, data.Accessibility.MultipleH1, data.Accessibility.MissingHTMLLang)
 	fmt.Fprintf(&b, "- Images missing `alt`: **%d** | Empty anchor text: **%d** | Unlabelled links: **%d**\n",

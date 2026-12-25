@@ -64,7 +64,7 @@ var baselineCodes = []string{
 
 // Extend this list when a new control first enters the catalog. A direct
 // replacement must itself be an active registered code.
-var additions = []string{"canonical_conflict", "nosnippet", "x_robots_noindex"}
+var additions = []string{"canonical_conflict", "nosnippet", "unlabelled_form_field", "unnamed_button", "x_robots_noindex"}
 
 type Retirement struct {
 	Code        string `json:"code"`

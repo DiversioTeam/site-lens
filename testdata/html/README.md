@@ -79,3 +79,5 @@ directory, so it works with both:
 go test ./internal/extract -count=1
 go test ./... -count=1
 ```
+
+control-names.html pairs unnamed controls with named controls and includes images that use only srcset.

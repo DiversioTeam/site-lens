@@ -414,3 +414,28 @@ func TestIncrementalTrend(t *testing.T) {
 		t.Fatal(trend.Points)
 	}
 }
+
+func TestStaticAccessibilityScope(t *testing.T) {
+	r := sampledRun(1, "/form")
+	r.Pages[0].Accessible.Controls = &seo.ControlNames{Buttons: 1, UnnamedButtons: 1, Fields: 1, UnlabelledFields: 1}
+	r.Issues = []seo.DetectedIssue{finding("/form", extract.IssueCodeUnnamedButton), finding("/form", extract.IssueCodeUnlabelledFormField)}
+	data := Build(r, BuildOptions{})
+	if data.Health.Accessibility == nil || *data.Health.Accessibility >= 100 {
+		t.Fatal(data.Health)
+	}
+	html, err := RenderStakeholderHTML(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(data)
+	for _, out := range []string{RenderMarkdown(data), html, string(raw)} {
+		for _, want := range []string{"static checks", "WCAG conformance", "button names", "field labels"} {
+			if !strings.Contains(out, want) {
+				t.Error("missing", want)
+			}
+		}
+	}
+	if strings.Contains(RenderMarkdown(Build(sampledRun(2, "/old"), BuildOptions{})), "button names") {
+		t.Error("legacy page claims control evidence")
+	}
+}

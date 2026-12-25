@@ -514,3 +514,5 @@ The optional `site_ai_document_checks` row belongs to a single
 an HTML marker for robots and a bounded body classification for the
 optional guide. No response body is retained. Historical checks lacking
 the companion table or row have unknown document types.
+
+New pages store controls in accessibility_json. Counts cover buttons, unnamed buttons, fields and unlabelled fields. Absence means the page was not checked. No input values are stored by these checks.

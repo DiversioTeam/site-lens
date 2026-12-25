@@ -43,7 +43,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	sevCounts, catCounts, codeCounts, groups := buildIssueGroups(currentEvidence)
 	health := computeHealthScores(coverage, groups, currentEvidence.unavailableReason())
 	aiGEO := buildAIGEOSummary(currentEvidence, codeCounts)
-	a11y := buildAccessibilitySummary(codeCounts)
+	a11y := buildAccessibilitySummary(currentEvidence, codeCounts)
 	var runtime seo.RuntimeConfig
 	parsed := json.Unmarshal([]byte(current.ConfigJSON), &runtime) == nil
 	seed := cmp.Or(runtime.SeedURL, current.BaseURL)
@@ -521,8 +521,8 @@ func buildAIGEOSummary(e evidence, codeCounts map[string]int) AIGEOSummary {
 	}
 }
 
-func buildAccessibilitySummary(codeCounts map[string]int) AccessibilitySummary {
-	return AccessibilitySummary{
+func buildAccessibilitySummary(e evidence, codeCounts map[string]int) AccessibilitySummary {
+	out := AccessibilitySummary{
 		MissingH1:             codeCounts[extract.IssueCodeMissingH1],
 		MultipleH1:            codeCounts[extract.IssueCodeMultipleH1],
 		MissingHTMLLang:       codeCounts[extract.IssueCodeHTMLLangMissing],
@@ -533,6 +533,33 @@ func buildAccessibilitySummary(codeCounts map[string]int) AccessibilitySummary {
 		MultipleMainLandmarks: codeCounts[extract.IssueCodeMultipleMainLandmarks],
 		HeadingLevelSkips:     codeCounts[extract.IssueCodeHeadingLevelSkip],
 	}
+	out.Scope = "The accessibility score covers only the static checks that ran. It cannot prove WCAG conformance. Test the page with a keyboard and a screen reader."
+	var checks []string
+	for _, check := range []struct{ code, label string }{
+		{extract.IssueCodeHTMLLangMissing, "page language"},
+		{extract.IssueCodeMainLandmarkMissing, "main landmarks"},
+		{extract.IssueCodeHeadingLevelSkip, "heading order"},
+		{extract.IssueCodeUnlabelledLink, "link names"},
+		{extract.IssueCodeEmptyAnchorText, "link text"},
+		{extract.IssueCodeMissingImageAlt, "image alt attributes"},
+		{extract.IssueCodeUnnamedButton, "button names"},
+		{extract.IssueCodeUnlabelledFormField, "field labels"},
+	} {
+		if e.denominator(check.code) == 0 {
+			continue
+		}
+		checks = append(checks, check.label)
+		switch check.code {
+		case extract.IssueCodeUnnamedButton:
+			out.UnnamedButtons = new(codeCounts[check.code])
+		case extract.IssueCodeUnlabelledFormField:
+			out.UnlabelledFields = new(codeCounts[check.code])
+		}
+	}
+	if len(checks) > 0 {
+		out.Scope += " Checks covered " + strings.Join(checks, ", ") + "."
+	}
+	return out
 }
 
 func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, observedURLs int, keyPages map[string]bool) []PriorityFix {

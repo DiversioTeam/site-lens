@@ -4,7 +4,9 @@
 
 # Site Lens
 
-**Audit websites for technical SEO, WCAG accessibility, and AI/GEO search readiness — from a single static Go binary, completely local-first.**
+**Audit websites for technical SEO, static accessibility checks, and AI/GEO search readiness — from a single static Go binary, completely local-first.**
+
+The accessibility score covers only the static checks that ran. It cannot prove WCAG conformance. Test with a keyboard and a screen reader.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.26.12%2B-00ADD8.svg)](./go.mod)
@@ -15,7 +17,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/pipeline-dark.svg" />
-    <img src="./docs/assets/pipeline-light.svg" alt="Site Lens end-to-end pipeline: Target Site, Preview, or Sitemap flows through the Crawler and HTML5 Extractor, into the 45-rule SEO, WCAG, and AI/GEO Analysis Engine, into a Pure-Go Local SQLite Evidence DB, producing Offline HTML Reports, Run Diffs and Queries, and CI Release Gates." width="960" />
+    <img src="./docs/assets/pipeline-light.svg" alt="Site Lens end-to-end pipeline: Target Site, Preview, or Sitemap flows through the Crawler and HTML5 Extractor, into the 47-rule SEO, WCAG, and AI/GEO Analysis Engine, into a Pure-Go Local SQLite Evidence DB, producing Offline HTML Reports, Run Diffs and Queries, and CI Release Gates." width="960" />
   </picture>
 </p>
 
@@ -51,8 +53,8 @@ Modern website audits usually fracture across slow desktop crawlers, paid SaaS d
 
 1. **Deterministic single static binary, zero SaaS lock-in.**
    Compiles with `CGO_ENABLED=0` and pure-Go SQLite (`modernc.org/sqlite`). Core audits need no account, API key, Node runtime, or browser binary — every fact stays on your machine or CI runner.
-2. **Technical SEO, WCAG accessibility, and AI/GEO in one pass.**
-   45 deterministic, versioned built-in rules (`site-lens crawl rules`) and 8 customizable site profiles inspect redirects, broken links, canonicals, `noindex`/`X-Robots-Tag`, landmarks, heading hierarchy, missing `alt`, typed JSON-LD, `/llms.txt`, and AI crawler policies in a single crawl.
+2. **Technical SEO, static accessibility checks, and AI/GEO in one pass.**
+   47 deterministic, versioned built-in rules (`site-lens crawl rules`) and 8 customizable site profiles inspect redirects, broken links, canonicals, `noindex`/`X-Robots-Tag`, landmarks, heading hierarchy, missing `alt`, typed JSON-LD, `/llms.txt`, and AI crawler policies in a single crawl.
 3. **Honest, coverage-aware diffs and CI release gates.**
    Run-over-run comparisons distinguish confirmed repairs from skipped or unobserved URLs so missing pages never look like "fixed issues." `site-lens check` enforces versioned release contracts with explicit CI exit codes (`0`, `1`, `2`, `3`).
 4. **Local-first privacy with safe redacted sharing.**
@@ -309,7 +311,7 @@ site-lens review answers --run 1 --questions ./panel.json --file ./answers.json 
 ### 3. Accessibility & technical SEO triage
 
 ```sh
-# Inspect all 45 built-in rules and remediation details
+# Inspect all 47 built-in rules and remediation details
 site-lens crawl rules
 site-lens crawl rules --rule missing_image_alt
 
@@ -376,7 +378,7 @@ Site Lens enforces strict package isolation checked mechanically on every commit
 - **`cmd/site-lens/`** — sole composition root wiring CLI commands, flags, and adapters.
 - **`internal/adapter/` & `internal/review/`** — dependency-inversion bridges (`CrawlStore`, `IssueRunner`, `ReportLoader`) plus shared release-desk, profile, and review workflows.
 - **`internal/crawl/`** — scheduler, HTTP fetcher, `robots.txt` & sitemap parsers, backoff, and live AI readiness (strictly isolated from storage, extraction, and reporting).
-- **`internal/extract/`** — deterministic HTML5 extractor, content signals, and 45 versioned issue rules.
+- **`internal/extract/`** — deterministic HTML5 extractor, content signals, and 47 versioned issue rules.
 - **`internal/storage/`** — pure-Go SQLite persistence (`modernc.org/sqlite`), additive schema migrations, and typed JSON payload validation (strictly isolated from crawler, extraction, and reporting).
 - **`internal/report/` & `internal/analytics/`** — deterministic health scoring, run-over-run diffs, offline HTML/Markdown/JSON rendering, and provider-agnostic GSC/GA4/AI referral loaders.
 - **`pkg/seo/`, `pkg/filter/`, `internal/normalize/`** — dependency-light public domain types, include/exclude filter DSL, and canonical URL identity.
@@ -390,7 +392,7 @@ Read the full architecture, data flows, and locked design decisions in [docs/arc
 | Area | What Site Lens Checks & Produces | Guide |
 | --- | --- | --- |
 | **Technical SEO** | Redirect chains, broken internal/external links, canonical conflicts, `noindex`/`nosnippet` meta and `X-Robots-Tag` headers, titles, descriptions, social tags, template leaks, stale years | [Issue rules](docs/extraction-issue-rules.md) |
-| **Accessibility & Speed** | Missing `<html lang>`, missing `<main>`, heading skips, missing/multiple `<h1>`, missing image `alt`, empty links, plus imported axe, Lighthouse, and PageSpeed Insights field data | [Experience & a11y](docs/experience.md) |
+| **Accessibility & Speed** | Missing `<html lang>`, missing `<main>`, heading skips, missing/multiple `<h1>`, missing image `alt`, empty links, unnamed buttons, unlabelled fields, plus imported axe, Lighthouse, and PageSpeed Insights field data | [Experience & a11y](docs/experience.md) |
 | **AI/GEO & Citations** | Provider crawler policy matrix (search vs. user-request vs. training), `/llms.txt`, typed JSON-LD coverage, local passage BM25/exact retrieval benchmarks, recorded answer citation verification | [Answers](docs/answers.md) · [Provider policy](docs/provider-policy.md) · [Retrieval](docs/retrieval.md) |
 | **Site Architecture** | Shortest paths to key pages, navigation bottlenecks, disconnected clusters, link-addition simulations, and near-duplicate content overlap | [Graph](docs/graph.md) · [Overlap](docs/overlap.md) |
 | **Structured Data & Claims** | Compare JSON-LD entities/offers with visible page text and verify prices, dates, and research figures against dated approvals | [Entities](docs/entities.md) · [Claims](docs/claims.md) |

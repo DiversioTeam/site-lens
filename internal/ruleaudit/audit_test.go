@@ -32,10 +32,10 @@ func TestQuarterSample(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(a, again) || Markdown(a) != Markdown(again) {
 		t.Fatal("unstable review")
 	}
-	if a.Catalog.Active != 45 || a.Catalog.BaselineCount != 42 || len(a.Catalog.Retired) != 0 || !slices.Equal(a.Catalog.Added, []string{"canonical_conflict", "nosnippet", "x_robots_noindex"}) {
+	if a.Catalog.Active != 47 || a.Catalog.BaselineCount != 42 || len(a.Catalog.Retired) != 0 || !slices.Equal(a.Catalog.Added, []string{"canonical_conflict", "nosnippet", "unlabelled_form_field", "unnamed_button", "x_robots_noindex"}) {
 		t.Fatalf("catalog changed %+v", a.Catalog)
 	}
-	if len(a.Unmeasured) != 42 || len(a.Rules) != 3 || !slices.Contains(a.Warnings, "synthetic_example_only") || !slices.Contains(a.Warnings, "review_provider_changes") || slices.Contains(a.Warnings, "partial_quarter") {
+	if len(a.Unmeasured) != 44 || len(a.Rules) != 3 || !slices.Contains(a.Warnings, "synthetic_example_only") || !slices.Contains(a.Warnings, "review_provider_changes") || slices.Contains(a.Warnings, "partial_quarter") {
 		t.Fatalf("coverage %+v", a)
 	}
 	if len(a.ProviderChecks) != 1 || a.ProviderChecks[0].Token != "GPTBot" || !strings.HasPrefix(a.ProviderChecks[0].Reference, "https://") {

@@ -369,3 +369,37 @@ func TestHiddenContent(t *testing.T) {
 		t.Fatal(p, err)
 	}
 }
+
+func TestControlNames(t *testing.T) {
+	const address = "https://a.test/"
+	doc, err := NewHTMLExtractor().Extract(t.Context(), address, readHTMLFixture(t, "control-names.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Images) != 2 || doc.Images[0].URL != address+"small.jpg" {
+		t.Error(doc.Images)
+	}
+	page := completeIssuePage(1, address, "Contact information", "Description")
+	page.Accessibility = doc.Accessibility
+	page.Images = doc.Images
+	for _, code := range []string{"unnamed_button", "unlabelled_form_field", IssueCodeMissingImageAlt} {
+		found := false
+		for _, iss := range NewIssueRuleEngine().AnalyzePages([]IssuePage{page}) {
+			if iss.Code == code {
+				found = true
+				if code != IssueCodeMissingImageAlt && !strings.Contains(iss.Details, "=2") {
+					t.Error(iss)
+				}
+			}
+		}
+		if !found {
+			t.Error("missing", code)
+		}
+	}
+	page.Accessibility = seo.AccessibilitySignals{}
+	for _, iss := range NewIssueRuleEngine().AnalyzePages([]IssuePage{page}) {
+		if iss.Code == "unnamed_button" || iss.Code == "unlabelled_form_field" {
+			t.Error("legacy page", iss)
+		}
+	}
+}

@@ -105,7 +105,7 @@ publisher's intent. A deliberate training exclusion can be correct.
 
 The [source registry](../internal/ruleaudit/catalog.go) freezes 42 codes
 from `fda8690` at `extraction-issues-v11`. All 42 are still present in
-`extraction-issues-v16`. Three additional codes are active, giving 45
+`extraction-issues-v16`. Five additional codes are active, giving 47
 total. **No code was removed or renamed in this comparison.** The retirement
 and alias lists are empty. This comparison covers identifiers. Eligibility,
 scoring or severity can change while an identifier survives.
@@ -114,6 +114,8 @@ scoring or severity can change while an identifier survives.
 |---|---|
 | `canonical_conflict` | Conflicting declared destinations |
 | `nosnippet` | Observed preview restrictions |
+| `unnamed_button` | Button names in visible HTML |
+| `unlabelled_form_field` | Form labels and other accessible names |
 | `x_robots_noindex` | HTTP indexing restrictions |
 
 When adding a rule, register its code in the source history alongside its

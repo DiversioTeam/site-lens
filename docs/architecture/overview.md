@@ -31,7 +31,7 @@ These boundaries are mechanically verified on every commit by [`scripts/check-co
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/pipeline-dark.svg" />
-    <img src="../assets/pipeline-light.svg" alt="Site Lens end-to-end data pipeline from target site or sitemap through the crawler, HTML5 extractor, 45-rule analysis engine, and local SQLite evidence store to offline HTML reports, diffs, and CI release gates." width="960" />
+    <img src="../assets/pipeline-light.svg" alt="Site Lens end-to-end data pipeline from target site or sitemap through the crawler, HTML5 extractor, 47-rule analysis engine, and local SQLite evidence store to offline HTML reports, diffs, and CI release gates." width="960" />
   </picture>
 </p>
 

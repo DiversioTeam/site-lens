@@ -1101,3 +1101,18 @@ A final 429 keeps its status and records rate_limited. Try again later.
 It no longer counts as a broken link when you rerun rules on saved data.
 
 Rule set v16 uses url-v4 to compare canonical URLs. A tilde and %7E now match. Request spelling stays separate. Start a new baseline after crawling again.
+
+### Static checks in version 16
+
+On successful HTML pages, unnamed_button and unlabelled_form_field are
+accessibility warnings. Each counts affected pages among pages with that
+kind of control. Give buttons a clear action. Use a label wrapped around a
+field or match its for attribute to the field ID. Check that each
+aria-labelledby points to text. A placeholder alone does not count.
+The checks also consider titles, aria-label, button text, image alt text,
+SVG titles and native input button names. Hidden controls are skipped.
+An image with only srcset contributes one image to missing_image_alt.
+
+The accessibility score covers only the static checks that ran. It cannot
+prove WCAG conformance. Check the rendered page with a keyboard and screen
+reader. Older captures lack control counts. Crawl again to add these checks.

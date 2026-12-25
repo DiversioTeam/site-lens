@@ -289,15 +289,18 @@ type AIGEOSummary struct {
 
 // AccessibilitySummary distills deterministic HTML accessibility counts.
 type AccessibilitySummary struct {
-	MissingH1             int `json:"missing_h1"`
-	MultipleH1            int `json:"multiple_h1"`
-	MissingHTMLLang       int `json:"missing_html_lang"`
-	MissingImageAlt       int `json:"missing_image_alt"`
-	EmptyAnchorText       int `json:"empty_anchor_text"`
-	UnlabelledLinks       int `json:"unlabelled_links"`
-	MissingMainLandmark   int `json:"missing_main_landmark"`
-	MultipleMainLandmarks int `json:"multiple_main_landmarks"`
-	HeadingLevelSkips     int `json:"heading_level_skips"`
+	Scope                 string `json:"scope,omitempty"`
+	UnnamedButtons        *int   `json:"unnamed_buttons,omitempty"`
+	UnlabelledFields      *int   `json:"unlabelled_fields,omitempty"`
+	MissingH1             int    `json:"missing_h1"`
+	MultipleH1            int    `json:"multiple_h1"`
+	MissingHTMLLang       int    `json:"missing_html_lang"`
+	MissingImageAlt       int    `json:"missing_image_alt"`
+	EmptyAnchorText       int    `json:"empty_anchor_text"`
+	UnlabelledLinks       int    `json:"unlabelled_links"`
+	MissingMainLandmark   int    `json:"missing_main_landmark"`
+	MultipleMainLandmarks int    `json:"multiple_main_landmarks"`
+	HeadingLevelSkips     int    `json:"heading_level_skips"`
 }
 
 // RunDiff describes confirmed changes between a baseline run and a target run.

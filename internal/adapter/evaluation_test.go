@@ -325,3 +325,32 @@ func TestNarrowRedirectQueries(t *testing.T) {
 		}
 	}
 }
+
+func TestStoredControlFindings(t *testing.T) {
+	db, id := setupIssueRunnerRun(t, "controls")
+	defer db.Close()
+	const key = "https://a.test/"
+	p, err := extract.NewHTMLExtractor().Extract(t.Context(), key, []byte(`<html lang="en"><title>Form</title><main><h1>Form</h1><button></button><input><img srcset="/a 1x, /b 2x"></main>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = NewCrawlStore(db).SavePage(t.Context(), crawl.PageRecord{RunID: id, RawURL: key, NormalizedURL: key, ContentType: "text/html", StatusCode: 200, Images: p.Images, Accessibility: p.Accessibility, IsInternal: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := NewIssueRunner(db)
+	if _, err := runner.Run(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{"unnamed_button", "unlabelled_form_field", "missing_image_alt"} {
+		for _, replay := range []bool{false, true} {
+			r, err := QueryRun(db, QueryFilter{RunID: id, IssueCode: code, EvaluateInMemory: replay})
+			if err != nil || r.TotalMatched != 1 {
+				t.Error(code, r, err)
+			}
+		}
+		if _, err := runner.RunWithOptions(t.Context(), id, IssueRunOptions{RuleCodes: []string{code}}); err != nil {
+			t.Error(err)
+		}
+	}
+}

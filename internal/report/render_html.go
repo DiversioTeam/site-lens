@@ -148,6 +148,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   {{if and .Diff .Diff.ScoreUnavailableReason}}<p>Score changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
   {{if and .Diff (not .Diff.IncompatibleReason)}}<p>{{.Diff.ComparablePages}} shared HTML pages · {{.Diff.URLCounts.FixedBroken}} broken URLs fixed · {{.Diff.URLCounts.UnobservedBroken}} broken URLs unobserved · {{.Diff.URLCounts.Moved}} moved URLs</p>{{end}}
   <p class="muted">Scores cover source checks on {{.Coverage.SavedHTMLPages}} saved HTML pages. They cannot establish search visibility, AI citations or accessibility conformance.</p>
+  <p class="muted">{{.Accessibility.Scope}}</p>
   <section class="grid grid-5">
     <div class="card">
       <div class="mono muted">OVERALL HEALTH</div>
@@ -212,6 +213,8 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>Missing H1 / Multiple H1</span><strong>{{.Accessibility.MissingH1}} / {{.Accessibility.MultipleH1}}</strong></div>
       <div class="kv"><span>Missing &lt;html lang&gt;</span><strong>{{.Accessibility.MissingHTMLLang}}</strong></div>
       <div class="kv"><span>Images Missing alt</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
+      {{with .Accessibility.UnnamedButtons}}<div class="kv"><span>Pages with unnamed buttons</span><strong>{{.}}</strong></div>{{end}}
+      {{with .Accessibility.UnlabelledFields}}<div class="kv"><span>Pages with unlabelled fields</span><strong>{{.}}</strong></div>{{end}}
       <div class="kv"><span>Empty / Unlabelled Links</span><strong>{{.Accessibility.EmptyAnchorText}} / {{.Accessibility.UnlabelledLinks}}</strong></div>
       <div class="kv"><span>Missing &lt;main&gt; / Heading Skips</span><strong>{{.Accessibility.MissingMainLandmark}} / {{.Accessibility.HeadingLevelSkips}}</strong></div>
     </div>

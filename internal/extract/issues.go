@@ -85,6 +85,8 @@ const (
 	IssueCodeMainLandmarkMissing        = "main_landmark_missing"
 	IssueCodeMultipleMainLandmarks      = "multiple_main_landmarks"
 	IssueCodeHeadingLevelSkip           = "heading_level_skip"
+	IssueCodeUnnamedButton              = "unnamed_button"
+	IssueCodeUnlabelledFormField        = "unlabelled_form_field"
 	IssueCodeUnlabelledLink             = "unlabelled_link_element"
 	IssueCodeAISearchCrawlerBlocked     = "ai_search_crawler_blocked"
 	IssueCodeAITrainingCrawlerBlocked   = "ai_training_crawler_blocked"
@@ -637,6 +639,14 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.accessibility_json"},
 	},
 	{
+		Code: IssueCodeUnnamedButton, Title: "Button has no accessible name", Severity: seo.IssueWarning, Category: seo.IssueCategoryAccessibility,
+		Summary: "A button has no name in the saved HTML.", WhyItMatters: "A screen reader may announce a button without saying what it does.",
+		HowToFix: []string{"Write the action inside the button. Give an icon button an aria-label.", "Check the name with a screen reader."}, EvidenceFields: []string{"saved_pages.accessibility_json"},
+	}, {
+		Code: IssueCodeUnlabelledFormField, Title: "Form field has no label", Severity: seo.IssueWarning, Category: seo.IssueCategoryAccessibility,
+		Summary: "A form field has no label or other accessible name in the saved HTML.", WhyItMatters: "People may have to guess what to enter.",
+		HowToFix: []string{"Add a visible label. Match its for attribute to the field ID.", "Check the name with a screen reader."}, EvidenceFields: []string{"saved_pages.accessibility_json"},
+	}, {
 		Code:         IssueCodeUnlabelledLink,
 		Title:        "Link element has no accessible name",
 		Severity:     seo.IssueWarning,
@@ -1169,6 +1179,14 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	if page.Accessibility.HeadingOutlineEvaluated && len(page.Accessibility.HeadingLevelSkips) > 0 {
 		issues = append(issues, e.issue(page, IssueCodeHeadingLevelSkip,
 			fmt.Sprintf("skips=%s", strings.Join(page.Accessibility.HeadingLevelSkips, ", "))))
+	}
+	if c := page.Accessibility.Controls; c != nil {
+		if c.UnnamedButtons > 0 {
+			issues = append(issues, e.issue(page, IssueCodeUnnamedButton, fmt.Sprintf("unnamed_buttons=%d", c.UnnamedButtons)))
+		}
+		if c.UnlabelledFields > 0 {
+			issues = append(issues, e.issue(page, IssueCodeUnlabelledFormField, fmt.Sprintf("unlabelled_fields=%d", c.UnlabelledFields)))
+		}
 	}
 	if page.Accessibility.UnlabelledLinksEvaluated && page.Accessibility.UnlabelledLinksCount > 0 {
 		details := fmt.Sprintf("unlabelled_links=%d", page.Accessibility.UnlabelledLinksCount)

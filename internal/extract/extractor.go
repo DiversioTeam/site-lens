@@ -245,7 +245,7 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 				if hiddenUpTo(n, nil, true) {
 					break
 				}
-				if imageURL, _, ok := resolveHTTPLinkMustParse(baseURL, attr(n, "src")); ok {
+				if imageURL := imageSource(baseURL, n); imageURL != "" {
 					// Store two related facts, not one:
 					//
 					//	alt text value      -> Alt
@@ -547,6 +547,9 @@ func nameText(n *html.Node, accessible bool) string {
 	var b strings.Builder
 	var walk func(*html.Node)
 	walk = func(node *html.Node) {
+		if accessible && n.Data == "label" && node.Type == html.ElementNode && (node.Data == "select" || node.Data == "textarea" || node.Data == "button" || node.Data == "input") {
+			return
+		}
 		if node != n && hiddenUpTo(node, node.Parent, accessible) {
 			return
 		}
@@ -592,6 +595,8 @@ func extractDocumentAccessibility(root *html.Node, out *seo.PageExtraction) {
 			}
 		}
 	}
+	native := nativeLabels(root, labels)
+	controls := new(seo.ControlNames)
 	unlabelledCount := 0
 	unlabelledExamples := make([]string, 0, maxStoredUnlabelledLinks)
 
@@ -602,6 +607,7 @@ func extractDocumentAccessibility(root *html.Node, out *seo.PageExtraction) {
 			if skippedTextElements[tag] || hiddenUpTo(n, n.Parent, true) {
 				return
 			}
+			observeControl(n, labels, native, controls)
 			if tag == "main" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "main") {
 				mainCount++
 			}
@@ -635,6 +641,7 @@ func extractDocumentAccessibility(root *html.Node, out *seo.PageExtraction) {
 
 	hasMain := mainCount > 0
 	out.Accessibility = seo.AccessibilitySignals{
+		Controls:                 controls,
 		HasMainLandmark:          boolPtr(hasMain),
 		MainLandmarkCount:        mainCount,
 		HeadingOutlineEvaluated:  true,

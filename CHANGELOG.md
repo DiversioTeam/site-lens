@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The accessibility score covers static checks only. Rule set v16 checks button names, form labels and alt text on images with only srcset. Crawl again to collect these facts. Older pages keep their previous checks.
+- URL comparison now treats unreserved escapes as their characters. Start a fresh crawl for a url-v4 baseline.
+
 - Rule set v16 leaves rate-limited links out of broken links. Run the checks again on saved responses to update findings.
 
 - Check link names once. Crawl again to check that each aria-labelledby points to text.

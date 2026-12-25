@@ -322,6 +322,14 @@ type ExtractedLink struct {
 	Placement    LinkPlacement `json:"placement"`
 }
 
+// ControlNames counts visible controls without retaining any input values.
+type ControlNames struct {
+	Buttons          int `json:"buttons"`
+	UnnamedButtons   int `json:"unnamed_buttons"`
+	Fields           int `json:"fields"`
+	UnlabelledFields int `json:"unlabelled_fields"`
+}
+
 // AccessibilitySignals stores deterministic HTML accessibility facts captured
 // during extraction so issue rules can evaluate landmarks, heading hierarchy,
 // and unlabelled link controls without reparsing HTML.
@@ -329,13 +337,14 @@ type ExtractedLink struct {
 // Pointer/evaluated flags preserve fail-closed semantics for older SQLite rows
 // created before these fields existed.
 type AccessibilitySignals struct {
-	HasMainLandmark          *bool    `json:"has_main_landmark,omitempty"`
-	MainLandmarkCount        int      `json:"main_landmark_count,omitempty"`
-	HeadingOutlineEvaluated  bool     `json:"heading_outline_evaluated,omitempty"`
-	HeadingLevelSkips        []string `json:"heading_level_skips,omitempty"`
-	UnlabelledLinksEvaluated bool     `json:"unlabelled_links_evaluated,omitempty"`
-	UnlabelledLinksCount     int      `json:"unlabelled_links_count,omitempty"`
-	UnlabelledLinkExamples   []string `json:"unlabelled_link_examples,omitempty"`
+	Controls                 *ControlNames `json:"controls,omitempty"`
+	HasMainLandmark          *bool         `json:"has_main_landmark,omitempty"`
+	MainLandmarkCount        int           `json:"main_landmark_count,omitempty"`
+	HeadingOutlineEvaluated  bool          `json:"heading_outline_evaluated,omitempty"`
+	HeadingLevelSkips        []string      `json:"heading_level_skips,omitempty"`
+	UnlabelledLinksEvaluated bool          `json:"unlabelled_links_evaluated,omitempty"`
+	UnlabelledLinksCount     int           `json:"unlabelled_links_count,omitempty"`
+	UnlabelledLinkExamples   []string      `json:"unlabelled_link_examples,omitempty"`
 }
 
 // AICrawlerRole classifies an AI crawler user-agent by its primary function.
