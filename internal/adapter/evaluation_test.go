@@ -275,3 +275,53 @@ func TestCleanScopedAndLegacyEvaluationProvenance(t *testing.T) {
 		t.Fatalf("legacy fallback = %+v, %v", legacy, err)
 	}
 }
+
+func TestNarrowQueries(t *testing.T) {
+	db, id := setupIssueRunnerDB(t)
+	defer db.Close()
+	for _, a := range []struct {
+		path string
+		code int
+	}{{"z", 404}, {"a", 404}, {"a", 200}, {"b", 404}, {"c", 429}} {
+		raw := "https://a.test/" + a.path
+		if err := db.InsertAttempts([]storage.URLAttempt{{RunID: id, RawURL: raw, NormalizedURL: raw, AttemptNumber: 1, StatusCode: &a.code}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{"z", "b"} {
+		_, err := db.Conn().Exec("INSERT INTO issues(run_id,url,category,issue_code,issue_title) VALUES(?,?,'SEO','missing_title','Title')", id, "https://a.test/"+path)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Neither query should read unrelated page payloads.
+	if _, err := db.Conn().Exec("UPDATE saved_pages SET images_json='bad' WHERE run_id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"404", "broken"} {
+		got, err := QueryRun(db, QueryFilter{RunID: id, StatusFilter: status, Limit: 1})
+		if err != nil || got.TotalMatched != 2 || len(got.Attempts) != 1 || got.Attempts[0].URL != "https://a.test/b" {
+			t.Error(got, err)
+		}
+	}
+	got, err := QueryRun(db, QueryFilter{RunID: id, Limit: 1, Severity: "warning", Category: "seo", IssueCode: "missing_title", URLContains: "A.TEST"})
+	if err != nil || got.TotalMatched != 2 || len(got.Issues) != 1 || got.Issues[0].URL != "https://a.test/z" {
+		t.Error(got, err)
+	}
+}
+
+func TestNarrowRedirectQueries(t *testing.T) {
+	db, id := setupIssueRunnerRun(t, "redirects")
+	defer db.Close()
+	const key = "https://a.test/b"
+	hops := []seo.ResponseHop{{Sequence: 1, Try: 1, RequestURL: key, StatusCode: 301, Termination: "redirect"}, {Sequence: 2, Parent: 1, Try: 1, RequestURL: key + "/", StatusCode: 200, Termination: "success"}}
+	if err := db.InsertAttempts([]storage.URLAttempt{{RunID: id, NormalizedURL: key, RawURL: key, AttemptNumber: 1, StatusCode: new(200), Hops: hops, FinalURL: key + "/"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"3xx", "301", "2xx", "200"} {
+		got, err := QueryRun(db, QueryFilter{RunID: id, StatusFilter: status})
+		if err != nil || got.TotalMatched != 1 || len(got.Attempts[0].Hops) != 2 {
+			t.Error(status, got, err)
+		}
+	}
+}

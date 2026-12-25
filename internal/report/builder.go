@@ -141,37 +141,50 @@ func BuildTrend(runs []RunSnapshot) []TrendPoint {
 		return ordered[i].RunID < ordered[j].RunID
 	})
 
-	points := make([]TrendPoint, 0, len(ordered))
-	for i, run := range ordered {
-		e := indexRun(run)
-		var breakReason string
-		if i > 0 {
-			breakReason = incompatible(evidence{run: ordered[i-1]}, e)
-		}
-		cov, _ := buildCoverage(e)
-		_, _, codeCounts, groups := buildIssueGroups(e)
-		health := computeHealthScores(cov, groups, e.unavailableReason())
-		aiGEO := buildAIGEOSummary(e, codeCounts)
-
-		dateLabel := run.CreatedAt
-		if len(dateLabel) >= 10 {
-			dateLabel = dateLabel[:10]
-		}
-		points = append(points, TrendPoint{
-			BreakReason:          breakReason,
-			RunID:                run.RunID,
-			RuleVersion:          e.ruleVersion(),
-			NormalizationVersion: run.NormalizationVersion,
-			Date:                 dateLabel,
-			State:                run.State,
-			SavedPages:           cov.SavedHTMLPages,
-			BrokenURLs:           cov.BrokenURLCount,
-			TotalIssues:          len(run.Issues),
-			Health:               health,
-			JSONLDPercent:        aiGEO.StructuredDataCoverage,
-		})
+	var trend TrendBuilder
+	for _, run := range ordered {
+		trend.Add(run)
 	}
-	return points
+	return trend.Points
+}
+
+// TrendBuilder keeps the previous settings for comparison and releases
+// each run's page and link data after computing its point.
+type TrendBuilder struct {
+	Points   []TrendPoint
+	previous RunSnapshot
+}
+
+// Add accepts a run in chronological order.
+func (t *TrendBuilder) Add(run RunSnapshot) {
+	e := indexRun(run)
+	var breakReason string
+	if len(t.Points) > 0 {
+		breakReason = incompatible(evidence{run: t.previous}, e)
+	}
+	t.previous = RunSnapshot{SiteID: run.SiteID, BaseDomain: run.BaseDomain, RuleVersion: e.ruleVersion(), NormalizationVersion: run.NormalizationVersion, ConfigJSON: run.ConfigJSON}
+	cov, _ := buildCoverage(e)
+	_, _, codeCounts, groups := buildIssueGroups(e)
+	health := computeHealthScores(cov, groups, e.unavailableReason())
+	aiGEO := buildAIGEOSummary(e, codeCounts)
+
+	dateLabel := run.CreatedAt
+	if len(dateLabel) >= 10 {
+		dateLabel = dateLabel[:10]
+	}
+	t.Points = append(t.Points, TrendPoint{
+		BreakReason:          breakReason,
+		RunID:                run.RunID,
+		RuleVersion:          e.ruleVersion(),
+		NormalizationVersion: run.NormalizationVersion,
+		Date:                 dateLabel,
+		State:                run.State,
+		SavedPages:           cov.SavedHTMLPages,
+		BrokenURLs:           cov.BrokenURLCount,
+		TotalIssues:          len(run.Issues),
+		Health:               health,
+		JSONLDPercent:        aiGEO.StructuredDataCoverage,
+	})
 }
 
 func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {

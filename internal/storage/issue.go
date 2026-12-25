@@ -385,13 +385,18 @@ func insertIssuesForReplaceTx(tx *sql.Tx, runID int64, ruleVersion string, issue
 
 // ListIssues returns detected issues for a run in insertion order.
 func (db *DB) ListIssues(runID int64) ([]seo.DetectedIssue, error) {
-	rows, err := db.conn.Query(`
-		SELECT id, run_id, page_id, url, severity, category,
-			issue_code, issue_title, COALESCE(details, ''), COALESCE(rule_version, '')
-		FROM issues WHERE run_id = ? ORDER BY id
-	`, runID)
+	rows, _, err := db.readIssues(issueColumns+",0 FROM issues WHERE run_id=? ORDER BY id", runID)
+	return rows, err
+}
+
+const issueColumns = `SELECT id, run_id, page_id, url, severity, category,
+			issue_code, issue_title, COALESCE(details, ''), COALESCE(rule_version, '')`
+
+func (db *DB) readIssues(query string, args ...any) ([]seo.DetectedIssue, int, error) {
+	var total int
+	rows, err := db.conn.Query(query, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
@@ -403,8 +408,8 @@ func (db *DB) ListIssues(runID int64) ([]seo.DetectedIssue, error) {
 		if err := rows.Scan(
 			&issue.ID, &issue.RunID, &pageID, &issue.URL, &severity, &category,
 			&issue.Code, &issue.Title, &issue.Details, &issue.RuleVersion,
-		); err != nil {
-			return nil, err
+			&total); err != nil {
+			return nil, 0, err
 		}
 		if pageID.Valid {
 			v := pageID.Int64
@@ -414,7 +419,7 @@ func (db *DB) ListIssues(runID int64) ([]seo.DetectedIssue, error) {
 		issue.Category = seo.IssueCategory(category)
 		issues = append(issues, issue)
 	}
-	return issues, rows.Err()
+	return issues, total, rows.Err()
 }
 
 // validateIssueForInsert keeps bad report facts out of SQLite. The issues table

@@ -403,3 +403,14 @@ func TestPriorityMeansUrgency(t *testing.T) {
 		t.Errorf("broken key page: %+v", got)
 	}
 }
+
+func TestIncrementalTrend(t *testing.T) {
+	runs := []RunSnapshot{{RunID: 1, RuleVersion: "a", ConfigJSON: "{}"}, {RunID: 2, RuleVersion: "b", ConfigJSON: "{}"}}
+	var trend TrendBuilder
+	for _, r := range runs {
+		trend.Add(r)
+	}
+	if !reflect.DeepEqual(trend.Points, BuildTrend(runs)) || trend.Points[1].BreakReason == "" {
+		t.Fatal(trend.Points)
+	}
+}

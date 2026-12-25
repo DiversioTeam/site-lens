@@ -45,7 +45,7 @@ func LoadReportData(db *storage.DB, runID int64, opts ReportLoadOptions) (report
 
 	var allSiteRuns []*storage.Run
 	if opts.CompareRunID != nil || opts.IncludeSiteHistory {
-		allSiteRuns, err = db.ListRuns(currentSnap.SiteID)
+		allSiteRuns, err = db.ReportRuns(currentSnap.SiteID)
 		if err != nil {
 			return report.ReportData{}, fmt.Errorf("list runs for site %d: %w", currentSnap.SiteID, err)
 		}
@@ -71,23 +71,31 @@ func LoadReportData(db *storage.DB, runID int64, opts ReportLoadOptions) (report
 		buildOpts.BaselineRun = &baseSnap
 	}
 
+	var trend report.TrendBuilder
 	if opts.IncludeSiteHistory && len(allSiteRuns) > 0 {
-		history := make([]report.RunSnapshot, 0, len(allSiteRuns))
+		sort.Slice(allSiteRuns, func(i, j int) bool {
+			a, b := allSiteRuns[i], allSiteRuns[j]
+			if a.CreatedAt != b.CreatedAt {
+				return a.CreatedAt < b.CreatedAt
+			}
+			return a.ID < b.ID
+		})
 		for _, r := range allSiteRuns {
-			if r.ID == runID {
-				history = append(history, currentSnap)
+			switch {
+			case r.ID == runID:
+				trend.Add(currentSnap)
+			case r.State != string(seo.RunCompleted):
 				continue
+			case r.ID == baselineID:
+				trend.Add(*buildOpts.BaselineRun)
+			default:
+				snap, err := LoadRunSnapshot(db, r.ID, opts.EvaluateInMemory)
+				if err != nil {
+					return report.ReportData{}, fmt.Errorf("load historical run %d: %w", r.ID, err)
+				}
+				trend.Add(snap)
 			}
-			if r.State != string(seo.RunCompleted) {
-				continue
-			}
-			snap, err := LoadRunSnapshot(db, r.ID, opts.EvaluateInMemory)
-			if err != nil {
-				return report.ReportData{}, fmt.Errorf("load historical run %d: %w", r.ID, err)
-			}
-			history = append(history, snap)
 		}
-		buildOpts.HistoryRuns = history
 	}
 
 	if opts.IncludeAnalytics {
@@ -107,6 +115,9 @@ func LoadReportData(db *storage.DB, runID int64, opts ReportLoadOptions) (report
 	// Build the graph only for the displayed run. Historical scores never
 	// require a second pass over the earlier runs' anchor occurrences.
 	data := report.Build(currentSnap, buildOpts)
+	if len(trend.Points) > 0 {
+		data.Trend = trend.Points
+	}
 	if currentSnap.CapturedValidators {
 		n, err := db.ValidatorCount(runID)
 		if err != nil {
@@ -280,41 +291,10 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		})
 	}
 
-	attemptFacts := make([]report.AttemptFact, 0, len(attempts))
-	for _, a := range attempts {
-		var chain []string
-		if strings.TrimSpace(a.RedirectChainJSON) != "" {
-			if err := json.Unmarshal([]byte(a.RedirectChainJSON), &chain); err != nil {
-				return report.RunSnapshot{}, fmt.Errorf("decode redirect chain: %w", err)
-			}
-			for i := range chain {
-				chain[i] = normalize.Redact(chain[i])
-			}
-		}
-		finalURL := normalize.Redact(a.FinalURL)
-		if finalURL != "" {
-			finalURL, err = normalize.Normalize(finalURL)
-			if err != nil {
-				return report.RunSnapshot{}, fmt.Errorf("invalid final URL: %w", err)
-			}
-		}
-		header, observed := terminalDirectives(a)
-		attemptFacts = append(attemptFacts, report.AttemptFact{
-			ContentType:        a.ContentType,
-			DirectivesObserved: observed,
-			NoIndex:            header.NoIndex != "",
-			NoSnippet:          header.NoSnippet != "",
-			FinalURL:           finalURL,
-			Redirected:         a.RedirectStatus() != 0 || len(chain) > 0,
-			Hops:               a.Hops,
-			URL:                normalize.Redact(a.NormalizedURL),
-			StatusCode:         a.StatusCode,
-			ErrorType:          a.ErrorType,
-			ErrorMessage:       normalize.Redact(a.ErrorMessage),
-			RedirectChain:      chain,
-		})
+	attemptFacts, err := mapAttempts(attempts)
+	if err != nil {
+		return report.RunSnapshot{}, err
 	}
-
 	linkFacts := make([]report.LinkFact, 0, len(links))
 	for _, l := range links {
 		linkFacts = append(linkFacts, report.LinkFact{
@@ -503,6 +483,11 @@ func QueryRun(db *storage.DB, filter QueryFilter) (QueryResult, error) {
 	if filter.Destination != "" && (!filter.Graph || filter.URLContains != "") {
 		return QueryResult{}, fmt.Errorf("--to requires --graph without --url-contains")
 	}
+	if !filter.Overlap && !filter.Graph && !filter.Render && !filter.Locales && !filter.Entities && !filter.Indexing && !filter.Policy && !filter.Inventory {
+		if result, handled, err := queryStored(db, filter); handled || err != nil {
+			return result, err
+		}
+	}
 	snap, err := LoadRunSnapshot(db, filter.RunID, filter.EvaluateInMemory)
 	if err != nil {
 		return QueryResult{}, err
@@ -655,30 +640,6 @@ func QueryRun(db *storage.DB, filter QueryFilter) (QueryResult, error) {
 		return res, nil
 	}
 
-	if strings.TrimSpace(filter.StatusFilter) != "" {
-		sf := strings.ToLower(strings.TrimSpace(filter.StatusFilter))
-		latest := make(map[string]report.AttemptFact, len(snap.Attempts))
-		for _, a := range snap.Attempts {
-			latest[a.URL] = a
-		}
-		var matched []report.AttemptFact
-		for _, a := range latest {
-			if urlSub != "" && !strings.Contains(strings.ToLower(a.URL), urlSub) {
-				continue
-			}
-			if matchesStatusFilter(a, sf) {
-				matched = append(matched, a)
-			}
-		}
-		sort.Slice(matched, func(i, j int) bool { return matched[i].URL < matched[j].URL })
-		res.TotalMatched = len(matched)
-		if len(matched) > limit {
-			matched = matched[:limit]
-		}
-		res.Attempts = matched
-		return res, nil
-	}
-
 	code := strings.TrimSpace(filter.IssueCode)
 	cat := strings.ToLower(strings.TrimSpace(filter.Category))
 	sev := strings.ToLower(strings.TrimSpace(filter.Severity))
@@ -706,42 +667,102 @@ func QueryRun(db *storage.DB, filter QueryFilter) (QueryResult, error) {
 	return res, nil
 }
 
-func matchesStatusFilter(a report.AttemptFact, sf string) bool {
-	if sf == "all" {
-		return true
-	}
-	if sf == "3xx" && a.Redirected {
-		return true
-	}
-	for _, hop := range a.Hops {
-		if hop.StatusCode >= 300 && hop.StatusCode < 400 && fmt.Sprint(hop.StatusCode) == sf {
-			return true
+func mapAttempts(attempts []storage.URLAttempt) ([]report.AttemptFact, error) {
+	var err error
+	attemptFacts := make([]report.AttemptFact, 0, len(attempts))
+	for _, a := range attempts {
+		var chain []string
+		if strings.TrimSpace(a.RedirectChainJSON) != "" {
+			if err := json.Unmarshal([]byte(a.RedirectChainJSON), &chain); err != nil {
+				return nil, fmt.Errorf("decode redirect chain: %w", err)
+			}
+			for i := range chain {
+				chain[i] = normalize.Redact(chain[i])
+			}
 		}
+		finalURL := normalize.Redact(a.FinalURL)
+		if finalURL != "" {
+			finalURL, err = normalize.Normalize(finalURL)
+			if err != nil {
+				return nil, fmt.Errorf("invalid final URL: %w", err)
+			}
+		}
+		header, observed := terminalDirectives(a)
+		attemptFacts = append(attemptFacts, report.AttemptFact{
+			ContentType:        a.ContentType,
+			DirectivesObserved: observed,
+			NoIndex:            header.NoIndex != "",
+			NoSnippet:          header.NoSnippet != "",
+			FinalURL:           finalURL,
+			Redirected:         a.RedirectStatus() != 0 || len(chain) > 0,
+			Hops:               a.Hops,
+			URL:                normalize.Redact(a.NormalizedURL),
+			StatusCode:         a.StatusCode,
+			ErrorType:          a.ErrorType,
+			ErrorMessage:       normalize.Redact(a.ErrorMessage),
+			RedirectChain:      chain,
+		})
 	}
-	switch seo.AttemptStatus(a.ErrorType) {
-	case seo.AttemptBudgetExceeded, seo.AttemptRobotsUnavailable, seo.AttemptRobotsDenied, seo.AttemptFilteredOut, seo.AttemptOutOfScope:
-		return sf == "blocked" || sf == a.ErrorType
+
+	return attemptFacts, nil
+}
+
+// A missing evaluation on an older run and a paused crawl both need
+// the same read-only rule replay as a full report.
+func queryStored(db *storage.DB, f QueryFilter) (QueryResult, bool, error) {
+	var result QueryResult
+	status := strings.ToLower(strings.TrimSpace(f.StatusFilter))
+	if status == "" && f.EvaluateInMemory {
+		return result, false, nil
 	}
-	if sf == "broken" && a.StatusCode != nil && *a.StatusCode == 429 {
-		return false
+	run, err := db.GetRun(f.RunID)
+	if err != nil {
+		return result, false, err
 	}
-	if sf == "error" || sf == "broken" {
-		return seo.AttemptStatus(a.ErrorType).IsRedirectFailure() || a.StatusCode == nil || *a.StatusCode >= 400
+	if run == nil {
+		return result, false, fmt.Errorf("run %d not found", f.RunID)
 	}
-	if a.StatusCode == nil {
-		return sf == "network" || sf == "0"
+	site, err := db.GetSite(run.SiteID)
+	if err != nil {
+		return result, false, err
 	}
-	code := *a.StatusCode
-	switch sf {
-	case "2xx":
-		return code >= 200 && code < 300
-	case "3xx":
-		return code >= 300 && code < 400
-	case "4xx":
-		return code >= 400 && code < 500
-	case "5xx":
-		return code >= 500 && code < 600
-	default:
-		return fmt.Sprintf("%d", code) == sf
+	if site == nil {
+		return result, false, fmt.Errorf("site %d not found", run.SiteID)
 	}
+	result.RunID, result.SiteDomain = run.ID, site.BaseDomain
+	limit := f.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	contains := strings.ToLower(strings.TrimSpace(f.URLContains))
+	if status != "" {
+		attempts, total, err := db.QueryAttempts(run.ID, status, contains, limit)
+		if err != nil {
+			return result, false, err
+		}
+		result.TotalMatched = total
+		result.Attempts, err = mapAttempts(attempts)
+		return result, true, err
+	}
+	if run.PausedAt != nil && run.State != string(seo.RunCompleted) {
+		return result, false, nil
+	}
+	stored, err := db.HasIssues(run.ID)
+	if err != nil {
+		return result, false, err
+	}
+	if !stored {
+		evals, err := db.ListIssueEvaluations(run.ID)
+		if err != nil || len(evals) == 0 {
+			return result, false, err
+		}
+		return result, true, nil
+	}
+	result.Issues, result.TotalMatched, err = db.QueryIssues(run.ID, strings.TrimSpace(f.IssueCode), strings.ToLower(strings.TrimSpace(f.Category)), strings.ToLower(strings.TrimSpace(f.Severity)), contains, limit)
+	for i := range result.Issues {
+		issue := &result.Issues[i]
+		issue.URL = normalize.Redact(issue.URL)
+		issue.Details = normalize.Redact(issue.Details)
+	}
+	return result, true, err
 }

@@ -194,3 +194,9 @@ the wire response, the source run and any inherited header evidence.
 `provenance.schema_version` identifies the schema supported by the
 report generator. It does not establish which optional observations were
 captured in an older database.
+
+Status queries select the latest attempt for each URL. Stored issue queries
+keep the original issue order. SQLite counts all matches before applying
+the limit. Neither view needs to load unrelated pages. Use --re-eval to
+check saved facts again. A run with no record of evaluation still needs
+that check. Reports summarize older runs one at a time.
