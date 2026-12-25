@@ -873,6 +873,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	}
 	ctx, stop, pause := crawlContext(flags)
 	defer stop()
+	sched := crawl.NewScheduler(runtimeCfg, filters)
 	originalSeed := rawURL
 	settled := rawURL
 	keepSeed := runtimeCfg.CrawlExternal
@@ -880,7 +881,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		keepSeed = keepSeed || sameOrigin(m, rawURL)
 	}
 	if !keepSeed {
-		settled, err = settleSeed(rawURL, crawl.ResolveSeed(ctx, runtimeCfg, rawURL, nil))
+		settled, err = settleSeed(rawURL, sched.LookupSeed(ctx, rawURL, nil))
 	}
 	if err != nil {
 		return err
@@ -921,7 +922,9 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	if err := configureValidation(db, &runtimeCfg, flags); err != nil {
 		return err
 	}
-	sched := crawl.NewScheduler(runtimeCfg, filters)
+	if err := sched.BindSeed(runtimeCfg); err != nil {
+		return err
+	}
 	var renderer crawl.PageRenderer
 	if runtimeCfg.Render != nil {
 		renderer, err = render.New(sched, runtimeCfg, flags["render-worker"])

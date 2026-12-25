@@ -127,12 +127,15 @@ func executeScheduled(ctx context.Context, job schedule.Job) (schedule.Result, e
 		}
 		options.CompareRunID = &job.PreviousRunID
 	}
-	seed, err = settleSeed(seed, crawl.ResolveSeed(ctx, runtime, seed, nil))
+	sched := crawl.NewScheduler(runtime, nil)
+	seed, err = settleSeed(seed, sched.LookupSeed(ctx, seed, nil))
 	if err != nil {
 		return result, err
 	}
 	runtime.SeedURL = normalize.Redact(seed)
-	sched := crawl.NewScheduler(runtime, nil)
+	if err := sched.BindSeed(runtime); err != nil {
+		return result, err
+	}
 	if err := sched.AddSeed(seed, 0); err != nil {
 		return result, err
 	}

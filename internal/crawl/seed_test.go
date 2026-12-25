@@ -151,3 +151,12 @@ func TestRobotsOctetsAndComments(t *testing.T) {
 		}
 	}
 }
+
+func TestSeedRequestBudget(t *testing.T) {
+	const seed = "https://example.test/"
+	hits := map[string]int{}
+	got := ResolveSeed(t.Context(), seo.RuntimeConfig{RespectRobots: true, FollowRedirects: true, MaxRequests: 1}, seed, syntheticSite(t, map[string]string{seed + "robots.txt": "404 "}, hits))
+	if got != seed || hits[seed] != 0 {
+		t.Fatal(got, hits)
+	}
+}

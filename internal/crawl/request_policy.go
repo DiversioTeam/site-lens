@@ -248,6 +248,7 @@ type policyTransport struct {
 	base        http.RoundTripper
 	robotsFile  bool
 	renderAsset bool
+	lookup      bool
 }
 
 // IsAttachment conservatively refuses to replay a download as inline content.
@@ -348,7 +349,7 @@ func retryAfter(header string, now time.Time) time.Duration {
 
 func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	p := t.s.policy
-	if t.renderAsset && (req.Method != http.MethodGet || !t.s.filterMatch(req.URL.String(), req.URL.String())) {
+	if (t.renderAsset || t.lookup) && (req.Method != http.MethodGet || !t.s.filterMatch(req.URL.String(), req.URL.String())) {
 		return nil, ErrOutOfScope
 	}
 	origin, err := p.check(req.URL, false)
@@ -367,7 +368,7 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		cancel()
 		return nil, err
 	}
-	if t.renderAsset && t.s.config.Delay > 0 {
+	if (t.renderAsset || t.lookup) && t.s.config.Delay > 0 {
 		if err := waitForRequest(ctx, time.Duration(t.s.config.Delay*float64(time.Second))); err != nil {
 			return fail(err)
 		}

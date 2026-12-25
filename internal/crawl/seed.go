@@ -17,6 +17,18 @@ import (
 // Every hop asks robots.txt first and may lead to public hosts only. A preview
 // on this computer is never looked up.
 func ResolveSeed(ctx context.Context, cfg seo.RuntimeConfig, seed string, base http.RoundTripper) string {
+	cfg.SeedURL = seed
+	look := NewScheduler(cfg, nil)
+	if base != nil {
+		look.setAuxTransport(base)
+	}
+	return look.LookupSeed(ctx, seed, base)
+}
+
+// LookupSeed runs before scheduling. Only this lookup may follow public
+// redirects beyond the original site. Keep counters and robots observations.
+func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.RoundTripper) string {
+	cfg := look.config
 	u, err := url.Parse(seed)
 	if err != nil || !cfg.FollowRedirects || loopbackHost(u.Hostname()) {
 		return seed
@@ -25,12 +37,8 @@ func ResolveSeed(ctx context.Context, cfg seo.RuntimeConfig, seed string, base h
 	if timeout <= 0 {
 		timeout = defaultRobotsFetchTimeout
 	}
-	look := NewScheduler(seo.RuntimeConfig{
-		SeedURL: seed, CrawlExternal: true, RespectRobots: cfg.RespectRobots, UserAgent: cfg.UserAgent, MaxRequests: 40,
-	}, nil)
-	if base != nil {
-		look.setAuxTransport(base)
-	}
+	look.policy.external = true
+	defer func() { look.policy.external = cfg.CrawlExternal }()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, seed, nil)
 	if err != nil {
 		return seed
@@ -39,7 +47,7 @@ func ResolveSeed(ctx context.Context, cfg seo.RuntimeConfig, seed string, base h
 	if cfg.AcceptLanguage != "" {
 		req.Header.Set("Accept-Language", cfg.AcceptLanguage)
 	}
-	client := http.Client{Transport: look.PageTransport(base), Timeout: 2 * timeout}
+	client := http.Client{Transport: &policyTransport{s: look, base: boundedTransport(base), lookup: true, timeout: timeout}}
 	resp, err := client.Do(req)
 	if err != nil {
 		return seed
@@ -49,4 +57,12 @@ func ResolveSeed(ctx context.Context, cfg seo.RuntimeConfig, seed string, base h
 		return seed
 	}
 	return resp.Request.URL.String()
+}
+
+// BindSeed updates the origin after the caller accepts a redirect.
+// Call before adding any URLs or starting workers.
+func (s *Scheduler) BindSeed(cfg seo.RuntimeConfig) error {
+	s.config = cfg
+	s.policy.origin = ""
+	return s.policy.checkURL(cfg.SeedURL, true)
 }
