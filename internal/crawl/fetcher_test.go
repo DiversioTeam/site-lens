@@ -1212,3 +1212,18 @@ func TestTextSitemap(t *testing.T) {
 		t.Fatal("accepted relative line")
 	}
 }
+
+func TestLocationWarnings(t *testing.T) {
+	s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin}, nil)
+	s.discovery.Manifests = []seo.Manifest{{}}
+	_, err := s.readManifest(t.Context(), 0, checkpointOrigin+"/s.xml", strings.NewReader("<urlset><url><loc>abc</loc></url><url><loc>"+checkpointOrigin+"/"+strings.Repeat("a", 2048)+"</loc></url></urlset>"))
+	if err != nil || len(s.discovery.Memberships) != 2 {
+		t.Fatal(err)
+	}
+	for i, reason := range []string{"relative_location", "location_too_long"} {
+		m := s.discovery.Memberships[i]
+		if len(m.LocationErrors) != 1 || m.LocationErrors[0] != reason {
+			t.Fatal(m)
+		}
+	}
+}

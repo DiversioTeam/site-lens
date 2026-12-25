@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -186,6 +187,7 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 }
 
 type manifestRef struct {
+	locationErrors       []string
 	url, parent, lastmod string
 }
 
@@ -201,7 +203,7 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 		return errors.New("manifest count limit reached")
 	}
 	id := len(d.Manifests)
-	d.Manifests = append(d.Manifests, seo.Manifest{URL: normalize.Redact(key), Parent: normalize.Redact(ref.parent), Lastmod: ref.lastmod, InvalidLastmod: !validLastmod(ref.lastmod, "sitemapindex")})
+	d.Manifests = append(d.Manifests, seo.Manifest{LocationErrors: ref.locationErrors, URL: normalize.Redact(key), Parent: normalize.Redact(ref.parent), Lastmod: ref.lastmod, InvalidLastmod: !validLastmod(ref.lastmod, "sitemapindex")})
 	manifest := &d.Manifests[id]
 	fail := func(reason string, err error) error {
 		d.Partial = true
@@ -281,9 +283,19 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 			m.PartialReason = "invalid_location"
 			return nil
 		}
+		var warnings []string
+		if m.Kind == "sitemapindex" || m.Kind == "urlset" {
+			raw = strings.TrimSpace(raw)
+			if u, err := url.Parse(raw); err == nil && !u.IsAbs() {
+				warnings = append(warnings, "relative_location")
+			}
+			if utf8.RuneCountInString(raw) >= 2048 {
+				warnings = append(warnings, "location_too_long")
+			}
+		}
 		modified := entry.modified(m.Kind)
 		if m.Kind == "sitemapindex" {
-			children = append(children, manifestRef{url: loc, parent: base, lastmod: modified})
+			children = append(children, manifestRef{url: loc, parent: base, lastmod: modified, locationErrors: warnings})
 			return nil
 		}
 		if len(d.Memberships) >= maxRunMemberships {
@@ -293,7 +305,7 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 		if err != nil {
 			return errors.New("invalid sitemap URL")
 		}
-		member := seo.Membership{URL: key, Manifest: id, Position: m.Count, Lastmod: modified, InvalidLastmod: !validLastmod(modified, m.Kind)}
+		member := seo.Membership{LocationErrors: warnings, URL: key, Manifest: id, Position: m.Count, Lastmod: modified, InvalidLastmod: !validLastmod(modified, m.Kind)}
 		for _, alt := range entry.Links {
 			if !strings.EqualFold(alt.Rel, "alternate") || alt.Lang == "" || alt.Href == "" {
 				continue

@@ -422,7 +422,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   {{if .InventoryCount}}<p>Owner inventory · {{.InventoryCount}} routes · {{index .InventoryCounts "conflict"}} conflicts · {{index .InventoryCounts "unknown"}} unknown · {{index .InventoryCounts "consistent"}} consistent</p>{{end}}
   <p>All routes · {{index .Counts "conflict"}} conflicts · {{index .Counts "unknown"}} unknown · {{index .Counts "consistent"}} consistent</p>
   {{if .Partial}}<p><strong>Incomplete discovery.</strong> Missing entries cannot be confirmed.</p>{{end}}
-  {{range .Manifests}}{{if or .PartialReason .InvalidLastmod}}<p class="mono">{{.URL}} · {{.PartialReason}}{{if .InvalidLastmod}} · Invalid lastmod{{end}}</p>{{end}}{{end}}
+  {{range .Manifests}}{{if .LocationErrors}}<p>{{.URL}} {{range .LocationErrors}}{{.}} {{end}}</p>{{end}}{{if or .PartialReason .InvalidLastmod}}<p class="mono">{{.URL}} · {{.PartialReason}}{{if .InvalidLastmod}} · Invalid lastmod{{end}}</p>{{end}}{{end}}
   <div class="toolbar">
    <input type="search" id="route-q" aria-label="Search routes" placeholder="Find a URL or family" oninput="filterRoutes()">
    <select id="route-state" aria-label="Route selection" onchange="filterRoutes()">

@@ -224,3 +224,9 @@ go test -race ./... -count=1
 | `docs/crawler-filtering.md` | Explains filter behavior used by sitemap page URLs. |
 
 Text sitemaps use one full HTTP or HTTPS URL per line. They have the same limits and checks as XML. Reports show kind urlset and format text.
+
+Check location_errors on entries and child sitemaps. For relative_location,
+include the scheme and host. For location_too_long, shorten the address to
+fewer than 2,048 characters. The crawler still resolves usable relative
+locations and applies its separate 8,192-byte limit. Older captures have
+no location checks.

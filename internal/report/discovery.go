@@ -279,6 +279,9 @@ func (row *RouteCheck) inspectMemberships(manifests []seo.Manifest) (bool, bool)
 		} else {
 			feedCount++
 		}
+		for _, reason := range m.LocationErrors {
+			row.flag("conflict", reason)
+		}
 		if m.InvalidLastmod {
 			row.flag("conflict", "invalid_lastmod")
 		}
@@ -453,6 +456,9 @@ func discoveryMarkdown(d *DiscoveryAudit, limit int) string {
 		b.WriteString("Some discovery sources are incomplete. Missing entries cannot be confirmed.\n\n")
 	}
 	for _, m := range d.Manifests[:min(len(d.Manifests), 12)] {
+		for _, reason := range m.LocationErrors {
+			fmt.Fprintf(&b, "- Source %s · %s\n", discoveryCode(m.URL), reason)
+		}
 		if m.PartialReason != "" || m.InvalidLastmod {
 			fmt.Fprintf(&b, "- Source %s · %s · invalid lastmod %t\n", discoveryCode(m.URL), m.PartialReason, m.InvalidLastmod)
 		}
