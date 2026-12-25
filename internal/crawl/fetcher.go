@@ -314,7 +314,7 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 		result.Attachment = IsAttachment(resp.Header)
 		result.StatusCode = resp.StatusCode
 		result.Validator = reusableTag(resp.Header)
-		result.ContentType = cleanContentType(resp.Header.Get("Content-Type"))
+		result.ContentType = cleanContentType(result.DocumentType)
 		result.ContentLength = resp.ContentLength
 		result.Status = classifyHTTPStatus(resp.StatusCode)
 		hop.StatusCode = resp.StatusCode

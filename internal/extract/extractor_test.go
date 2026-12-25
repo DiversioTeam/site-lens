@@ -335,3 +335,16 @@ func TestQueryEscapes(t *testing.T) {
 		t.Fatal(p.Links, err)
 	}
 }
+
+func TestDetectEncoding(t *testing.T) {
+	for _, tc := range []struct{ header, body, source string }{
+		{"text/html; charset=windows-1252", "<title>Caf\xe9</title><a href='/caf\xe9'>a</a>", "http"},
+		{"text/html; charset=windows-1252", "\xef\xbb\xbf<title>Café</title><a href='/café'>a</a>", "bom"},
+		{"", "<meta charset=windows-1252><title>Caf\xe9</title><a href='/caf\xe9'>a</a>", "meta"},
+	} {
+		p, err := NewHTMLExtractor().ExtractResponse(t.Context(), "https://a.test/", []byte(tc.body), tc.header)
+		if err != nil || p.Title != "Café" || len(p.Links) != 1 || p.Links[0].URL != "https://a.test/caf%C3%A9" || p.Charset == "" || p.Indexing.EncodingSource != tc.source {
+			t.Error(p, err)
+		}
+	}
+}

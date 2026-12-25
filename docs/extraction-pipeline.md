@@ -755,3 +755,9 @@ HTML extraction also records alternate markup presence. The separate
 alongside permitted passages. An [optional browser comparison](rendering.md)
 runs the extractor again on a bounded DOM snapshot without replacing source
 metadata, links or issue evidence.
+
+HTML decoding uses a byte order mark first, then a valid HTTP charset,
+then HTML detection. Saved indexing facts include the encoding and its
+source. An inferred encoding alone does not count as a declaration.
+Crawl again to decode older captures. Link queries keep their order and
+repeated keys. Spaces in a query travel as %20.

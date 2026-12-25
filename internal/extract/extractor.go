@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/net/html"
+	"golang.org/x/net/html/charset"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -100,12 +101,30 @@ func NewHTMLExtractor() *HTMLExtractor {
 // signals. Malformed-but-parseable HTML is handled by the HTML5 parser; parse
 // errors are returned with context instead of panicking.
 func (e *HTMLExtractor) Extract(ctx context.Context, pageURL string, body []byte) (seo.PageExtraction, error) {
+	return e.ExtractResponse(ctx, pageURL, body, "")
+}
+
+// ExtractResponse decodes source bytes before parsing any text or URLs.
+func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, body []byte, contentType string) (seo.PageExtraction, error) {
 	select {
 	case <-ctx.Done():
 		return seo.PageExtraction{}, ctx.Err()
 	default:
 	}
 
+	enc, name, certain := charset.DetermineEncoding(body, contentType)
+	source := "inferred"
+	switch {
+	case bytes.HasPrefix(body, []byte("\xef\xbb\xbf")), bytes.HasPrefix(body, []byte("\xfe\xff")), bytes.HasPrefix(body, []byte("\xff\xfe")):
+		source = "bom"
+	case certain:
+		source = "http"
+	}
+	body, err := enc.NewDecoder().Bytes(body)
+	if err != nil {
+		return seo.PageExtraction{}, fmt.Errorf("decode HTML: %w", err)
+	}
+	body = bytes.TrimPrefix(bytes.ToValidUTF8(body, []byte("�")), []byte("\xef\xbb\xbf"))
 	root, err := html.Parse(bytes.NewReader(body))
 	if err != nil {
 		return seo.PageExtraction{}, fmt.Errorf("parse HTML: %w", err)
@@ -120,6 +139,13 @@ func (e *HTMLExtractor) Extract(ctx context.Context, pageURL string, body []byte
 
 	out := seo.PageExtraction{Indexing: seo.HTMLIndexing{Locale: &seo.LocaleEvidence{}}}
 	extractDocumentMetadata(root, baseURL, body, &out)
+	if certain {
+		out.Charset = name
+	} else if _, label := charset.Lookup(out.Charset); label != "" && label == name {
+		source = "meta"
+	}
+	out.Indexing.Encoding = name
+	out.Indexing.EncodingSource = source
 	extractDocumentLinks(root, pageURL, baseURL, &out)
 	extractDocumentAccessibility(root, &out)
 	extractDocumentText(root, limit, &out)

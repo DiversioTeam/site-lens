@@ -548,6 +548,10 @@ func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, de
 	var extraction seo.PageExtraction
 	if result.Reused != nil {
 		extraction = *result.Reused
+	} else if decoder, ok := o.extractor.(interface {
+		ExtractResponse(context.Context, string, []byte, string) (seo.PageExtraction, error)
+	}); ok {
+		extraction, err = decoder.ExtractResponse(ctx, pageURL, result.Body, result.DocumentType)
 	} else {
 		extraction, err = o.extractor.Extract(ctx, pageURL, result.Body)
 	}
