@@ -52,3 +52,21 @@ func TestFirstAudit(t *testing.T) {
 		t.Fatalf("%q %v", out, err)
 	}
 }
+
+func TestCrawlProgressAndStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, `<html><a href="/a">A</a><a href="/b">B</a></html>`)
+	}))
+	defer srv.Close()
+	db := filepath.Join(t.TempDir(), "test.db")
+	for _, args := range [][]string{{"run", srv.URL, "--max-urls", "1", "--delay", "0"}, {"status", "--run", "1"}} {
+		out, err := captureStdout(t, func() error { return run(append([]string{"--db", db, "crawl"}, args...)) })
+		if err != nil || !strings.Contains(out, "1 of 1 read, 1 saved, 2 waiting") || strings.Contains(out, "Scheduled:") || strings.Contains(out, "Live stats:") {
+			t.Errorf("%v: %s", err, out)
+		}
+	}
+}

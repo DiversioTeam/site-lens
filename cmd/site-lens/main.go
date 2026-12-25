@@ -982,8 +982,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		if runtimeCfg.RevalidateRunID > 0 {
 			fmt.Printf("  Conditional GET source: run %d\n", runtimeCfg.RevalidateRunID)
 		}
-		fmt.Printf("  Seeds:   discovered=%d scheduled=%d pending=%d\n",
-			metrics.Discovered, metrics.Scheduled, metrics.Pending)
+		fmt.Println(" ", crawl.FormatProgress(0, runtimeCfg.MaxURLs, 0, metrics.Scheduled))
 		fmt.Println()
 
 	}
@@ -1085,7 +1084,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 		return audit.write(db, run.ID, stats, runtimeCfg.MaxURLs)
 	}
 	if stats.CompletionReason == "paused" {
-		fmt.Printf("Crawl paused after %d attempts · %d URLs pending. Resume with crawl resume --run %d and the original config and worker if used.\n", stats.Attempted, stats.QueueLen, run.ID)
+		fmt.Printf("Crawl paused. %s. Resume with crawl resume --run %d and the original config and worker if used.\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled), run.ID)
 		return nil
 	} else {
 		fmt.Printf("Crawl completed (%s)\n", stats.CompletionReason)
@@ -1094,8 +1093,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	fmt.Println()
 	fmt.Printf("Results for run %d:\n", run.ID)
 	fmt.Printf("  Duration:       %s\n", elapsed.Round(time.Second))
-	fmt.Printf("  URLs attempted: %d\n", stats.Attempted)
-	fmt.Printf("  Pages saved:    %d\n", stats.SavedPages)
+	fmt.Println(" ", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled))
 	fmt.Printf("  Failed:         %d\n", stats.FailedAttempts)
 	fmt.Printf("  Max depth:      %d\n", stats.MaxDepth)
 
@@ -1326,11 +1324,10 @@ func cmdCrawlStatus(flags map[string]string, globalFlags map[string]string) erro
 		return fmt.Errorf("run %d not found", runID)
 	}
 
-	attempts, saved, unsaved, err := db.AttemptPageStats(runID)
+	settings, err := storage.UnmarshalConfig(run.ConfigJSON)
 	if err != nil {
-		return fmt.Errorf("get stats: %w", err)
+		return fmt.Errorf("read page limit: %w", err)
 	}
-
 	coverage, err := db.RunCoverage(run.ID)
 	if err != nil {
 		return fmt.Errorf("load coverage: %w", err)
@@ -1342,16 +1339,8 @@ func cmdCrawlStatus(flags map[string]string, globalFlags map[string]string) erro
 	}
 	fmt.Printf("  Site ID:        %d\n", run.SiteID)
 	fmt.Println()
-	fmt.Printf("  Discovered:     %d\n", run.Discovered)
-	fmt.Printf("  Scheduled:      %d\n", run.Scheduled)
-	fmt.Printf("  Attempted:      %d\n", run.Attempted)
-	fmt.Printf("  Saved pages:    %d\n", run.SavedPages)
-	fmt.Printf("  Failed:         %d\n", run.FailedAttempts)
-	fmt.Printf("  Max depth:      %d\n", run.DepthReached)
+	fmt.Println(" ", crawl.FormatProgress(run.Attempted, settings.MaxURLs, run.SavedPages, run.Scheduled))
 	fmt.Println()
-	fmt.Printf("  Live stats:     %d attempts, %d saved, %d unsaved\n", attempts, saved, unsaved)
-	fmt.Println()
-
 	if run.StartedAt != nil {
 		fmt.Printf("  Started:        %s\n", *run.StartedAt)
 	}
@@ -1360,15 +1349,6 @@ func cmdCrawlStatus(flags map[string]string, globalFlags map[string]string) erro
 	}
 	if run.ResumedAt != nil {
 		fmt.Printf("  Last resume:    %s\n", *run.ResumedAt)
-	}
-	if run.State == string(seo.RunPaused) {
-		cp, err := db.LoadCheckpoint(run.ID)
-		if err != nil {
-			return err
-		}
-		if cp != nil {
-			fmt.Printf("  Pending:        %d (checkpoint v%d)\n", run.Scheduled-run.Attempted, cp.Version)
-		}
 	}
 	if run.CompletedAt != nil {
 		fmt.Printf("  Completed:      %s\n", *run.CompletedAt)

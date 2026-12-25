@@ -13,16 +13,6 @@ import (
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
-// Tuning parameters for the orchestrator.
-//
-// Metrics are flushed to storage periodically rather than after every
-// URL. This avoids excessive DB writes (50 URLs per batch) while keeping
-// the UI responsive (at most 30s staleness).
-const (
-	metricsFlushInterval = 30 * time.Second // flush counters to storage at least this often
-	metricsFlushBatch    = 50               // flush counters after this many URLs
-)
-
 // ────────────────────────────────────────────────────────────────
 // Orchestrator — the crawl loop
 // ────────────────────────────────────────────────────────────────
@@ -253,7 +243,7 @@ type Orchestrator struct {
 	savedPages     int
 	failedAttempts int
 	maxDepth       int
-	lastFlush      time.Time
+	lastProgress   time.Time
 	dispositions   map[string]string
 }
 
@@ -419,7 +409,7 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 //  7. Records the attempt (every fetch, success or failure)
 //  8. Updates backoff state (success resets, error increases)
 //  9. Extracts metadata/content signals, saves pages, and records/discovers links
-//  10. Periodically flushes metrics to storage
+//  10. Writes a consistent snapshot after each attempt to storage
 //  11. Sleeps for the configured inter-request delay
 //
 // The loop exits when:
@@ -433,7 +423,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 	if err := o.flushMetrics(ctx, runID); err != nil {
 		return o.stats(), err
 	}
-	o.lastFlush = time.Now()
+	o.lastProgress = time.Now()
 	startedAt := o.attempted
 	for {
 		if err := context.Cause(ctx); err != nil {
@@ -524,13 +514,27 @@ func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string
 			return err
 		}
 	}
-	if o.attempted%metricsFlushBatch == 0 || time.Since(o.lastFlush) > metricsFlushInterval {
-		if err := o.flushMetrics(ctx, runID); err != nil {
-			return err
+	if err := o.flushMetrics(ctx, runID); err != nil {
+		return err
+	}
+	if o.attempted == 1 || o.attempted%50 == 0 || time.Since(o.lastProgress) >= 5*time.Second {
+		m := o.scheduler.Metrics()
+		if m.Pending > 0 && (o.config.MaxURLs == 0 || o.attempted < o.config.MaxURLs) {
+			o.logger.Print(FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, m.Scheduled))
 		}
-		o.lastFlush = time.Now()
+		o.lastProgress = time.Now()
 	}
 	return nil
+}
+
+// FormatProgress counts attempts against the limit. Waiting includes
+// discovered work beyond this run's limit and unfinished parallel requests.
+func FormatProgress(read, limit, saved, scheduled int) string {
+	capText := ""
+	if limit > 0 {
+		capText = fmt.Sprintf(" of %d", limit)
+	}
+	return fmt.Sprintf("%d%s read, %d saved, %d waiting", read, capText, saved, max(0, scheduled-read))
 }
 
 // Save document facts and resolve relative links at the final response URL.
@@ -739,17 +743,12 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 // ────────────────────────────────────────────────────────────────
 
 // flushMetrics writes the orchestrator's in-memory counters to storage.
-// Called periodically (every 50 URLs / 30 seconds) and at the end of the run.
+// Keep all counters in one update so status never mixes snapshots.
 //
 // The scheduler's Metrics() provides discovered/scheduled counts.
 // The orchestrator's own counters provide attempted/saved/failed/depth.
 func (o *Orchestrator) flushMetrics(ctx context.Context, runID int64) error {
 	metrics := o.scheduler.Metrics()
-	// The first and the last call have nothing new to say: the command prints both.
-	if o.attempted > 0 && metrics.Pending > 0 {
-		o.logger.Printf("%d addresses read, %d pages saved, %d addresses waiting", o.attempted, o.savedPages, metrics.Pending)
-	}
-
 	if err := o.store.UpdateMetrics(ctx, runID,
 		metrics.Discovered, metrics.Scheduled,
 		o.attempted, o.savedPages, o.failedAttempts, o.maxDepth,
