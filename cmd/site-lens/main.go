@@ -51,6 +51,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -84,6 +85,23 @@ const (
 	// flags, repeated --sitemap values are merged instead of overwritten.
 	sitemapFlagName = "sitemap"
 )
+
+func buildVersion(release string, read func() (*debug.BuildInfo, bool)) string {
+	if release != "" && release != "dev" {
+		return release
+	}
+	if info, ok := read(); ok {
+		if v := info.Main.Version; v != "" && v != "(devel)" {
+			return v
+		}
+		for _, setting := range info.Settings {
+			if setting.Key == "vcs.revision" && setting.Value != "" {
+				return setting.Value
+			}
+		}
+	}
+	return "dev"
+}
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -129,7 +147,7 @@ func run(args []string) error {
 			printCommandHelp("version")
 			return nil
 		}
-		fmt.Printf("site-lens %s\n", version)
+		fmt.Printf("site-lens %s\n", buildVersion(version, debug.ReadBuildInfo))
 		return nil
 	}
 

@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"reflect"
+	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -181,6 +182,25 @@ func TestSortedIssueCodes(t *testing.T) {
 	want := []string{extract.IssueCodeMissingH1, extract.IssueCodeMissingTitle}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("sortedIssueCodes = %#v, want %#v", got, want)
+	}
+}
+
+func TestBuildVersionFallbacks(t *testing.T) {
+	info := &debug.BuildInfo{Main: debug.Module{Version: "(devel)"}, Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "abc123"}}}
+	read := func() (*debug.BuildInfo, bool) { return info, info != nil }
+	if got := buildVersion("dev", read); got != "abc123" {
+		t.Fatal(got)
+	}
+	info.Main.Version = "v1.0.0"
+	if got := buildVersion("dev", read); got != "v1.0.0" {
+		t.Fatal(got)
+	}
+	if got := buildVersion("2.0", read); got != "2.0" {
+		t.Fatal(got)
+	}
+	info = nil
+	if got := buildVersion("dev", read); got != "dev" {
+		t.Fatal(got)
 	}
 }
 
