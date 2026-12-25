@@ -873,6 +873,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	}
 	ctx, stop, pause := crawlContext(flags)
 	defer stop()
+	originalSeed := rawURL
 	settled := rawURL
 	keepSeed := runtimeCfg.CrawlExternal
 	for _, m := range sitemapURLs {
@@ -885,6 +886,9 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		return err
 	}
 	if settled != rawURL {
+		if err := checkSeedMove(originalSeed, settled, flags, cfg.ProviderPolicy, nil); err != nil {
+			return err
+		}
 		if audit == nil {
 			fmt.Printf("%s forwards to %s, so that one is crawled.\n", normalize.Redact(rawURL), normalize.Redact(settled))
 		}
@@ -895,7 +899,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		if rawURL, parsedURL, err = ensureHTTPURL(settled); err != nil {
 			return fmt.Errorf("invalid URL %q: %w", settled, err)
 		}
-		domain, runtimeCfg.SeedURL = parsedURL.Host, normalize.Redact(rawURL)
+		runtimeCfg.SeedURL = normalize.Redact(rawURL)
 	}
 
 	// Build and expand the scheduler before creating the run row.
@@ -933,6 +937,9 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		urls, digest, err := addInventory(sched, file, rawURL)
 		if err != nil {
 			return fmt.Errorf("inventory: %w", err)
+		}
+		if err := checkSeedMove(originalSeed, settled, flags, cfg.ProviderPolicy, sched.Discovery().Inventory); err != nil {
+			return err
 		}
 		runtimeCfg.InventoryDigest = digest
 		priorities = append(priorities, urls...)

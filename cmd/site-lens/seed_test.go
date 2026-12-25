@@ -66,3 +66,21 @@ func TestNothingSavedNamesAReason(t *testing.T) {
 		t.Error("no attempt at all needs a reason too")
 	}
 }
+func TestBoundSeed(t *testing.T) {
+	const old = "https://example.test/"
+	const next = "https://www.example.test/new"
+	for _, flags := range []map[string]string{{"render-plan": "p"}, {"revalidate": "1"}} {
+		if err := checkSeedMove(old, next, flags, seo.ProviderPolicyConfig{}, nil); err == nil || !strings.Contains(err.Error(), next) {
+			t.Error(err)
+		}
+	}
+	if err := checkSeedMove(old, next, nil, seo.ProviderPolicyConfig{}, []seo.RouteIntent{{URL: next, Aliases: []string{old}}}); err == nil {
+		t.Fatal("lost alias")
+	}
+	if err := checkSeedMove(old, next, nil, seo.ProviderPolicyConfig{PriorityURLs: []string{old}}, nil); err == nil {
+		t.Fatal("lost policy")
+	}
+	if err := checkSeedMove(old, next, nil, seo.ProviderPolicyConfig{}, []seo.RouteIntent{{URL: next}}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -126,3 +126,43 @@ func noPagesReason(attempts []storage.URLAttempt, includeServerText bool) string
 	}
 	return "The reason is not known. " + first.ErrorMessage
 }
+
+// Inventory paths have already been resolved against the proposed origin.
+func checkSeedMove(old, next string, flags map[string]string, p seo.ProviderPolicyConfig, routes []seo.RouteIntent) error {
+	if old == next {
+		return nil
+	}
+	reason := ""
+	if flags["revalidate"] != "" {
+		reason = "--revalidate"
+	}
+	if flags["render-plan"] != "" {
+		reason = "the render plan"
+	}
+	for _, r := range routes {
+		for _, u := range append([]string{r.URL, r.Preferred, r.MigrationTarget}, r.Aliases...) {
+			if sameOrigin(u, old) {
+				reason = "the inventory"
+			}
+		}
+	}
+	for _, u := range p.PriorityURLs {
+		if sameOrigin(u, old) {
+			reason = "the provider policy"
+		}
+	}
+	for _, i := range p.Intents {
+		if sameOrigin(i.Prefix, old) {
+			reason = "the provider policy"
+		}
+	}
+	for _, c := range p.Controls {
+		if sameOrigin(c.Prefix, old) {
+			reason = "the provider policy"
+		}
+	}
+	if reason == "" {
+		return nil
+	}
+	return fmt.Errorf("The site moved but %s uses the old address. Update the settings and run\n  site-lens crawl run %s", reason, normalize.Redact(next))
+}

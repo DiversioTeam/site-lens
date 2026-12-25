@@ -160,3 +160,9 @@ free. Refreshing rules keeps the time of the last request to that origin.
 When one origin runs out of requests, its remaining URLs show budget. Other origins can continue until the shared limits run out.
 
 Pausing keeps the requests spent on a redirected robots file. Resuming still applies the rules to the original site only.
+
+Scheduled and manual crawls use the final path when switching between a
+registered name and its www address. History stays under the original name.
+Update absolute inventory addresses, provider settings, revalidation or a
+render plan before changing sites. External crawls and crawls with an
+explicit sitemap on the original site keep their starting address.
