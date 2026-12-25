@@ -201,5 +201,8 @@ func (db *DB) ResumeRun(id int64, expected seo.CrawlCheckpoint) error {
 			return fmt.Errorf("resume run %d: state or checkpoint changed", id)
 		}
 	}
+	if err := recordOwner(tx, id); err != nil {
+		return err
+	}
 	return tx.Commit()
 }

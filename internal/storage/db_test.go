@@ -910,3 +910,17 @@ func TestSharedDatabaseWriters(t *testing.T) {
 		}
 	}
 }
+func TestStoppedWhenWriterDied(t *testing.T) {
+	db, id := setupExtractionJSONRun(t)
+	defer db.Close()
+	if _, err := db.TransitionRun(id, "queued", "running"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Conn().Exec("UPDATE run_owners SET pid=2147483647 WHERE run_id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	r, err := db.GetRun(id)
+	if err != nil || r.State != "stopped" {
+		t.Fatal(r, err)
+	}
+}

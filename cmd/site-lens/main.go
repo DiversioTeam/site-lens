@@ -110,6 +110,7 @@ func buildVersion(release string, read func() (*debug.BuildInfo, bool)) string {
 }
 
 func main() {
+	signal.Ignore(syscall.SIGPIPE)
 	if err := run(os.Args[1:]); err != nil {
 		if exit, ok := err.(checkExit); ok {
 			os.Exit(int(exit))
@@ -1140,15 +1141,14 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 		return reason
 	}
 
+	if stats.CompletionReason == "paused" {
+		fmt.Printf("Crawl paused. %s. Resume with site-lens crawl resume --run %d and the original config and worker if used.\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled), run.ID)
+		return nil
+	}
 	if audit != nil {
 		return audit.write(db, run.ID, stats, runtimeCfg.MaxURLs)
 	}
-	if stats.CompletionReason == "paused" {
-		fmt.Printf("Crawl paused. %s. Resume with crawl resume --run %d and the original config and worker if used.\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled), run.ID)
-		return nil
-	} else {
-		fmt.Printf("Crawl completed (%s)\n", stats.CompletionReason)
-	}
+	fmt.Printf("Crawl completed (%s)\n", stats.CompletionReason)
 
 	fmt.Println()
 	fmt.Printf("Results for run %d:\n", run.ID)
