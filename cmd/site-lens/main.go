@@ -1099,7 +1099,16 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 		if err != nil {
 			return err
 		}
-		return fmt.Errorf("run %d saved no page of %s, so there is nothing to report\n%s", run.ID, runtimeCfg.SeedURL, nothingSaved(attempts))
+		reason := fmt.Errorf("run %d saved no page of %s, so there is nothing to report\n%s", run.ID, runtimeCfg.SeedURL, nothingSaved(attempts))
+		if runtimeCfg.SourceRevision != "" && audit == nil {
+			for _, a := range attempts {
+				if a.StatusCode != nil && *a.StatusCode >= 100 {
+					fmt.Fprintln(os.Stderr, reason)
+					return nil
+				}
+			}
+		}
+		return reason
 	}
 
 	if audit != nil {

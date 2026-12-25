@@ -144,14 +144,16 @@ cat > title.json <<'JSON'
 }
 JSON
 
-site-lens --db title.db crawl run http://127.0.0.1:18761/ --max-urls 1
-site-lens --db title.db crawl run http://127.0.0.1:18761/ --max-urls 1
+site-lens --db title.db crawl run http://127.0.0.1:18761/ --max-urls 1 --revision local
+site-lens --db title.db crawl run http://127.0.0.1:18761/ --max-urls 1 --revision local
 site-lens --db title.db check --base 1 --target 2 --contract title.json --format markdown
 
 printf '%s\n' '<h1>Shop</h1>' > site/index.html
-site-lens --db title.db crawl run http://127.0.0.1:18761/ --max-urls 1
+site-lens --db title.db crawl run http://127.0.0.1:18761/ --max-urls 1 --revision local
 site-lens --db title.db check --base 1 --target 3 --contract title.json --format markdown
 ```
+
+With `--revision`, a crawl that saves no page but gets an HTTP response prints the reason to stderr and exits 0. Let `check` decide. Without a response or without `--revision`, saving no page means exit 1.
 
 Each crawl exits 0. The first check exits 0. The last check prints
 `missing_title` for `/` and exits 2, which fails the job. Exit 1 means

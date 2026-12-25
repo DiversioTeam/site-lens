@@ -289,3 +289,7 @@ The [request policy](crawler-robots.md) applies to every hop and auxiliary file.
 - Reporting and longitudinal tracking: [reporting-and-longitudinal-tracking.md](reporting-and-longitudinal-tracking.md)
 - Analytics ingestion and agent CLI contract: [analytics-and-agent-integration.md](analytics-and-agent-integration.md)
 - Extraction pipeline and issue rules: [extraction-pipeline.md](extraction-pipeline.md), [extraction-issue-rules.md](extraction-issue-rules.md)
+
+## Capture evidence for check
+
+With `--revision`, a crawl that saves no page but gets an HTTP response prints the reason to stderr and exits 0. Let `check` decide. Without a response or without `--revision`, saving no page means exit 1.
