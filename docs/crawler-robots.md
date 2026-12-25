@@ -98,7 +98,7 @@ honors cancellation and request deadlines.
 ## Matching and evidence
 
 Product tokens match case-insensitively. All matching groups are merged.
-The wildcard group applies when no named group matches. Unknown records
+The wildcard group applies when no named group matches. Crawl-delay and other records
 such as `Sitemap` do not end a group. Rules compare the escaped path and
 query, preserve encoded delimiters and normalize UTF-8 bytes and escapes
 of unreserved ASCII. Matching starts at the first path byte. A wildcard

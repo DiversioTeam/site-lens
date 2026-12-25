@@ -469,7 +469,6 @@ func parseRobotsTxt(body []byte, fetchedAt time.Time) *robotsRules {
 			if !hasGroup || len(current.agents) == 0 {
 				continue
 			}
-			seenDirective = true
 			if delay, ok := parseCrawlDelay(value); ok {
 				current.crawlDelay = delay
 				current.hasCrawlDelay = true

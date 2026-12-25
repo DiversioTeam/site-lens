@@ -366,3 +366,10 @@ Disallow: /secret
 		t.Fatalf("attempt.StatusCode = %v, want nil", *attempt.StatusCode)
 	}
 }
+
+func TestDelayDoesNotSplitGroup(t *testing.T) {
+	r := parseRobotsTxt([]byte("User-agent: SiteLens\nCrawl-delay: 1\nUser-agent: Other\nDisallow: /hidden"), time.Now())
+	if r.isAllowed("/hidden", "SiteLens") {
+		t.Fatal("delay split the group")
+	}
+}
