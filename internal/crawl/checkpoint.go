@@ -257,7 +257,7 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 		seen[key] = true
 	}
 	for key, reason := range f.Skipped {
-		if seen[key] || unsafeCheckpointReference(key) || (reason != "scope" && reason != "filter" && reason != "depth" && !growthSkipped(reason)) {
+		if seen[key] || unsafeCheckpointReference(key) || (reason != "evaluated" && reason != "scope" && reason != "filter" && reason != "depth" && !growthSkipped(reason)) {
 			return errInvalidFrontier
 		}
 	}

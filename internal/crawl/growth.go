@@ -162,6 +162,10 @@ func (g *growthTracker) admit(key string, owner bool) string {
 		g.owners[key] = true
 		return ""
 	}
+	return g.adjust(key, 1)
+}
+
+func (g *growthTracker) adjust(key string, delta int) string {
 	u, err := url.Parse(key)
 	if err != nil {
 		return "scope"
@@ -172,7 +176,7 @@ func (g *growthTracker) admit(key string, owner bool) string {
 	if err == nil && g.limits.MaxCalendarPages > 0 {
 		if family := calendarBucket(path, q); family != "" {
 			buckets[0] = "date:" + origin + family
-			if g.counts[buckets[0]] >= g.limits.MaxCalendarPages {
+			if delta > 0 && g.counts[buckets[0]] >= g.limits.MaxCalendarPages {
 				return calendarLimit
 			}
 		}
@@ -180,20 +184,20 @@ func (g *growthTracker) admit(key string, owner bool) string {
 	if err == nil && g.limits.MaxQueryVariants > 0 && len(q) > 0 {
 		if family := queryBucket(q, g.limits.QueryParameters); family != "" {
 			buckets[1] = "query:" + origin + path + "?" + family
-			if g.counts[buckets[1]] >= g.limits.MaxQueryVariants {
+			if delta > 0 && g.counts[buckets[1]] >= g.limits.MaxQueryVariants {
 				return queryLimit
 			}
 		}
 	}
 	if rule := g.matchTemplate(path); rule != nil {
 		buckets[2] = "template:" + origin + rule.Path
-		if g.counts[buckets[2]] >= rule.MaxURLs {
+		if delta > 0 && g.counts[buckets[2]] >= rule.MaxURLs {
 			return templateLimit
 		}
 	}
 	for _, bucket := range buckets {
 		if bucket != "" {
-			g.counts[bucket]++
+			g.counts[bucket] += delta
 		}
 	}
 	return ""

@@ -1144,3 +1144,41 @@ func TestPacingBeforeTimeout(t *testing.T) {
 		}
 	})
 }
+
+func TestRedirectDoesNotSpendSecondAttempt(t *testing.T) {
+	for _, queued := range []string{"sitemap", "page", "none"} {
+		const base = checkpointOrigin
+		cfg := seo.RuntimeConfig{SeedURL: base + "/", MaxDepth: 3, MaxURLs: 2, FollowRedirects: true}
+		s := newTestScheduler(cfg)
+		if err := s.AddSeed(base+"/", 0); err != nil {
+			t.Fatal(err)
+		}
+		if queued == "sitemap" {
+			if err := s.schedule(base+"/home", 0, false, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if queued == "page" {
+			if err := s.AddDiscovered(base+"/home", base+"/", 0, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		hits := map[string]int{}
+		f := NewFetcher(FetcherConfig{})
+		f.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			hits[r.URL.Path]++
+			resp := batchResponse(r, 200)
+			if r.URL.Path == "/" {
+				resp.StatusCode = 301
+				resp.Header.Set("Location", "/home")
+			}
+			return resp, nil
+		})
+		store := newTestStore()
+		o := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: store, Extractor: staticExtractor{seo.PageExtraction{Links: []seo.ExtractedLink{{URL: base + "/home", IsInternal: true}, {URL: base + "/shop", IsInternal: true}}}}})
+		stats, err := o.Run(t.Context(), 1)
+		if err != nil || stats.SavedPages != 2 || stats.Attempted != 2 || hits["/shop"] != 1 || hits["/home"] != 1 {
+			t.Fatal(stats, hits, err)
+		}
+	}
+}

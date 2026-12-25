@@ -219,3 +219,5 @@ go test -race ./... -count=1
 | `docs/crawler-sitemaps.md` | Sitemap-specific explanation. |
 | `docs/crawler-filtering.md` | Filter-specific explanation. |
 | `docs/crawler-robots.md` | Robots-specific explanation. |
+
+A saved redirect destination skips another attempt for a discovered link or sitemap entry. Explicit seeds still get their own checks.

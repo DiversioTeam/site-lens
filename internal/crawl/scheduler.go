@@ -238,7 +238,7 @@ func (s *Scheduler) scheduleFrom(rawURL, sourceURL string, depth int, source can
 		}
 	case s.markScheduled(nURL, source != discoveredCandidate):
 		parent, _ := normalize.Normalize(sourceURL)
-		s.queue.pushItem(queueItem{RawURL: rawURL, NormURL: nURL, Depth: depth, Parent: parent})
+		s.queue.pushItem(queueItem{Discovered: source == discoveredCandidate, RawURL: rawURL, NormURL: nURL, Depth: depth, Parent: parent})
 	}
 	return nil
 }
@@ -246,7 +246,7 @@ func (s *Scheduler) scheduleFrom(rawURL, sourceURL string, depth int, source can
 func (s *Scheduler) skip(normURL, reason string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.seen[normURL] && !growthSkipped(s.skipped[normURL]) {
+	if s.skipped[normURL] != "evaluated" && !s.seen[normURL] && !growthSkipped(s.skipped[normURL]) {
 		s.skipped[normURL] = reason
 	}
 }
@@ -568,6 +568,37 @@ func (s *Scheduler) markDiscovered(rawURL string) {
 	s.totalDiscovered++
 }
 
+// A saved redirect destination satisfies a discovery, but an explicit
+// seed still needs its own attempt. Keep this decision through resume.
+func (s *Scheduler) savedDestination(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.seen[key] {
+		q := s.queue
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		if !q.index[key] {
+			return
+		}
+		for i, item := range q.items {
+			if item.NormURL != key {
+				continue
+			}
+			if !item.Discovered || item.Priority != 0 {
+				return
+			}
+			q.items = append(q.items[:i], q.items[i+1:]...)
+			delete(q.index, key)
+			delete(s.seen, key)
+			if s.growth != nil {
+				s.growth.adjust(key, -1)
+			}
+			break
+		}
+	}
+	s.skipped[key] = "evaluated"
+}
+
 // markScheduled records a normalized URL once, after filtering.
 //
 // This counter answers: "How many unique normalized URLs were accepted into
@@ -576,7 +607,7 @@ func (s *Scheduler) markDiscovered(rawURL string) {
 func (s *Scheduler) markScheduled(normURL string, owner bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.seen[normURL] {
+	if s.seen[normURL] || (!owner && s.skipped[normURL] == "evaluated") {
 		return false
 	}
 	if s.growth != nil {

@@ -6,11 +6,12 @@ import (
 
 // queueItem is a single entry in the crawl queue.
 type queueItem struct {
-	Parent   string `json:"parent,omitempty"`
-	RawURL   string `json:"raw_url"`  // original URL for HTTP fetch
-	NormURL  string `json:"norm_url"` // normalized URL for dedup key
-	Depth    int    `json:"depth"`
-	Priority int    `json:"priority"`
+	Discovered bool   `json:"discovered,omitempty"`
+	Parent     string `json:"parent,omitempty"`
+	RawURL     string `json:"raw_url"`  // original URL for HTTP fetch
+	NormURL    string `json:"norm_url"` // normalized URL for dedup key
+	Depth      int    `json:"depth"`
+	Priority   int    `json:"priority"`
 }
 
 // urlQueue is a thread-safe priority-ordered URL queue.

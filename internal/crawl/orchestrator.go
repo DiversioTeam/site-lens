@@ -604,6 +604,9 @@ func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, de
 	if err != nil {
 		return fmt.Errorf("save page %s: %w", pageKey, err)
 	}
+	if pageKey != key {
+		o.scheduler.savedDestination(pageKey)
+	}
 	if inserted {
 		o.savedPages++
 		if err := o.recordLinksAndDiscover(ctx, runID, pageURL, pageKey, depth, extraction.Links); err != nil {
