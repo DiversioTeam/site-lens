@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -878,6 +879,34 @@ func TestRefuseForeignDatabase(t *testing.T) {
 			if err != nil || string(after) != string(before) {
 				t.Error("changed foreign file", err)
 			}
+		}
+	}
+}
+func TestSharedDatabaseWriters(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "shared.db")
+	start := make(chan struct{})
+	done := make(chan error, 2)
+	for _, slug := range []string{"one", "two"} {
+		go func() {
+			<-start
+			db, err := Open(path)
+			if err == nil {
+				defer db.Close()
+				var ms int
+				if err = db.Conn().QueryRow("PRAGMA busy_timeout").Scan(&ms); err == nil && ms < 1000 {
+					err = fmt.Errorf("timeout %d", ms)
+				}
+				if err == nil {
+					_, err = db.CreateProject(slug, slug, "")
+				}
+			}
+			done <- err
+		}()
+	}
+	close(start)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Error(err)
 		}
 	}
 }

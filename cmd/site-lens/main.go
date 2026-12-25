@@ -518,27 +518,16 @@ func resolveProject(db *storage.DB, flags map[string]string, domain string) (*st
 	}
 	proj, err = db.CreateProject(slug, name, "")
 	if err != nil {
+		if winner, lookup := db.GetProjectBySlug(slug); lookup == nil && winner != nil {
+			return winner, nil
+		}
 		return nil, fmt.Errorf("create project %q: %w", slug, err)
 	}
 	return proj, nil
 }
 
 func resolveSite(db *storage.DB, projectID int64, baseURL, baseDomain string) (*storage.Site, error) {
-	sites, err := db.ListSites(projectID)
-	if err != nil {
-		return nil, fmt.Errorf("list sites: %w", err)
-	}
-	for _, s := range sites {
-		if s.BaseDomain == baseDomain {
-			return s, nil
-		}
-	}
-
-	site, err := db.CreateSite(projectID, baseURL, baseDomain, "")
-	if err != nil {
-		return nil, fmt.Errorf("create site: %w", err)
-	}
-	return site, nil
+	return db.ResolveSite(projectID, baseURL, baseDomain)
 }
 
 func signalContext() (context.Context, func()) {

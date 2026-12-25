@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"sync/atomic"
 
-	_ "modernc.org/sqlite"
+	"errors"
+	"modernc.org/sqlite"
+	"time"
 )
 
 // savedPagesTableName is kept as a named constant because the migration helpers
@@ -75,6 +77,21 @@ func sqliteFileURI(path string) (string, error) {
 // Open opens (or creates) the SQLite database at the given path,
 // applies the schema, and enables WAL mode.
 func Open(path string) (*DB, error) {
+	// Switching journal modes can return BUSY without invoking the busy handler.
+	for attempt := 1; ; attempt++ {
+		db, err := openOnce(path)
+		var sqliteErr *sqlite.Error
+		if !errors.As(err, &sqliteErr) || sqliteErr.Code()&255 != 5 {
+			return db, err
+		}
+		if attempt == 4 {
+			return nil, fmt.Errorf("the database is busy, wait for the other writer and try again")
+		}
+		time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
+	}
+}
+
+func openOnce(path string) (*DB, error) {
 	if path == ":memory:" {
 		return OpenTemp()
 	}
@@ -89,7 +106,7 @@ func Open(path string) (*DB, error) {
 	if err := checkDatabase(path, uri, true); err != nil {
 		return nil, err
 	}
-	conn, err := sql.Open("sqlite", uri+"?_pragma=foreign_keys(1)")
+	conn, err := sql.Open("sqlite", uri+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate")
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
