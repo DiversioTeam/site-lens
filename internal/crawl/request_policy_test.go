@@ -199,7 +199,7 @@ func TestPolicyUnreachableRobots(t *testing.T) {
 		status int
 		reason string
 	}{
-		{503, "unreachable"}, {429, "rate_limited"}, {403, "unreachable"}, {0, "timeout"},
+		{503, "unreachable"}, {429, "rate_limited"}, {0, "timeout"},
 	} {
 		t.Run(tc.reason+fmt.Sprint(tc.status), func(t *testing.T) {
 			const seed = "https://example.test/guide?token=private"
@@ -239,6 +239,45 @@ func TestPolicyUnreachableRobots(t *testing.T) {
 			data, _ := json.Marshal(check)
 			if strings.Contains(string(data), "private") {
 				t.Fatal("snapshot contains unredacted query")
+			}
+		})
+	}
+}
+
+// RFC 9309, 2.3.1.3: a 4xx answer means that there are no rules. File hosts
+// answer 403 for a file that does not exist.
+func TestRobotsClientErrorsMeanNoRules(t *testing.T) {
+	for _, status := range []int{400, 401, 403, 404, 410, 418, 451} {
+		c := newRobotsCache("SiteLens/1.0")
+		c.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: status, Header: http.Header{}, Body: http.NoBody}, nil
+		})
+		if err := c.authorize(context.Background(), "https://example.test/page", false); err != nil {
+			t.Errorf("HTTP %d: %v", status, err)
+		}
+	}
+}
+
+// RFC 9309, 2.5: at least 500 KiB must be read. What comes later may be ignored,
+// and a page of rules with one wrong letter still has rules.
+func TestRobotsLongAndMistypedFiles(t *testing.T) {
+	filler := strings.Repeat("# nothing here, only a long line of words to fill the file\n", 12_000)
+	for name, body := range map[string]string{
+		"long":        "User-agent: *\nDisallow: /private\n" + filler + "Disallow: /late\n",
+		"one letter":  "# caf\xe9\nUser-agent: *\nDisallow: /private\n",
+		"byte order":  "\ufeffUser-agent: *\r\nDisallow: /private\r\n",
+		"cut in half": "User-agent: *\nDisallow: /private\n" + strings.Repeat("a", defaultRobotsMaxSize),
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newRobotsCache("SiteLens/1.0")
+			c.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})
+			if err := c.authorize(context.Background(), "https://example.test/open", false); err != nil {
+				t.Errorf("open page: %v", err)
+			}
+			if err := c.authorize(context.Background(), "https://example.test/private/a", false); !errors.Is(err, errRobotsDenied) {
+				t.Errorf("private page: %v", err)
 			}
 		})
 	}

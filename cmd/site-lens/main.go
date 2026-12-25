@@ -836,6 +836,21 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	}
 	ctx, stop, pause := crawlContext(flags)
 	defer stop()
+	settled, err := settleSeed(rawURL, crawl.ResolveSeed(ctx, runtimeCfg, rawURL, nil))
+	if err != nil {
+		return err
+	}
+	if settled != rawURL {
+		fmt.Printf("%s forwards to %s, so that one is crawled.\n", normalize.Redact(rawURL), normalize.Redact(settled))
+		for i := range sitemapURLs {
+			sitemapURLs[i] = moveHost(sitemapURLs[i], rawURL, settled)
+			runtimeCfg.SitemapURLs[i] = normalize.Redact(sitemapURLs[i])
+		}
+		if rawURL, parsedURL, err = ensureHTTPURL(settled); err != nil {
+			return fmt.Errorf("invalid URL %q: %w", settled, err)
+		}
+		domain, runtimeCfg.SeedURL = parsedURL.Host, normalize.Redact(rawURL)
+	}
 
 	// Build and expand the scheduler before creating the run row.
 	//
@@ -1051,6 +1066,14 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	if stats.Attempted > 0 {
 		speed := float64(stats.Attempted-run.Attempted) / elapsed.Seconds()
 		fmt.Printf("  Speed:          %.1f pages/sec\n", speed)
+	}
+
+	if stats.SavedPages == 0 && stats.Attempted > 0 {
+		attempts, err := db.ListAttempts(run.ID)
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("run %d saved no page of %s, so there is nothing to report\n%s", run.ID, runtimeCfg.SeedURL, nothingSaved(attempts))
 	}
 
 	fmt.Println()

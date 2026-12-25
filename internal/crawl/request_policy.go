@@ -129,6 +129,26 @@ func (p *requestPolicy) check(u *url.URL, seed bool) (string, error) {
 	return "", ErrOutOfScope
 }
 
+// Some sites keep their robots.txt on a sister host. RFC 9309, 2.3.1.2 asks to
+// follow it there and to use the rules for the first host. This allows that one
+// file and no page. A local preview stays on this computer.
+func (p *requestPolicy) checkRulesElsewhere(u *url.URL) (string, error) {
+	origin, err := requestOrigin(u)
+	if err != nil {
+		return "", err
+	}
+	p.mu.Lock()
+	seed, err := url.Parse(p.origin)
+	p.mu.Unlock()
+	if err != nil || seed.Hostname() == "" || loopbackHost(seed.Hostname()) || loopbackHost(u.Hostname()) {
+		return "", ErrOutOfScope
+	}
+	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && !publicDestination(ip) {
+		return "", ErrOutOfScope
+	}
+	return origin, nil
+}
+
 func (p *requestPolicy) checkURL(raw string, seed bool) error {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -327,6 +347,9 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, ErrOutOfScope
 	}
 	origin, err := p.check(req.URL, false)
+	if err != nil && t.robotsFile && req.Response != nil {
+		origin, err = p.checkRulesElsewhere(req.URL)
+	}
 	if err != nil {
 		return nil, err
 	}

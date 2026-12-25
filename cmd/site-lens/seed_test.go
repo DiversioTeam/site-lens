@@ -1,0 +1,64 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/DiversioTeam/site-lens/internal/storage"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+func TestSettleSeed(t *testing.T) {
+	for _, tc := range []struct{ seed, final, want, fails string }{
+		{"https://example.test/a?b=1", "https://example.test/a?b=1", "https://example.test/a?b=1", ""},
+		{"https://example.test/a?b=1", "https://www.example.test/en/", "https://www.example.test/a?b=1", ""},
+		{"https://www.example.test/", "https://example.test/", "https://example.test/", ""},
+		{"http://example.test/", "https://www.example.test/", "https://www.example.test/", ""},
+		{"http://example.test/", "https://example.test/", "http://example.test/", ""},
+		{"https://example.test/", "https://example.test/login", "https://example.test/", ""},
+		{"https://example.test/", "https://shop.example.test/x?session=1", "", "site-lens crawl run https://shop.example.test/x\n"},
+		{"https://example.test/", "https://elsewhere.test/", "", "forwards to another host, elsewhere.test"},
+		{"https://example.test:8443/", "https://www.example.test/", "", "another host"},
+	} {
+		got, err := settleSeed(tc.seed, tc.final)
+		if got != tc.want || (err != nil) != (tc.fails != "") || (err != nil && !strings.Contains(err.Error()+"\n", tc.fails)) {
+			t.Errorf("%s -> %s: %q %v", tc.seed, tc.final, got, err)
+		}
+	}
+	if got := moveHost("https://example.test/map.xml?a=1", "https://example.test/x", "https://www.example.test/x"); got != "https://www.example.test/map.xml?a=1" {
+		t.Error(got)
+	}
+	if got := moveHost("https://cdn.test/map.xml", "https://example.test/x", "https://www.example.test/x"); got != "https://cdn.test/map.xml" {
+		t.Error(got)
+	}
+}
+
+// Every way to end without a page has words of its own that say what to do.
+func TestNothingSavedNamesAReason(t *testing.T) {
+	seen := map[string]string{}
+	say := func(name string, a storage.URLAttempt) {
+		got := nothingSaved([]storage.URLAttempt{a})
+		if len(got) < 20 || strings.Contains(got, "not known") {
+			t.Errorf("%s: %q", name, got)
+		}
+		if other, ok := seen[got]; ok {
+			t.Errorf("%s says the same as %s", name, other)
+		}
+		seen[got] = name
+	}
+	for _, status := range []seo.AttemptStatus{seo.AttemptRobotsDenied, seo.AttemptRobotsUnavailable, seo.AttemptOutOfScope, seo.AttemptBudgetExceeded, seo.AttemptFilteredOut,
+		seo.AttemptDNSError, seo.AttemptTimeout, seo.AttemptConnRefused, seo.AttemptSSLError, seo.AttemptFileTooLarge, seo.AttemptRedirectLoop, seo.AttemptInvalidRedirect} {
+		say(string(status), storage.URLAttempt{ErrorType: string(status)})
+	}
+	for _, code := range []int{401, 403, 404, 429, 500} {
+		say("HTTP", storage.URLAttempt{StatusCode: &code, ErrorType: string(seo.AttemptClientError)})
+	}
+	if got := nothingSaved([]storage.URLAttempt{{ErrorType: string(seo.AttemptRobotsUnavailable), ErrorMessage: "robots.txt policy unavailable: unreachable (dns_error)"}}); !strings.Contains(got, "no site by that name") {
+		t.Error(got)
+	}
+	ok := 200
+	say("a PDF", storage.URLAttempt{StatusCode: &ok, ContentType: "application/pdf"})
+	if nothingSaved(nil) == "" {
+		t.Error("no attempt at all needs a reason too")
+	}
+}

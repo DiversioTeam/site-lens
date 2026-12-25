@@ -1,6 +1,7 @@
 package crawl
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
 )
@@ -98,6 +98,7 @@ type robotsRules struct {
 	hasHTML     bool
 	status      int
 	failure     string
+	detail      string // The kind of network error behind "unreachable".
 	cause       error
 	maxAge      time.Duration
 	fetchedAt   time.Time
@@ -184,7 +185,7 @@ func (c *robotsCache) authorize(ctx context.Context, rawURL string, pace bool) e
 		if rules.cause != nil {
 			return rules.cause
 		}
-		return fmt.Errorf("%w: %s (HTTP %d)", ErrRobotsUnavailable, rules.failure, rules.status)
+		return rules.unavailable()
 	}
 	if !rules.isAllowed(target, c.userAgent) {
 		return errRobotsDenied
@@ -273,13 +274,15 @@ func (c *robotsCache) fetchRulesLocked(ctx context.Context, robotsURL string, no
 	defer resp.Body.Close()
 	result.status = resp.StatusCode
 	switch {
-	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
-		result.allowAll = true
-		result.failure = ""
 	case resp.StatusCode == http.StatusTooManyRequests:
 		result.failure = "rate_limited"
 		result.maxAge = retryAfter(resp.Header.Get("Retry-After"), now)
 		return result
+	case resp.StatusCode >= 400 && resp.StatusCode < 500:
+		// RFC 9309, 2.3.1.3: "unavailable" means that there are no rules.
+		// File hosts answer 403 for a file that does not exist.
+		result.allowAll = true
+		result.failure = ""
 	case resp.StatusCode < 200 || resp.StatusCode >= 300:
 		return result
 	default:
@@ -289,21 +292,31 @@ func (c *robotsCache) fetchRulesLocked(ctx context.Context, robotsURL string, no
 			return result
 		}
 		if len(body) > defaultRobotsMaxSize {
-			result.failure = "oversize"
+			// RFC 9309, 2.5 allows to stop here. The last line may be half of one.
+			body = body[:max(0, bytes.LastIndexAny(body[:defaultRobotsMaxSize], "\r\n"))]
+		}
+		if bytes.IndexByte(body, 0) >= 0 {
+			result.failure = "invalid_encoding" // UTF-16, or no text at all.
 			return result
 		}
-		if !utf8.Valid(body) {
-			result.failure = "invalid_encoding"
-			return result
-		}
-		result = parseRobotsTxt(body, now)
+		// One letter in another encoding, often in a comment, spoils that line alone.
+		result = parseRobotsTxt(bytes.ToValidUTF8(body, []byte("\ufffd")), now)
 		result.status = resp.StatusCode
 	}
 	result.maxAge = robotsMaxAge(resp.Header.Get("Cache-Control"))
 	return result
 }
 
+// unavailable names the answer, or the network error when there was none.
+func (r *robotsRules) unavailable() error {
+	if r.status == 0 && r.detail != "" {
+		return fmt.Errorf("%w: %s (%s)", ErrRobotsUnavailable, r.failure, r.detail)
+	}
+	return fmt.Errorf("%w: %s (HTTP %d)", ErrRobotsUnavailable, r.failure, r.status)
+}
+
 func (r *robotsRules) recordFailure(err error) {
+	r.detail = string(classifyFetchError(err))
 	switch {
 	case errors.Is(err, ErrRequestBudget):
 		r.failure = "budget"
@@ -719,7 +732,7 @@ func (s *Scheduler) RobotsSitemaps(ctx context.Context, rawURL string) ([]string
 		return nil, rules.cause
 	}
 	if rules.failure != "" {
-		return nil, fmt.Errorf("%w: %s (HTTP %d)", ErrRobotsUnavailable, rules.failure, rules.status)
+		return nil, rules.unavailable()
 	}
 	return slices.Clone(rules.sitemaps), nil
 }

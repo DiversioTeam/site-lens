@@ -17,7 +17,10 @@ access to new private destinations.
   Scope includes scheme, hostname and port. Default ports are equivalent
   to an omitted port. A public default-port HTTP origin may upgrade to
   HTTPS on the same host. The bare host and its `www` variant remain
-  distinct.
+  distinct origins. Before `crawl run` starts, it follows the redirects of a
+  public seed once. When `example.org` forwards to `www.example.org`, the
+  crawl moves there and says so. When a seed forwards to any other host,
+  the command stops and prints the address to use.
 - By default a redirect to another origin stops before the destination
   receives a request. `crawl.crawl_external` permits other public origins.
   An explicit literal loopback address or `localhost` seed authorizes one
@@ -29,10 +32,11 @@ access to new private destinations.
   address, with the original hostname retained for HTTPS. System proxies
   are disabled on these transports. Redirects drop credentials and the
   referring URL. See [OWASP destination validation guidance](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
-- Scope also applies to redirects of `robots.txt`. The HTTP client follows
-  in-scope redirects up to its normal limit and applies the resulting rules
-  to the initial origin. A disallowed destination leaves the original
-  policy unknown.
+- `robots.txt` alone may redirect to another public host. RFC 9309, section
+  2.3.1.2 asks crawlers to follow it there and to apply the rules to the
+  initial origin. This grants no access to pages of the other host. Private
+  networks stay denied, and the rules of a local preview stay on this
+  computer. A disallowed destination leaves the original policy unknown.
 
 ## Network budgets
 
@@ -70,10 +74,12 @@ a conservative approach for ambiguous statuses and incomplete files.
 | Observed response | Site Lens action | Simulated crawler evidence |
 |---|---|---|
 | 2xx with a usable UTF-8 file | Apply the rules | Matching decision or no matching rule |
-| 404 or 410 | Continue | Missing policy |
+| Any 4xx except 429 | Continue. File hosts answer 403 for a file that does not exist | Missing policy |
 | 429 | Defer during the bounded Retry-After interval | Unknown, rate limited |
-| Other 4xx, 5xx, unresolved redirects, timeout, DNS or read error | Defer while the policy is unavailable | Unknown with a reason |
-| Invalid UTF-8 or more than 512 KiB | Defer instead of trusting incomplete rules | Unknown, invalid encoding or oversize |
+| 5xx, unresolved redirects, timeout, DNS or read error | Defer while the policy is unavailable | Unknown with a reason |
+| More than 512 KiB | Apply the whole lines within the first 512 KiB | Matching decision or no matching rule |
+| Letters that are not UTF-8 | Replace them and apply the rules | Matching decision or no matching rule |
+| UTF-16 or binary data | Defer | Unknown, invalid encoding |
 
 A direct robots denial records `robots_denied`. A failed policy retrieval
 records `robots_unavailable` unless a scope or budget error applies.

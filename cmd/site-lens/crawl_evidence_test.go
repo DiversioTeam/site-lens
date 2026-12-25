@@ -78,7 +78,10 @@ func TestCrawlEvidenceFromCLI(t *testing.T) {
 	crawl("/guide", "1")
 	fixed.Store(true)
 	crawl("/guide", "3")
-	crawl("/none", "1")
+	// Nothing to report is no success, and the attempt is kept as evidence.
+	if err := run([]string{"--db", path, "crawl", "run", site.URL + "/none", "--depth", "1", "--max-urls", "1", "--delay", "0"}); err == nil || !strings.Contains(err.Error(), "HTTP 204") {
+		t.Fatalf("a crawl without a page: %v", err)
+	}
 	before := visits.Load()
 	db, err := storage.OpenReadOnly(path)
 	if err != nil {
@@ -186,7 +189,7 @@ func TestNoFollowConfigAndPolicyFailures(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	if err := run([]string{"--db", path, "--config", cfg, "crawl", "run", server.URL + "/old", "--max-urls", "1", "--delay", "0"}); err != nil {
+	if err := run([]string{"--db", path, "--config", cfg, "crawl", "run", server.URL + "/old", "--max-urls", "1", "--delay", "0"}); err == nil || !strings.Contains(err.Error(), "follow_redirects is off") {
 		t.Fatal(err)
 	}
 	if unexpected.Load() != 0 {
