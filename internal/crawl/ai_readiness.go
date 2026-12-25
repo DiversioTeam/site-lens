@@ -101,7 +101,7 @@ func (s *Scheduler) CheckSiteAIReadiness(ctx context.Context, rawBaseURL string)
 	policies := make([]seo.AICrawlerPolicy, 0, len(DefaultAICrawlers))
 	for _, bot := range DefaultAICrawlers {
 		allowed, matched := rules.decision(target, bot.UserAgent)
-		reason := rules.failure
+		reason := rules.simulationFailure()
 		switch {
 		case reason != "":
 		case rules.allowAll:
@@ -115,7 +115,7 @@ func (s *Scheduler) CheckSiteAIReadiness(ctx context.Context, rawBaseURL string)
 		}
 		policies = append(policies, seo.AICrawlerPolicy{
 			UserAgent: bot.UserAgent, Role: bot.Role, Allowed: allowed,
-			Unknown: rules.failure != "", Reason: reason, Target: redactedTarget(target), MatchedRule: redactedRule(matched, target),
+			Unknown: rules.simulationFailure() != "", Reason: reason, Target: redactedTarget(target), MatchedRule: redactedRule(matched, target),
 		})
 	}
 	llmsURL := origin + "/llms.txt"

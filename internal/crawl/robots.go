@@ -760,3 +760,10 @@ func (s *Scheduler) RobotsSitemaps(ctx context.Context, rawURL string) ([]string
 	}
 	return slices.Clone(rules.sitemaps), nil
 }
+
+func (r *robotsRules) simulationFailure() string {
+	if r.allowAll && r.status != 404 && r.status != 410 && r.status >= 400 {
+		return fmt.Sprintf("client_error_%d", r.status)
+	}
+	return r.failure
+}

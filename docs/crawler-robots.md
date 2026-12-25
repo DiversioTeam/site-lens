@@ -75,7 +75,8 @@ a conservative approach for ambiguous statuses and incomplete files.
 |---|---|---|
 | 206 or a ranged 200 | Ask once more for the whole file. Defer if still partial | Unknown, partial_response |
 | Other 2xx with a usable UTF-8 file | Apply the rules | Matching decision or no matching rule |
-| Any 4xx except 429 | Continue. File hosts answer 403 for a file that does not exist | Missing policy |
+| 404 or 410 | Continue | Missing policy |
+| Other 4xx except 429 | Continue | Unknown with the HTTP status |
 | 429 | Defer during the bounded Retry-After interval | Unknown, rate limited |
 | 5xx, unresolved redirects, timeout, DNS or read error | Defer while the policy is unavailable | Unknown with a reason |
 | More than 512 KiB | Keep complete lines and rules cut off inside a comment | Matching decision or no matching rule |

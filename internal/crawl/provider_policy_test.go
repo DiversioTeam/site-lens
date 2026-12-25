@@ -194,3 +194,25 @@ func TestProviderWildcardEvidenceDoesNotExposeQuery(t *testing.T) {
 		t.Fatalf("unexpected evidence %+v", got)
 	}
 }
+
+func TestRefusedRobotsEvidence(t *testing.T) {
+	for _, status := range []int{401, 403, 451} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) }))
+		defer srv.Close()
+		s := NewScheduler(seo.RuntimeConfig{SeedURL: srv.URL, RespectRobots: true}, nil)
+		if err := s.robots.authorize(t.Context(), srv.URL, false); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.CheckSiteAIReadiness(t.Context(), srv.URL)
+		if err != nil || !a.Crawlers[0].Unknown {
+			t.Error(status, err)
+		}
+		p, err := s.ProviderPolicy([]string{srv.URL}, nil, seo.ProviderPolicyConfig{}, "2026-12-01")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := policyRow(t, p, "chatgpt", "training", srv.URL); d.State != "unknown" || d.Reason == "" {
+			t.Error(d)
+		}
+	}
+}
