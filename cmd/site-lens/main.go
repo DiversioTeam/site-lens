@@ -841,6 +841,9 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		}
 		runtimeCfg.FilterDigest = fmt.Sprintf("%x", sha256.Sum256(b))
 	}
+	if audit != nil && !cfg.MaxURLsSpecified {
+		runtimeCfg.MaxURLs = 100
+	}
 	if v, ok := flags["max-urls"]; ok {
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
@@ -906,6 +909,9 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 			return fmt.Errorf("invalid URL %q: %w", settled, err)
 		}
 		runtimeCfg.SeedURL = normalize.Redact(rawURL)
+		if audit != nil {
+			audit.host = parsedURL.Hostname()
+		}
 	}
 
 	// Build and expand the scheduler before creating the run row.

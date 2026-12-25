@@ -36,9 +36,7 @@ func cmdAudit(args []string, global map[string]string) error {
 		}
 	}
 	flags["discover-sitemaps"] = flagValueTrue
-	if flags["max-urls"] == "" {
-		flags["max-urls"] = "100"
-	}
+
 	return cmdCrawlRun(flags, pos, global, &opts)
 }
 
@@ -50,6 +48,7 @@ func (a auditOptions) directory() (string, error) {
 		}
 		return a.out, os.Mkdir(a.out, 0700)
 	}
+	a.host = a.host[:min(200, len(a.host))]
 	base := "site-lens-report-" + a.host + "-" + time.Now().UTC().Format(time.DateOnly)
 	dir := base
 	for i := 2; ; i++ {
@@ -63,7 +62,7 @@ func (a auditOptions) directory() (string, error) {
 func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorStats, limit int) error {
 	data, err := adapter.LoadReportData(db, id, adapter.ReportLoadOptions{IncludeSiteHistory: true, IncludeAnalytics: true})
 	if err != nil {
-		return err
+		return fmt.Errorf("load run %d: %w", id, err)
 	}
 	dir, err := a.directory()
 	if err != nil {
@@ -71,8 +70,12 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 	}
 	manifest, err := saveBundle(db, data, dir, false, false)
 	if err != nil {
-		return err
+		if cleanup := os.RemoveAll(dir); cleanup != nil {
+			return fmt.Errorf("run %d: %w (could not remove failed report: %v)", id, err, cleanup)
+		}
+		return fmt.Errorf("save report for run %d: %w", id, err)
 	}
+	fmt.Printf("Run %d. ", id)
 	fmt.Printf("%s read, %d waiting.", pageCount(stats.Attempted), stats.QueueLen)
 	if stats.QueueLen > 0 && stats.Attempted == limit {
 		fmt.Printf(" No score. Page limit reached. Try --max-urls %d for all known pages.", stats.Attempted+stats.QueueLen)

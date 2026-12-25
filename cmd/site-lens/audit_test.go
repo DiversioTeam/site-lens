@@ -139,3 +139,24 @@ func TestReadmeTitleCheck(t *testing.T) {
 		}
 	}
 }
+func TestAuditLimitAndName(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if _, err := (auditOptions{host: strings.Repeat("a", 240)}).directory(); err != nil {
+		t.Error(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, `<html><a href="/b">B</a></html>`)
+	}))
+	defer srv.Close()
+	if err := os.WriteFile("config.json", []byte(`{"crawl":{"max_urls":1,"delay":0}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := captureStdout(t, func() error { return run([]string{"--db", "run.db", "--config", "config.json", "audit", srv.URL}) })
+	if err != nil || !strings.Contains(out, "1 waiting") || !strings.Contains(out, "Run 1") {
+		t.Error(out, err)
+	}
+}
