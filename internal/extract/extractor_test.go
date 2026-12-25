@@ -299,3 +299,32 @@ func TestBuildContentSignals_EmptyText(t *testing.T) {
 		t.Fatalf("signals = %#v, want zero value", got)
 	}
 }
+
+func TestLinkNames(t *testing.T) {
+	const address = "https://shop.test/"
+	doc, err := NewHTMLExtractor().Extract(t.Context(), address, readHTMLFixture(t, "link-names.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(doc.Accessibility.UnlabelledLinkExamples, ","); got != "/broken,/empty,/bare" {
+		t.Errorf("unnamed links: %s", got)
+	}
+	page := completeIssuePage(1, address, "All the products", "Description of the shop")
+	page.Accessibility = doc.Accessibility
+	for _, l := range doc.Links {
+		page.OutboundLinks = append(page.OutboundLinks, IssueLink{TargetURL: l.URL, IsInternal: true, AnchorText: l.AnchorText, Placement: string(l.Placement)})
+	}
+	count := 0
+	for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{page}) {
+		switch i.Code {
+		case IssueCodeEmptyAnchorText:
+			t.Errorf("duplicate or named link: %s", i.Details)
+		case IssueCodeUnlabelledLink:
+			count++
+			t.Log(i.Details)
+		}
+	}
+	if count != 1 {
+		t.Errorf("got %d groups", count)
+	}
+}

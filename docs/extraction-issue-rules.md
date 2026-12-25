@@ -163,7 +163,7 @@ saved_pages already stored
 adapter.IssueRunner.Run(run_id)
       │
       ├─ load saved pages, links, attempts and any run-bound site check
-      ├─ run extraction-issues-v14
+      ├─ run extraction-issues-v15
       └─ replace stored deterministic findings
 ```
 
@@ -220,7 +220,7 @@ Example output shape:
 ```text
 Deterministic issue analysis for run 1
   State:          completed
-  Rule version:   extraction-issues-v14
+  Rule version:   extraction-issues-v15
   Pages scanned:  12
   Issues found:   7
   Rows inserted:  7
@@ -313,10 +313,18 @@ adding a catalog entry with evidence fields
 
 ## Current rule set
 
+Version 15 uses `unlabelled_link_element` alone when the page has a link
+name check. It accepts link text, image alt text, a title, an ARIA label,
+a reference to text on the page or an SVG title. A missing or blank label
+target does not count. Give each unnamed link a name and crawl again.
+Rechecking saved counts cannot resolve old references or test visibility.
+For older pages without a name check, `empty_anchor_text` still flags
+internal text links with no stored text. Check those by hand.
+
 Rule version:
 
 ```text
-extraction-issues-v14
+extraction-issues-v15
 ```
 
 | Code | Category | Severity | Why it exists |

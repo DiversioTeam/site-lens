@@ -227,6 +227,9 @@ func (e evidence) eligible(p PageFact, code string) bool {
 	case extract.IssueCodeMissingImageAlt:
 		return len(e.imageAlt[p.URL]) > 0
 	case extract.IssueCodeInternalLinkToRedirect, extract.IssueCodeBrokenInternalLink, extract.IssueCodeInternalLinkToNoncanonical, extract.IssueCodeEmptyAnchorText:
+		if code == extract.IssueCodeEmptyAnchorText && p.Accessible.UnlabelledLinksEvaluated {
+			return false
+		}
 		for url, l := range e.links[p.URL] {
 			if e.linkObserved(code, url, l) {
 				return true

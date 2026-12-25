@@ -23,7 +23,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v14"
+	DefaultIssueRuleVersion = "extraction-issues-v15"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little
@@ -355,7 +355,7 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Title:        "Internal link has empty anchor text",
 		Severity:     seo.IssueWarning,
 		Category:     seo.IssueCategoryAccessibility,
-		Summary:      "One or more stored non-image internal links have no meaningful anchor text.",
+		Summary:      "This older capture has no name checks. Crawl again to check links with no text.",
 		WhyItMatters: "Empty anchor text weakens navigation clarity for users, assistive technology, and search engines trying to interpret link context.",
 		HowToFix: []string{
 			"Add visible descriptive anchor text to the internal link.",
@@ -641,7 +641,7 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Title:        "Link element has no accessible name",
 		Severity:     seo.IssueWarning,
 		Category:     seo.IssueCategoryAccessibility,
-		Summary:      "One or more <a href> elements have no visible text, image alt text, aria-label, aria-labelledby, title, or nested SVG title.",
+		Summary:      "One or more <a href> elements have no visible text, image alt text, aria-label, aria-labelledby pointing to text, title, or nested SVG title.",
 		WhyItMatters: "Unlabelled icon or placeholder links announce only 'link' or a raw URL to screen-reader users and provide no semantic context.",
 		HowToFix: []string{
 			"Add visible link text or an aria-label describing the link destination.",
@@ -1064,8 +1064,11 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	if redirectLinks := internalLinksToRedirect(page.OutboundLinks); len(redirectLinks) > 0 {
 		issues = append(issues, e.issue(page, IssueCodeInternalLinkToRedirect, internalLinkToRedirectDetails(redirectLinks)))
 	}
-	if emptyAnchorLinks := internalLinksWithEmptyAnchorText(page.OutboundLinks); len(emptyAnchorLinks) > 0 {
-		issues = append(issues, e.issue(page, IssueCodeEmptyAnchorText, emptyAnchorTextDetails(emptyAnchorLinks)))
+	// Older snapshots only have link text. Never count a link in both checks.
+	if !page.Accessibility.UnlabelledLinksEvaluated {
+		if emptyAnchorLinks := internalLinksWithEmptyAnchorText(page.OutboundLinks); len(emptyAnchorLinks) > 0 {
+			issues = append(issues, e.issue(page, IssueCodeEmptyAnchorText, emptyAnchorTextDetails(emptyAnchorLinks)))
+		}
 	}
 	if noncanonicalLinks := internalLinksToNoncanonicalTargets(page.OutboundLinks); len(noncanonicalLinks) > 0 {
 		issues = append(issues, e.issue(page, IssueCodeInternalLinkToNoncanonical, internalLinkToNoncanonicalDetails(noncanonicalLinks)))

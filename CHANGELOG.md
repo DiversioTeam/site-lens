@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Check link names once. Crawl again to check that each aria-labelledby points to text.
+
 ## 0.3.0 · 2026-12-19
 
 First public open-source release under the MIT license.

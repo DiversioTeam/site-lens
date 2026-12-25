@@ -310,7 +310,7 @@ Current rules:
 | `twitter_card_missing` | stored Twitter tags do not contain a meaningful `twitter:card`. |
 | `broken_internal_link` | one or more internal links point to a target URL with a known broken exact-target outcome in this run. |
 | `internal_link_to_redirect` | one or more internal links point to a target URL that returned 3xx in this run. |
-| `empty_anchor_text` | one or more non-image internal links have no meaningful stored anchor text. |
+| `empty_anchor_text` | only when the page lacks name checks, one or more non-image internal links have no meaningful stored anchor text. |
 | `internal_link_to_noncanonical_url` | one or more internal links point to a saved target URL whose own canonical points elsewhere. |
 | `missing_image_alt` | one or more stored image references are known to be missing an alt attribute. |
 | `noindex_robots_meta` | robots meta contains `noindex` or `none`. |

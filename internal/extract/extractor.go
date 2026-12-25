@@ -482,6 +482,15 @@ func extractDocumentAccessibility(root *html.Node, out *seo.PageExtraction) {
 	prevHeadingLevel := 0
 	headingSkips := make([]string, 0)
 	seenSkips := make(map[string]bool)
+	// A label may follow the link that refers to it.
+	labels := make(map[string]*html.Node)
+	for n := range root.Descendants() {
+		if n.Type == html.ElementNode {
+			if id := attr(n, "id"); id != "" && labels[id] == nil {
+				labels[id] = n
+			}
+		}
+	}
 	unlabelledCount := 0
 	unlabelledExamples := make([]string, 0, maxStoredUnlabelledLinks)
 
@@ -509,7 +518,7 @@ func extractDocumentAccessibility(root *html.Node, out *seo.PageExtraction) {
 			}
 			if tag == "a" && hasAttr(n, "href") {
 				rawHref := strings.TrimSpace(attr(n, "href"))
-				if rawHref != "" && !anchorHasAccessibleName(n) {
+				if rawHref != "" && !anchorHasAccessibleName(n, labels) {
 					unlabelledCount++
 					if len(unlabelledExamples) < maxStoredUnlabelledLinks {
 						unlabelledExamples = append(unlabelledExamples, rawHref)
@@ -554,31 +563,24 @@ func headingLevel(tag string) int {
 	}
 }
 
-func anchorHasAccessibleName(n *html.Node) bool {
-	if cleanText(linkTextContent(n)) != "" {
+func hasLabel(n *html.Node, labels map[string]*html.Node) bool {
+	if strings.TrimSpace(attr(n, "aria-label")) != "" || strings.TrimSpace(attr(n, "title")) != "" {
 		return true
 	}
-	if strings.TrimSpace(attr(n, "aria-label")) != "" ||
-		strings.TrimSpace(attr(n, "aria-labelledby")) != "" ||
-		strings.TrimSpace(attr(n, "title")) != "" {
-		return true
+	for _, id := range strings.Fields(attr(n, "aria-labelledby")) {
+		if label := labels[id]; label != nil && cleanText(linkTextContent(label)) != "" {
+			return true
+		}
 	}
-	return descendantHasAccessibleLabel(n)
+	return false
 }
 
-func descendantHasAccessibleLabel(n *html.Node) bool {
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if c.Type == html.ElementNode {
-			if strings.TrimSpace(attr(c, "aria-label")) != "" ||
-				strings.TrimSpace(attr(c, "aria-labelledby")) != "" ||
-				strings.TrimSpace(attr(c, "title")) != "" {
-				return true
-			}
-			if strings.EqualFold(c.Data, "svg") && svgHasTitle(c) {
-				return true
-			}
-		}
-		if descendantHasAccessibleLabel(c) {
+func anchorHasAccessibleName(n *html.Node, labels map[string]*html.Node) bool {
+	if cleanText(linkTextContent(n)) != "" || hasLabel(n, labels) {
+		return true
+	}
+	for c := range n.Descendants() {
+		if c.Type == html.ElementNode && (hasLabel(c, labels) || c.Data == "svg" && svgHasTitle(c)) {
 			return true
 		}
 	}
