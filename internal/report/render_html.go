@@ -380,9 +380,10 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   <h2>Run-over-Run Diff (Run #{{.Diff.BaseRunID}} &rarr; Run #{{.Diff.TargetRunID}})</h2>
   <div class="card mono" style="margin-bottom:16px">
     {{if .Diff.IncompatibleReason}}Comparison unavailable. {{.Diff.IncompatibleReason}}.{{else}}
-    Pages: {{signedDelta .Diff.SavedPagesDelta}} &middot; Broken: {{signedDelta .Diff.BrokenURLsDelta}} &middot; Issues: {{signedDelta .Diff.TotalIssuesDelta}} &middot; Overall: {{scoreDelta .Diff.OverallScoreDelta}} &middot; SEO: {{scoreDelta .Diff.SEOScoreDelta}} &middot; A11y: {{scoreDelta .Diff.A11yScoreDelta}} &middot; AI/GEO: {{scoreDelta .Diff.AIGEOScoreDelta}}
+    Changes in totals · Pages {{signedDelta .Diff.SavedPagesDelta}} &middot; Broken: {{signedDelta .Diff.BrokenURLsDelta}} &middot; Issues: {{signedDelta .Diff.TotalIssuesDelta}} &middot; Overall: {{scoreDelta .Diff.OverallScoreDelta}} &middot; SEO: {{scoreDelta .Diff.SEOScoreDelta}} &middot; A11y: {{scoreDelta .Diff.A11yScoreDelta}} &middot; AI/GEO: {{scoreDelta .Diff.AIGEOScoreDelta}}
     {{if .Diff.ScoreUnavailableReason}}<p>Score changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
     <p>{{.Diff.ComparablePages}} shared HTML pages · {{.Diff.URLCounts.FixedBroken}} broken URLs fixed · {{.Diff.URLCounts.StillBroken}} still broken · {{.Diff.URLCounts.UnobservedBroken}} broken URLs unobserved · {{.Diff.URLCounts.Moved}} moved URLs</p>
+    {{if .Diff.CountsTargets}}<p>Issue totals group findings. Changes count individual links and other affected items separately.</p>{{end}}
     {{if .Diff.FindingCounts}}<p>Findings {{range $state,$n := .Diff.FindingCounts}} · {{$state}} {{$n}}{{end}}</p>{{end}}
     {{end}}
   </div>

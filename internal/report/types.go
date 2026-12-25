@@ -302,36 +302,45 @@ type AccessibilitySummary struct {
 
 // RunDiff describes confirmed changes between a baseline run and a target run.
 type RunDiff struct {
-	GeneratorVersion       string           `json:"generator_version,omitempty"`
-	IncompatibleReason     string           `json:"incompatible_reason,omitempty"`
-	ScoreUnavailableReason string           `json:"score_unavailable_reason,omitempty"`
-	ComparablePages        int              `json:"comparable_pages"`
-	URLCounts              URLChangeCounts  `json:"url_counts"`
-	UnobservedURLs         []string         `json:"unobserved_urls,omitempty"`
-	UnobservedBrokenURLs   []string         `json:"unobserved_broken_urls,omitempty"`
-	StillBrokenURLs        []string         `json:"still_broken_urls,omitempty"`
-	FirstSeenBrokenURLs    []string         `json:"first_seen_broken_urls,omitempty"`
-	WithdrawnURLs          []string         `json:"withdrawn_urls,omitempty"`
-	MovedURLs              []URLMove        `json:"moved_urls,omitempty"`
-	FindingCounts          map[string]int   `json:"finding_counts,omitempty"`
-	FindingChanges         []FindingChange  `json:"finding_changes,omitempty"`
-	BaseRunID              int64            `json:"base_run_id"`
-	BaseCreatedAt          string           `json:"base_created_at"`
-	TargetRunID            int64            `json:"target_run_id"`
-	TargetCreatedAt        string           `json:"target_created_at"`
-	SavedPagesDelta        int              `json:"saved_pages_delta"`
-	BrokenURLsDelta        int              `json:"broken_urls_delta"`
-	TotalIssuesDelta       int              `json:"total_issues_delta"`
-	OverallScoreDelta      *int             `json:"overall_score_delta"`
-	SEOScoreDelta          *int             `json:"seo_score_delta"`
-	TechnicalScoreDelta    *int             `json:"technical_score_delta"`
-	A11yScoreDelta         *int             `json:"accessibility_score_delta"`
-	AIGEOScoreDelta        *int             `json:"ai_geo_score_delta"`
-	AddedURLs              []string         `json:"added_urls,omitempty"`
-	RemovedURLs            []string         `json:"removed_urls,omitempty"`
-	NewlyBrokenURLs        []string         `json:"newly_broken_urls,omitempty"`
-	FixedBrokenURLs        []string         `json:"fixed_broken_urls,omitempty"`
-	IssueCodeDeltas        []IssueCodeDelta `json:"issue_code_deltas,omitempty"`
+	Totals                 *ComparisonTotals `json:"totals,omitempty"`
+	GeneratorVersion       string            `json:"generator_version,omitempty"`
+	IncompatibleReason     string            `json:"incompatible_reason,omitempty"`
+	ScoreUnavailableReason string            `json:"score_unavailable_reason,omitempty"`
+	ComparablePages        int               `json:"comparable_pages"`
+	URLCounts              URLChangeCounts   `json:"url_counts"`
+	UnobservedURLs         []string          `json:"unobserved_urls,omitempty"`
+	UnobservedBrokenURLs   []string          `json:"unobserved_broken_urls,omitempty"`
+	StillBrokenURLs        []string          `json:"still_broken_urls,omitempty"`
+	FirstSeenBrokenURLs    []string          `json:"first_seen_broken_urls,omitempty"`
+	WithdrawnURLs          []string          `json:"withdrawn_urls,omitempty"`
+	MovedURLs              []URLMove         `json:"moved_urls,omitempty"`
+	FindingCounts          map[string]int    `json:"finding_counts,omitempty"`
+	FindingChanges         []FindingChange   `json:"finding_changes,omitempty"`
+	BaseRunID              int64             `json:"base_run_id"`
+	BaseCreatedAt          string            `json:"base_created_at"`
+	TargetRunID            int64             `json:"target_run_id"`
+	TargetCreatedAt        string            `json:"target_created_at"`
+	SavedPagesDelta        int               `json:"saved_pages_delta"`
+	BrokenURLsDelta        int               `json:"broken_urls_delta"`
+	TotalIssuesDelta       int               `json:"total_issues_delta"`
+	OverallScoreDelta      *int              `json:"overall_score_delta"`
+	SEOScoreDelta          *int              `json:"seo_score_delta"`
+	TechnicalScoreDelta    *int              `json:"technical_score_delta"`
+	A11yScoreDelta         *int              `json:"accessibility_score_delta"`
+	AIGEOScoreDelta        *int              `json:"ai_geo_score_delta"`
+	AddedURLs              []string          `json:"added_urls,omitempty"`
+	RemovedURLs            []string          `json:"removed_urls,omitempty"`
+	NewlyBrokenURLs        []string          `json:"newly_broken_urls,omitempty"`
+	FixedBrokenURLs        []string          `json:"fixed_broken_urls,omitempty"`
+	IssueCodeDeltas        []IssueCodeDelta  `json:"issue_code_deltas,omitempty"`
+}
+
+// ComparisonTotals is absent from older comparisons that only saved changes.
+type ComparisonTotals struct {
+	BasePages    int `json:"base_pages"`
+	TargetPages  int `json:"target_pages"`
+	BaseIssues   int `json:"base_issues"`
+	TargetIssues int `json:"target_issues"`
 }
 
 // URLChangeCounts preserves full counts when example lists are truncated.

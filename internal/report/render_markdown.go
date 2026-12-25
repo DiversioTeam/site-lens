@@ -227,12 +227,25 @@ func RenderDiffMarkdown(diff RunDiff) string {
 		fmt.Fprintf(&b, "Comparison unavailable. %s.\n", diff.IncompatibleReason)
 		return b.String()
 	}
-	fmt.Fprintf(&b, "- **Saved Pages:** %s | **Broken URLs:** %s | **Total Issues:** %s\n",
-		signedDelta(diff.SavedPagesDelta), signedDelta(diff.BrokenURLsDelta), signedDelta(diff.TotalIssuesDelta))
+	if totals := diff.Totals; totals != nil {
+		fmt.Fprintf(&b, "- Pages %d → %d (change %s) · Issues %d → %d (change %s)\n", totals.BasePages, totals.TargetPages, signedDelta(diff.SavedPagesDelta), totals.BaseIssues, totals.TargetIssues, signedDelta(diff.TotalIssuesDelta))
+	} else {
+		fmt.Fprintf(&b, "- Changes in totals · Pages %s · Issues %s\n", signedDelta(diff.SavedPagesDelta), signedDelta(diff.TotalIssuesDelta))
+	}
+	if c := diff.FindingCounts; c != nil {
+		fmt.Fprintf(&b, "- New %d · Fixed %d · Still there %d · Not looked at again %d\n", c["introduced"], c["fixed"], c["still_failing"], c["unobserved"])
+		if c["first_seen"]+c["moved"]+c["withdrawn"] > 0 {
+			fmt.Fprintf(&b, "- First seen without an earlier check %d · Moved %d · Withdrawn %d\n", c["first_seen"], c["moved"], c["withdrawn"])
+		}
+		if diff.CountsTargets() {
+			b.WriteString("- Issue totals group findings. Changes count individual links and other affected items separately.\n")
+		}
+	}
+	fmt.Fprintf(&b, "\n- Change in broken addresses %s\n", signedDelta(diff.BrokenURLsDelta))
 	if diff.ScoreUnavailableReason != "" {
 		fmt.Fprintf(&b, "- Score changes unavailable. %s.\n", diff.ScoreUnavailableReason)
 	} else {
-		fmt.Fprintf(&b, "- **Scores:** Overall %s | SEO %s | Technical %s | Accessibility %s | AI/GEO %s\n",
+		fmt.Fprintf(&b, "- **Score changes** · Overall %s | SEO %s | Technical %s | Accessibility %s | AI/GEO %s\n",
 			scoreDelta(diff.OverallScoreDelta), scoreDelta(diff.SEOScoreDelta), scoreDelta(diff.TechnicalScoreDelta),
 			scoreDelta(diff.A11yScoreDelta), scoreDelta(diff.AIGEOScoreDelta))
 	}
@@ -241,13 +254,8 @@ func RenderDiffMarkdown(diff RunDiff) string {
 		diff.ComparablePages, u.Added, u.Removed, u.Moved, u.Withdrawn, u.Unobserved)
 	fmt.Fprintf(&b, "- **Broken URLs** · %d newly broken, %d first seen broken, %d still broken, %d fixed, %d unobserved\n",
 		u.NewlyBroken, u.FirstSeenBroken, u.StillBroken, u.FixedBroken, u.UnobservedBroken)
-	if len(diff.FindingCounts) > 0 {
-		c := diff.FindingCounts
-		fmt.Fprintf(&b, "- **Findings** · %d introduced, %d first seen, %d still failing, %d fixed, %d moved, %d withdrawn, %d unobserved\n",
-			c["introduced"], c["first_seen"], c["still_failing"], c["fixed"], c["moved"], c["withdrawn"], c["unobserved"])
-	}
 	if len(diff.IssueCodeDeltas) > 0 {
-		b.WriteString("\n| Control | Baseline | Target | Delta |\n|---|---:|---:|---:|\n")
+		b.WriteString("\n| Check | Before | After | Change |\n|---|---:|---:|---:|\n")
 		limit := len(diff.IssueCodeDeltas)
 		if limit > 10 {
 			limit = 10

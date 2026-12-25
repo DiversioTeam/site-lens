@@ -355,3 +355,23 @@ func TestIncompleteBodyWithholdsScoresAndCannotResolveFindings(t *testing.T) {
 		})
 	}
 }
+
+func TestComparisonOpening(t *testing.T) {
+	before := sampledRun(1, "/a", "/b")
+	before.Issues = []seo.DetectedIssue{finding("/a", extract.IssueCodeBrokenInternalLink), finding("/b", extract.IssueCodeMissingTitle)}
+	for _, u := range []string{"/x", "/y"} {
+		before.Links = append(before.Links, LinkFact{SourceURL: "/a", TargetURL: u, IsInternal: true})
+		before.Attempts = append(before.Attempts, AttemptFact{URL: u, StatusCode: new(404)})
+	}
+	after := before
+	after.RunID = 2
+	after.Pages = after.Pages[:1]
+	after.Issues = after.Issues[:1]
+	out := RenderDiffMarkdown(Compare(before, after))
+	t.Log(out)
+	for _, want := range []string{"Pages 2 → 1", "Issues 2 → 1", "change -1", "New 0", "Fixed 0", "Still there 2", "Not looked at again 1", "individual links"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+}

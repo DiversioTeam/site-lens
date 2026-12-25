@@ -77,6 +77,7 @@ func compare(base, target evidence) RunDiff {
 	targetCov, newBroken := buildCoverage(target)
 	_, _, baseCodes, baseGroups := buildIssueGroups(base)
 	_, _, targetCodes, targetGroups := buildIssueGroups(target)
+	diff.Totals = &ComparisonTotals{BasePages: len(base.pages), TargetPages: len(target.pages), BaseIssues: len(base.run.Issues), TargetIssues: len(target.run.Issues)}
 	diff.SavedPagesDelta = len(target.pages) - len(base.pages)
 	diff.BrokenURLsDelta = len(newBroken) - len(oldBroken)
 	diff.TotalIssuesDelta = len(target.run.Issues) - len(base.run.Issues)
@@ -421,4 +422,14 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 		}
 		return a.Target < b.Target
 	})
+}
+
+// CountsTargets reports whether the comparison includes individual destinations.
+func (d RunDiff) CountsTargets() bool {
+	for _, f := range d.FindingChanges {
+		if f.Target != "" {
+			return true
+		}
+	}
+	return false
 }
