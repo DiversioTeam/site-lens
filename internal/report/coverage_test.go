@@ -399,7 +399,7 @@ func TestPriorityMeansUrgency(t *testing.T) {
 		}
 	}
 	run.Discovery = &seo.Discovery{Inventory: []seo.RouteIntent{{URL: "/old", Priority: 1}}}
-	if got := Build(run, BuildOptions{}).PriorityFixes[0]; got.Code != "broken_urls" || got.Priority != "P0" {
+	if got := Build(run, BuildOptions{}).PriorityFixes[0]; got.Code != "broken_key_urls" || got.Priority != "P0" {
 		t.Errorf("broken key page: %+v", got)
 	}
 }

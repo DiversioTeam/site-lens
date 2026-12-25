@@ -112,6 +112,7 @@ func pageCount(n int) string {
 
 var auditActions = map[string]string{
 	"broken_urls":                       "Restore pages that could not be reached",
+	"broken_key_urls":                   "Restore key pages that could not be reached",
 	"missing_title":                     "Add a page title",
 	"title_too_short":                   "Make the short title more specific",
 	"title_too_long":                    "Shorten the page title",

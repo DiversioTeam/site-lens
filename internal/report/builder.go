@@ -51,6 +51,9 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 		seed = u
 	}
 	keyPages := map[string]bool{seed: true}
+	if dest := currentEvidence.attempts[seed].FinalURL; dest != "" {
+		keyPages[dest] = true
+	}
 	if current.Discovery != nil {
 		for _, route := range current.Discovery.Inventory {
 			if route.Priority > 0 {
@@ -579,8 +582,10 @@ func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, obs
 			continue
 		}
 		title := "Restore broken pages"
+		code, severity := "broken_urls", seo.IssueWarning
 		if priority == "P0" {
 			title = "Restore broken key pages"
+			code, severity = "broken_key_urls", seo.IssueError
 		}
 		samples := make([]string, 0, 5)
 		for i := 0; i < len(broken) && i < 5; i++ {
@@ -592,10 +597,10 @@ func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, obs
 		}
 		fixes = append(fixes, PriorityFix{
 			Priority:     priority,
-			Code:         "broken_urls",
+			Code:         code,
 			Title:        title,
 			Category:     seo.IssueCategoryTechnical,
-			Severity:     seo.IssueError,
+			Severity:     severity,
 			Affected:     len(broken),
 			AffectedPct:  pct,
 			WhyItMatters: "Broken URLs drop user journeys, leak backlink and crawl equity, and prevent search and AI engines from citing affected destinations.",

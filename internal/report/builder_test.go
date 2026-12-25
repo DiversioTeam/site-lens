@@ -11,3 +11,9 @@ func TestOldLinkNameEvidence(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+func TestDistinctBrokenFixes(t *testing.T) {
+	f := buildPriorityFixes([]BrokenURLEntry{{URL: "a"}, {URL: "b"}}, nil, 2, map[string]bool{"a": true})
+	if len(f) != 2 || f[0].Code == f[1].Code || f[1].Severity != "warning" {
+		t.Fatal(f)
+	}
+}
