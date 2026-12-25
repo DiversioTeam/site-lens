@@ -1,8 +1,8 @@
 package report
 
 import (
+	"cmp"
 	"encoding/json"
-	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/DiversioTeam/site-lens/internal/analytics"
 	"github.com/DiversioTeam/site-lens/internal/extract"
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -43,7 +44,21 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	health := computeHealthScores(coverage, groups, currentEvidence.unavailableReason())
 	aiGEO := buildAIGEOSummary(currentEvidence, codeCounts)
 	a11y := buildAccessibilitySummary(codeCounts)
-	priorityFixes := buildPriorityFixes(brokenURLs, groups, coverage.ObservedURLs)
+	var runtime seo.RuntimeConfig
+	parsed := json.Unmarshal([]byte(current.ConfigJSON), &runtime) == nil
+	seed := cmp.Or(runtime.SeedURL, current.BaseURL)
+	if u, err := normalize.Normalize(seed); err == nil {
+		seed = u
+	}
+	keyPages := map[string]bool{seed: true}
+	if current.Discovery != nil {
+		for _, route := range current.Discovery.Inventory {
+			if route.Priority > 0 {
+				keyPages[route.URL] = true
+			}
+		}
+	}
+	priorityFixes := buildPriorityFixes(brokenURLs, groups, coverage.ObservedURLs, keyPages)
 
 	data := ReportData{
 		Rendering:      current.Rendering,
@@ -95,8 +110,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 		Accessibility:  a11y,
 	}
 
-	var runtime seo.RuntimeConfig
-	if json.Unmarshal([]byte(current.ConfigJSON), &runtime) == nil && runtime.SeedURL != "" {
+	if parsed && runtime.SeedURL != "" {
 		safe := effectiveSettings(runtime)
 		data.Run.Settings = &safe
 	}
@@ -508,10 +522,26 @@ func buildAccessibilitySummary(codeCounts map[string]int) AccessibilitySummary {
 	}
 }
 
-func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, observedURLs int) []PriorityFix {
+func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, observedURLs int, keyPages map[string]bool) []PriorityFix {
 	fixes := make([]PriorityFix, 0, maxPriorityFixes)
 
-	if len(broken) > 0 {
+	byPriority := map[string][]BrokenURLEntry{}
+	for _, entry := range broken {
+		priority := "P1"
+		if keyPages[entry.URL] {
+			priority = "P0"
+		}
+		byPriority[priority] = append(byPriority[priority], entry)
+	}
+	for _, priority := range []string{"P0", "P1"} {
+		broken := byPriority[priority]
+		if len(broken) == 0 {
+			continue
+		}
+		title := "Restore broken pages"
+		if priority == "P0" {
+			title = "Restore broken key pages"
+		}
 		samples := make([]string, 0, 5)
 		for i := 0; i < len(broken) && i < 5; i++ {
 			samples = append(samples, broken[i].URL)
@@ -521,9 +551,9 @@ func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, obs
 			pct = round1(math.Min(100.0, float64(len(broken))*100.0/float64(observedURLs)))
 		}
 		fixes = append(fixes, PriorityFix{
-			Priority:     "P0",
+			Priority:     priority,
 			Code:         "broken_urls",
-			Title:        fmt.Sprintf("Fix %d broken URLs (4xx/5xx or fetch errors)", len(broken)),
+			Title:        title,
 			Category:     seo.IssueCategoryTechnical,
 			Severity:     seo.IssueError,
 			Affected:     len(broken),
@@ -538,17 +568,9 @@ func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, obs
 	}
 
 	for _, g := range groups {
-		if len(fixes) >= maxPriorityFixes {
-			break
-		}
 		priority := "P2"
 		switch {
 		case g.Severity == seo.IssueError:
-			priority = "P0"
-		case g.Code == extract.IssueCodeBrokenInternalLink ||
-			g.Code == extract.IssueCodeRawMarkupPollution ||
-			g.Code == extract.IssueCodeAISearchCrawlerBlocked ||
-			(g.Severity == seo.IssueWarning && g.AffectedPct >= 20):
 			priority = "P0"
 		case g.Severity == seo.IssueWarning:
 			priority = "P1"

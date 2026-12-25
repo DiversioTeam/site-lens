@@ -62,7 +62,7 @@ func RenderMarkdown(data ReportData) string {
 	}
 
 	b.WriteString(DiscoveryMarkdown(data.Discovery))
-	b.WriteString("## Top Priority Fixes\n\n")
+	b.WriteString("## Top Priority Fixes\n\n" + priorityGuide + "\n\n")
 	if len(data.PriorityFixes) == 0 {
 		b.WriteString("No deterministic issues detected in this run.\n\n")
 	} else {

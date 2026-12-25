@@ -375,3 +375,31 @@ func TestComparisonOpening(t *testing.T) {
 		}
 	}
 }
+
+func TestPriorityMeansUrgency(t *testing.T) {
+	run := sampledRun(1, "/home")
+	run.Issues = []seo.DetectedIssue{finding("/home", extract.IssueCodeMissingH1), finding("/home", extract.IssueCodeTemplateVariableLeak), finding("/home", extract.IssueCodeStaleYearInTitle)}
+	run.Attempts = append(run.Attempts, AttemptFact{URL: "/old", StatusCode: new(404)})
+	r := Build(run, BuildOptions{})
+	for _, f := range r.PriorityFixes {
+		want := map[string]string{"broken_urls": "P1", "missing_h1": "P1", "template_variable_leak": "P0", "stale_year_in_title": "P2"}[f.Code]
+		if f.Priority != want {
+			t.Errorf("%s %s want %s", f.Code, f.Priority, want)
+		}
+	}
+	html, err := RenderStakeholderHTML(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, out := range []string{html, RenderMarkdown(r)} {
+		for _, want := range []string{"P0 · Fix first", "P1 · Plan a fix", "P2 · Review"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %s", want)
+			}
+		}
+	}
+	run.Discovery = &seo.Discovery{Inventory: []seo.RouteIntent{{URL: "/old", Priority: 1}}}
+	if got := Build(run, BuildOptions{}).PriorityFixes[0]; got.Code != "broken_urls" || got.Priority != "P0" {
+		t.Errorf("broken key page: %+v", got)
+	}
+}

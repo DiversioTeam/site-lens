@@ -75,6 +75,11 @@ or graph must contain an explicit nonempty `@type` value. Empty JSON objects
 do not count. Invalid JSON syntax remains a separate control. These checks
 cannot establish rich result eligibility or citation likelihood.
 
+## What to fix first
+
+P0 · Fix first. These are errors or broken key pages. Key pages are the starting page and pages given a positive priority in the inventory. P1 · Plan a fix for warnings and other broken pages. P2 · Review these notes when useful.
+A warning stays P1 even if it affects every page.
+
 ## Deterministic health scores
 
 All five scores are nullable. An empty HTML sample, interrupted crawl,

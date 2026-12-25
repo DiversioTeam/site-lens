@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const priorityGuide = "P0 · Fix first. These are errors or broken key pages. Key pages are the starting page and pages given a positive priority in the inventory. P1 · Plan a fix for warnings and other broken pages. P2 · Review these notes when useful."
+
 var htmlFuncs = template.FuncMap{
 	"siteProfile":    ProfileHTML,
 	"overlap":        OverlapHTML,
@@ -261,6 +263,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   {{end}}
 
   <h2>Top Priority Remediation Actions <span class="pill pill-rule">Deterministic Controls</span></h2>
+  <p>` + priorityGuide + `</p>
   {{if .PriorityFixes}}
   <table>
     <thead>
@@ -356,6 +359,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   <header>
     <div class="mono muted">SITE LENS &middot; TECHNICAL ENGINEERING ACTION PLAN</div>
     <h1>{{.Site.BaseDomain}} — Run #{{.Run.ID}}</h1>
+    <p>` + priorityGuide + `</p>
     <div class="mono muted">State: {{.Run.State}} &middot; Discovered: {{.Run.Discovered}} &middot; Attempted: {{.Run.Attempted}} &middot; Saved HTML: {{.Coverage.SavedHTMLPages}} &middot; Broken: {{.Coverage.BrokenURLCount}} &middot; Rules: {{.Provenance.RuleVersion}}</div>
   </header>
   <nav aria-label="Report sections">
