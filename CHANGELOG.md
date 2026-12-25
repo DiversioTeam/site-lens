@@ -2,12 +2,51 @@
 
 ## Unreleased
 
-- The accessibility score covers static checks only. Rule set v16 checks button names, form labels and alt text on images with only srcset. Crawl again to collect these facts. Older pages keep their previous checks.
-- URL comparison now treats unreserved escapes as their characters. Start a fresh crawl for a url-v4 baseline.
+### The first run
 
-- Rule set v16 leaves rate-limited links out of broken links. Run the checks again on saved responses to update findings.
+- `site-lens audit example.org` is one command for a first audit: it crawls,
+  writes the reports and prints the three findings to look at first.
+- `example.org` that forwards to `www.example.org` is crawled there. A seed
+  that forwards to any other host stops with the command to use.
+- A `robots.txt` that redirects to another public host is followed, and a
+  4xx answer means that there are no rules, as RFC 9309 asks. Files over
+  512 KiB or with letters in another encoding are read as far as possible.
+- A crawl that saved no page exits with code 1 and says why and what to do.
+  It used to exit with 0 and "No deterministic issues found". Reports of
+  such a run are refused.
+- Progress and `crawl status` show one set of numbers: read of limit, saved,
+  waiting.
 
-- Check link names once. Crawl again to check that each aria-labelledby points to text.
+### Findings and reports
+
+- A link with an accessible name is not reported for its missing text, and
+  a link without one is reported once (rules version 15).
+- P0 is for errors and broken key pages alone, and reports say what P0, P1
+  and P2 mean.
+- `compare` begins with pages and issues before and after.
+- Unknown values of `--severity`, `--category`, `--issue` and `--rule` are
+  errors that name the valid ones.
+- The README has a complete CI check for a page that loses its title.
+
+### Reading pages as a browser does
+
+Crawl again to use these. Saved crawls keep their findings (rules version
+16, URL comparison `url-v4`).
+
+- Text in `windows-1252`, `Shift_JIS` and other encodings is read right, from
+  the HTTP header, the byte order mark or the page.
+- Links with spaces, image maps, links that depend on `<base>` and hidden or
+  template content are read as the HTML standard says. `/~me` and `/%7Eme`
+  are one address.
+- A page that answers 429 is asked again and reported as deferred. It is no
+  broken link. A `Crawl-delay` no longer uses up the time for the request.
+- A page reached by a redirect is not read twice, and one busy host no
+  longer ends the crawl of the others.
+- Text sitemaps are accepted. Wrong locations in a sitemap are reported.
+- New checks: buttons without a name, form fields without a label, pictures
+  that only have `srcset`. The accessibility score says that it covers
+  static checks and proves no conformance.
+- Queries on large crawls load only what they show.
 
 ## 0.3.0 · 2026-12-19
 
