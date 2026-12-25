@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -228,13 +229,31 @@ func OpenReadOnly(path string) (*DB, error) {
 	if err := checkDatabase(path, uri, false); err != nil {
 		return nil, err
 	}
-	conn, err := sql.Open("sqlite", uri+"?mode=ro&_pragma=foreign_keys(1)")
-	if err != nil {
-		return nil, fmt.Errorf("open read-only db: %w", err)
+	open := func(options string) (*sql.DB, error) {
+		conn, err := sql.Open("sqlite", uri+"?mode=ro&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"+options)
+		if err != nil {
+			return nil, err
+		}
+		// Ping alone need not read the schema or touch WAL.
+		var n int
+		if err = conn.QueryRow("SELECT count(*) FROM sqlite_schema").Scan(&n); err != nil {
+			conn.Close()
+			return nil, err
+		}
+		return conn, nil
 	}
-	if err := conn.Ping(); err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("ping read-only db: %w", err)
+	conn, err := open("")
+	if err != nil {
+		// A closed copy in a read-only directory needs no shared-memory file.
+		// Never ignore changes in a journal.
+		_, wal := os.Stat(path + "-wal")
+		_, journal := os.Stat(path + "-journal")
+		if os.IsNotExist(wal) && os.IsNotExist(journal) {
+			conn, err = open("&immutable=1")
+		}
+		if err != nil {
+			return nil, fmt.Errorf("open read-only database: %w", err)
+		}
 	}
 	return &DB{conn: conn, path: path}, nil
 }

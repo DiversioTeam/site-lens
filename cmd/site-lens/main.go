@@ -612,7 +612,7 @@ func cmdProjectInit(flags map[string]string, globalFlags map[string]string) erro
 }
 
 func cmdProjectList(flags map[string]string, globalFlags map[string]string) error {
-	db, _, err := openDB(globalFlags)
+	db, _, err := openDBMode(globalFlags, true)
 	if err != nil {
 		return err
 	}
@@ -1370,7 +1370,7 @@ func cmdCrawlStatus(flags map[string]string, globalFlags map[string]string) erro
 		return err
 	}
 
-	db, _, err := openDB(globalFlags)
+	db, _, err := openDBMode(globalFlags, true)
 	if err != nil {
 		return err
 	}
@@ -1425,7 +1425,7 @@ func cmdCrawlStatus(flags map[string]string, globalFlags map[string]string) erro
 }
 
 func cmdCrawlList(flags map[string]string, globalFlags map[string]string) error {
-	db, _, err := openDB(globalFlags)
+	db, _, err := openDBMode(globalFlags, true)
 	if err != nil {
 		return err
 	}

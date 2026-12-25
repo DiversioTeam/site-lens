@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"runtime/debug"
@@ -290,5 +291,14 @@ func TestHelpAndDirtyBuild(t *testing.T) {
 		return &debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.modified", Value: "true"}}}, true
 	}); got != "abc+dirty" {
 		t.Error(got)
+	}
+}
+func TestListNeverCreatesDatabase(t *testing.T) {
+	for _, args := range [][]string{{"project", "list"}, {"crawl", "status", "--run", "1"}, {"crawl", "list", "--project", "one"}} {
+		path := filepath.Join(t.TempDir(), "absent.db")
+		_ = run(append([]string{"--db", path}, args...))
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Error(args, err)
+		}
 	}
 }
