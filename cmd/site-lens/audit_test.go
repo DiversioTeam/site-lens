@@ -91,3 +91,51 @@ func TestReportsRefuseEmptyRun(t *testing.T) {
 		}
 	}
 }
+
+func TestReadmeTitleCheck(t *testing.T) {
+	readme, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, ok := strings.Cut(string(readme), "cat > title.json <<'JSON'\n")
+	contract, _, end := strings.Cut(body, "\nJSON\n")
+	if !ok || !end {
+		t.Fatal("README title contract missing")
+	}
+	dir := t.TempDir()
+	site := filepath.Join(dir, "site")
+	if err := os.Mkdir(site, 0700); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.FileServer(http.Dir(site)))
+	defer srv.Close()
+	contract = strings.ReplaceAll(contract, "http://127.0.0.1:18761", srv.URL)
+	path := filepath.Join(dir, "title.json")
+	if err := os.WriteFile(path, []byte(contract), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cli := func(args ...string) error {
+		return run(append([]string{"--db", filepath.Join(dir, "title.db")}, args...))
+	}
+	for n := 1; n <= 3; n++ {
+		page := "<title>Shop</title><h1>Shop</h1>"
+		if n == 3 {
+			page = "<h1>Shop</h1>"
+		}
+		if err := os.WriteFile(filepath.Join(site, "index.html"), []byte(page), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := cli("crawl", "run", srv.URL+"/", "--max-urls", "1"); err != nil {
+			t.Fatal(err)
+		}
+		if n == 1 {
+			continue
+		}
+		out, err := captureStdout(t, func() error {
+			return cli("check", "--base", "1", "--target", fmt.Sprint(n), "--contract", path, "--format", "markdown")
+		})
+		if n == 2 && err != nil || n == 3 && (err != checkExit(2) || !strings.Contains(out, "missing_title")) {
+			t.Fatalf("run %d: %v %s", n, err, out)
+		}
+	}
+}

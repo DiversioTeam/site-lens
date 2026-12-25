@@ -112,6 +112,55 @@ Catch broken links, accidental `noindex` directives, missing canonicals, or unin
 | `3` | `incomplete` | Missing evidence, wrong revision, or insufficient crawl coverage |
 | `1` | `execution_error` | Invalid flags, malformed contract, database error, or output failure |
 
+### Fail CI when a page loses its title
+
+Use a fresh working folder so the run numbers start at 1. Put
+`site-lens` on your path. In one terminal, serve a small local site.
+Keep the database and contract outside the served folder.
+
+```sh
+mkdir site
+printf '%s\n' '<title>Shop</title><h1>Shop</h1>' > site/index.html
+python3 -m http.server 18761 --bind 127.0.0.1 --directory site
+```
+
+In a second terminal in the same folder, run this script. It checks an
+unchanged page first, then removes only its title.
+
+```sh
+set -e
+cat > title.json <<'JSON'
+{
+  "version": 1,
+  "environment": "production",
+  "base_origin": "http://127.0.0.1:18761",
+  "target_origin": "http://127.0.0.1:18761",
+  "minimum_coverage_percent": 100,
+  "routes": [
+    {"path": "/", "family": "page", "owner": "web", "visibility": "public"}
+  ]
+}
+JSON
+
+site-lens --db title.db crawl run http://127.0.0.1:18761/ --max-urls 1
+site-lens --db title.db crawl run http://127.0.0.1:18761/ --max-urls 1
+site-lens --db title.db check --base 1 --target 2 --contract title.json --format markdown
+
+printf '%s\n' '<h1>Shop</h1>' > site/index.html
+site-lens --db title.db crawl run http://127.0.0.1:18761/ --max-urls 1
+site-lens --db title.db check --base 1 --target 3 --contract title.json --format markdown
+```
+
+Each crawl exits 0. The first check exits 0. The last check prints
+`missing_title` for `/` and exits 2, which fails the job. Exit 1 means
+the command could not run. Exit 3 means there was too little evidence.
+Stop the server with Ctrl+C.
+
+In CI, serve your baseline and candidate in turn at the same address.
+Use one crawl per build and the check with `--target 2`. Here
+`production` means both builds use the same origin. Other release
+checks also run. See [release checks](docs/release-checks.md).
+
 ### GitHub Actions Release Gate Example
 
 ```yaml
