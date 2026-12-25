@@ -355,3 +355,10 @@ func TestInertTemplate(t *testing.T) {
 		t.Fatal(p, err)
 	}
 }
+
+func TestAreaAndBase(t *testing.T) {
+	p, err := NewHTMLExtractor().Extract(t.Context(), "https://a.test/", []byte(`<base href="/docs/"><map><area href="/only" alt="Index"></map><a href="#help">Help</a><a href="/#top">Top</a>`))
+	if err != nil || len(p.Links) != 2 || p.Links[0].AnchorText != "Index" || p.Links[1].URL != "https://a.test/docs/" {
+		t.Fatal(p, err)
+	}
+}

@@ -388,12 +388,21 @@ func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.Pag
 		return
 	}
 	sourceDomain := normalizedDomain(source)
+	sourceKey, _ := normalize.Normalize(pageURL)
 
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
-		if n.Type == html.ElementNode && strings.EqualFold(n.Data, "a") {
+		if n.Type == html.ElementNode && (n.Data == "a" || n.Data == "area") {
 			linkURL, parsedTarget, ok := resolveHTTPLink(base, attr(n, "href"))
+			if ok && strings.Contains(attr(n, "href"), "#") {
+				key, err := normalize.Normalize(linkURL)
+				ok = err == nil && key != sourceKey
+			}
 			if ok {
+				text := linkTextContent(n)
+				if n.Data == "area" {
+					text = attr(n, "alt")
+				}
 				isInternal := normalizedDomain(parsedTarget) == sourceDomain
 				if isInternal {
 					out.InternalLinksCount++
@@ -402,7 +411,7 @@ func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.Pag
 				}
 				out.Links = append(out.Links, seo.ExtractedLink{
 					URL:          linkURL,
-					AnchorText:   cleanText(linkTextContent(n)),
+					AnchorText:   cleanText(text),
 					IsInternal:   isInternal,
 					TargetDomain: normalizedDomain(parsedTarget),
 					Placement:    linkPlacement(n),
@@ -427,7 +436,7 @@ func resolveHTTPLinkMustParse(pageURL, rawHref string) (string, *url.URL, bool) 
 
 func resolveHTTPLink(base *url.URL, rawHref string) (string, *url.URL, bool) {
 	rawHref = strings.TrimSpace(rawHref)
-	if rawHref == "" || strings.HasPrefix(rawHref, "#") {
+	if rawHref == "" {
 		return "", nil, false
 	}
 
@@ -582,7 +591,7 @@ func extractDocumentAccessibility(root *html.Node, out *seo.PageExtraction) {
 					prevHeadingLevel = level
 				}
 			}
-			if tag == "a" && hasAttr(n, "href") {
+			if (tag == "a" || tag == "area") && hasAttr(n, "href") {
 				rawHref := strings.TrimSpace(attr(n, "href"))
 				if rawHref != "" && !anchorHasAccessibleName(n, labels) {
 					unlabelledCount++
@@ -642,7 +651,7 @@ func hasLabel(n *html.Node, labels map[string]*html.Node) bool {
 }
 
 func anchorHasAccessibleName(n *html.Node, labels map[string]*html.Node) bool {
-	if cleanText(linkTextContent(n)) != "" || hasLabel(n, labels) {
+	if n.Data == "area" && strings.TrimSpace(attr(n, "alt")) != "" || cleanText(linkTextContent(n)) != "" || hasLabel(n, labels) {
 		return true
 	}
 	for c := range n.Descendants() {

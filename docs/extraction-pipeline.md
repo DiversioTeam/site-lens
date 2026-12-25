@@ -763,3 +763,5 @@ Crawl again to decode older captures. Link queries keep their order and
 repeated keys. Spaces in a query travel as %20.
 
 Template contents stay out of page metadata, links, headings and text.
+
+The crawler follows image map areas. It resolves fragment links against the base URL before skipping jumps within the same page.
