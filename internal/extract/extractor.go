@@ -242,6 +242,9 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 					jsonLD = append(jsonLD, seo.JSONLDRecord{Raw: raw, Valid: json.Valid([]byte(raw))})
 				}
 			case "img":
+				if hiddenUpTo(n, nil, true) {
+					break
+				}
 				if imageURL, _, ok := resolveHTTPLinkMustParse(baseURL, attr(n, "src")); ok {
 					// Store two related facts, not one:
 					//
@@ -267,6 +270,9 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 					})
 				}
 			case "h1":
+				if hiddenUpTo(n, nil, false) {
+					break
+				}
 				// H1 is both a display fact and a rule fact:
 				//
 				//	<h1>Pricing</h1><h1>FAQ</h1>
@@ -283,10 +289,16 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 					}
 				}
 			case "h2":
+				if hiddenUpTo(n, nil, false) {
+					break
+				}
 				if h := cleanText(textContent(n)); h != "" && len(out.H2) < MaxStoredHeadings {
 					out.H2 = append(out.H2, h)
 				}
 			case "h3":
+				if hiddenUpTo(n, nil, false) {
+					break
+				}
 				if h := cleanText(textContent(n)); h != "" && len(out.H3) < MaxStoredHeadings {
 					out.H3 = append(out.H3, h)
 				}
@@ -520,10 +532,24 @@ func hasDescendantElement(n *html.Node, tag string) bool {
 	return false
 }
 
-func linkTextContent(n *html.Node) string {
+// ARIA affects the accessibility tree. It does not hide visible text.
+func hiddenUpTo(n, stop *html.Node, accessible bool) bool {
+	for ; n != nil && n != stop; n = n.Parent {
+		if n.Type == html.ElementNode && (hasAttr(n, "hidden") || accessible && strings.EqualFold(strings.TrimSpace(attr(n, "aria-hidden")), "true")) {
+			return true
+		}
+	}
+	return false
+}
+
+func linkTextContent(n *html.Node) string { return nameText(n, false) }
+func nameText(n *html.Node, accessible bool) string {
 	var b strings.Builder
 	var walk func(*html.Node)
 	walk = func(node *html.Node) {
+		if node != n && hiddenUpTo(node, node.Parent, accessible) {
+			return
+		}
 		if node.Type == html.ElementNode && skippedTextElements[strings.ToLower(node.Data)] {
 			return
 		}
@@ -573,14 +599,14 @@ func extractDocumentAccessibility(root *html.Node, out *seo.PageExtraction) {
 	walk = func(n *html.Node) {
 		if n.Type == html.ElementNode {
 			tag := strings.ToLower(n.Data)
-			if skippedTextElements[tag] {
+			if skippedTextElements[tag] || hiddenUpTo(n, n.Parent, true) {
 				return
 			}
 			if tag == "main" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "main") {
 				mainCount++
 			}
 			if level := headingLevel(tag); level > 0 {
-				if cleanText(textContent(n)) != "" {
+				if cleanText(nameText(n, true)) != "" {
 					if prevHeadingLevel > 0 && level > prevHeadingLevel+1 {
 						skip := fmt.Sprintf("h%d->h%d", prevHeadingLevel, level)
 						if !seenSkips[skip] && len(headingSkips) < maxStoredHeadingSkips {
@@ -643,7 +669,7 @@ func hasLabel(n *html.Node, labels map[string]*html.Node) bool {
 		return true
 	}
 	for _, id := range strings.Fields(attr(n, "aria-labelledby")) {
-		if label := labels[id]; label != nil && cleanText(linkTextContent(label)) != "" {
+		if label := labels[id]; label != nil && cleanText(nameText(label, true)) != "" {
 			return true
 		}
 	}
@@ -651,11 +677,11 @@ func hasLabel(n *html.Node, labels map[string]*html.Node) bool {
 }
 
 func anchorHasAccessibleName(n *html.Node, labels map[string]*html.Node) bool {
-	if n.Data == "area" && strings.TrimSpace(attr(n, "alt")) != "" || cleanText(linkTextContent(n)) != "" || hasLabel(n, labels) {
+	if n.Data == "area" && strings.TrimSpace(attr(n, "alt")) != "" || cleanText(nameText(n, true)) != "" || hasLabel(n, labels) {
 		return true
 	}
 	for c := range n.Descendants() {
-		if c.Type == html.ElementNode && (hasLabel(c, labels) || c.Data == "svg" && svgHasTitle(c)) {
+		if c.Type == html.ElementNode && !hiddenUpTo(c, n, true) && (hasLabel(c, labels) || c.Data == "svg" && svgHasTitle(c)) {
 			return true
 		}
 	}
@@ -683,7 +709,9 @@ func extractDocumentText(root *html.Node, limit int, out *seo.PageExtraction) {
 	}
 
 	var text strings.Builder
-	collectVisibleText(body, &text, &out.Indexing.Exclusions)
+	if !hiddenUpTo(body.Parent, nil, false) {
+		collectVisibleText(body, &text, &out.Indexing.Exclusions)
+	}
 	mainText := text.String()
 	locale := DetectLocale(mainText, out.Lang)
 	if out.Indexing.Locale != nil {
@@ -713,7 +741,7 @@ func extractDocumentText(root *html.Node, limit int, out *seo.PageExtraction) {
 // Exclusion offsets are half-open UTF-8 byte ranges in the full cleaned
 // document text before MainText truncation. Nesting preserves DOM order.
 func collectVisibleText(n *html.Node, text *strings.Builder, excluded *[]seo.PassageExclusion) {
-	if n.Type == html.ElementNode && skippedTextElements[strings.ToLower(n.Data)] {
+	if n.Type == html.ElementNode && (hasAttr(n, "hidden") || skippedTextElements[strings.ToLower(n.Data)]) {
 		return
 	}
 	if n.Type == html.TextNode {
@@ -760,6 +788,9 @@ func textContent(n *html.Node) string {
 	var b strings.Builder
 	var walk func(*html.Node)
 	walk = func(node *html.Node) {
+		if node != n && hasAttr(node, "hidden") {
+			return
+		}
 		if node.Type == html.TextNode {
 			b.WriteString(node.Data)
 			b.WriteByte(' ')

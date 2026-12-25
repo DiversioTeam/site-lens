@@ -362,3 +362,10 @@ func TestAreaAndBase(t *testing.T) {
 		t.Fatal(p, err)
 	}
 }
+
+func TestHiddenContent(t *testing.T) {
+	p, err := NewHTMLExtractor().Extract(t.Context(), "https://a.test/", []byte(`<main hidden><h1>Old</h1><img src="/old"><a href="/1"></a></main><main aria-hidden="true">Visible</main><main><a href="/2"><span aria-hidden="true">Icon</span></a>Current</main>`))
+	if err != nil || p.H1 != "" || len(p.Images) > 0 || p.MainText != "Visible Icon Current" || p.Accessibility.MainLandmarkCount != 1 || p.Accessibility.UnlabelledLinksCount != 1 {
+		t.Fatal(p, err)
+	}
+}

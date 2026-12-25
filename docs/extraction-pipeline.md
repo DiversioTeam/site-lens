@@ -765,3 +765,5 @@ repeated keys. Spaces in a query travel as %20.
 Template contents stay out of page metadata, links, headings and text.
 
 The crawler follows image map areas. It resolves fragment links against the base URL before skipping jumps within the same page.
+
+Hidden HTML does not count toward visible text, headings or accessibility checks. aria-hidden affects accessibility only. An explicitly referenced label can still supply a name. Use a browser to check visibility set by styles.
