@@ -141,3 +141,13 @@ func TestResolveSeed(t *testing.T) {
 		t.Errorf("redirects are off, and one was followed: %q", got)
 	}
 }
+func TestRobotsOctetsAndComments(t *testing.T) {
+	for path, line := range map[string]string{"/caf%E9/x": "/caf\xe9/", "/x": "/ #" + strings.Repeat("x", defaultRobotsMaxSize)} {
+		const origin = "https://example.test"
+		s := NewScheduler(seo.RuntimeConfig{SeedURL: origin, RespectRobots: true}, nil)
+		s.setAuxTransport(syntheticSite(t, map[string]string{origin + "/robots.txt": "200 User-agent: *\nDisallow: " + line}, map[string]int{}))
+		if err := s.robots.authorize(t.Context(), origin+path, false); !errors.Is(err, errRobotsDenied) {
+			t.Error(path, err)
+		}
+	}
+}

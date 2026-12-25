@@ -78,8 +78,8 @@ a conservative approach for ambiguous statuses and incomplete files.
 | Any 4xx except 429 | Continue. File hosts answer 403 for a file that does not exist | Missing policy |
 | 429 | Defer during the bounded Retry-After interval | Unknown, rate limited |
 | 5xx, unresolved redirects, timeout, DNS or read error | Defer while the policy is unavailable | Unknown with a reason |
-| More than 512 KiB | Apply the whole lines within the first 512 KiB | Matching decision or no matching rule |
-| Letters that are not UTF-8 | Replace them and apply the rules | Matching decision or no matching rule |
+| More than 512 KiB | Keep complete lines and rules cut off inside a comment | Matching decision or no matching rule |
+| Letters that are not UTF-8 | Match the original bytes against URL escapes | Matching decision or no matching rule |
 | UTF-16 or binary data | Defer | Unknown, invalid encoding |
 
 A direct robots denial records `robots_denied`. A failed policy retrieval

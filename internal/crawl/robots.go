@@ -310,14 +310,19 @@ func (c *robotsCache) fetchRulesLocked(ctx context.Context, robotsURL string, no
 		}
 		if len(body) > defaultRobotsMaxSize {
 			// RFC 9309, 2.5 allows to stop here. The last line may be half of one.
-			body = body[:max(0, bytes.LastIndexAny(body[:defaultRobotsMaxSize], "\r\n"))]
+			body = body[:defaultRobotsMaxSize]
+			end := bytes.LastIndexAny(body, "\r\n") + 1
+			if comment := bytes.IndexByte(body[end:], '#'); comment >= 0 {
+				end += comment
+			}
+			body = body[:end]
 		}
 		if bytes.IndexByte(body, 0) >= 0 {
 			result.failure = "invalid_encoding" // UTF-16, or no text at all.
 			return result
 		}
-		// One letter in another encoding, often in a comment, spoils that line alone.
-		result = parseRobotsTxt(bytes.ToValidUTF8(body, []byte("\ufffd")), now)
+		// Keep raw path bytes for comparison with percent escapes.
+		result = parseRobotsTxt(body, now)
 		result.status = resp.StatusCode
 	}
 	result.maxAge = robotsMaxAge(resp.Header.Get("Cache-Control"))
