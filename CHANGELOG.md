@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Crawl and report corrections
+
+- With `--revision`, an HTTP response counts as evidence for `check`, even
+  if the crawl saved no HTML. Other empty crawls still exit 1.
+- Seed redirects share crawl limits. Check absolute addresses before moving
+  to www. A refused robots file leaves other crawlers’ access unknown.
+- Audits respect configured limits, name the run and explain missing scores.
+  Reports separate broken key pages from other failed requests.
+
 ### The first run
 
 - `site-lens audit example.org` is one command for a first audit: it crawls,
@@ -11,7 +20,7 @@
 - A `robots.txt` that redirects to another public host is followed, and a
   4xx answer means that there are no rules, as RFC 9309 asks. Files over
   512 KiB or with letters in another encoding are read as far as possible.
-- A crawl that saved no page exits with code 1 and says why and what to do.
+- By default a crawl that saved no page exits with code 1 and says why and what to do.
   It used to exit with 0 and "No deterministic issues found". Reports of
   such a run are refused.
 - Progress and `crawl status` show one set of numbers: read of limit, saved,
