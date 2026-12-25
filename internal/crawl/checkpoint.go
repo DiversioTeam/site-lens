@@ -213,12 +213,17 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 	if limits.origin == "" || limits.origin != f.Origin {
 		return ErrOutOfScope
 	}
-	validOrigin := func(key string) bool {
+	validOrigin := func(key string, budget bool) bool {
 		u, err := url.Parse(key)
 		if err != nil {
 			return false
 		}
 		origin, err := limits.check(u, false)
+		// Redirects for robots may spend requests elsewhere. Only the
+		// counters get this exception. Cached permissions stay in scope.
+		if err != nil && budget {
+			origin, err = limits.checkRulesElsewhere(u)
+		}
 		return err == nil && key == origin
 	}
 	if cp.Remaining < 0 || cp.Remaining > limits.remaining || cp.RemainingBytes < 0 || cp.RemainingBytes > limits.remainingBytes ||
@@ -227,7 +232,7 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 	}
 	used := limits.remaining - cp.Remaining
 	for origin, n := range cp.Requests {
-		if !validOrigin(origin) || n < 1 || n > limits.perOrigin || n > used {
+		if !validOrigin(origin, true) || n < 1 || n > limits.perOrigin || n > used {
 			return errInvalidFrontier
 		}
 		used -= n
@@ -241,7 +246,7 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 		}
 	}
 	for origin := range cp.Robots {
-		if !validOrigin(origin) {
+		if !validOrigin(origin, false) {
 			return ErrOutOfScope
 		}
 	}

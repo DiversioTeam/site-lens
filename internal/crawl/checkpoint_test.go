@@ -419,3 +419,42 @@ func TestCheckpointFutureCrawlDelayReservation(t *testing.T) {
 		})
 	}
 }
+
+func TestResumeRedirectedRobotsBudget(t *testing.T) {
+	const rules = "https://rules.test"
+	cfg := seo.RuntimeConfig{SeedURL: checkpointOrigin, RespectRobots: true, MaxRequests: 4}
+	s := NewScheduler(cfg, nil)
+	if err := s.AddSeed(checkpointOrigin+"/pending", 0); err != nil {
+		t.Fatal(err)
+	}
+	s.setAuxTransport(syntheticSite(t, map[string]string{checkpointOrigin + "/robots.txt": "301 " + rules + "/robots.txt", rules + "/robots.txt": "200 User-agent: *\nDisallow: /private"}, map[string]int{}))
+	if err := s.robots.authorize(t.Context(), checkpointOrigin, false); err != nil {
+		t.Fatal(err)
+	}
+	resumed := NewScheduler(cfg, nil)
+	resumed.setAuxTransport(syntheticSite(t, nil, map[string]int{}))
+	if err := resumed.Restore(frontierSnapshot(t, s)); err != nil {
+		t.Fatal(err)
+	}
+	if resumed.policy.remaining != 2 || resumed.policy.requests[rules] != 1 || resumed.Metrics().Pending != 1 {
+		t.Fatal("lost pending work or budget")
+	}
+	if err := resumed.policy.checkURL(rules+"/page", false); !errors.Is(err, ErrOutOfScope) {
+		t.Fatal(err)
+	}
+	if err := resumed.robots.authorize(t.Context(), checkpointOrigin+"/private", false); !errors.Is(err, errRobotsDenied) {
+		t.Fatal(err)
+	}
+}
+
+func TestResumeRobotsDiscoveryBudget(t *testing.T) {
+	cfg := seo.RuntimeConfig{SeedURL: checkpointOrigin, DiscoverSitemaps: true}
+	s := NewScheduler(cfg, nil)
+	s.setAuxTransport(syntheticSite(t, map[string]string{checkpointOrigin + "/robots.txt": "301 https://rules.test/robots.txt", "https://rules.test/robots.txt": "200 User-agent: *\nDisallow: /private"}, map[string]int{}))
+	if _, err := s.RobotsSitemaps(t.Context(), checkpointOrigin); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewScheduler(cfg, nil).Restore(frontierSnapshot(t, s)); err != nil {
+		t.Fatal(err)
+	}
+}
