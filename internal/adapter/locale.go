@@ -113,6 +113,7 @@ func LocaleAudit(configJSON string, pages []storage.SavedPage, attempts []storag
 		}
 		return rows[key]
 	}
+	self := map[string]bool{}
 	edges := map[string]map[string]bool{}
 	labels := map[string]map[string]string{}
 	add := func(key, source string, ref seo.HreflangReference) {
@@ -142,6 +143,9 @@ func LocaleAudit(configJSON string, pages []storage.SavedPage, attempts []storag
 				alt.Reasons = append(alt.Reasons, "conflicting_hreflang")
 			}
 			labels[key][canonical] = target
+			if key == target {
+				self[key] = true
+			}
 			if canonical != "x-default" {
 				edges[key][target] = true
 			}
@@ -253,7 +257,7 @@ func LocaleAudit(configJSON string, pages []storage.SavedPage, attempts []storag
 	}
 	partial := discovery != nil && discovery.Partial
 	for key, row := range rows {
-		if len(edges[key]) > 0 && !edges[key][key] {
+		if len(edges[key]) > 0 && !self[key] {
 			if partial || !fetched[key] || !headers[key] {
 				localeProblem(row, "unknown", "self_unverified")
 			} else {

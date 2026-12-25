@@ -187,3 +187,12 @@ func TestLocaleProfileStoredVsReplayAndComparison(t *testing.T) {
 		t.Fatal("incompatible normalization compared")
 	}
 }
+
+func TestSelectorSelf(t *testing.T) {
+	const key = "https://a.test/"
+	refs, _ := json.Marshal([]seo.HreflangReference{{Lang: "x-default", URL: key}, {Lang: "fr", URL: key + "fr"}})
+	audit, err := LocaleAudit("{}", []storage.SavedPage{{NormalizedURL: key, HreflangJSON: string(refs)}}, []storage.URLAttempt{{NormalizedURL: key, StatusCode: new(200), Hops: []seo.ResponseHop{{StatusCode: 200, RequestURL: key}}}}, []seo.IndexingDecision{{URL: key, Crawl: "fetched"}}, nil)
+	if err != nil || len(audit.Rows) == 0 || slices.Contains(audit.Rows[0].Reasons, "missing_self") {
+		t.Fatal(audit, err)
+	}
+}

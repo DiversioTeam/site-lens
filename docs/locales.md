@@ -133,3 +133,5 @@ The synthetic fixtures exercise region and script subtags, UTF-8 paths
 with escaped separators, profile redirects, cookie isolation, clustered
 alternate links, partial discovery, restricted targets and stored versus
 read-only rule evaluation.
+
+A valid x-default link to the selector itself counts as a self-reference. Language pairs still need their own return links.
