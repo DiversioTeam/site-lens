@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -887,7 +888,16 @@ func TestOrchestrator_GracefulShutdown(t *testing.T) {
 }
 
 func TestOrchestrator_DuplicateURLs(t *testing.T) {
-	ts := newTestServer()
+	var hits atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/about" {
+			t.Errorf("unexpected request %s", r.URL.Path)
+			return
+		}
+		hits.Add(1)
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, "About")
+	}))
 	defer ts.Close()
 
 	store := newTestStore()
@@ -906,10 +916,11 @@ func TestOrchestrator_DuplicateURLs(t *testing.T) {
 	}
 
 	sched := newTestScheduler(cfg)
-	sched.AddSeed(ts.URL+"/about", 0)
-	sched.AddSeed(ts.URL+"/about", 0)         // duplicate raw URL
-	sched.AddSeed(ts.URL+"/about#section", 0) // fragment differs, same normalized
-
+	for _, path := range []string{"/about", "/about", "/about#section"} {
+		if err := sched.AddSeed(ts.URL+path, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
 	f := NewFetcher(FetcherConfig{
 		Timeout:   5 * time.Second,
 		UserAgent: "Test/1.0",
@@ -927,13 +938,8 @@ func TestOrchestrator_DuplicateURLs(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	t.Logf("attempted=%d, saved=%d", stats.Attempted, stats.SavedPages)
-
-	if stats.Attempted > 3 {
-		t.Errorf("attempted = %d, expected at most 3", stats.Attempted)
-	}
-	if stats.SavedPages > 1 {
-		t.Errorf("saved pages = %d, expected at most 1 (only /about seeded)", stats.SavedPages)
+	if stats.Attempted != 1 || stats.SavedPages != 1 || hits.Load() != 1 || len(store.pages) != 1 || store.pages[0].NormalizedURL != ts.URL+"/about" {
+		t.Fatalf("stats=%+v hits=%d pages=%+v", stats, hits.Load(), store.pages)
 	}
 }
 
