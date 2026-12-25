@@ -179,6 +179,10 @@ func isSwitch(command, flag string) bool {
 }
 
 func printCommandHelp(command string) bool {
+	if command == "help" || command == "-h" || command == "--help" {
+		printUsage()
+		return true
+	}
 	text, ok := commandHelpText[strings.ToLower(strings.TrimSpace(command))]
 	if !ok {
 		return false

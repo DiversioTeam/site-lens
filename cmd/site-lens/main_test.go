@@ -280,3 +280,15 @@ func TestUnknownFilters(t *testing.T) {
 		}
 	}
 }
+func TestHelpAndDirtyBuild(t *testing.T) {
+	for _, args := range [][]string{{"help", "help"}, {"-h", "--help"}} {
+		if err := run(args); err != nil {
+			t.Error(err)
+		}
+	}
+	if got := buildVersion("dev", func() (*debug.BuildInfo, bool) {
+		return &debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.modified", Value: "true"}}}, true
+	}); got != "abc+dirty" {
+		t.Error(got)
+	}
+}

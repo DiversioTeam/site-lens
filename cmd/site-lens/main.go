@@ -91,14 +91,20 @@ func buildVersion(release string, read func() (*debug.BuildInfo, bool)) string {
 		return release
 	}
 	if info, ok := read(); ok {
-		if v := info.Main.Version; v != "" && v != "(devel)" {
-			return v
-		}
+		v := info.Main.Version
+		dirty := ""
 		for _, setting := range info.Settings {
-			if setting.Key == "vcs.revision" && setting.Value != "" {
-				return setting.Value
+			if setting.Key == "vcs.revision" && (v == "" || v == "(devel)") {
+				v = setting.Value
+			}
+			if setting.Key == "vcs.modified" && setting.Value == "true" {
+				dirty = "+dirty"
 			}
 		}
+		if v != "" && v != "(devel)" {
+			return v + dirty
+		}
+
 	}
 	return "dev"
 }
@@ -137,6 +143,9 @@ func run(args []string) error {
 
 	switch command {
 	case "help", "-h", "--help":
+		if len(rest) > 1 {
+			return fmt.Errorf("choose one help topic")
+		}
 		if len(rest) > 0 {
 			if !printCommandHelp(rest[0]) {
 				return fmt.Errorf("unknown command: %s", rest[0])
@@ -1398,6 +1407,7 @@ func cmdCrawlStatus(flags map[string]string, globalFlags map[string]string) erro
 	}
 	fmt.Printf("  Site ID:        %d\n", run.SiteID)
 	fmt.Println()
+	fmt.Printf("  Failed: %d\n", run.FailedAttempts)
 	fmt.Println(" ", crawl.FormatProgress(run.Attempted, settings.MaxURLs, run.SavedPages, run.Scheduled))
 	fmt.Println()
 	if run.StartedAt != nil {
