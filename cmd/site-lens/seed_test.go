@@ -10,14 +10,18 @@ import (
 
 func TestSettleSeed(t *testing.T) {
 	for _, tc := range []struct{ seed, final, want, fails string }{
+		{"https://xn--bcher-kva.test/", "https://www.bücher.test:443/de", "https://www.xn--bcher-kva.test/de", ""},
+		{"https://example.test:8443/", "https://www.example.test:8443/x", "https://www.example.test:8443/x", ""},
+		{"https://www.co.uk/", "https://co.uk/", "", "forwards"},
+		{"https://example.test/", "http://example.test/", "", "forwards"},
 		{"https://example.test/a?b=1", "https://example.test/a?b=1", "https://example.test/a?b=1", ""},
-		{"https://example.test/a?b=1", "https://www.example.test/en/", "https://www.example.test/a?b=1", ""},
+		{"https://example.test/a?b=1", "https://www.example.test/en/", "https://www.example.test/en/", ""},
 		{"https://www.example.test/", "https://example.test/", "https://example.test/", ""},
 		{"http://example.test/", "https://www.example.test/", "https://www.example.test/", ""},
 		{"http://example.test/", "https://example.test/", "http://example.test/", ""},
 		{"https://example.test/", "https://example.test/login", "https://example.test/", ""},
 		{"https://example.test/", "https://shop.example.test/x?session=1", "", "site-lens crawl run https://shop.example.test/x\n"},
-		{"https://example.test/", "https://elsewhere.test/", "", "forwards to another host, elsewhere.test"},
+		{"https://example.test/", "https://elsewhere.test/", "", "forwards to another host, port or scheme (elsewhere.test)"},
 		{"https://example.test:8443/", "https://www.example.test/", "", "another host"},
 	} {
 		got, err := settleSeed(tc.seed, tc.final)

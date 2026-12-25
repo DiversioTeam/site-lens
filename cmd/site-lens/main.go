@@ -873,7 +873,14 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	}
 	ctx, stop, pause := crawlContext(flags)
 	defer stop()
-	settled, err := settleSeed(rawURL, crawl.ResolveSeed(ctx, runtimeCfg, rawURL, nil))
+	settled := rawURL
+	keepSeed := runtimeCfg.CrawlExternal
+	for _, m := range sitemapURLs {
+		keepSeed = keepSeed || sameOrigin(m, rawURL)
+	}
+	if !keepSeed {
+		settled, err = settleSeed(rawURL, crawl.ResolveSeed(ctx, runtimeCfg, rawURL, nil))
+	}
 	if err != nil {
 		return err
 	}

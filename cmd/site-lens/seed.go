@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"golang.org/x/net/publicsuffix"
 	"net/url"
 	"strings"
 
@@ -10,27 +11,33 @@ import (
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
-// settleSeed decides where a crawl starts when its seed forwards to `final`.
-// "example.com" and "www.example.com" are one site to everybody but a program,
-// so the crawl moves along. Anything else can be somebody else's site: the
-// person who typed the address decides, with the command at hand.
+func sameOrigin(a, b string) bool {
+	_, x, e := ensureHTTPURL(a)
+	_, y, f := ensureHTTPURL(b)
+	return e == nil && f == nil && x.Scheme == y.Scheme && x.Host == y.Host
+}
+
 func settleSeed(seed, final string) (string, error) {
-	from, err := url.Parse(seed)
+	_, from, err := ensureHTTPURL(seed)
 	if err != nil {
+		return "", err
+	}
+	_, to, err := ensureHTTPURL(final)
+	if err != nil {
+		return "", err
+	}
+	compatible := from.Scheme == to.Scheme && from.Port() == to.Port() || from.Scheme == "http" && to.Scheme == "https" && from.Port() == "" && to.Port() == ""
+	if compatible && from.Hostname() == to.Hostname() {
 		return seed, nil
 	}
-	to, err := url.Parse(final)
-	if err != nil || strings.EqualFold(from.Hostname(), to.Hostname()) {
-		return seed, nil // Another path, or HTTPS in place of HTTP. The crawl follows that itself.
+	bare := strings.TrimPrefix(from.Hostname(), "www.")
+	owner, err := publicsuffix.EffectiveTLDPlusOne(bare)
+	to.Fragment = ""
+	if compatible && err == nil && bare == owner && bare == strings.TrimPrefix(to.Hostname(), "www.") {
+		return to.String(), nil
 	}
-	bare := func(u *url.URL) string { return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.") }
-	if bare(from) != bare(to) || from.Port() != "" || to.Port() != "" {
-		to.RawQuery, to.Fragment = "", ""
-		return "", fmt.Errorf("%s forwards to another host, %s\nA crawl stays on one host. To crawl that one, run:\n  site-lens crawl run %s", from.Host, to.Host, normalize.Redact(to.String()))
-	}
-	moved := *from
-	moved.Scheme, moved.Host = to.Scheme, to.Host
-	return moved.String(), nil
+	to.RawQuery = ""
+	return "", fmt.Errorf("%s forwards to another host, port or scheme (%s). To crawl it, run\n  site-lens crawl run %s", from.Host, to.Host, normalize.Redact(to.String()))
 }
 
 // moveHost gives an address that was typed for the old host the new one.
