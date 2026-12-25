@@ -68,3 +68,22 @@ func TestSubcommandHelpFlags(t *testing.T) {
 		t.Fatalf("expected error for unknown command with --help")
 	}
 }
+
+func TestHelpRespectsOptionValues(t *testing.T) {
+	for _, args := range [][]string{{"crawl", "rules", "--rule", "-h"}, {"query", "--run", "-h"}, {"crawl", "run", "--inventory", "-h"}} {
+		out, err := captureStdout(t, func() error { return run(args) })
+		if err == nil || strings.Contains(out, "Usage:") {
+			t.Errorf("treated %v as help", args)
+		}
+	}
+	for _, args := range [][]string{{"query", "--read-only", "-h"}, {"query", "--inventory", "-h"}, {"crawl", "rules", "--rule=-h", "-h"}, {"crawl", "rules", "--rule", "-h", "--help"}} {
+		out, err := captureStdout(t, func() error { return run(args) })
+		if err != nil || !strings.Contains(out, "Usage:") {
+			t.Errorf("lost help for %v", args)
+		}
+	}
+	out, err := captureStdout(t, func() error { return run([]string{"help", "typo"}) })
+	if err == nil || err.Error() != "unknown command: typo" || out != "" {
+		t.Errorf("unknown help topic: %v, %d output bytes", err, len(out))
+	}
+}

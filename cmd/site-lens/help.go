@@ -150,13 +150,32 @@ Usage:
 `,
 }
 
-func requestsHelp(args []string) bool {
-	for _, arg := range args {
-		if arg == "-h" || arg == "--help" {
+func requestsHelp(command string, args []string) bool {
+	for i, arg := range args {
+		switch arg {
+		case "--help":
+			return true
+		case "-h":
+			// A single dash can start a value, including a file named -h.
+			if i > 0 && strings.HasPrefix(args[i-1], "--") && !strings.Contains(args[i-1], "=") && !isSwitch(command, args[i-1]) {
+				continue
+			}
 			return true
 		}
 	}
 	return len(args) > 0 && args[0] == "help"
+}
+
+func isSwitch(command, flag string) bool {
+	switch flag {
+	case "--inventory":
+		return command == "query"
+	case "--discover-sitemaps", "--pause-on-interrupt", "--capture-validators",
+		"--once", "--foreground", "--dry-run", "--read-only", "--re-eval", "--update-current",
+		"--overlap", "--graph", "--render", "--locales", "--entities", "--policy", "--indexing", "--history":
+		return true
+	}
+	return false
 }
 
 func printCommandHelp(command string) bool {

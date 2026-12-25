@@ -137,13 +137,16 @@ func run(args []string) error {
 
 	switch command {
 	case "help", "-h", "--help":
-		if len(rest) > 0 && printCommandHelp(rest[0]) {
+		if len(rest) > 0 {
+			if !printCommandHelp(rest[0]) {
+				return fmt.Errorf("unknown command: %s", rest[0])
+			}
 			return nil
 		}
 		printUsage()
 		return nil
 	case "version", "--version", "-v":
-		if requestsHelp(rest) {
+		if requestsHelp(command, rest) {
 			printCommandHelp("version")
 			return nil
 		}
@@ -151,7 +154,7 @@ func run(args []string) error {
 		return nil
 	}
 
-	if requestsHelp(rest) && printCommandHelp(command) {
+	if requestsHelp(command, rest) && printCommandHelp(command) {
 		return nil
 	}
 
