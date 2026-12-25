@@ -135,6 +135,23 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 		limit = DefaultMainTextLimit
 	}
 
+	// All passes, including ID references, must see the same active tree.
+	var templates []*html.Node
+	for n := range root.Descendants() {
+		if n.Type == html.ElementNode && n.Data == "template" {
+			templates = append(templates, n)
+		}
+	}
+	if len(templates) > 0 {
+		for _, n := range templates {
+			n.Parent.RemoveChild(n)
+		}
+		var active bytes.Buffer
+		if err := html.Render(&active, root); err != nil {
+			return seo.PageExtraction{}, err
+		}
+		body = active.Bytes()
+	}
 	baseURL := effectiveBaseURL(root, pageURL)
 
 	out := seo.PageExtraction{Indexing: seo.HTMLIndexing{Locale: &seo.LocaleEvidence{}}}

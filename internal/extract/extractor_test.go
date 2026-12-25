@@ -348,3 +348,10 @@ func TestDetectEncoding(t *testing.T) {
 		}
 	}
 }
+
+func TestInertTemplate(t *testing.T) {
+	p, err := NewHTMLExtractor().Extract(t.Context(), "https://a.test/", []byte(`<template><base href="/wrong/"><meta name=robots content=noindex><a href=fake>Fake</a><h1>G-ABC123</h1></template><a href=real>Real</a>`))
+	if err != nil || p.H1 != "" || p.RobotsMeta != "" || len(p.Links) != 1 || p.Links[0].URL != "https://a.test/real" || len(p.Analytics) > 0 {
+		t.Fatal(p, err)
+	}
+}

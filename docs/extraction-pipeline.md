@@ -761,3 +761,5 @@ then HTML detection. Saved indexing facts include the encoding and its
 source. An inferred encoding alone does not count as a declaration.
 Crawl again to decode older captures. Link queries keep their order and
 repeated keys. Spaces in a query travel as %20.
+
+Template contents stay out of page metadata, links, headings and text.
