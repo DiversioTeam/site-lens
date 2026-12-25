@@ -1254,3 +1254,12 @@ func TestStandaloneClosesIdle(t *testing.T) {
 		t.Fatal("standalone pool still open")
 	}
 }
+
+func TestStartingConcurrency(t *testing.T) {
+	cfg := seo.RuntimeConfig{Concurrency: 8, FollowRedirects: true}
+	o := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: newTestScheduler(cfg), Fetcher: NewFetcher(DefaultFetcherConfig()), Progress: ProgressOptions{ClosedFrontier: true}})
+	got := o.StartingConcurrency()
+	if !strings.Contains(got, "1 page at a time") || !strings.Contains(got, "redirects") || !strings.Contains(got, "retries") {
+		t.Fatal(got)
+	}
+}

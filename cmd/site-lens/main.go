@@ -997,9 +997,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		if p := runtimeCfg.SiteProfile; p != nil {
 			fmt.Printf("  Site profile: %s (%s)\n", p.ID, p.Revision)
 		}
-		if runtimeCfg.Concurrency > 1 {
-			fmt.Printf("  Worker limit: %d, subject to per-origin and request policy\n", runtimeCfg.Concurrency)
-		}
+
 		if runtimeCfg.RevalidateRunID > 0 {
 			fmt.Printf("  Conditional GET source: run %d\n", runtimeCfg.RevalidateRunID)
 		}
@@ -1083,6 +1081,9 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 		pipeline.Logger = log.New(io.Discard, "", 0)
 	}
 	orch := crawl.NewOrchestrator(pipeline)
+	if audit == nil && progress.Resume == nil {
+		fmt.Println(orch.StartingConcurrency())
+	}
 	startTime := time.Now()
 	stats, err := orch.Run(ctx, run.ID)
 	elapsed := time.Since(startTime)
