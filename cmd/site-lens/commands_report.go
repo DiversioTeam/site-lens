@@ -393,8 +393,9 @@ func cmdQuery(args []string, globalFlags map[string]string) error {
 		return err
 	}
 	flags, _ := parseFlags(args)
-	if err := validateIssueFilters(flags); err != nil {
-		return err
+	filterErr := validateIssueFilters(flags)
+	if filterErr != nil && (flags["issue"] == "" || boolFlag(flags, "re-eval")) {
+		return filterErr
 	}
 	runID, err := requiredRunID("query", flags)
 	if err != nil {
@@ -445,6 +446,21 @@ func cmdQuery(args []string, globalFlags map[string]string) error {
 	}
 	defer db.Close()
 
+	if filterErr != nil {
+		_, n, err := db.QueryIssues(runID, flags["issue"], "", "", "", 1)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return filterErr
+		}
+		code := flags["issue"]
+		delete(flags, "issue")
+		if err := validateIssueFilters(flags); err != nil {
+			return err
+		}
+		flags["issue"] = code
+	}
 	result, err := adapter.QueryRun(db, adapter.QueryFilter{
 		ProjectOrigin: flags["project-origin"],
 		LinkPlan:      plan,

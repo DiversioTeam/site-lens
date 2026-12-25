@@ -84,3 +84,11 @@ func TestBoundSeed(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+func TestRuleListValidation(t *testing.T) {
+	if err := validateIssueFilters(map[string]string{"rule": "missing_title,", "run": "1"}); err != nil {
+		t.Error(err)
+	}
+	if err := run([]string{"crawl", "issues", "--rule", "a,b"}); err == nil || !strings.Contains(err.Error(), "--run") {
+		t.Error(err)
+	}
+}

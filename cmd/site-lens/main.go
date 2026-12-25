@@ -673,6 +673,11 @@ func cmdCrawl(args []string, globalFlags map[string]string) error {
 		if err := validateFlags(args, values, "", 1); err != nil {
 			return err
 		}
+		if sub == "issues" {
+			if _, err := requiredRunID("crawl issues", fl); err != nil {
+				return err
+			}
+		}
 		if err := validateIssueFilters(fl); err != nil {
 			return err
 		}

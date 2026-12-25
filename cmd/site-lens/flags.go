@@ -73,6 +73,10 @@ func validateIssueFilters(flags map[string]string) error {
 				label = "issue rule"
 				if flags["run"] != "" {
 					values = strings.Split(raw, ",")
+					values = slices.DeleteFunc(values, func(s string) bool { return strings.TrimSpace(s) == "" })
+					if len(values) == 0 {
+						return fmt.Errorf("--rule requires at least one code")
+					}
 				}
 			}
 		}
