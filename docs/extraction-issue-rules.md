@@ -163,7 +163,7 @@ saved_pages already stored
 adapter.IssueRunner.Run(run_id)
       │
       ├─ load saved pages, links, attempts and any run-bound site check
-      ├─ run extraction-issues-v15
+      ├─ run extraction-issues-v16
       └─ replace stored deterministic findings
 ```
 
@@ -220,7 +220,7 @@ Example output shape:
 ```text
 Deterministic issue analysis for run 1
   State:          completed
-  Rule version:   extraction-issues-v15
+  Rule version:   extraction-issues-v16
   Pages scanned:  12
   Issues found:   7
   Rows inserted:  7
@@ -324,7 +324,7 @@ internal text links with no stored text. Check those by hand.
 Rule version:
 
 ```text
-extraction-issues-v15
+extraction-issues-v16
 ```
 
 | Code | Category | Severity | Why it exists |
@@ -568,7 +568,7 @@ Current Wave 2A rules:
 ```text
 broken_internal_link
   -> internal target has a known broken exact-target outcome in this run
-     (HTTP 4xx/5xx or stored fetch error)
+     (HTTP 4xx except 429, HTTP 5xx or a stored fetch error)
 
 internal_link_to_redirect
   -> internal target's exact target URL returned 3xx in this run
@@ -1094,3 +1094,8 @@ Expected:
 ```text
 import graph ok
 ```
+
+With v16, HTTP 429 means the site limited requests. Page fetches use the
+configured retries and wait for Retry-After (one second to one hour).
+A final 429 keeps its status and records rate_limited. Try again later.
+It no longer counts as a broken link when you rerun rules on saved data.

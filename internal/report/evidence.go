@@ -126,6 +126,8 @@ func (e evidence) unavailableReason() string {
 		return "Page extraction failed"
 	case reasons["incomplete_body"] || reasons["file_too_large"]:
 		return "Incomplete response body"
+	case reasons["rate_limited"]:
+		return "The site limited requests. Try again later."
 	case reasons["robots_unavailable"]:
 		return "Robots policy unavailable"
 	}
@@ -163,6 +165,9 @@ func redirected(a AttemptFact) bool {
 }
 
 func (e evidence) excluded(a AttemptFact) bool {
+	if a.StatusCode != nil && *a.StatusCode == 429 {
+		return true
+	}
 	switch e.run.Dispositions[a.URL] {
 	case "scope", "blocked", "budget", "filter", "depth", "withdrawn", "robots_unavailable", "unobserved", "stopped", "paused", "query_family_limit", "calendar_limit", "template_limit":
 		return true

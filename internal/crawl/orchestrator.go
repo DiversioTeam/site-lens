@@ -738,6 +738,9 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 	if r.Status != seo.AttemptBudgetExceeded && (r.StatusCode == 206 || r.BodyTruncated) {
 		disposition = "incomplete_body"
 	}
+	if r.StatusCode == 429 {
+		disposition = "rate_limited"
+	}
 	o.dispositions[key] = disposition
 	return nil
 }

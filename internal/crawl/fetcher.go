@@ -238,7 +238,7 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 		// must never resurrect the rejected condition on the next try.
 		prior = nil
 		history = result.Hops
-		retry := result.Status == seo.AttemptServerError || (result.Status.IsNetworkError() && result.Status != seo.AttemptFileTooLarge)
+		retry := result.StatusCode == http.StatusTooManyRequests || result.Status == seo.AttemptServerError || (result.Status.IsNetworkError() && result.Status != seo.AttemptFileTooLarge)
 		if !retry || try > f.retries || ctx.Err() != nil {
 			result.ResponseTimeMs = int(time.Since(start).Milliseconds())
 			return result

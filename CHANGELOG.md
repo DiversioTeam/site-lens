@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Rule set v16 leaves rate-limited links out of broken links. Run the checks again on saved responses to update findings.
+
 - Check link names once. Crawl again to check that each aria-labelledby points to text.
 
 ## 0.3.0 · 2026-12-19

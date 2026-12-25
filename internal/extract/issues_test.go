@@ -670,3 +670,10 @@ func TestRedirectFailuresAreBrokenEvenWithHTTPStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestRateLimitDeferred(t *testing.T) {
+	code := 429
+	if len(brokenInternalLinks([]IssueLink{{IsInternal: true, TargetStatusCode: &code}})) > 0 {
+		t.Fatal("rate limit marked broken")
+	}
+}

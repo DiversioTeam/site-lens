@@ -722,6 +722,9 @@ func matchesStatusFilter(a report.AttemptFact, sf string) bool {
 	case seo.AttemptBudgetExceeded, seo.AttemptRobotsUnavailable, seo.AttemptRobotsDenied, seo.AttemptFilteredOut, seo.AttemptOutOfScope:
 		return sf == "blocked" || sf == a.ErrorType
 	}
+	if sf == "broken" && a.StatusCode != nil && *a.StatusCode == 429 {
+		return false
+	}
 	if sf == "error" || sf == "broken" {
 		return seo.AttemptStatus(a.ErrorType).IsRedirectFailure() || a.StatusCode == nil || *a.StatusCode >= 400
 	}

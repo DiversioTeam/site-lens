@@ -1098,3 +1098,12 @@ func TestExtractDomain(t *testing.T) {
 		}
 	}
 }
+
+func TestRateLimitRetry(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(429) }))
+	defer srv.Close()
+	r := NewFetcher(FetcherConfig{Retries: 1}).Fetch(t.Context(), srv.URL)
+	if len(r.Hops) != 2 || r.StatusCode != 429 {
+		t.Fatal(r)
+	}
+}
