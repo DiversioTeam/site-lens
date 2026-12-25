@@ -76,9 +76,12 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 		return fmt.Errorf("save report for run %d: %w", id, err)
 	}
 	fmt.Printf("Run %d. ", id)
-	fmt.Printf("%s read, %d waiting.", pageCount(stats.Attempted), stats.QueueLen)
+	fmt.Printf("%d checked, %s saved, %d waiting.", stats.Attempted, pageCount(stats.SavedPages), stats.QueueLen)
+	if data.Health.Overall == nil {
+		fmt.Printf(" No score. %s.", data.Health.UnavailableReason)
+	}
 	if stats.QueueLen > 0 && stats.Attempted == limit {
-		fmt.Printf(" No score. Page limit reached. Try --max-urls %d for all known pages.", stats.Attempted+stats.QueueLen)
+		fmt.Printf(" Try --max-urls %d to check more pages.", stats.Attempted+stats.QueueLen)
 	}
 	fmt.Println()
 	shown := 0

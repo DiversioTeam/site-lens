@@ -34,7 +34,7 @@ func TestFirstAudit(t *testing.T) {
 	if strings.Count(out, "\n") != 5 {
 		t.Errorf("expected five lines")
 	}
-	for _, want := range []string{"1 page read", "1 waiting", "No score", "--max-urls 2", "1 page (", srv.URL, "first/stakeholder.html"} {
+	for _, want := range []string{"1 page saved", "1 waiting", "No score", "--max-urls 2", "1 page (", srv.URL, "first/stakeholder.html"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s", want)
 		}
@@ -48,7 +48,7 @@ func TestFirstAudit(t *testing.T) {
 		t.Fatal("reused folder")
 	}
 	out, err = captureStdout(t, func() error { return run(args[:4]) })
-	if err != nil || !strings.Contains(out, "2 pages read") || !strings.Contains(out, "site-lens-report-127.0.0.1-") {
+	if err != nil || !strings.Contains(out, "2 pages saved") || !strings.Contains(out, "site-lens-report-127.0.0.1-") {
 		t.Fatalf("%q %v", out, err)
 	}
 }

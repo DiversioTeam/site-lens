@@ -92,3 +92,10 @@ func TestRuleListValidation(t *testing.T) {
 		t.Error(err)
 	}
 }
+func TestNoPageDetails(t *testing.T) {
+	for code, want := range map[int]string{200: "Content-Type", 302: "Location", 206: "206"} {
+		if got := nothingSaved([]storage.URLAttempt{{StatusCode: &code}}); !strings.Contains(got, want) {
+			t.Error(got)
+		}
+	}
+}

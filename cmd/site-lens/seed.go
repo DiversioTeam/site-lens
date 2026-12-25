@@ -78,7 +78,7 @@ func noPagesReason(attempts []storage.URLAttempt, includeServerText bool) string
 	case seo.AttemptRobotsUnavailable:
 		return "Its robots.txt could not be read, so nobody can tell what may be crawled. Open /robots.txt in a browser to see what it answers, and try again later."
 	case seo.AttemptOutOfScope:
-		return "It leads to another host or into a private network. Open it in a browser, and crawl the address that you see there."
+		return "It leads to a different host, port, scheme or a private network. Open it in a browser, and crawl the address that you see there."
 	case seo.AttemptBudgetExceeded:
 		return "The limit on requests, bytes or time was used up before the first page. Raise it in the configuration."
 	case seo.AttemptFilteredOut:
@@ -104,7 +104,10 @@ func noPagesReason(attempts []storage.URLAttempt, includeServerText bool) string
 	}
 	switch {
 	case status >= 300 && status < 400:
-		return "It forwards to another page, and crawl.follow_redirects is off in the configuration."
+		if n := len(first.Hops); n > 0 && first.Hops[n-1].Termination == "not_followed" {
+			return "The page redirects and crawl.follow_redirects is off. Enable it to follow the redirect."
+		}
+		return "The redirect did not reach a page. Check the Location header and crawl.follow_redirects."
 	case status == 204:
 		return "It answered HTTP 204, which means that there is no content."
 	case status == 401 || status == 403:
@@ -115,7 +118,11 @@ func noPagesReason(attempts []storage.URLAttempt, includeServerText bool) string
 		return fmt.Sprintf("It answered HTTP %d, an error of the site. Try again later.", status)
 	case status >= 400:
 		return fmt.Sprintf("It answered HTTP %d. Check the address.", status)
-	case first.ContentType != "" && !strings.Contains(strings.ToLower(first.ContentType), "html"):
+	case status == 205 || status == 206:
+		return fmt.Sprintf("HTTP %d did not provide a full page. Request a complete page.", status)
+	case first.ContentType == "":
+		return "No Content-Type was supplied. Check that the page is served as text/html."
+	case !strings.EqualFold(first.ContentType, "text/html") && !strings.EqualFold(first.ContentType, "application/xhtml+xml"):
 		if !includeServerText {
 			return "The response was not HTML. Try a web page."
 		}
@@ -124,7 +131,7 @@ func noPagesReason(attempts []storage.URLAttempt, includeServerText bool) string
 	if !includeServerText {
 		return "Check the saved requests with query --status all."
 	}
-	return "The reason is not known. " + first.ErrorMessage
+	return "Check the response body and encoding. " + first.ErrorMessage
 }
 
 // Inventory paths have already been resolved against the proposed origin.
