@@ -1233,3 +1233,24 @@ func TestLocationWarnings(t *testing.T) {
 		}
 	}
 }
+
+func TestStandaloneClosesIdle(t *testing.T) {
+	closed := make(chan struct{}, 1)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "<p>ok</p>") }))
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			closed <- struct{}{}
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	f := NewFetcher(FetcherConfig{})
+	if r := f.Fetch(t.Context(), srv.URL); !r.IsHTML() {
+		t.Fatal(r)
+	}
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("standalone pool still open")
+	}
+}

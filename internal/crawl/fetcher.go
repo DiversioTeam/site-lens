@@ -229,6 +229,10 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 			return &FetchResult{RawURL: rawURL, Status: seo.AttemptOutOfScope, ErrorType: string(seo.AttemptOutOfScope), ErrorMessage: normalize.Redact(err.Error())}
 		}
 		transport = sched.PageTransport(transport)
+		// Only a standalone fetch owns this cloned connection pool.
+		if pool, ok := transport.(*policyTransport).base.(*http.Transport); ok {
+			defer pool.CloseIdleConnections()
+		}
 	}
 	start := time.Now()
 	var history []seo.ResponseHop
