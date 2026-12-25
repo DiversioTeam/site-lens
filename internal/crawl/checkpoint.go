@@ -320,6 +320,9 @@ func (entry checkpointPolicy) restore(now time.Time) (*robotsRules, error) {
 		return r, nil
 	}
 	r.status, r.fetchedAt, r.failure, r.maxAge = entry.Status, entry.FetchedAt, entry.Failure, entry.MaxAge
+	if r.status == 206 && r.failure == "" {
+		r.failure = "partial_response"
+	}
 	switch r.failure {
 	case "":
 		r.allowAll = r.status == 404 || r.status == 410
@@ -330,7 +333,7 @@ func (entry checkpointPolicy) restore(now time.Time) (*robotsRules, error) {
 		r.cause = ErrRequestBudget
 	case "scope":
 		r.cause = ErrOutOfScope
-	case "unreachable", "timeout", "oversize", "invalid_encoding", "rate_limited":
+	case "partial_response", "unreachable", "timeout", "oversize", "invalid_encoding", "rate_limited":
 	default:
 		return nil, errInvalidFrontier
 	}

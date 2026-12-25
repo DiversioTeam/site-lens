@@ -262,6 +262,9 @@ func (c *robotsCache) rulesFor(ctx context.Context, rawURL string) (*robotsRules
 		return rules, target
 	}
 	rules := c.fetchRulesLocked(ctx, robotsURL, now)
+	if rules.failure == "partial_response" && ctx.Err() == nil {
+		rules = c.fetchRulesLocked(ctx, robotsURL, c.currentTime())
+	}
 	if ctx.Err() == nil {
 		rules.origin = origin
 		c.rules[origin] = rules
@@ -285,6 +288,9 @@ func (c *robotsCache) fetchRulesLocked(ctx context.Context, robotsURL string, no
 	defer resp.Body.Close()
 	result.status = resp.StatusCode
 	switch {
+	case resp.StatusCode == http.StatusPartialContent || resp.StatusCode == 200 && resp.Header.Get("Content-Range") != "":
+		result.failure = "partial_response"
+		return result
 	case resp.StatusCode == http.StatusTooManyRequests:
 		result.failure = "rate_limited"
 		result.maxAge = retryAfter(resp.Header.Get("Retry-After"), now)

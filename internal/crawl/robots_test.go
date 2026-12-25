@@ -373,3 +373,21 @@ func TestDelayDoesNotSplitGroup(t *testing.T) {
 		t.Fatal("delay split the group")
 	}
 }
+
+func TestPartialPolicy(t *testing.T) {
+	for _, recover := range []bool{false, true} {
+		c := newRobotsCache()
+		calls := 0
+		c.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if recover && calls == 2 {
+				return batchResponse(r, 200), nil
+			}
+			return batchResponse(r, 206), nil
+		})
+		rules, _ := c.rulesFor(t.Context(), checkpointOrigin)
+		if calls != 2 || (recover && rules.failure != "") || (!recover && rules.failure != "partial_response") {
+			t.Fatal(calls, rules)
+		}
+	}
+}
