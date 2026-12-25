@@ -322,9 +322,6 @@ func NewOrchestrator(cfg OrchestratorConfig) *Orchestrator {
 //
 // Returns OrchestratorStats even on error (partial progress is preserved).
 func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats, error) {
-	o.logger.Printf("orchestrator: starting crawl run %d (max_urls=%d, max_depth=%d, concurrency=%d)",
-		runID, o.config.MaxURLs, o.config.MaxDepth, o.config.Concurrency)
-
 	if o.progress.Resume != nil {
 		if err := o.restoreProgress(ctx, runID); err != nil {
 			return nil, fmt.Errorf("resume run %d: %w", runID, err)
@@ -404,8 +401,6 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 		return stats, fmt.Errorf("transition run %d to completed: %w", runID, err)
 	}
 
-	o.logger.Printf("orchestrator: crawl complete (attempted=%d, saved=%d, failed=%d, max_depth=%d)",
-		stats.Attempted, stats.SavedPages, stats.FailedAttempts, stats.MaxDepth)
 	return stats, nil
 }
 
@@ -649,7 +644,7 @@ func (o *Orchestrator) recordLinksAndDiscover(ctx context.Context, runID int64,
 	for _, link := range links {
 		targetNorm, targetDomain, isInternal, ok, err := classifyExtractedLink(sourceDomain, link)
 		if err != nil {
-			o.logger.Printf("orchestrator: skipping invalid extracted link %q from %s: %v", normalize.Redact(link.URL), normURL, normalize.Redact(err.Error()))
+			o.logger.Printf("skipping a link that is no address, %q on %s: %v", normalize.Redact(link.URL), normURL, normalize.Redact(err.Error()))
 			continue
 		}
 		if !ok {
@@ -672,7 +667,7 @@ func (o *Orchestrator) recordLinksAndDiscover(ctx context.Context, runID int64,
 		})
 
 		if err := o.scheduler.AddDiscovered(link.URL, rawURL, depth, isInternal); err != nil {
-			o.logger.Printf("orchestrator: error scheduling discovered link %q from %s: %v", normalize.Redact(link.URL), normURL, normalize.Redact(err.Error()))
+			o.logger.Printf("could not queue the link %q on %s: %v", normalize.Redact(link.URL), normURL, normalize.Redact(err.Error()))
 		}
 	}
 
@@ -750,8 +745,10 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 // The orchestrator's own counters provide attempted/saved/failed/depth.
 func (o *Orchestrator) flushMetrics(ctx context.Context, runID int64) error {
 	metrics := o.scheduler.Metrics()
-	o.logger.Printf("orchestrator: flush metrics discovered=%d scheduled=%d attempted=%d saved=%d failed=%d depth=%d",
-		metrics.Discovered, metrics.Scheduled, o.attempted, o.savedPages, o.failedAttempts, o.maxDepth)
+	// The first and the last call have nothing new to say: the command prints both.
+	if o.attempted > 0 && metrics.Pending > 0 {
+		o.logger.Printf("%d addresses read, %d pages saved, %d addresses waiting", o.attempted, o.savedPages, metrics.Pending)
+	}
 
 	if err := o.store.UpdateMetrics(ctx, runID,
 		metrics.Discovered, metrics.Scheduled,
