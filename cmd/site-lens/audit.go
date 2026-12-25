@@ -1,0 +1,150 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/DiversioTeam/site-lens/internal/adapter"
+	"github.com/DiversioTeam/site-lens/internal/crawl"
+	"github.com/DiversioTeam/site-lens/internal/storage"
+)
+
+type auditOptions struct{ out, host string }
+
+func cmdAudit(args []string, global map[string]string) error {
+	if err := validateFlags(args, "max-urls out", "", 1); err != nil {
+		return fmt.Errorf("audit: %w. Use site-lens audit <url> [--max-urls n] [--out dir]", err)
+	}
+	flags, pos := parseFlags(args)
+	_, u, err := ensureHTTPURL(pos[0])
+	if err != nil {
+		return err
+	}
+	opts := auditOptions{out: flags["out"], host: strings.ReplaceAll(u.Hostname(), ":", "-")}
+	if opts.out != "" {
+		if strings.ContainsAny(opts.out, "\r\n") {
+			return fmt.Errorf("choose a folder name without line breaks")
+		}
+		if _, err := os.Lstat(opts.out); err == nil {
+			return fmt.Errorf("%s already exists. Choose a new folder with --out", opts.out)
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
+	flags["discover-sitemaps"] = flagValueTrue
+	if flags["max-urls"] == "" {
+		flags["max-urls"] = "100"
+	}
+	return cmdCrawlRun(flags, pos, global, &opts)
+}
+
+// Claim the directory in one step, even if another audit finishes at the same time.
+func (a auditOptions) directory() (string, error) {
+	if a.out != "" {
+		if err := os.MkdirAll(filepath.Dir(a.out), 0700); err != nil {
+			return "", err
+		}
+		return a.out, os.Mkdir(a.out, 0700)
+	}
+	base := "site-lens-report-" + a.host + "-" + time.Now().UTC().Format(time.DateOnly)
+	dir := base
+	for i := 2; ; i++ {
+		if err := os.Mkdir(dir, 0700); !os.IsExist(err) {
+			return dir, err
+		}
+		dir = fmt.Sprintf("%s-%d", base, i)
+	}
+}
+
+func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorStats, limit int) error {
+	data, err := adapter.LoadReportData(db, id, adapter.ReportLoadOptions{IncludeSiteHistory: true, IncludeAnalytics: true})
+	if err != nil {
+		return err
+	}
+	dir, err := a.directory()
+	if err != nil {
+		return fmt.Errorf("create report folder for run %d: %w", id, err)
+	}
+	manifest, err := saveBundle(db, data, dir, false, false)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s read, %d waiting.", pageCount(stats.Attempted), stats.QueueLen)
+	if stats.QueueLen > 0 && stats.Attempted == limit {
+		fmt.Printf(" No score. Page limit reached. Try --max-urls %d for all known pages.", stats.Attempted+stats.QueueLen)
+	}
+	fmt.Println()
+	shown := 0
+	for _, fix := range data.PriorityFixes {
+		if len(fix.SampleURLs) == 0 {
+			continue
+		}
+		action, ok := auditActions[fix.Code]
+		if !ok {
+			continue
+		} // Site-wide checks have no affected page count.
+		fmt.Printf("%s — %s (%s)\n", action, pageCount(fix.Affected), fix.SampleURLs[0])
+		shown++
+		if shown == 3 {
+			break
+		}
+	}
+	fmt.Println(filepath.Join(manifest.PackageDir, manifest.StakeholderFile))
+	return nil
+}
+
+func pageCount(n int) string {
+	if n == 1 {
+		return "1 page"
+	}
+	return fmt.Sprintf("%d pages", n)
+}
+
+var auditActions = map[string]string{
+	"broken_urls":                       "Restore pages that could not be reached",
+	"missing_title":                     "Add a page title",
+	"title_too_short":                   "Make the short title more specific",
+	"title_too_long":                    "Shorten the page title",
+	"template_variable_leak":            "Replace unfinished template text",
+	"stale_year_in_title":               "Check the year in the title",
+	"missing_meta_description":          "Add a short page description for search results",
+	"meta_description_too_short":        "Make the page description more specific",
+	"meta_description_too_long":         "Shorten the page description",
+	"missing_h1":                        "Add a main heading",
+	"multiple_h1":                       "Choose one main heading",
+	"html_lang_missing":                 "Set the page language",
+	"viewport_missing":                  "Set the page width for phones",
+	"charset_missing":                   "Specify how to read text characters",
+	"og_title_missing":                  "Add a title for shared links",
+	"og_description_missing":            "Add a description for shared links",
+	"og_image_missing":                  "Add an image for shared links",
+	"twitter_card_missing":              "Set how shared links should look",
+	"broken_internal_link":              "Fix links to broken pages",
+	"internal_link_to_redirect":         "Link directly to the final page",
+	"internal_link_to_noncanonical_url": "Link to the preferred page address",
+	"missing_image_alt":                 "Add text descriptions for images",
+	"noindex_robots_meta":               "Check whether this page should stay out of search",
+	"x_robots_noindex":                  "Check why the server hides this page from search",
+	"nosnippet":                         "Check whether search results should hide previews",
+	"canonical_missing":                 "Set the preferred page address",
+	"canonical_invalid":                 "Correct the preferred page address",
+	"canonical_conflict":                "Choose one preferred page address",
+	"canonical_points_to_different_url": "Check why another page is preferred",
+	"canonical_host_differs":            "Check why another site is preferred",
+	"thin_content":                      "Check whether the page needs more detail",
+	"duplicate_title":                   "Give each page a distinct title",
+	"duplicate_meta_description":        "Give each page a distinct description",
+	"duplicate_content_normalized":      "Check for repeated page content",
+	"structured_data_missing":           "Add page details that search engines can read",
+	"jsonld_invalid":                    "Fix the page details supplied to search engines",
+	"raw_markup_pollution":              "Remove stray code from the page text",
+	"answer_readiness_weak":             "Make the main answer easier to find",
+	"main_landmark_missing":             "Mark the main content",
+	"multiple_main_landmarks":           "Mark just one main content area",
+	"heading_level_skip":                "Put headings in order without skipping levels",
+	"unlabelled_link_element":           "Give unnamed links a name",
+	"empty_anchor_text":                 "Check links with no text",
+}

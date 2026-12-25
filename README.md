@@ -25,7 +25,7 @@
 
 ## What You Get
 
-Every audit produces **self-contained offline HTML reports** (zero external CDNs, zero telemetry) backed by a local SQLite database you can query, diff, and gate in CI.
+A successful `site-lens audit` writes **self-contained offline HTML reports** (zero external CDNs, zero telemetry) backed by a local SQLite database you can query, diff, and gate in CI.
 
 ### Executive Stakeholder Report (`stakeholder.html`)
 
@@ -155,6 +155,18 @@ See [Release Checks](docs/release-checks.md) for the full contract schema, previ
 <a id="quick-start"></a>
 ## 10-Second Quick Start
 
+Replace the address with a site you can test. Open the printed
+`stakeholder.html` file to see what to fix first.
+
+```sh
+site-lens audit http://127.0.0.1:8000/
+```
+
+The audit checks sitemaps and tries up to 100 pages. If the limit leaves
+pages waiting, the report has no score. Try the suggested `--max-urls`.
+New links can increase the number you need. The report goes in a new
+`./site-lens-report-<host>-<date>` folder.
+
 Try Site Lens completely offline — **no target website or network access required**:
 
 ```sh
@@ -228,11 +240,7 @@ Replace `https://example.org/` with an authorized site or local preview URL, and
 ### 1. First site audit & offline HTML reports
 
 ```sh
-# Crawl up to 50 URLs (depth 2) and run all 45 deterministic rules automatically
-site-lens crawl run https://example.org/ --max-urls 50 --depth 2 --discover-sitemaps
-
-# Generate a self-contained offline report bundle without mutating the database
-site-lens report generate --run 1 --out ./first-report --read-only
+site-lens audit http://127.0.0.1:8000/ --max-urls 50 --out ./first-report
 ```
 
 ### 2. AI/GEO crawler policies & recorded answer citation checks

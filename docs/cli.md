@@ -7,6 +7,22 @@ build or `site-lens` if the binary is on your path. Replace example origins
 with a site you have permission to audit. Use run IDs from your database.
 Optional inputs are described in the guide linked below each example.
 
+## First audit
+
+```sh
+site-lens audit http://127.0.0.1:8000/ --max-urls 150 --out first-report
+```
+
+Open `first-report/stakeholder.html`. Choose a new folder each time.
+Without `--out`, the command creates `./site-lens-report-<host>-<date>`
+using the UTC date and adds a number if needed. It uses the same delays,
+robots rules and exit codes as `crawl run` and checks declared sitemaps.
+The default limit is 100 attempts. Failed requests count too. Sitemap
+pages can use up the limit before the crawler follows links. If the limit
+leaves pages waiting, there is no score. The suggested limit covers known
+pages only. More links may turn up. The summary shows up to three page
+fixes. See the full report for checks that apply to the whole site.
+
 ## Capabilities
 
 - **Deterministic crawler**: URL normalization, sitemap and sitemap-index expansion, shared request budgets, robots.txt handling with crawl-delay, redirect and retry traces, backoff and per-URL coverage.

@@ -197,5 +197,5 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	defer stop()
 	progress := crawl.ProgressOptions{PauseAfter: chunk, PauseRequested: pause, ConfigHash: hash, Resume: cp, ClosedFrontier: true}
 	fmt.Printf("Resuming run %d after %d attempts\n", id, run.Attempted)
-	return executeCrawl(ctx, db, cfg, run, *settings, scheduler, renderer, priorities, progress)
+	return executeCrawl(ctx, db, cfg, run, *settings, scheduler, renderer, priorities, progress, nil)
 }

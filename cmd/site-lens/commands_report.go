@@ -240,18 +240,37 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 		updateCurrent = boolFlag(flags, "update-current")
 	}
 
-	manifest, err := report.WritePackage(data, outDir, updateCurrent)
+	manifest, err := saveBundle(db, data, outDir, updateCurrent, readOnly)
 	if err != nil {
 		return err
+	}
+	fmt.Printf("Report package generated for %s (run #%d)\n", data.Site.BaseDomain, data.Run.ID)
+	fmt.Printf("  Directory:        %s\n", manifest.PackageDir)
+	fmt.Printf("  Health Scores:    Overall=%s  SEO=%s  Tech=%s  A11y=%s  AI/GEO=%s\n",
+		report.FormatScore(data.Health.Overall), report.FormatScore(data.Health.SEO), report.FormatScore(data.Health.Technical), report.FormatScore(data.Health.Accessibility), report.FormatScore(data.Health.AIGEO))
+	if data.Health.UnavailableReason != "" {
+		fmt.Printf("  Scores unavailable: %s\n", data.Health.UnavailableReason)
+	}
+	fmt.Printf("  Files:            %s\n", strings.Join(manifest.Files, ", "))
+	if manifest.CurrentLink != "" {
+		fmt.Printf("  Current pointer:  %s\n", manifest.CurrentLink)
+	}
+	return nil
+}
+
+func saveBundle(db *storage.DB, data report.ReportData, outDir string, updateCurrent, readOnly bool) (*report.PackageManifest, error) {
+	manifest, err := report.WritePackage(data, outDir, updateCurrent)
+	if err != nil {
+		return nil, err
 	}
 
 	if !readOnly {
 		proj, projErr := db.GetProjectBySlug(data.Project.Slug)
 		if projErr != nil {
-			return fmt.Errorf("look up report project: %w", projErr)
+			return nil, fmt.Errorf("look up report project: %w", projErr)
 		}
 		if proj == nil {
-			return fmt.Errorf("report project missing")
+			return nil, fmt.Errorf("report project missing")
 		}
 		reportType := "full"
 		if data.Diff != nil {
@@ -272,22 +291,11 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 			RawDataJSON:     manifest.RawDataFile,
 		})
 		if saveErr != nil {
-			return fmt.Errorf("record report package: %w", saveErr)
+			return nil, fmt.Errorf("record report package: %w", saveErr)
 		}
 	}
 
-	fmt.Printf("Report package generated for %s (run #%d)\n", data.Site.BaseDomain, data.Run.ID)
-	fmt.Printf("  Directory:        %s\n", manifest.PackageDir)
-	fmt.Printf("  Health Scores:    Overall=%s  SEO=%s  Tech=%s  A11y=%s  AI/GEO=%s\n",
-		report.FormatScore(data.Health.Overall), report.FormatScore(data.Health.SEO), report.FormatScore(data.Health.Technical), report.FormatScore(data.Health.Accessibility), report.FormatScore(data.Health.AIGEO))
-	if data.Health.UnavailableReason != "" {
-		fmt.Printf("  Scores unavailable: %s\n", data.Health.UnavailableReason)
-	}
-	fmt.Printf("  Files:            %s\n", strings.Join(manifest.Files, ", "))
-	if manifest.CurrentLink != "" {
-		fmt.Printf("  Current pointer:  %s\n", manifest.CurrentLink)
-	}
-	return nil
+	return manifest, nil
 }
 
 // ────────────────────────────────────────────────────────────────

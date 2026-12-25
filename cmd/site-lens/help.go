@@ -6,6 +6,15 @@ import (
 )
 
 var commandHelpText = map[string]string{
+	"audit": `site-lens audit — Crawl a site and write an offline report
+
+Usage:
+  site-lens audit <url> [--max-urls <n>] [--out <new-folder>]
+
+Checks sitemaps and tries up to 100 pages by default. If pages are still
+waiting at the limit, there is no score. Raise --max-urls and try again.
+Open stakeholder.html in ./site-lens-report-<host>-<date> or your new folder.
+`,
 	"demo": `site-lens demo — Run an offline two-crawl verification demo
 
 Usage:

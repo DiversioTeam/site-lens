@@ -29,7 +29,7 @@ func captureStdout(t *testing.T, fn func() error) (string, error) {
 
 func TestSubcommandHelpFlags(t *testing.T) {
 	commands := []string{
-		"demo", "project", "crawl", "schedule", "rules", "desk", "profile",
+		"audit", "demo", "project", "crawl", "schedule", "rules", "desk", "profile",
 		"review", "report", "experience", "benchmark", "check", "compare",
 		"query", "analytics", "version",
 	}

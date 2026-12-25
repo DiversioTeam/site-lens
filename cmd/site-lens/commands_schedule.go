@@ -143,7 +143,7 @@ func executeScheduled(ctx context.Context, job schedule.Job) (schedule.Result, e
 		return result, err
 	}
 	result.RunID = run.ID
-	if err := executeCrawl(ctx, db, config.Default(), run, runtime, sched, nil, []string{seed}, crawl.ProgressOptions{ClosedFrontier: true}); err != nil {
+	if err := executeCrawl(ctx, db, config.Default(), run, runtime, sched, nil, []string{seed}, crawl.ProgressOptions{ClosedFrontier: true}, nil); err != nil {
 		return result, err
 	}
 	if err := context.Cause(ctx); err != nil {

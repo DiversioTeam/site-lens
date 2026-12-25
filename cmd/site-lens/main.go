@@ -45,6 +45,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log"
 	"math"
 	"net/url"
 	"os"
@@ -136,6 +138,8 @@ func run(args []string) error {
 	}
 
 	switch command {
+	case "audit":
+		return cmdAudit(rest, globalFlags)
 	case "demo":
 		return cmdDemo(rest, globalFlags)
 	case "project":
@@ -276,6 +280,7 @@ Usage:
   site-lens [--db <path>] [--config <path>] <command> [args...]
 
 Commands:
+  audit       Crawl a site and write an offline report
   demo        Verify two repairs on a temporary local site
   project     Manage projects
   crawl       Run and manage crawls
@@ -303,6 +308,7 @@ Project commands:
 Crawl commands:
   schedule --file <plan.json> --dir <root> (--once | --foreground) [--dry-run [--at <RFC3339>]]
   profile validate    --file <profile.json> [--as-of <YYYY-MM-DD>]
+  audit               <url> [--max-urls <n>] [--out <new-folder>]
   crawl run           <url> [--profile <profile.json>] [--workers <n>] [--capture-validators] [--revalidate <run-id>] [--pause-after <n>] [--pause-on-interrupt] [--project <slug>] [--max-urls <n>] [--depth <n>] [--delay <s>] [--sitemap <url>[,<url>...]] [--discover-sitemaps] [--inventory <file.json>] [--revision <id>] [--locale-profile <name>] [--render-plan <file.json> --render-worker <trusted-worker.mjs>]
   crawl resume        --run <id> [--pause-after <n>] [--pause-on-interrupt] [--revision <expected>] [--render-worker <trusted-worker.mjs>]
   crawl ai-readiness  <url> [--format text|json]
@@ -484,7 +490,6 @@ func resolveProject(db *storage.DB, flags map[string]string, domain string) (*st
 	if err != nil {
 		return nil, fmt.Errorf("create project %q: %w", slug, err)
 	}
-	fmt.Printf("Created project %q (id=%d)\n", proj.Slug, proj.ID)
 	return proj, nil
 }
 
@@ -503,7 +508,6 @@ func resolveSite(db *storage.DB, projectID int64, baseURL, baseDomain string) (*
 	if err != nil {
 		return nil, fmt.Errorf("create site: %w", err)
 	}
-	fmt.Printf("Created site for %s (id=%d)\n", baseDomain, site.ID)
 	return site, nil
 }
 
@@ -637,7 +641,7 @@ func cmdCrawl(args []string, globalFlags map[string]string) error {
 		if err := validateFlags(args, "profile workers revalidate pause-after revision render-plan render-worker locale-profile inventory sitemap name project max-urls depth delay", "discover-sitemaps pause-on-interrupt capture-validators", 2); err != nil {
 			return fmt.Errorf("crawl run: %w", err)
 		}
-		return cmdCrawlRun(fl, positional[1:], globalFlags)
+		return cmdCrawlRun(fl, positional[1:], globalFlags, nil)
 	case "ai-readiness":
 		return cmdCrawlAIReadiness(fl, positional[1:])
 	case "issues", "rules":
@@ -729,7 +733,7 @@ func printIssueRuleDefinition(definition seo.IssueRuleDefinition) {
 	}
 }
 
-func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[string]string) error {
+func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[string]string, audit *auditOptions) error {
 	if len(positional) == 0 {
 		return fmt.Errorf("crawl run: URL is required\nUsage: site-lens crawl run [--project <slug>] <url>")
 	}
@@ -853,7 +857,9 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		return err
 	}
 	if settled != rawURL {
-		fmt.Printf("%s forwards to %s, so that one is crawled.\n", normalize.Redact(rawURL), normalize.Redact(settled))
+		if audit == nil {
+			fmt.Printf("%s forwards to %s, so that one is crawled.\n", normalize.Redact(rawURL), normalize.Redact(settled))
+		}
 		for i := range sitemapURLs {
 			sitemapURLs[i] = moveHost(sitemapURLs[i], rawURL, settled)
 			runtimeCfg.SitemapURLs[i] = normalize.Redact(sitemapURLs[i])
@@ -929,7 +935,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		}
 	}
 	discovery := sched.Discovery()
-	if discovery != nil {
+	if discovery != nil && audit == nil {
 		fmt.Printf("Discovery: %d expected routes, %d manifests, %d entries, partial=%t\n", len(discovery.Inventory), len(discovery.Manifests), len(discovery.Memberships), discovery.Partial)
 	}
 	metrics := sched.Metrics()
@@ -948,37 +954,39 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 			return err
 		}
 	}
-	fmt.Printf("Crawl starting...\n")
-	fmt.Printf("  Project: %s (id=%d)\n", proj.Slug, proj.ID)
-	fmt.Printf("  Site:    %s (id=%d)\n", site.BaseDomain, site.ID)
-	fmt.Printf("  URL:     %s\n", runtimeCfg.SeedURL)
-	if runtimeCfg.LocaleProfile != "" {
-		fmt.Printf("  Locale profile: %s (%s)\n", runtimeCfg.LocaleProfile, runtimeCfg.AcceptLanguage)
-	}
-	if runtimeCfg.SourceRevision != "" {
-		fmt.Printf("  Revision: %s\n", runtimeCfg.SourceRevision)
-	}
-	if runtimeCfg.FilterDigest != "" {
-		fmt.Printf("  Filters: %d include, %d exclude, digest %s\n", runtimeCfg.IncludeRules, runtimeCfg.ExcludeRules, runtimeCfg.FilterDigest)
-	}
-	if len(sitemapURLs) > 0 {
-		fmt.Printf("  Sitemaps: %s\n", strings.Join(runtimeCfg.SitemapURLs, ", "))
-	}
-	fmt.Printf("  Config:  max_urls=%d, max_depth=%d, delay=%.1fs\n",
-		runtimeCfg.MaxURLs, runtimeCfg.MaxDepth, runtimeCfg.Delay)
-	if p := runtimeCfg.SiteProfile; p != nil {
-		fmt.Printf("  Site profile: %s (%s)\n", p.ID, p.Revision)
-	}
-	if runtimeCfg.Concurrency > 1 {
-		fmt.Printf("  Worker limit: %d, subject to per-origin and request policy\n", runtimeCfg.Concurrency)
-	}
-	if runtimeCfg.RevalidateRunID > 0 {
-		fmt.Printf("  Conditional GET source: run %d\n", runtimeCfg.RevalidateRunID)
-	}
-	fmt.Printf("  Seeds:   discovered=%d scheduled=%d pending=%d\n",
-		metrics.Discovered, metrics.Scheduled, metrics.Pending)
-	fmt.Println()
+	if audit == nil {
+		fmt.Printf("Crawl starting...\n")
+		fmt.Printf("  Project: %s (id=%d)\n", proj.Slug, proj.ID)
+		fmt.Printf("  Site:    %s (id=%d)\n", site.BaseDomain, site.ID)
+		fmt.Printf("  URL:     %s\n", runtimeCfg.SeedURL)
+		if runtimeCfg.LocaleProfile != "" {
+			fmt.Printf("  Locale profile: %s (%s)\n", runtimeCfg.LocaleProfile, runtimeCfg.AcceptLanguage)
+		}
+		if runtimeCfg.SourceRevision != "" {
+			fmt.Printf("  Revision: %s\n", runtimeCfg.SourceRevision)
+		}
+		if runtimeCfg.FilterDigest != "" {
+			fmt.Printf("  Filters: %d include, %d exclude, digest %s\n", runtimeCfg.IncludeRules, runtimeCfg.ExcludeRules, runtimeCfg.FilterDigest)
+		}
+		if len(sitemapURLs) > 0 {
+			fmt.Printf("  Sitemaps: %s\n", strings.Join(runtimeCfg.SitemapURLs, ", "))
+		}
+		fmt.Printf("  Config:  max_urls=%d, max_depth=%d, delay=%.1fs\n",
+			runtimeCfg.MaxURLs, runtimeCfg.MaxDepth, runtimeCfg.Delay)
+		if p := runtimeCfg.SiteProfile; p != nil {
+			fmt.Printf("  Site profile: %s (%s)\n", p.ID, p.Revision)
+		}
+		if runtimeCfg.Concurrency > 1 {
+			fmt.Printf("  Worker limit: %d, subject to per-origin and request policy\n", runtimeCfg.Concurrency)
+		}
+		if runtimeCfg.RevalidateRunID > 0 {
+			fmt.Printf("  Conditional GET source: run %d\n", runtimeCfg.RevalidateRunID)
+		}
+		fmt.Printf("  Seeds:   discovered=%d scheduled=%d pending=%d\n",
+			metrics.Discovered, metrics.Scheduled, metrics.Pending)
+		fmt.Println()
 
+	}
 	configJSON, err := storage.MarshalConfig(&runtimeCfg)
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
@@ -988,9 +996,11 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	if err != nil {
 		return fmt.Errorf("create run: %w", err)
 	}
-	fmt.Printf("Created run %d\n", run.ID)
+	if audit == nil {
+		fmt.Printf("Created run %d\n", run.ID)
 
-	return executeCrawl(ctx, db, cfg, run, runtimeCfg, sched, renderer, priorities, progress)
+	}
+	return executeCrawl(ctx, db, cfg, run, runtimeCfg, sched, renderer, priorities, progress, audit)
 }
 
 // Both normal crawls and the local demo use the same fetch, extraction,
@@ -1047,20 +1057,34 @@ func crawlPipeline(db *storage.DB, cfg *config.Config, run *storage.Run, runtime
 	}, &issueResult
 }
 
-func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *storage.Run, runtimeCfg seo.RuntimeConfig, sched *crawl.Scheduler, renderer crawl.PageRenderer, priorities []string, progress crawl.ProgressOptions) error {
+func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *storage.Run, runtimeCfg seo.RuntimeConfig, sched *crawl.Scheduler, renderer crawl.PageRenderer, priorities []string, progress crawl.ProgressOptions, audit *auditOptions) error {
 	pipeline, issueResult := crawlPipeline(db, cfg, run, runtimeCfg, sched, renderer, priorities, progress)
+	if audit != nil {
+		pipeline.Logger = log.New(io.Discard, "", 0)
+	}
 	orch := crawl.NewOrchestrator(pipeline)
 	startTime := time.Now()
 	stats, err := orch.Run(ctx, run.ID)
 	elapsed := time.Since(startTime)
 
-	fmt.Println()
 	if err != nil && err != context.Canceled {
 		return fmt.Errorf("crawl run %d failed: %w", run.ID, err)
 	}
 	if err == context.Canceled {
 		return fmt.Errorf("crawl stopped: %w", err)
-	} else if stats.CompletionReason == "paused" {
+	}
+	if stats.SavedPages == 0 && stats.CompletionReason != "paused" {
+		attempts, err := db.ListAttempts(run.ID)
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("run %d saved no page of %s, so there is nothing to report\n%s", run.ID, runtimeCfg.SeedURL, nothingSaved(attempts))
+	}
+
+	if audit != nil {
+		return audit.write(db, run.ID, stats, runtimeCfg.MaxURLs)
+	}
+	if stats.CompletionReason == "paused" {
 		fmt.Printf("Crawl paused after %d attempts · %d URLs pending. Resume with crawl resume --run %d and the original config and worker if used.\n", stats.Attempted, stats.QueueLen, run.ID)
 		return nil
 	} else {
@@ -1078,14 +1102,6 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	if stats.Attempted > 0 {
 		speed := float64(stats.Attempted-run.Attempted) / elapsed.Seconds()
 		fmt.Printf("  Speed:          %.1f pages/sec\n", speed)
-	}
-
-	if stats.SavedPages == 0 && stats.Attempted > 0 {
-		attempts, err := db.ListAttempts(run.ID)
-		if err != nil {
-			return err
-		}
-		return fmt.Errorf("run %d saved no page of %s, so there is nothing to report\n%s", run.ID, runtimeCfg.SeedURL, nothingSaved(attempts))
 	}
 
 	fmt.Println()
