@@ -328,3 +328,10 @@ func TestLinkNames(t *testing.T) {
 		t.Errorf("got %d groups", count)
 	}
 }
+
+func TestQueryEscapes(t *testing.T) {
+	p, err := NewHTMLExtractor().Extract(t.Context(), "https://a.test/", []byte(`<a href="/?q=red shoes&q=+%20é&sale=5%">Search</a>`))
+	if err != nil || len(p.Links) != 1 || p.Links[0].URL != "https://a.test/?q=red%20shoes&q=+%20%C3%A9&sale=5%25" {
+		t.Fatal(p.Links, err)
+	}
+}
