@@ -225,6 +225,9 @@ func OpenReadOnly(path string) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := checkDatabase(path, uri, false); err != nil {
+		return nil, err
+	}
 	conn, err := sql.Open("sqlite", uri+"?mode=ro&_pragma=foreign_keys(1)")
 	if err != nil {
 		return nil, fmt.Errorf("open read-only db: %w", err)

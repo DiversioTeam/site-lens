@@ -86,11 +86,18 @@ func Open(path string) (*DB, error) {
 		return nil, fmt.Errorf("create db dir: %w", err)
 	}
 
+	if err := checkDatabase(path, uri, true); err != nil {
+		return nil, err
+	}
 	conn, err := sql.Open("sqlite", uri+"?_pragma=foreign_keys(1)")
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
 
+	if _, err := conn.Exec(fmt.Sprintf("PRAGMA application_id=%d", applicationID)); err != nil {
+		conn.Close()
+		return nil, err
+	}
 	// WAL persists on disk. Foreign keys must be enabled on every connection.
 	if _, err := conn.Exec("PRAGMA journal_mode=WAL"); err != nil {
 		conn.Close()
@@ -237,4 +244,42 @@ func (db *DB) savedPagesHasColumn(columnName string) (bool, error) {
 		return false, fmt.Errorf("read %s columns: %w", savedPagesTableName, err)
 	}
 	return false, nil
+}
+
+// SLNS. Inspect the main file without creating journals or shared memory.
+// Older releases have no ID but share the saved page extraction schema.
+const applicationID = 0x534c4e53
+
+func checkDatabase(path, uri string, create bool) error {
+	info, err := os.Stat(path)
+	if create && (os.IsNotExist(err) || err == nil && info.Size() == 0) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("choose a regular Site Lens database file")
+	}
+	probe, err := sql.Open("sqlite", uri+"?mode=ro&immutable=1")
+	if err != nil {
+		return err
+	}
+	defer probe.Close()
+	var id int
+	if probe.QueryRow("PRAGMA application_id").Scan(&id) == nil {
+		if id == applicationID {
+			return nil
+		}
+		if id == 0 {
+			var count int
+			err = probe.QueryRow(`SELECT count(*) FROM pragma_table_info('saved_pages')
+WHERE name IN ('run_id','normalized_url','raw_url','status_code','robots_meta','meta_tags_json','text_hash','js_rendered')
+AND EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='saved_pages')`).Scan(&count)
+			if err == nil && count == 8 {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("this file is not a Site Lens database, choose a Site Lens database or a new path")
 }

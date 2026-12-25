@@ -854,3 +854,30 @@ func TestPoolIntegrity(t *testing.T) {
 		}
 	}
 }
+func TestRefuseForeignDatabase(t *testing.T) {
+	for _, ddl := range []string{"CREATE TABLE bookmarks(url TEXT)", "CREATE TABLE projects(id INTEGER); CREATE TABLE runs(id INTEGER)", "PRAGMA application_id=1234;CREATE TABLE saved_pages(id INTEGER)"} {
+		path := filepath.Join(t.TempDir(), "other.db")
+		raw, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = raw.Exec(ddl); err != nil {
+			t.Fatal(err)
+		}
+		raw.Close()
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, open := range []func(string) (*DB, error){OpenReadOnly, Open} {
+			if db, err := open(path); err == nil {
+				db.Close()
+				t.Error("opened foreign file")
+			}
+			after, err := os.ReadFile(path)
+			if err != nil || string(after) != string(before) {
+				t.Error("changed foreign file", err)
+			}
+		}
+	}
+}
