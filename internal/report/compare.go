@@ -435,7 +435,7 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 // CountsTargets reports whether the comparison includes individual destinations.
 func (d RunDiff) CountsTargets() bool {
 	for _, f := range d.FindingChanges {
-		if f.Target != "" {
+		if f.Target != "" && f.Code != extract.IssueCodeCanonicalDiffers && f.Code != extract.IssueCodeCanonicalHostDiffers {
 			return true
 		}
 	}

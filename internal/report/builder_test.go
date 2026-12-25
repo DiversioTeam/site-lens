@@ -17,3 +17,14 @@ func TestDistinctBrokenFixes(t *testing.T) {
 		t.Fatal(f)
 	}
 }
+func TestComparisonHeader(t *testing.T) {
+	d := RunDiff{FindingCounts: map[string]int{}, FindingChanges: []FindingChange{{Code: "canonical_points_to_different_url", Target: "x"}}}
+	if d.CountsTargets() {
+		t.Error("canonical")
+	}
+	text := RenderDiffMarkdown(d)
+	d.FindingCounts = nil
+	if text != RenderDiffMarkdown(d) {
+		t.Error("empty counts")
+	}
+}
