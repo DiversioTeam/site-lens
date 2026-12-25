@@ -23,7 +23,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v16"
+	DefaultIssueRuleVersion = "extraction-issues-v17"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little

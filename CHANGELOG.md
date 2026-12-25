@@ -19,6 +19,8 @@
 
 ### Findings and reports
 
+- Rule version 17 checks referenced names and compares unnamed links by destination.
+
 - A link with an accessible name is not reported for its missing text, and
   a link without one is reported once (rules version 15).
 - P0 is for errors and broken key pages alone, and reports say what P0, P1

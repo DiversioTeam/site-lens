@@ -588,15 +588,24 @@ func extractDocumentAccessibility(root *html.Node, out *seo.PageExtraction) {
 	seenSkips := make(map[string]bool)
 	// A label may follow the link that refers to it.
 	labels := make(map[string]*html.Node)
-	for n := range root.Descendants() {
+	var collect func(*html.Node)
+	collect = func(n *html.Node) {
 		if n.Type == html.ElementNode {
+			if skippedTextElements[n.Data] && n.Data != "svg" {
+				return
+			}
 			if id := attr(n, "id"); id != "" && labels[id] == nil {
 				labels[id] = n
 			}
 		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			collect(c)
+		}
 	}
+	collect(root)
 	native := nativeLabels(root, labels)
 	controls := new(seo.ControlNames)
+	var targets []string
 	unlabelledCount := 0
 	unlabelledExamples := make([]string, 0, maxStoredUnlabelledLinks)
 
@@ -627,6 +636,7 @@ func extractDocumentAccessibility(root *html.Node, out *seo.PageExtraction) {
 				rawHref := strings.TrimSpace(attr(n, "href"))
 				if rawHref != "" && !anchorHasAccessibleName(n, labels) {
 					unlabelledCount++
+					targets = append(targets, normalize.Redact(rawHref))
 					if len(unlabelledExamples) < maxStoredUnlabelledLinks {
 						unlabelledExamples = append(unlabelledExamples, rawHref)
 					}
@@ -641,14 +651,14 @@ func extractDocumentAccessibility(root *html.Node, out *seo.PageExtraction) {
 
 	hasMain := mainCount > 0
 	out.Accessibility = seo.AccessibilitySignals{
-		Controls:                 controls,
-		HasMainLandmark:          boolPtr(hasMain),
-		MainLandmarkCount:        mainCount,
-		HeadingOutlineEvaluated:  true,
-		HeadingLevelSkips:        headingSkips,
-		UnlabelledLinksEvaluated: true,
-		UnlabelledLinksCount:     unlabelledCount,
-		UnlabelledLinkExamples:   unlabelledExamples,
+		Controls:                controls,
+		HasMainLandmark:         boolPtr(hasMain),
+		MainLandmarkCount:       mainCount,
+		HeadingOutlineEvaluated: true,
+		HeadingLevelSkips:       headingSkips,
+		LinkNamesEvaluated:      true, UnnamedTargets: targets, UnlabelledLinksEvaluated: true,
+		UnlabelledLinksCount:   unlabelledCount,
+		UnlabelledLinkExamples: unlabelledExamples,
 	}
 }
 
@@ -671,12 +681,26 @@ func headingLevel(tag string) int {
 	}
 }
 
+func referencedName(n *html.Node) bool {
+	if strings.TrimSpace(attr(n, "aria-label")) != "" || cleanText(nameText(n, true)) != "" {
+		return true
+	}
+	if n.Data == "svg" {
+		for c := range n.Descendants() {
+			if (c.Data == "title" || c.Data == "text") && cleanText(nameText(c, true)) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func hasLabel(n *html.Node, labels map[string]*html.Node) bool {
 	if strings.TrimSpace(attr(n, "aria-label")) != "" || strings.TrimSpace(attr(n, "title")) != "" {
 		return true
 	}
 	for _, id := range strings.Fields(attr(n, "aria-labelledby")) {
-		if label := labels[id]; label != nil && cleanText(nameText(label, true)) != "" {
+		if label := labels[id]; label != nil && referencedName(label) {
 			return true
 		}
 	}

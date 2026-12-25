@@ -256,6 +256,10 @@ func (e evidence) findingKeys() map[FindingChange]bool {
 					}
 				}
 			}
+		case extract.IssueCodeUnlabelledLink:
+			for _, target := range e.pages[k.URL].Accessible.UnnamedTargets {
+				record(target)
+			}
 		case extract.IssueCodeMissingImageAlt:
 			for url, alt := range e.imageAlt[k.URL] {
 				if !alt {
@@ -347,6 +351,10 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 		}
 		if k.Code == extract.IssueCodeNoSnippet && page.NoSnippet || k.Code != extract.IssueCodeNoSnippet && page.NoIndex {
 			return "still_failing"
+		}
+	case extract.IssueCodeUnlabelledLink:
+		if !page.Accessible.LinkNamesEvaluated || k.Target == "" {
+			return "unobserved"
 		}
 	case extract.IssueCodeMissingImageAlt:
 		if e.imageAlt[k.URL][k.Target] {

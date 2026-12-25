@@ -342,6 +342,8 @@ type AccessibilitySignals struct {
 	MainLandmarkCount        int           `json:"main_landmark_count,omitempty"`
 	HeadingOutlineEvaluated  bool          `json:"heading_outline_evaluated,omitempty"`
 	HeadingLevelSkips        []string      `json:"heading_level_skips,omitempty"`
+	LinkNamesEvaluated       bool          `json:"link_names_evaluated,omitempty"`
+	UnnamedTargets           []string      `json:"unnamed_targets,omitempty"`
 	UnlabelledLinksEvaluated bool          `json:"unlabelled_links_evaluated,omitempty"`
 	UnlabelledLinksCount     int           `json:"unlabelled_links_count,omitempty"`
 	UnlabelledLinkExamples   []string      `json:"unlabelled_link_examples,omitempty"`

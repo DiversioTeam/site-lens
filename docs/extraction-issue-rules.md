@@ -1116,3 +1116,7 @@ An image with only srcset contributes one image to missing_image_alt.
 The accessibility score covers only the static checks that ran. It cannot
 prove WCAG conformance. Check the rendered page with a keyboard and screen
 reader. Older captures lack control counts. Crawl again to add these checks.
+
+Version 17 resolves names from referenced SVG titles, text and ARIA labels.
+Inert content cannot supply a name. New snapshots record unnamed destinations.
+Older snapshots lack this detail, so a newly observed target is first seen.

@@ -306,7 +306,7 @@ func TestLinkNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(doc.Accessibility.UnlabelledLinkExamples, ","); got != "/broken,/empty,/bare" {
+	if got := strings.Join(doc.Accessibility.UnlabelledLinkExamples, ","); got != "/broken,/empty,/bare,/inert" {
 		t.Errorf("unnamed links: %s", got)
 	}
 	page := completeIssuePage(1, address, "All the products", "Description of the shop")

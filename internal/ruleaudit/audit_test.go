@@ -79,7 +79,7 @@ func TestReviewRejectsInconsistentInputs(t *testing.T) {
 	raw := string(fixture(t, "quarter"))
 	for _, pair := range [][2]string{
 		{`"version": 1`, `"version": 1, "Version": 2`}, {`"version": 1`, `"version": 1, "extra": 1`},
-		{"2026-Q4", "2026-Q3"}, {"2026-12-31", "2026-11-31"}, {"synthetic", "live"}, {"extraction-issues-v16", "extraction-issues-v11"},
+		{"2026-Q4", "2026-Q3"}, {"2026-12-31", "2026-11-31"}, {"synthetic", "live"}, {"extraction-issues-v17", "extraction-issues-v11"},
 		{"missing_title", "unknown_code"}, {"missing_title", "canonical_conflict"}, {`"tp": 99,`, ""}, {`"tp": 99`, `"tp": 1,"tp": 2`},
 		{`"tn": 96`, `"tn": null`}, {`"fp": 1`, `"fp": -1`}, {`"fn": 4`, `"fn": 1000000001`},
 		{`"misses_reviewed": 2`, `"misses_reviewed": 5`}, {`"templates": 3`, `"templates": 222`},
