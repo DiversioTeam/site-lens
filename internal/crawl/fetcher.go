@@ -23,7 +23,7 @@ import (
 // completeness (10 MB body limit, 10 redirect hops). Adjust per-run
 // via FetcherConfig or the CLI --max-urls/--depth/--delay flags.
 const (
-	defaultTimeout      = 15 * time.Second       // total request timeout
+	defaultTimeout      = 15 * time.Second       // HTTP timeout per dispatch
 	defaultMaxFileSize  = 10 * 1024 * 1024       // 10 MB max response body
 	defaultMaxRedirects = 10                     // max redirects to follow
 	defaultRetries      = 3                      // retry count for network/5xx
@@ -90,7 +90,7 @@ type Fetcher struct {
 
 // FetcherConfig configures the HTTP fetcher.
 type FetcherConfig struct {
-	Timeout        time.Duration // total request timeout (including redirects)
+	Timeout        time.Duration // HTTP timeout per dispatch after pacing
 	Retries        int           // retry count for network/5xx errors (0 = no retries)
 	UserAgent      string        // User-Agent header
 	AcceptLanguage string        // Accept-Language header
@@ -269,8 +269,9 @@ func (r *FetchResult) setError(err error) {
 }
 
 func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, rawURL string, try int, history []seo.ResponseHop, prior *PriorDocument) *FetchResult {
-	ctx, cancel := context.WithTimeout(ctx, f.client.Timeout)
-	defer cancel()
+	policy := *transport.(*policyTransport)
+	policy.timeout = f.client.Timeout
+	transport = &policy
 	result := &FetchResult{RawURL: rawURL, Hops: history}
 	seen := make(map[string]bool)
 	next := rawURL

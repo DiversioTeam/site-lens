@@ -128,12 +128,14 @@ func unsafeCheckpointReference(key string) bool {
 func (s *Scheduler) snapshotPolicies() map[string]checkpointPolicy {
 	s.robots.mu.Lock()
 	defer s.robots.mu.Unlock()
+	s.robots.paceMu.Lock()
+	defer s.robots.paceMu.Unlock()
 	now := s.robots.currentTime()
 	out := make(map[string]checkpointPolicy, len(s.robots.rules))
 	for origin, r := range s.robots.rules {
 		// Do not store no-store/expired policies. Keep the last reserved
 		// slot so the first revalidation cannot reset Crawl-delay.
-		entry := checkpointPolicy{LastRequest: r.lastRequest}
+		entry := checkpointPolicy{LastRequest: s.robots.last[origin]}
 		if r.fetchedAt.After(now) || robotsRulesExpired(now, r.fetchedAt, min(r.maxAge, s.robots.ttl)) {
 			out[origin] = entry
 			continue
@@ -156,7 +158,7 @@ func (s *Scheduler) snapshotPolicies() map[string]checkpointPolicy {
 		// Never remove just the sensitive rules. A partial allow/disallow
 		// set could accidentally authorize a previously denied request.
 		if refresh {
-			entry = checkpointPolicy{LastRequest: r.lastRequest}
+			entry = checkpointPolicy{LastRequest: s.robots.last[origin]}
 		}
 		out[origin] = entry
 	}
@@ -304,7 +306,7 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 }
 
 func (entry checkpointPolicy) restore(now time.Time) (*robotsRules, error) {
-	r := &robotsRules{lastRequest: entry.LastRequest, failure: "expired"}
+	r := &robotsRules{failure: "expired"}
 	// reserveDelay records the next slot *before* waiting for it. A request
 	// timeout can leave that slot in the future. Keep the reservation even if
 	// the corresponding policy expires and must be fetched again.
@@ -389,6 +391,7 @@ func (s *Scheduler) Restore(raw json.RawMessage) error {
 		if err != nil {
 			return err
 		}
+		r.origin = origin
 		rules[origin] = r
 	}
 	growth := newGrowthTracker(s.config.Growth)
@@ -401,6 +404,9 @@ func (s *Scheduler) Restore(raw json.RawMessage) error {
 		s.manifestsSeen[key] = true
 	}
 	s.robots.rules = rules
+	for origin, entry := range cp.Robots {
+		s.robots.last[origin] = entry.LastRequest
+	}
 	p := s.policy
 	p.remaining, p.remainingBytes = cp.Remaining, cp.RemainingBytes
 	p.requests, p.retryAt = cp.Requests, cp.RetryAt

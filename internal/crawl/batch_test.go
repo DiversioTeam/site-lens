@@ -127,7 +127,7 @@ func TestBatchLimitsAndFallbackNeverDispatch(t *testing.T) {
 			r := parseRobotsTxt([]byte("User-agent: *\nCrawl-delay: 40\n"), now)
 			r.maxAge = time.Hour
 			r.status = 200
-			r.lastRequest = now
+			o.scheduler.robots.last[first] = now
 			o.scheduler.robots.rules[first] = r
 		},
 		"queue priority": func(o *Orchestrator) {

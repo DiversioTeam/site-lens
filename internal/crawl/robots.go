@@ -71,7 +71,7 @@ const (
 //
 // The mutex protects three things that change over time:
 //   - rules: downloaded and parsed robots.txt files
-//   - each rules.lastRequest: the last reserved Crawl-delay slot
+//   - policy refreshes (paceMu guards dispatch times separately)
 //   - test overrides such as client/now when tests configure them before use
 //
 // Cache key choice matters. We use the full origin, not just the domain:
@@ -82,6 +82,8 @@ const (
 // That mirrors how browsers and servers scope /robots.txt.
 type robotsCache struct {
 	mu        sync.Mutex
+	paceMu    sync.Mutex
+	last      map[string]time.Time
 	rules     map[string]*robotsRules
 	ttl       time.Duration
 	client    *http.Client
@@ -94,17 +96,17 @@ type robotsCache struct {
 // An unavailable response is retained briefly so a queue of thousands of
 // pending URLs cannot hammer an unreachable origin.
 type robotsRules struct {
-	sitemaps    []string
-	hasHTML     bool
-	status      int
-	failure     string
-	detail      string // The kind of network error behind "unreachable".
-	cause       error
-	maxAge      time.Duration
-	fetchedAt   time.Time
-	allowAll    bool
-	groups      []robotsGroup
-	lastRequest time.Time
+	sitemaps  []string
+	hasHTML   bool
+	status    int
+	failure   string
+	detail    string // The kind of network error behind "unreachable".
+	cause     error
+	maxAge    time.Duration
+	fetchedAt time.Time
+	allowAll  bool
+	groups    []robotsGroup
+	origin    string
 }
 
 // robotsGroup is one robots.txt record:
@@ -157,6 +159,7 @@ func newRobotsCache(userAgents ...string) *robotsCache {
 	}
 
 	return &robotsCache{
+		last:      make(map[string]time.Time),
 		rules:     make(map[string]*robotsRules),
 		ttl:       defaultRobotsTTL,
 		client:    &http.Client{Timeout: defaultRobotsFetchTimeout},
@@ -178,6 +181,26 @@ func (c *robotsCache) IsAllowed(rawURL, userAgent string) bool {
 // policy. The HTTP transport additionally paces redirects and retries.
 func (c *robotsCache) authorize(ctx context.Context, rawURL string, pace bool) error {
 	rules, target := c.rulesFor(ctx, rawURL)
+	if err := c.checkRules(ctx, rules, target); err != nil {
+		return err
+	}
+	if pace {
+		delay := rules.crawlDelayFor(c.userAgent)
+		for ctx.Err() == nil {
+			wait := c.pace(rules.origin, delay, false)
+			if wait == 0 {
+				return nil
+			}
+			if err := waitForRequest(ctx, wait); err != nil {
+				return err
+			}
+		}
+		return context.Cause(ctx)
+	}
+	return nil
+}
+
+func (c *robotsCache) checkRules(ctx context.Context, rules *robotsRules, target string) error {
 	if cause := context.Cause(ctx); cause != nil {
 		return cause
 	}
@@ -190,9 +213,6 @@ func (c *robotsCache) authorize(ctx context.Context, rawURL string, pace bool) e
 	if !rules.isAllowed(target, c.userAgent) {
 		return errRobotsDenied
 	}
-	if pace {
-		return waitForRequest(ctx, c.reserveDelay(rules, c.userAgent))
-	}
 	return nil
 }
 
@@ -202,30 +222,23 @@ func (c *robotsCache) WaitUntil(rawURL string) time.Duration {
 }
 
 func (c *robotsCache) reserveDelay(rules *robotsRules, userAgent string) time.Duration {
-	delay := rules.crawlDelayFor(userAgent)
+	return c.pace(rules.origin, rules.crawlDelayFor(userAgent), true)
+}
+
+// Only explicit reservations may claim a future slot. A live request
+// checks again after sleeping so cancellation never delays the next one.
+func (c *robotsCache) pace(origin string, delay time.Duration, reserve bool) time.Duration {
 	if delay <= 0 {
 		return 0
 	}
 
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
+	c.paceMu.Lock()
+	defer c.paceMu.Unlock()
 	now := c.currentTime()
-	if rules.lastRequest.IsZero() {
-		rules.lastRequest = now
-		return 0
+	wait := max(0, c.last[origin].Add(delay).Sub(now))
+	if wait == 0 || reserve {
+		c.last[origin] = now.Add(wait)
 	}
-
-	elapsed := now.Sub(rules.lastRequest)
-	if elapsed >= delay {
-		rules.lastRequest = now
-		return 0
-	}
-
-	wait := delay - elapsed
-	// Reserve the next request slot. This keeps concurrent callers from all
-	// receiving the same short wait and then stampeding the origin together.
-	rules.lastRequest = now.Add(wait)
 	return wait
 }
 
@@ -250,9 +263,7 @@ func (c *robotsCache) rulesFor(ctx context.Context, rawURL string) (*robotsRules
 	}
 	rules := c.fetchRulesLocked(ctx, robotsURL, now)
 	if ctx.Err() == nil {
-		if previous := c.rules[origin]; previous != nil {
-			rules.lastRequest = previous.lastRequest
-		}
+		rules.origin = origin
 		c.rules[origin] = rules
 	}
 	return rules, target

@@ -169,7 +169,7 @@ func NewScheduler(cfg seo.RuntimeConfig, fs *filter.CompiledSet) *Scheduler {
 func (s *Scheduler) setAuxTransport(base http.RoundTripper) {
 	transport := boundedTransport(base)
 	s.robots.client.Transport = &policyTransport{s: s, base: transport, robotsFile: true}
-	s.aux = &http.Client{Transport: &policyTransport{s: s, base: transport}, Timeout: defaultSitemapFetchTimeout}
+	s.aux = &http.Client{Transport: &policyTransport{s: s, base: transport, timeout: defaultSitemapFetchTimeout}}
 }
 
 // SetIdleTimeout sets the duration the scheduler waits with an empty

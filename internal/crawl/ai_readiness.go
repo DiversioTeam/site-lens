@@ -76,7 +76,7 @@ func CheckSiteAIReadiness(ctx context.Context, rawBaseURL string, client *http.C
 		s.setAuxTransport(client.Transport)
 		if client.Timeout > 0 {
 			s.robots.client.Timeout = min(s.robots.client.Timeout, client.Timeout)
-			s.aux.Timeout = min(s.aux.Timeout, client.Timeout)
+			s.aux.Transport.(*policyTransport).timeout = min(defaultSitemapFetchTimeout, client.Timeout)
 		}
 		s.robots.client.CheckRedirect = client.CheckRedirect
 		s.aux.CheckRedirect = client.CheckRedirect

@@ -242,6 +242,7 @@ func boundedTransport(base http.RoundTripper) http.RoundTripper {
 // RoundTrip runs once per redirect and retry, including those issued by
 // net/http internally when following Location headers.
 type policyTransport struct {
+	timeout     time.Duration
 	s           *Scheduler
 	base        http.RoundTripper
 	robotsFile  bool
@@ -291,7 +292,7 @@ func (p *requestPolicy) available(origin string) error {
 	return p.budgetLocked(origin)
 }
 
-func (p *requestPolicy) reserve(ctx context.Context, origin string) error {
+func (p *requestPolicy) reserve(ctx context.Context, origin string, robots *robotsCache, delay time.Duration) error {
 	for {
 		if err := context.Cause(ctx); err != nil {
 			return err
@@ -302,6 +303,9 @@ func (p *requestPolicy) reserve(ctx context.Context, origin string) error {
 			return err
 		}
 		wait := time.Until(p.retryAt[origin])
+		if wait <= 0 && delay > 0 {
+			wait = robots.pace(origin, delay, false)
+		}
 		if wait <= 0 {
 			p.remaining--
 			p.requests[origin]++
@@ -367,16 +371,26 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return fail(err)
 		}
 	}
+	var delay time.Duration
 	if !t.robotsFile && t.s.config.RespectRobots {
-		if err := t.s.robots.authorize(ctx, req.URL.String(), true); err != nil {
+		c := t.s.robots
+		rules, target := c.rulesFor(ctx, req.URL.String())
+		delay = rules.crawlDelayFor(c.userAgent)
+		if err := c.checkRules(ctx, rules, target); err != nil {
 			if t.renderAsset && errors.Is(err, errRobotsDenied) {
 				return fail(ErrOutOfScope)
 			}
 			return fail(err)
 		}
 	}
-	if err := p.reserve(ctx, origin); err != nil {
+	if err := p.reserve(ctx, origin, t.s.robots, delay); err != nil {
 		return fail(err)
+	}
+	if t.timeout > 0 {
+		outer := cancel
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, t.timeout)
+		cancel = func() { stop(); outer() }
 	}
 	r := req.Clone(ctx)
 	if t.s.config.RespectRobots || t.s.config.UserAgent != "" {

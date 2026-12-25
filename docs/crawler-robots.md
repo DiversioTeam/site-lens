@@ -151,3 +151,7 @@ differs, especially for requests initiated directly by users. See the
 and [Perplexity](https://docs.perplexity.ai/docs/resources/perplexity-crawlers)
 references. Site checks cover the supplied seed path only. Saved page
 requests use the actual Site Lens identity.
+
+Crawl-delay and Retry-After use the remaining crawl time. The HTTP timeout
+starts when each request goes out. Canceling a wait leaves the next turn
+free. Refreshing rules keeps the time of the last request to that origin.

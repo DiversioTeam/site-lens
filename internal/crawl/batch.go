@@ -81,7 +81,9 @@ func (c *robotsCache) batchReady(origin, target string, window time.Duration) bo
 	if now.Before(r.fetchedAt) || robotsRulesExpired(now.Add(window), r.fetchedAt, min(c.ttl, r.maxAge)) || !r.isAllowed(target, c.userAgent) {
 		return false
 	}
-	return !r.lastRequest.Add(r.crawlDelayFor(c.userAgent)).After(now)
+	c.paceMu.Lock()
+	defer c.paceMu.Unlock()
+	return !c.last[origin].Add(r.crawlDelayFor(c.userAgent)).After(now)
 }
 
 // runBatch is called after the serial admission barrier. All workers finish

@@ -3,12 +3,14 @@ package crawl
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -1106,4 +1108,39 @@ func TestRateLimitRetry(t *testing.T) {
 	if len(r.Hops) != 2 || r.StatusCode != 429 {
 		t.Fatal(r)
 	}
+}
+
+func TestPacingBeforeTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin, RespectRobots: true}, nil)
+		s.setAuxTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			resp := batchResponse(r, 200)
+			resp.Header.Set("Cache-Control", "no-store")
+
+			resp.Body = io.NopCloser(strings.NewReader("User-agent: *\nCrawl-delay: 60"))
+			return resp, nil
+		}))
+		a, _ := s.robots.rulesFor(t.Context(), checkpointOrigin)
+		b, _ := s.robots.rulesFor(t.Context(), checkpointOrigin)
+		s.robots.reserveDelay(a, "*")
+		if s.robots.reserveDelay(b, "*") != time.Minute {
+			t.Error("refresh reset delay")
+		}
+		time.Sleep(time.Minute)
+		f := NewFetcher(FetcherConfig{Timeout: time.Second})
+		f.client.Transport = s.PageTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) { return batchResponse(r, 200), nil }))
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		f.Fetch(ctx, checkpointOrigin)
+		ctx2, cancel2 := context.WithTimeout(t.Context(), time.Second)
+		defer cancel2()
+		if err := s.robots.authorize(ctx2, checkpointOrigin, true); err != context.DeadlineExceeded {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		r := f.Fetch(t.Context(), checkpointOrigin)
+		if r.StatusCode != 200 || time.Since(start) != 57*time.Second {
+			t.Fatal(r, time.Since(start))
+		}
+	})
 }
