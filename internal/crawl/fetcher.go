@@ -244,6 +244,9 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 		prior = nil
 		history = result.Hops
 		retry := result.StatusCode == http.StatusTooManyRequests || result.Status == seo.AttemptServerError || (result.Status.IsNetworkError() && result.Status != seo.AttemptFileTooLarge)
+		if result.StatusCode == 429 && result.ErrorMessage != "" {
+			retry = false
+		}
 		if !retry || try > f.retries || ctx.Err() != nil {
 			result.ResponseTimeMs = int(time.Since(start).Milliseconds())
 			return result
@@ -258,6 +261,8 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 
 func (r *FetchResult) setError(err error) {
 	switch {
+	case errors.Is(err, errDeferred):
+		r.Status = "rate_limited"
 	case errors.Is(err, ErrRequestBudget):
 		r.originBudget = errors.Is(err, ErrOriginBudget)
 		r.Status = seo.AttemptBudgetExceeded
@@ -320,6 +325,9 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 		result.DocumentType = resp.Header.Get("Content-Type")
 		result.Attachment = IsAttachment(resp.Header)
 		result.StatusCode = resp.StatusCode
+		if result.StatusCode == 429 && retryAfter(resp.Header.Get("Retry-After"), time.Now()) > time.Minute {
+			result.ErrorMessage = "Deferred after HTTP 429. Retry-After: " + resp.Header.Get("Retry-After")
+		}
 		result.Validator = reusableTag(resp.Header)
 		result.ContentType = cleanContentType(result.DocumentType)
 		result.ContentLength = resp.ContentLength

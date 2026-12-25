@@ -259,3 +259,22 @@ func TestBatchRecordsServerPacing(t *testing.T) {
 		t.Fatalf("lost retry policy: %v %+v", err, o.stats())
 	}
 }
+
+func TestDeferLongWaitOnly(t *testing.T) {
+	paths := []string{"https://a.example/a", "https://a.example/b", "https://b.example/c"}
+	o, store := testBatch(t, paths, func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "a.example" {
+			resp := batchResponse(r, 429)
+			resp.Header.Set("Retry-After", "7200")
+			return resp, nil
+		}
+		return batchResponse(r, 200), nil
+	})
+	o.fetcher.retries = 1
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	_, err := o.Run(ctx, 1)
+	if err != nil || len(store.pages) != 1 || o.dispositions[paths[1]] != "rate_limited" {
+		t.Fatal(err, o.dispositions)
+	}
+}

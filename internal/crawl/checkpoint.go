@@ -32,6 +32,7 @@ type frontierCheckpoint struct {
 	RemainingBytes int64                       `json:"remaining_bytes"`
 	RemainingTime  time.Duration               `json:"remaining_time_ns"`
 	Requests       map[string]int              `json:"origin_requests"`
+	Deferred       map[string]string           `json:"deferred,omitempty"`
 	RetryAt        map[string]time.Time        `json:"retry_at"`
 	Robots         map[string]checkpointPolicy `json:"robots"`
 }
@@ -180,6 +181,7 @@ func (s *Scheduler) Snapshot() (json.RawMessage, error) {
 	p.mu.Lock()
 	cp.Remaining, cp.RemainingBytes = p.remaining, p.remainingBytes
 	cp.RemainingTime = max(0, time.Until(p.deadline))
+	cp.Deferred = maps.Clone(p.deferred)
 	cp.Requests, cp.RetryAt = maps.Clone(p.requests), maps.Clone(p.retryAt)
 	p.mu.Unlock()
 	if err := cp.validate(s); err != nil {
@@ -239,6 +241,11 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 	}
 	if used != 0 {
 		return errInvalidFrontier
+	}
+	for origin := range cp.Deferred {
+		if cp.RetryAt[origin].IsZero() {
+			return errInvalidFrontier
+		}
 	}
 	for origin, at := range cp.RetryAt {
 		if cp.Requests[origin] < 1 || at.IsZero() || at.After(started.Add(time.Hour)) {
@@ -419,6 +426,7 @@ func (s *Scheduler) Restore(raw json.RawMessage) error {
 	}
 	p := s.policy
 	p.remaining, p.remainingBytes = cp.Remaining, cp.RemainingBytes
+	maps.Copy(p.deferred, cp.Deferred)
 	p.requests, p.retryAt = cp.Requests, cp.RetryAt
 	p.deadline = time.Now().Add(cp.RemainingTime)
 	return nil

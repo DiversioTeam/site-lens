@@ -1112,6 +1112,9 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	}
 	startTime := time.Now()
 	stats, err := orch.Run(ctx, run.ID)
+	for origin, wait := range sched.DeferredOrigins() {
+		fmt.Fprintf(os.Stderr, "Deferred remaining addresses at %s. The site asked for Retry-After %q. Try again later.\n", origin, wait)
+	}
 	elapsed := time.Since(startTime)
 
 	if err != nil && err != context.Canceled {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -20,6 +21,7 @@ import (
 )
 
 var (
+	errDeferred          = errors.New("origin deferred after HTTP 429")
 	ErrOutOfScope        = errors.New("destination outside crawl scope")
 	ErrOriginBudget      = fmt.Errorf("%w: per-origin request count", ErrRequestBudget)
 	ErrRequestBudget     = errors.New("crawl request budget exhausted")
@@ -37,6 +39,7 @@ type requestPolicy struct {
 	perOrigin      int
 	requests       map[string]int
 	remainingBytes int64
+	deferred       map[string]string
 	retryAt        map[string]time.Time
 }
 
@@ -60,6 +63,7 @@ func newRequestPolicy(cfg seo.RuntimeConfig) *requestPolicy {
 		perOrigin:      cfg.MaxRequestsPerOrigin,
 		remainingBytes: cfg.MaxBytes,
 		requests:       make(map[string]int),
+		deferred:       make(map[string]string),
 		retryAt:        make(map[string]time.Time),
 	}
 	if cfg.SeedURL != "" {
@@ -284,6 +288,8 @@ func (p *requestPolicy) budgetLocked(origin string) error {
 		return ErrOriginBudget
 	case p.remainingBytes <= 0:
 		return fmt.Errorf("%w: response bytes", ErrRequestBudget)
+	case p.deferred[origin] != "":
+		return errDeferred
 	}
 	return nil
 }
@@ -410,6 +416,9 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		now := time.Now()
 		until := now.Add(retryAfter(resp.Header.Get("Retry-After"), now))
 		p.mu.Lock()
+		if until.Sub(now) > time.Minute {
+			p.deferred[origin] = resp.Header.Get("Retry-After")
+		}
 		if until.After(p.retryAt[origin]) {
 			p.retryAt[origin] = until
 		}
@@ -455,4 +464,11 @@ func (b *budgetBody) Read(buf []byte) (int, error) {
 func (b *budgetBody) Close() error {
 	defer b.cancel()
 	return b.ReadCloser.Close()
+}
+
+// DeferredOrigins returns the requested waits after the crawl has stopped.
+func (s *Scheduler) DeferredOrigins() map[string]string {
+	s.policy.mu.Lock()
+	defer s.policy.mu.Unlock()
+	return maps.Clone(s.policy.deferred)
 }
