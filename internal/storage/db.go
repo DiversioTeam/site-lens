@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 
 	_ "modernc.org/sqlite"
 )
@@ -85,19 +86,15 @@ func Open(path string) (*DB, error) {
 		return nil, fmt.Errorf("create db dir: %w", err)
 	}
 
-	conn, err := sql.Open("sqlite", uri+"?_journal_mode=WAL&_foreign_keys=on")
+	conn, err := sql.Open("sqlite", uri+"?_pragma=foreign_keys(1)")
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
 
-	// Enable WAL and foreign keys at connection level too (belt and suspenders)
+	// WAL persists on disk. Foreign keys must be enabled on every connection.
 	if _, err := conn.Exec("PRAGMA journal_mode=WAL"); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("enable WAL: %w", err)
-	}
-	if _, err := conn.Exec("PRAGMA foreign_keys=ON"); err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("enable foreign keys: %w", err)
 	}
 
 	db := &DB{conn: conn, path: path}
@@ -110,16 +107,15 @@ func Open(path string) (*DB, error) {
 	return db, nil
 }
 
+var memoryID atomic.Uint64
+
 // OpenTemp opens an in-memory database for testing.
 func OpenTemp() (*DB, error) {
-	conn, err := sql.Open("sqlite", ":memory:?_journal_mode=WAL&_foreign_keys=on")
+	// Each pool shares a schema internally and stays isolated from other pools.
+	uri := fmt.Sprintf("file:temp-%d?mode=memory&cache=shared&_pragma=foreign_keys(1)", memoryID.Add(1))
+	conn, err := sql.Open("sqlite", uri)
 	if err != nil {
 		return nil, fmt.Errorf("open in-memory db: %w", err)
-	}
-
-	if _, err := conn.Exec("PRAGMA foreign_keys=ON"); err != nil {
-		conn.Close()
-		return nil, err
 	}
 
 	db := &DB{conn: conn, path: ":memory:"}

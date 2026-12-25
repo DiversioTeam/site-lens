@@ -824,3 +824,33 @@ func TestTransitionRun_InvalidStates(t *testing.T) {
 }
 
 func intPtr(i int) *int { return &i }
+
+func TestPoolIntegrity(t *testing.T) {
+	for _, memory := range []bool{true, false} {
+		var db *DB
+		var err error
+		if memory {
+			db, err = OpenTemp()
+		} else {
+			db, err = Open(filepath.Join(t.TempDir(), "pool.db"))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		for range 2 {
+			conn, err := db.conn.Conn(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			var enabled, count int
+			if err := conn.QueryRowContext(t.Context(), "PRAGMA foreign_keys").Scan(&enabled); err != nil || enabled != 1 {
+				t.Error(memory, enabled, err)
+			}
+			if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM issues").Scan(&count); err != nil {
+				t.Error(memory, err)
+			}
+		}
+	}
+}
