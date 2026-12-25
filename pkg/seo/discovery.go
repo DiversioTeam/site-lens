@@ -16,6 +16,7 @@ type RouteIntent struct {
 // Manifest represents one fetched (or deferred) input document. Partial
 // manifests cannot provide negative evidence that a route is missing.
 type Manifest struct {
+	Format         string `json:"format,omitempty"`
 	URL            string `json:"url"`
 	FinalURL       string `json:"final_url,omitempty"`
 	Parent         string `json:"parent,omitempty"`

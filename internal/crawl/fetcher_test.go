@@ -1200,3 +1200,15 @@ func TestOriginBudgetContinues(t *testing.T) {
 		t.Fatal(stats, err, store.coverage)
 	}
 }
+
+func TestTextSitemap(t *testing.T) {
+	s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin}, nil)
+	s.discovery.Manifests = []seo.Manifest{{}}
+	_, err := s.readManifest(t.Context(), 0, checkpointOrigin, strings.NewReader("\ufeff"+checkpointOrigin+"/a\r\nhttps://other.test/b\n"+checkpointOrigin+"/a"))
+	if err != nil || s.Metrics().Pending != 1 || len(s.discovery.Memberships) != 3 {
+		t.Fatal(err, s.discovery)
+	}
+	if err := streamManifest(t.Context(), strings.NewReader("https://a.test/\nrelative"), &seo.Manifest{}, func(xmlEntry) error { return nil }); err == nil {
+		t.Fatal("accepted relative line")
+	}
+}
