@@ -453,6 +453,10 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 		if errors.Is(err, ErrQueueDrained) {
 			return o.stats(), nil
 		}
+		if errors.Is(err, ErrOriginBudget) {
+			o.scheduler.skipExhausted(key)
+			continue
+		}
 		if errors.Is(err, ErrRequestBudget) {
 			if key != "" {
 				o.dispositions[key] = "budget"
@@ -506,7 +510,7 @@ func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string
 	if err := o.recordAttempt(ctx, runID, key, result); err != nil {
 		return err
 	}
-	if result.Status == seo.AttemptBudgetExceeded {
+	if result.Status == seo.AttemptBudgetExceeded && !result.originBudget {
 		return ErrRequestBudget
 	}
 	if result.IsHTML() {

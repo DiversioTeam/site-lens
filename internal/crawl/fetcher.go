@@ -161,8 +161,9 @@ func NewFetcher(cfg FetcherConfig) *Fetcher {
 // received (e.g., DNS failure, timeout). In those cases, StatusCode
 // is 0 and Status/ErrorType carry the classification.
 type FetchResult struct {
-	Validator string              `json:"-"`
-	Reused    *seo.PageExtraction `json:"-"`
+	originBudget bool
+	Validator    string              `json:"-"`
+	Reused       *seo.PageExtraction `json:"-"`
 	// Ephemeral response policy, used only when replaying the document.
 	CSP          []string `json:"-"`
 	DocumentType string   `json:"-"`
@@ -254,6 +255,7 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 func (r *FetchResult) setError(err error) {
 	switch {
 	case errors.Is(err, ErrRequestBudget):
+		r.originBudget = errors.Is(err, ErrOriginBudget)
 		r.Status = seo.AttemptBudgetExceeded
 	case errors.Is(err, ErrOutOfScope):
 		r.Status = seo.AttemptOutOfScope

@@ -335,6 +335,9 @@ func (r *robotsRules) unavailable() error {
 func (r *robotsRules) recordFailure(err error) {
 	r.detail = string(classifyFetchError(err))
 	switch {
+	case errors.Is(err, ErrOriginBudget):
+		r.failure = "origin_budget"
+		r.cause = ErrOriginBudget
 	case errors.Is(err, ErrRequestBudget):
 		r.failure = "budget"
 		r.cause = ErrRequestBudget

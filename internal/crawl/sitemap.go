@@ -177,7 +177,7 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if errors.Is(err, ErrRequestBudget) || len(s.discovery.Manifests) >= maxRunManifests {
+			if (errors.Is(err, ErrRequestBudget) && !errors.Is(err, ErrOriginBudget)) || len(s.discovery.Manifests) >= maxRunManifests {
 				break
 			}
 		}
@@ -249,7 +249,7 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 	}
 	for _, child := range children {
 		if err := s.loadManifest(ctx, child, visited, depth+1, optional); err != nil {
-			if !optional || ctx.Err() != nil || errors.Is(err, ErrRequestBudget) || len(d.Manifests) >= maxRunManifests {
+			if !optional || ctx.Err() != nil || (errors.Is(err, ErrRequestBudget) && !errors.Is(err, ErrOriginBudget)) || len(d.Manifests) >= maxRunManifests {
 				return err
 			}
 		}

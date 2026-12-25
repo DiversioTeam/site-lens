@@ -21,6 +21,7 @@ import (
 
 var (
 	ErrOutOfScope        = errors.New("destination outside crawl scope")
+	ErrOriginBudget      = fmt.Errorf("%w: per-origin request count", ErrRequestBudget)
 	ErrRequestBudget     = errors.New("crawl request budget exhausted")
 	ErrRobotsUnavailable = errors.New("robots.txt policy unavailable")
 )
@@ -279,7 +280,7 @@ func (p *requestPolicy) budgetLocked(origin string) error {
 	case p.remaining <= 0:
 		return fmt.Errorf("%w: request count", ErrRequestBudget)
 	case p.requests[origin] >= p.perOrigin:
-		return fmt.Errorf("%w: per-origin request count", ErrRequestBudget)
+		return ErrOriginBudget
 	case p.remainingBytes <= 0:
 		return fmt.Errorf("%w: response bytes", ErrRequestBudget)
 	}

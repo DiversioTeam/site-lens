@@ -1182,3 +1182,21 @@ func TestRedirectDoesNotSpendSecondAttempt(t *testing.T) {
 		}
 	}
 }
+
+func TestOriginBudgetContinues(t *testing.T) {
+	cfg := seo.RuntimeConfig{SeedURL: "https://a.test/1", MaxRequestsPerOrigin: 1, MaxURLs: 2, CrawlExternal: true}
+	s := newTestScheduler(cfg)
+	for _, raw := range []string{cfg.SeedURL, "https://a.test/2", "https://b.test/3"} {
+		if err := s.AddSeed(raw, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := NewFetcher(FetcherConfig{})
+	f.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) { return batchResponse(r, 200), nil })
+	store := newTestStore()
+	o := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: store})
+	stats, err := o.Run(t.Context(), 1)
+	if err != nil || stats.SavedPages != 2 || store.coverage.Dispositions["https://a.test/2"] != "budget" {
+		t.Fatal(stats, err, store.coverage)
+	}
+}

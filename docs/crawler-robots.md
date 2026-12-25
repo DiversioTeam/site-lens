@@ -156,3 +156,5 @@ requests use the actual Site Lens identity.
 Crawl-delay and Retry-After use the remaining crawl time. The HTTP timeout
 starts when each request goes out. Canceling a wait leaves the next turn
 free. Refreshing rules keeps the time of the last request to that origin.
+
+When one origin runs out of requests, its remaining URLs show budget. Other origins can continue until the shared limits run out.

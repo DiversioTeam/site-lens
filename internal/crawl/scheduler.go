@@ -246,7 +246,7 @@ func (s *Scheduler) scheduleFrom(rawURL, sourceURL string, depth int, source can
 func (s *Scheduler) skip(normURL, reason string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.skipped[normURL] != "evaluated" && !s.seen[normURL] && !growthSkipped(s.skipped[normURL]) {
+	if s.skipped[normURL] != "budget" && s.skipped[normURL] != "evaluated" && !s.seen[normURL] && !growthSkipped(s.skipped[normURL]) {
 		s.skipped[normURL] = reason
 	}
 }
@@ -568,6 +568,21 @@ func (s *Scheduler) markDiscovered(rawURL string) {
 	s.totalDiscovered++
 }
 
+// A candidate rejected before dispatch spends no logical attempt.
+func (s *Scheduler) skipExhausted(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.seen, key)
+	s.skipped[key] = "budget"
+	if g := s.growth; g != nil {
+		if g.owners[key] {
+			delete(g.owners, key)
+		} else {
+			g.adjust(key, -1)
+		}
+	}
+}
+
 // A saved redirect destination satisfies a discovery, but an explicit
 // seed still needs its own attempt. Keep this decision through resume.
 func (s *Scheduler) savedDestination(key string) {
@@ -607,7 +622,7 @@ func (s *Scheduler) savedDestination(key string) {
 func (s *Scheduler) markScheduled(normURL string, owner bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.seen[normURL] || (!owner && s.skipped[normURL] == "evaluated") {
+	if s.skipped[normURL] == "budget" || s.seen[normURL] || (!owner && s.skipped[normURL] == "evaluated") {
 		return false
 	}
 	if s.growth != nil {

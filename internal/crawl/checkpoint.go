@@ -257,7 +257,7 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 		seen[key] = true
 	}
 	for key, reason := range f.Skipped {
-		if seen[key] || unsafeCheckpointReference(key) || (reason != "evaluated" && reason != "scope" && reason != "filter" && reason != "depth" && !growthSkipped(reason)) {
+		if seen[key] || unsafeCheckpointReference(key) || (reason != "budget" && reason != "evaluated" && reason != "scope" && reason != "filter" && reason != "depth" && !growthSkipped(reason)) {
 			return errInvalidFrontier
 		}
 	}
@@ -329,6 +329,8 @@ func (entry checkpointPolicy) restore(now time.Time) (*robotsRules, error) {
 		if !r.allowAll && (r.status < 200 || r.status >= 300) {
 			return nil, errInvalidFrontier
 		}
+	case "origin_budget":
+		r.cause = ErrOriginBudget
 	case "budget":
 		r.cause = ErrRequestBudget
 	case "scope":
