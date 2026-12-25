@@ -25,7 +25,7 @@ func TestFirstAudit(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	args := []string{"--db", "run.db", "audit", srv.URL, "--max-urls", "1", "--out", "first"}
+	args := []string{"--db", "run.db", "audit", srv.URL, "--max-urls", "1", "--out", "first/"}
 	out, err := captureStdout(t, func() error { return run(args) })
 	if err != nil {
 		t.Fatal(err)
