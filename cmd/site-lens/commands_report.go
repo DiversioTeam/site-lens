@@ -380,6 +380,9 @@ func cmdQuery(args []string, globalFlags map[string]string) error {
 		return err
 	}
 	flags, _ := parseFlags(args)
+	if err := validateIssueFilters(flags); err != nil {
+		return err
+	}
 	runID, err := requiredRunID("query", flags)
 	if err != nil {
 		return err

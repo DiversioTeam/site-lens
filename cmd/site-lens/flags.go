@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/DiversioTeam/site-lens/internal/extract"
 )
 
 // Validate before parsing into a map so repeated scalars, stray arguments
@@ -43,4 +45,74 @@ func validateFlags(args []string, values, switches string, wantPositional int) e
 		return fmt.Errorf("expected %d positional arguments, got %d", wantPositional, positional)
 	}
 	return nil
+}
+
+func validateIssueFilters(flags map[string]string) error {
+	for _, key := range []string{"severity", "category", "issue", "rule"} {
+		raw, ok := flags[key]
+		if !ok {
+			continue
+		}
+		var valid []string
+		values := []string{raw}
+		label := "--" + key
+		switch key {
+		case "severity":
+			for _, v := range issueSeverityPrintOrder {
+				valid = append(valid, string(v))
+			}
+		case "category":
+			for _, v := range issueCategoryPrintOrder {
+				valid = append(valid, string(v))
+			}
+		default:
+			for _, d := range extract.IssueRuleDefinitions() {
+				valid = append(valid, d.Code)
+			}
+			if key == "rule" {
+				label = "issue rule"
+				if flags["run"] != "" {
+					values = strings.Split(raw, ",")
+				}
+			}
+		}
+	nextValue:
+		for _, value := range values {
+			value = strings.TrimSpace(value)
+			nearest := valid[0]
+			best := len(value) + len(nearest) + 1
+			for _, candidate := range valid {
+				if value == candidate || (key == "category" || key == "severity") && strings.EqualFold(candidate, value) {
+					continue nextValue
+				}
+				distance := editDistance(strings.ToLower(value), strings.ToLower(candidate))
+				if distance < best {
+					nearest, best = candidate, distance
+				}
+			}
+
+			return fmt.Errorf("unknown %s %q. Did you mean %s? Choose from %s", label, value, nearest, strings.Join(valid, ", "))
+		}
+	}
+	return nil
+}
+
+// Levenshtein distance needs only the previous row. The choices are short ASCII names.
+func editDistance(input, choice string) int {
+	row := make([]int, len(choice)+1)
+	for j := range row {
+		row[j] = j
+	}
+	for _, c := range input {
+		prev := row[0]
+		row[0]++
+		for j, d := range choice {
+			cost := 1
+			if c == d {
+				cost = 0
+			}
+			prev, row[j+1] = row[j+1], min(prev+cost, row[j]+1, row[j+1]+1)
+		}
+	}
+	return row[len(choice)]
 }

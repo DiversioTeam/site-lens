@@ -640,10 +640,22 @@ func cmdCrawl(args []string, globalFlags map[string]string) error {
 		return cmdCrawlRun(fl, positional[1:], globalFlags)
 	case "ai-readiness":
 		return cmdCrawlAIReadiness(fl, positional[1:])
-	case "issues":
+	case "issues", "rules":
+		values := "rule"
+		if sub == "issues" {
+			values = "run rule url"
+		}
+		if err := validateFlags(args, values, "", 1); err != nil {
+			return err
+		}
+		if err := validateIssueFilters(fl); err != nil {
+			return err
+		}
+		if sub == "rules" {
+			return cmdCrawlRules(fl)
+		}
 		return cmdCrawlIssues(fl, globalFlags)
-	case "rules":
-		return cmdCrawlRules(fl)
+
 	case "status":
 		return cmdCrawlStatus(fl, globalFlags)
 	case "list":

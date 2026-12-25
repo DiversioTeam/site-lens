@@ -242,3 +242,18 @@ func TestFailedReportRegistrationSurfacesError(t *testing.T) {
 		t.Fatalf("expected package registration failure, got %v", err)
 	}
 }
+
+func TestUnknownFilters(t *testing.T) {
+	for _, tt := range []struct{ args, nearest, other string }{
+		{"query --run 1 --severity warnng", "warning", "info"},
+		{"query --run 1 --category Accesibility", "Accessibility", "SEO"},
+		{"query --run 1 --issue missing_titl", "missing_title", "missing_h1"},
+		{"crawl rules --rule missing_titl", "missing_title", "missing_h1"},
+		{"crawl issues --run 1 --rule missing_h1,missing_titl", "missing_title", "missing_h1"},
+	} {
+		err := run(append([]string{"--db", filepath.Join(t.TempDir(), "absent.db")}, strings.Fields(tt.args)...))
+		if err == nil || !strings.Contains(err.Error(), "Did you mean "+tt.nearest+"?") || !strings.Contains(err.Error(), tt.other) {
+			t.Errorf("%s: %v", tt.args, err)
+		}
+	}
+}
