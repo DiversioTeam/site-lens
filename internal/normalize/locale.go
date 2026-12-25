@@ -36,28 +36,39 @@ func hexUpper(b byte) byte {
 	return b
 }
 
-// Keep the encoded separator distinct from the separator octet. Only
-// normalize the hex spelling, never the path bytes or signed query order.
-func upperEscapes(path string) string {
+// Decode only unreserved octets. A slash inside a segment must stay escaped.
+func comparisonEscapes(path string, upper bool) string {
 	if !strings.Contains(path, "%") {
 		return path
 	}
-	b := []byte(path)
-	for i := 0; i+2 < len(b); i++ {
-		if b[i] == '%' {
-			b[i+1] = hexUpper(b[i+1])
-			b[i+2] = hexUpper(b[i+2])
-			i += 2
+	var b strings.Builder
+	for i := 0; i < len(path); i++ {
+		if path[i] == '%' && i+2 < len(path) {
+			if decoded, err := url.PathUnescape(path[i : i+3]); err == nil {
+				c := decoded[0]
+				if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.ContainsRune("-._~", rune(c)) {
+					b.WriteByte(c)
+				} else if !upper {
+					b.WriteString(path[i : i+3])
+				} else {
+					b.WriteByte('%')
+					b.WriteByte(hexUpper(path[i+1]))
+					b.WriteByte(hexUpper(path[i+2]))
+				}
+				i += 2
+				continue
+			}
 		}
+		b.WriteByte(path[i])
 	}
-	return string(b)
+	return b.String()
 }
 
 // PathKey compares paths without treating encoded slashes as path boundaries.
 // A value copy keeps the request URI intact for transmission.
 func PathKey(u url.URL) string {
 	PreserveEncodedPath(&u)
-	return upperEscapes(u.EscapedPath())
+	return comparisonEscapes(u.EscapedPath(), true)
 }
 
 // UnicodeURL is a display companion to an encoded comparison key. Delimiters

@@ -106,3 +106,9 @@ func TestRedactURLAndExamples(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestUnreservedIdentity(t *testing.T) {
+	if got := MustNormalize("https://a.test/%7eme/%41%2f?q=%61+%26"); got != "https://a.test/~me/A%2F?q=a+%26" {
+		t.Fatal(got)
+	}
+}

@@ -1099,3 +1099,5 @@ With v16, HTTP 429 means the site limited requests. Page fetches use the
 configured retries and wait for Retry-After (one second to one hour).
 A final 429 keeps its status and records rate_limited. Try again later.
 It no longer counts as a broken link when you rerun rules on saved data.
+
+Rule set v16 uses url-v4 to compare canonical URLs. A tilde and %7E now match. Request spelling stays separate. Start a new baseline after crawling again.

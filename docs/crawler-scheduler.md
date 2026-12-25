@@ -69,8 +69,8 @@ normalized: https://www.example.com/page?b=2&a=1
 We use raw URLs for user-facing filter behavior and HTTP fetching.
 We use normalized URLs for deduplication and saved-page uniqueness.
 
-New runs use `url-v3`. The key lowercases the scheme, uses IDNA lookup
-for DNS names, normalizes escape hex case in paths, drops default ports
+New runs use `url-v4`. The key lowercases the scheme, uses IDNA lookup
+for DNS names, decodes unreserved escapes in paths and queries, drops default ports
 and fragments, and maps the empty origin path to `/`. It preserves `www.`,
 repeated slashes, encoded separators, repeated parameters and query order.
 Older runs keep their existing keys. Start a fresh baseline for comparisons
