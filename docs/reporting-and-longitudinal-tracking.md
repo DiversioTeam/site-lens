@@ -97,7 +97,10 @@ addresses. Only distinct content pages enter the word count median.
 A run of forwarding pages alone has no score or median.
 
 A finding counts once per check and body. The highest severity applies.
-The examples retain address evidence. A search check uses only addresses
+The examples retain address evidence. An example marked `same_page`
+shares its body with an earlier example for that check. The request
+shows one example per page. In crawler access counts, one allowed address
+makes the page accessible. The starting address is checked separately. A search check uses only addresses
 open to search. The report names a field such as titles only when that
 field further limits the sample. A forwarding warning shows a count alone.
 

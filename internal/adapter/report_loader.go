@@ -399,11 +399,15 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	}
 	if run.State == "paused" && siteAI == nil {
 		if cp, err := db.LoadCheckpoint(runID); err == nil && cp != nil {
-			var addresses []string
-			for _, p := range pageFacts {
-				addresses = append(addresses, p.URL)
+			seed, _ := normalize.Normalize(settings.SeedURL)
+			start, addresses, err := db.PageAccessURLs(runID, seed)
+			if err != nil {
+				return report.RunSnapshot{}, err
 			}
-			snap.PausedAccess = crawl.PausedAccess(cp, settings.SeedURL, addresses)
+			if start == "" {
+				start = settings.SeedURL
+			}
+			snap.PausedAccess = crawl.PausedAccess(cp, start, addresses)
 		}
 	}
 	if run.StartedAt != nil {

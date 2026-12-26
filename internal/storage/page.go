@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -536,8 +537,8 @@ func storedWords(p *SavedPage) any {
 }
 
 // PageAccessURLs returns the response to the starting request and the saved
-// request spellings. Comparison keys can change the path or query.
-func (db *DB) PageAccessURLs(runID int64, seedKey string) (string, []string, error) {
+// request spellings grouped by exact body. Comparison keys can change the path or query.
+func (db *DB) PageAccessURLs(runID int64, seedKey string) (string, [][]string, error) {
 	var start string
 	err := db.conn.QueryRow(`SELECT COALESCE((SELECT h.final_url FROM url_attempts a
 		JOIN attempt_history h ON h.attempt_id=a.id
@@ -546,18 +547,30 @@ func (db *DB) PageAccessURLs(runID int64, seedKey string) (string, []string, err
 	if err != nil {
 		return "", nil, err
 	}
-	rows, err := db.conn.Query("SELECT raw_url FROM saved_pages WHERE run_id=? ORDER BY id", runID)
+	rows, err := db.conn.Query(`SELECT raw_url,COALESCE(text_hash,'') FROM saved_pages
+ WHERE run_id=? AND COALESCE(json_extract(NULLIF(content_signals_json,''),'$.refresh_url'),'')='' ORDER BY id`, runID)
 	if err != nil {
 		return "", nil, err
 	}
 	defer rows.Close()
-	var pages []string
+	var pages [][]string
+	byHash := map[string]int{}
 	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
+		var raw, hash string
+		if err := rows.Scan(&raw, &hash); err != nil {
 			return "", nil, err
 		}
-		pages = append(pages, raw)
+		hash = strings.ToLower(strings.TrimSpace(hash))
+		if len(hash) == 64 {
+			if _, err := hex.DecodeString(hash); err == nil {
+				if id, seen := byHash[hash]; seen {
+					pages[id] = append(pages[id], raw)
+					continue
+				}
+				byHash[hash] = len(pages)
+			}
+		}
+		pages = append(pages, []string{raw})
 	}
 	return start, pages, rows.Err()
 }

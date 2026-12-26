@@ -68,7 +68,7 @@ func TestDistinctFindings(t *testing.T) {
 	r.Issues = append(r.Issues, finding("/a", "page_alias"))
 	d = Build(r, BuildOptions{})
 	html, _ := RenderStakeholderHTML(d)
-	if !strings.Contains(html, "The same page has 4 addresses") || !strings.Contains(html, "/d</li>") {
+	if strings.Contains(html, "The same page has two addresses") || !strings.Contains(html, "The same page has 4 addresses") || !strings.Contains(html, "/d</li>") {
 		t.Error(plainFindings(d))
 	}
 	if diff := Compare(r, other); diff.FindingCounts["fixed"] > 0 || diff.FindingCounts["unobserved"] != 1 {

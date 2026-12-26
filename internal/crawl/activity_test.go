@@ -104,7 +104,7 @@ func TestPausedRobotsAccess(t *testing.T) {
 	if _, err := o.Run(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
-	got := PausedAccess(store.checkpoint, seed, []string{seed})
+	got := PausedAccess(store.checkpoint, seed, [][]string{{seed}})
 	if len(got) == 0 || got[0].Pages != 1 || got[0].UnknownPages != 0 || got[0].BlockedPages != 0 {
 		t.Fatal(got)
 	}

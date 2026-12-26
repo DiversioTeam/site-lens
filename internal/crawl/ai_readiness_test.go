@@ -142,7 +142,7 @@ func TestUnsavedStartAccess(t *testing.T) {
 	s := NewScheduler(seo.RuntimeConfig{}, nil)
 	s.robots.rules["https://a.test"] = parseRobotsTxt([]byte("User-agent: Googlebot\nDisallow: /start\n"), time.Time{})
 	s.robots.rules["https://b.test"] = parseRobotsTxt([]byte("User-agent: *\nAllow: /\n"), time.Time{})
-	for _, pages := range [][]string{nil, {"https://b.test/start"}} {
+	for _, pages := range [][][]string{nil, {{"https://b.test/start"}}} {
 		var check seo.SiteAIReadiness
 		s.CountPageAccess(&check, "https://a.test/start", pages)
 		if len(check.Crawlers) != len(DefaultAICrawlers)+2 {
@@ -166,7 +166,7 @@ func TestPrivatePageAccess(t *testing.T) {
 		raw := site + path
 		s.rememberPrivateAccess(raw)
 		var check seo.SiteAIReadiness
-		s.CountPageAccess(&check, site+"/", []string{site + "/", normalize.Redact(raw)})
+		s.CountPageAccess(&check, site+"/", [][]string{{site + "/"}, {normalize.Redact(raw)}})
 		for _, p := range check.Crawlers {
 			if p.UserAgent == "Googlebot" && (p.BlockedPages != 1 || p.UnknownPages != 0 || p.StartBlocked) {
 				t.Error(p)
@@ -183,7 +183,7 @@ func TestPrivatePageAccess(t *testing.T) {
 	// A redacted, unsaved start cannot be cleared by observing a different page.
 	var resumed seo.SiteAIReadiness
 	s.privateAccess = nil
-	s.CountPageAccess(&resumed, normalize.Redact(site+"/guide?token=private-answer"), []string{site + "/other"})
+	s.CountPageAccess(&resumed, normalize.Redact(site+"/guide?token=private-answer"), [][]string{{site + "/other"}})
 	if got := resumed.Crawlers[0].AccessSummary(); got != "unknown" {
 		t.Error("lost start reported as", got)
 	}
@@ -214,6 +214,19 @@ func TestAuditFeed(t *testing.T) {
 	for _, p := range []string{"/feed", "/blog/feed/?id=1", "/x.rss", "/x.atom", "/x/rss.xml", "/atom.xml"} {
 		if !auditAsset("https://site.test" + p) {
 			t.Error(p)
+		}
+	}
+}
+
+func TestAccessForOnePageAtTwoAddresses(t *testing.T) {
+	s := NewScheduler(seo.RuntimeConfig{}, nil)
+	const site = "https://site.test"
+	s.robots.rules[site] = parseRobotsTxt([]byte("User-agent: *\nDisallow: /closed\n"), time.Time{})
+	var check seo.SiteAIReadiness
+	s.CountPageAccess(&check, site+"/", [][]string{{site + "/closed", site + "/copy"}, {site + "/closed/a", site + "/closed/b"}})
+	for _, policy := range check.Crawlers {
+		if policy.Pages != 2 || policy.BlockedPages != 1 {
+			t.Error(policy)
 		}
 	}
 }

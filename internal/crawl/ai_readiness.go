@@ -178,8 +178,9 @@ func (s *Scheduler) pageAccess(raw string) []seo.AICrawlerPolicy {
 }
 
 // CountPageAccess checks the starting response independently of the saved
-// page count. Each saved document contributes once, including the start.
-func (s *Scheduler) CountPageAccess(check *seo.SiteAIReadiness, start string, pages []string) {
+// page count. Any allowed copy makes the page available. A refusal is
+// conclusive only when all addresses are known to be blocked.
+func (s *Scheduler) CountPageAccess(check *seo.SiteAIReadiness, start string, pages [][]string) {
 	s.robots.mu.Lock()
 	defer s.robots.mu.Unlock()
 	check.Crawlers = slices.Clone(s.pageAccess(start))
@@ -188,8 +189,16 @@ func (s *Scheduler) CountPageAccess(check *seo.SiteAIReadiness, start string, pa
 		p.StartBlocked = p.Blocked()
 		p.Pages = len(pages)
 	}
-	for _, page := range pages {
-		for i, decision := range s.pageAccess(page) {
+	for _, group := range pages {
+		best := slices.Clone(s.pageAccess(group[0]))
+		for _, page := range group[1:] {
+			for i, d := range s.pageAccess(page) {
+				if d.Allowed || d.Unknown && !best[i].Allowed {
+					best[i] = d
+				}
+			}
+		}
+		for i, decision := range best {
 			switch {
 			case decision.Unknown:
 				check.Crawlers[i].UnknownPages++

@@ -58,7 +58,7 @@ var explanations = map[string]explanation{
 	"canonical_points_to_different_url": {"The page names another address as the preferred one.", "People searching may see that page instead."},
 	"canonical_host_differs":            {"The preferred page uses a different site address.", "People searching may land on another site."},
 	"thin_content":                      {"The page has little readable text.", "Visitors may need more detail to make a decision."},
-	"page_alias":                        {"The same page has two addresses.", "Search engines may choose the wrong address."},
+	"page_alias":                        {"The same page has several addresses.", "Search engines may choose the wrong address."},
 	"duplicate_title":                   {"Several pages share a title.", "Readers may confuse them in search results."},
 	"duplicate_meta_description":        {"Several pages share a description.", "People searching may struggle to choose the right page."},
 	"duplicate_content_normalized":      {"Several pages have the same wording.", "Readers may be unsure which copy to trust."},
