@@ -180,3 +180,6 @@ A heading skip caused only by the same template element is information.
 The element must appear on at least three affected pages and at least
 80% of them. A bare tag alone cannot identify a template. A page with
 a separate content skip remains a warning.
+
+Title and description length checks are information in version 26.
+Only empty or missing text keeps the warning. Display space varies.

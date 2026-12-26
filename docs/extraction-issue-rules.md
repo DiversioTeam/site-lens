@@ -339,13 +339,13 @@ Rule version `extraction-issues-v26`
 | Code | Category | Severity | Check |
 |---|---|---|---|
 | `missing_title` | SEO | warning | Missing title tag |
-| `title_too_short` | SEO | warning | Title tag is too short |
-| `title_too_long` | SEO | warning | Title tag is too long |
+| `title_too_short` | SEO | info | The title is short |
+| `title_too_long` | SEO | info | The title is long |
 | `template_variable_leak` | SEO | error | Unrendered CMS template variable in metadata or heading |
 | `stale_year_in_title` | SEO | info | Stale guide year in title tag |
 | `missing_meta_description` | SEO | warning | Missing meta description |
-| `meta_description_too_short` | SEO | warning | Meta description is too short |
-| `meta_description_too_long` | SEO | warning | Meta description is too long |
+| `meta_description_too_short` | SEO | info | The description is short |
+| `meta_description_too_long` | SEO | info | The description is long |
 | `missing_h1` | SEO | warning | Missing H1 |
 | `multiple_h1` | SEO | warning | Multiple H1 headings |
 | `html_lang_missing` | Accessibility | warning | HTML lang attribute is missing |

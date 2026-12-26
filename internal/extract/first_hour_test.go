@@ -248,3 +248,14 @@ func TestPageAliases(t *testing.T) {
 		}
 	}
 }
+
+func TestLengthIsAHint(t *testing.T) {
+	for _, text := range []string{"", "Hi", strings.Repeat("A", 201)} {
+		p := completeIssuePage(1, "https://site.test/", text, text)
+		for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{p}) {
+			if strings.Contains(i.Code, "too_") && i.Severity != "info" || (i.Code == "missing_title" || i.Code == "missing_meta_description") && i.Severity != "warning" {
+				t.Error(i)
+			}
+		}
+	}
+}
