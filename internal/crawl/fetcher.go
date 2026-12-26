@@ -165,6 +165,7 @@ func NewFetcher(cfg FetcherConfig) *Fetcher {
 type FetchResult struct {
 	originBudget bool
 	rateLimited  bool
+	retryRobots  bool
 	Validator    string              `json:"-"`
 	Reused       *seo.PageExtraction `json:"-"`
 	// Ephemeral response policy, used only when replaying the document.
@@ -264,6 +265,9 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 
 func (r *FetchResult) setError(err error) {
 	switch {
+	case errors.Is(err, errRetryRobots):
+		r.retryRobots = true
+		r.Status = seo.AttemptRobotsUnavailable
 	case errors.Is(err, errDeferred):
 		r.rateLimited = true
 		r.Status = "rate_limited"
@@ -320,6 +324,7 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 			req.Header.Set("If-None-Match", prior.Tag)
 			hop.Conditional = true
 		}
+		policy.yieldRobots = policy.yieldRobots && len(result.Hops) == 0 && policy.s.queue.Len() > 0
 		resp, err := transport.RoundTrip(req)
 		if err != nil {
 			result.setError(err)

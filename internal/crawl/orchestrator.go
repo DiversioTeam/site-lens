@@ -279,6 +279,7 @@ func NewOrchestrator(cfg OrchestratorConfig) *Orchestrator {
 	f := *cfg.Fetcher
 	client := *f.client
 	client.Transport = cfg.Scheduler.PageTransport(client.Transport)
+	client.Transport.(*policyTransport).yieldRobots = true
 	f.client = &client
 	f.stopAtRedirect = !cfg.Config.FollowRedirects
 	return &Orchestrator{
@@ -460,7 +461,8 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 				continue
 			}
 		}
-		raw, key, depth, err := o.scheduler.nextCandidate(ctx)
+		item, err := o.scheduler.nextItem(ctx)
+		raw, key, depth := item.RawURL, item.NormURL, item.Depth
 		if errors.Is(err, ErrQueueDrained) {
 			return o.stats(), nil
 		}
@@ -503,6 +505,10 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 			if err != nil {
 				o.dispositions[key] = "unobserved"
 				return o.stats(), err
+			}
+			if result.retryRobots {
+				o.scheduler.queue.putBack(item)
+				continue
 			}
 			if result.Status == seo.AttemptServerError || result.Status.IsNetworkError() || result.StatusCode == 429 {
 				o.backoff.RecordError(domain)

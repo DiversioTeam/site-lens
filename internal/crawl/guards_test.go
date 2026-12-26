@@ -133,21 +133,38 @@ func TestRepeatedRobotsRateLimitKeepsPending(t *testing.T) {
 			}
 		}
 		hits := 0
+		start := time.Now()
 		rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Host == "b.test" {
+				if time.Since(start) > 0 {
+					t.Error("another host waited for the robots retry")
+				}
 				return batchResponse(r, 200), nil
 			}
 			if r.URL.Path != "/robots.txt" {
 				t.Fatal(r.URL)
 			}
 			hits++
+			if hits == 2 && time.Since(start) != time.Second {
+				t.Error("retry at", time.Since(start))
+			}
 			return batchResponse(r, 429), nil
 		})
 		s.setAuxTransport(rt)
 		f := NewFetcher(FetcherConfig{})
 		f.client.Transport = rt
 		store := newTestStore()
-		stats, err := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: store, Progress: ProgressOptions{ClosedFrontier: true}}).Run(t.Context(), 1)
+		opts := OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: store, Progress: ProgressOptions{ClosedFrontier: true, PauseAfter: 1, ConfigHash: "settings"}}
+		stats, err := NewOrchestrator(opts).Run(t.Context(), 1)
+		if err != nil || hits != 1 || stats.CompletionReason != "paused" || stats.SavedPages != 1 {
+			t.Fatal(err, stats, hits)
+		}
+		s = NewScheduler(cfg, nil)
+		s.setAuxTransport(rt)
+		opts.Scheduler = s
+		opts.Progress.PauseAfter = 0
+		opts.Progress.Resume = store.checkpoint
+		stats, err = NewOrchestrator(opts).Run(t.Context(), 1)
 		for _, a := range store.attempts {
 			if a.NormalizedURL == cfg.SeedURL && (a.RobotsAllowed != nil || a.ErrorType != "robots_unavailable" || store.coverage.Dispositions[cfg.SeedURL] != "rate_limited") {
 				t.Errorf("busy robots file must leave permission unknown: %+v", a)

@@ -23,6 +23,7 @@ import (
 
 var (
 	errEncoding          = errors.New("unsupported Content-Encoding. Send plain text or gzip")
+	errRetryRobots       = errors.New("retry robots.txt after the wait")
 	errDeferred          = errors.New("origin deferred after HTTP 429")
 	ErrOutOfScope        = errors.New("destination outside crawl scope")
 	ErrOriginBudget      = fmt.Errorf("%w: per-origin request count", ErrRequestBudget)
@@ -286,6 +287,7 @@ type policyTransport struct {
 	robotsFile  bool
 	renderAsset bool
 	lookup      bool
+	yieldRobots bool
 }
 
 // IsAttachment conservatively refuses to replay a download as inline content.
@@ -423,7 +425,7 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	var delay time.Duration
 	if !t.robotsFile && t.s.config.RespectRobots {
 		c := t.s.robots
-		rules, target := c.rulesFor(ctx, req.URL.String())
+		rules, target := c.rulesForRequest(ctx, req.URL.String(), t.yieldRobots)
 		delay = rules.crawlDelayFor(c.userAgent)
 		if err := c.checkRules(ctx, rules, target); err != nil {
 			if t.renderAsset && errors.Is(err, errRobotsDenied) {

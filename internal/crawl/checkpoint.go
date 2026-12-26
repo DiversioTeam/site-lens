@@ -347,7 +347,7 @@ func (entry checkpointPolicy) restore(now time.Time) (*robotsRules, error) {
 		r.cause = ErrRequestBudget
 	case "scope":
 		r.cause = ErrOutOfScope
-	case "partial_response", "unreachable", "timeout", "oversize", "invalid_encoding", "rate_limited":
+	case "retry_pending", "partial_response", "unreachable", "timeout", "oversize", "invalid_encoding", "rate_limited":
 	default:
 		return nil, errInvalidFrontier
 	}

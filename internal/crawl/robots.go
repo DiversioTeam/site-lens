@@ -257,6 +257,10 @@ func (c *robotsCache) pace(origin string, delay time.Duration, reserve bool) tim
 //
 // The target is what Allow/Disallow patterns match against.
 func (c *robotsCache) rulesFor(ctx context.Context, rawURL string) (*robotsRules, string) {
+	return c.rulesForRequest(ctx, rawURL, false)
+}
+
+func (c *robotsCache) rulesForRequest(ctx context.Context, rawURL string, yield bool) (*robotsRules, string) {
 	origin, robotsURL, target, ok := robotsRequestParts(rawURL)
 	if !ok {
 		return &robotsRules{failure: "invalid_origin", cause: ErrOutOfScope}, ""
@@ -264,13 +268,19 @@ func (c *robotsCache) rulesFor(ctx context.Context, rawURL string) (*robotsRules
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.currentTime()
-	if rules, ok := c.rules[origin]; ok && !robotsRulesExpired(now, rules.fetchedAt, min(c.ttl, rules.maxAge)) {
+	previous := c.rules[origin]
+	retrying := previous != nil && previous.failure == "retry_pending"
+	if rules := previous; rules != nil && !retrying && !robotsRulesExpired(now, rules.fetchedAt, min(c.ttl, rules.maxAge)) {
 		return rules, target
 	}
 	rules := c.fetchRulesLocked(ctx, robotsURL, now)
 	// The shared transport waits for Retry-After before the second request.
 	retryRate := rules.failure == "rate_limited" && rules.maxAge <= time.Minute
-	if (rules.failure == "partial_response" || retryRate) && ctx.Err() == nil {
+	if retryRate && !retrying && yield {
+		// No page was sent. Make the scheduler try a different site first.
+		rules.failure, rules.cause = "retry_pending", errRetryRobots
+		rules.maxAge = defaultRobotsTTL
+	} else if !retrying && (rules.failure == "partial_response" || retryRate) && ctx.Err() == nil {
 		rules = c.fetchRulesLocked(ctx, robotsURL, c.currentTime())
 	}
 	if rules.failure == "rate_limited" {
@@ -278,7 +288,9 @@ func (c *robotsCache) rulesFor(ctx context.Context, rawURL string) (*robotsRules
 		if c.policy != nil {
 			c.policy.mu.Lock()
 			c.policy.deferred[origin] = rules.maxAge.String()
-			c.policy.retryAt[origin] = now.Add(rules.maxAge)
+			if until := c.currentTime().Add(rules.maxAge); until.After(c.policy.retryAt[origin]) {
+				c.policy.retryAt[origin] = until
+			}
 			c.policy.mu.Unlock()
 		}
 	}

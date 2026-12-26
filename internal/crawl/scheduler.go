@@ -312,20 +312,37 @@ func (s *Scheduler) Next(ctx context.Context) (rawURL, normURL string, depth int
 // including every redirect and retry. Preflighting the same request in Next
 // would spend two robots lookups on origins requiring revalidation.
 func (s *Scheduler) nextCandidate(ctx context.Context) (rawURL, normURL string, depth int, err error) {
+	item, err := s.nextItem(ctx)
+	return item.RawURL, item.NormURL, item.Depth, err
+}
+
+func (s *Scheduler) nextItem(ctx context.Context) (queueItem, error) {
 	ctx, cancel := context.WithDeadlineCause(ctx, s.Deadline(), ErrRequestBudget)
 	defer cancel()
 	idleStart := time.Time{}
 	for {
 		select {
 		case <-ctx.Done():
-			return "", "", 0, context.Cause(ctx)
+			return queueItem{}, context.Cause(ctx)
 		default:
 		}
 
-		deferred := s.DeferredOrigins()
-		raw, norm, d := s.queue.popReady(deferred)
-		if raw == "" && len(deferred) > 0 && s.queue.Len() > 0 {
-			return "", "", 0, ErrQueueDrained
+		blocked := s.DeferredOrigins()
+		s.policy.mu.Lock()
+		for origin, until := range s.policy.retryAt {
+			if time.Now().Before(until) {
+				blocked[origin] = "waiting"
+			}
+		}
+		s.policy.mu.Unlock()
+		item := s.queue.popReady(blocked)
+		if item.RawURL == "" && len(blocked) > 0 && s.queue.Len() > 0 {
+			// No other site is ready. Let the transport wait for the retry.
+			item = s.queue.popReady(s.DeferredOrigins())
+		}
+		raw, d := item.RawURL, item.Depth
+		if raw == "" && len(blocked) > 0 && s.queue.Len() > 0 {
+			return queueItem{}, ErrQueueDrained
 		}
 		if raw == "" {
 			// Queue empty: track idle time.
@@ -339,14 +356,14 @@ func (s *Scheduler) nextCandidate(ctx context.Context) (rawURL, normURL string, 
 
 			idleTimeout := s.getIdleTimeout()
 			if idleTimeout > 0 && now.Sub(idleStart) >= idleTimeout {
-				return "", "", 0, ErrQueueDrained
+				return queueItem{}, ErrQueueDrained
 			}
 
 			// Brief sleep then re-poll. New URLs from AddDiscovered
 			// will be picked up on the next iteration.
 			select {
 			case <-ctx.Done():
-				return "", "", 0, context.Cause(ctx)
+				return queueItem{}, context.Cause(ctx)
 			case <-time.After(queuePollInterval):
 				continue
 			}
@@ -365,16 +382,16 @@ func (s *Scheduler) nextCandidate(ctx context.Context) (rawURL, normURL string, 
 
 		// Re-check restored queue items before any network activity.
 		if err := s.policy.checkURL(raw, false); err != nil {
-			return raw, norm, d, err
+			return item, err
 		}
 		origin, _, _, _ := robotsRequestParts(raw)
 		if s.seedResult != nil && raw == s.seedResult.RawURL {
-			return raw, norm, d, nil
+			return item, nil
 		}
 		if err := s.policy.available(origin); err != nil {
-			return raw, norm, d, err
+			return item, err
 		}
-		return raw, norm, d, nil
+		return item, nil
 	}
 }
 
