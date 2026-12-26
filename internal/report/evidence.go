@@ -303,3 +303,32 @@ func (e evidence) denominator(code string) int {
 	}
 	return n
 }
+
+func (e evidence) elements(issue seo.DetectedIssue) []string {
+	a := e.pages[issue.URL].Accessible
+	if samples := a.Elements[issue.Code]; len(samples) > 0 {
+		return samples
+	}
+	if len(a.LinkElements) == 0 {
+		return nil
+	}
+	switch issue.Code {
+	case extract.IssueCodeBrokenInternalLink, extract.IssueCodeInternalLinkToRedirect, extract.IssueCodeInternalLinkToNoncanonical, extract.IssueCodeEmptyAnchorText:
+		var out []string
+		seen := map[string]bool{}
+		for _, l := range e.run.Links {
+			if l.SourceURL != issue.URL || !l.IsInternal || seen[l.TargetURL] {
+				continue
+			}
+			if tag := a.LinkElements[l.TargetURL]; tag != "" && e.linkFailed(issue.Code, l.TargetURL, e.links[l.SourceURL][l.TargetURL]) {
+				seen[l.TargetURL] = true
+				out = append(out, tag)
+				if len(out) == 3 {
+					break
+				}
+			}
+		}
+		return out
+	}
+	return nil
+}

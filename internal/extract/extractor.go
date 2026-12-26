@@ -165,6 +165,8 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 
 	indexing.Locale = &seo.LocaleEvidence{}
 	out := seo.PageExtraction{Indexing: indexing}
+	out.Accessibility.Elements = make(map[string][]string)
+	out.Accessibility.LinkElements = make(map[string]string)
 	extractDocumentMetadata(root, baseURL, body, &out)
 	out.Charset = declared
 	extractDocumentLinks(root, pageURL, baseURL, &out)
@@ -268,6 +270,9 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 					// We store this at extraction time because later rule reruns work
 					// from saved facts only and should not need the raw HTML again.
 					hasAlt := hasAttr(n, "alt")
+					if !hasAlt {
+						rememberElement(out, IssueCodeMissingImageAlt, n)
+					}
 					images = append(images, seo.ImageReference{
 						URL:    imageURL,
 						Alt:    strings.TrimSpace(attr(n, "alt")),
@@ -400,6 +405,9 @@ func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.Pag
 				isInternal := sourceOrigin != "" && normalize.Origin(parsedTarget) == sourceOrigin
 				if isInternal {
 					out.InternalLinksCount++
+					if key, err := normalize.Normalize(linkURL); err == nil && out.Accessibility.LinkElements[key] == "" {
+						out.Accessibility.LinkElements[key] = elementExample(n)
+					}
 				} else {
 					out.ExternalLinksCount++
 				}
@@ -567,6 +575,7 @@ func linkTextContent(n *html.Node) string {
 func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.PageExtraction) {
 	mainCount := 0
 	prevHeadingLevel := 0
+	var previous *html.Node
 	headingSkips := make([]string, 0)
 	seenSkips := make(map[string]bool)
 	// A label may follow the link that refers to it.
@@ -599,15 +608,24 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 			if skippedTextElements[tag] || hiddenUpTo(n, n.Parent, true) {
 				return
 			}
+			before := *controls
 			observeControl(n, labels, native, controls)
+			if controls.UnlabelledFields > before.UnlabelledFields {
+				rememberElement(out, IssueCodeUnlabelledFormField, n)
+			}
+			if controls.UnnamedButtons > before.UnnamedButtons {
+				rememberElement(out, IssueCodeUnnamedButton, n)
+			}
 			if tag == "main" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "main") {
 				mainCount++
+				rememberElement(out, IssueCodeMultipleMainLandmarks, n)
 			}
 			if level := headingLevel(tag); level > 0 {
 				if name := accessibleName(n, labels); name != "" {
 					switch level {
 					case 1:
 						out.H1Count++
+						rememberElement(out, IssueCodeMultipleH1, n)
 						if out.H1 == "" {
 							out.H1 = name
 						}
@@ -621,12 +639,15 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 						}
 					}
 					if prevHeadingLevel > 0 && level > prevHeadingLevel+1 {
+						rememberElement(out, IssueCodeHeadingLevelSkip, previous)
+						rememberElement(out, IssueCodeHeadingLevelSkip, n)
 						skip := fmt.Sprintf("h%d->h%d", prevHeadingLevel, level)
 						if !seenSkips[skip] && len(headingSkips) < maxStoredHeadingSkips {
 							seenSkips[skip] = true
 							headingSkips = append(headingSkips, skip)
 						}
 					}
+					previous = n
 					prevHeadingLevel = level
 				}
 			}
@@ -643,6 +664,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 						named = append(named, target)
 					} else {
 						unlabelledCount++
+						rememberElement(out, IssueCodeUnlabelledLink, n)
 						targets = append(targets, target)
 						if len(unlabelledExamples) < maxStoredUnlabelledLinks {
 							unlabelledExamples = append(unlabelledExamples, normalize.Redact(rawHref))
@@ -659,6 +681,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 
 	hasMain := mainCount > 0
 	out.Accessibility = seo.AccessibilitySignals{
+		Elements: out.Accessibility.Elements, LinkElements: out.Accessibility.LinkElements,
 		EmailLinks:              out.Accessibility.EmailLinks,
 		Controls:                controls,
 		HasMainLandmark:         boolPtr(hasMain),

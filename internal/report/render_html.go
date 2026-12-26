@@ -523,7 +523,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
           <details>
             <summary>Sample affected URLs ({{len .Examples}})</summary>
             <ul class="ex-list mono">
-              {{range .Examples}}<li>{{.URL}}{{if .Details}} — <span class="muted">{{.Details}}</span>{{end}}</li>{{end}}
+              {{range .Examples}}<li>{{.URL}}{{if .Details}} — <span class="muted">{{.Details}}</span>{{end}}{{range .Elements}}<div><code>{{.}}</code></div>{{end}}</li>{{end}}
             </ul>
           </details>
           {{end}}

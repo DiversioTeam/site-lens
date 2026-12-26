@@ -253,8 +253,9 @@ type BrokenURLEntry struct {
 
 // IssueExample represents one affected URL sample inside an IssueGroupSummary.
 type IssueExample struct {
-	URL     string `json:"url"`
-	Details string `json:"details,omitempty"`
+	Elements []string `json:"elements,omitempty"`
+	URL      string   `json:"url"`
+	Details  string   `json:"details,omitempty"`
 }
 
 // IssueGroupSummary aggregates findings for one deterministic control code.

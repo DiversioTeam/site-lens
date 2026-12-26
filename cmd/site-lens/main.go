@@ -1390,6 +1390,12 @@ func cmdCrawlIssues(flags map[string]string, globalFlags map[string]string) erro
 		fmt.Printf("  Scope:          %s\n", issueScopeLabel(options))
 	}
 	printIssueAnalysisResult(result)
+	for _, ex := range result.Examples {
+		fmt.Println(ex.Code, normalize.Redact(ex.URL))
+		for _, element := range ex.Elements {
+			fmt.Println(" ", element)
+		}
+	}
 	return nil
 }
 

@@ -424,7 +424,7 @@ func buildIssueGroups(e evidence) (
 		if len(g.Examples) < maxIssueExamplesPerGroup {
 			g.Examples = append(g.Examples, IssueExample{
 				URL:     iss.URL,
-				Details: iss.Details,
+				Details: iss.Details, Elements: e.elements(iss),
 			})
 		}
 	}

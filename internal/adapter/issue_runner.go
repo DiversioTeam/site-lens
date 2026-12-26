@@ -20,6 +20,7 @@ import (
 // of rows SQLite accepted after replacing the old rows for the same rule
 // version.
 type IssueAnalysisResult struct {
+	Examples          []ElementEvidence
 	RuleVersion       string
 	SavedPagesScanned int
 	IssuesFound       int
@@ -72,6 +73,11 @@ func (o IssueRunOptions) hasScope() bool {
 // exposes the exact-version replace primitive, and the adapter opts into the
 // stronger family-level behavior only for this known rule family.
 const extractionIssueRuleVersionPrefix = "extraction-issues-v"
+
+type ElementEvidence struct {
+	URL, Code string
+	Elements  []string
+}
 
 type IssueRunner struct {
 	db     *storage.DB
@@ -197,6 +203,17 @@ func (r *IssueRunner) RunWithOptions(ctx context.Context, runID int64, options I
 		return IssueAnalysisResult{}, err
 	}
 	result := summarizeIssues(r.engine.RuleVersion, len(pages), issues)
+	byURL := make(map[string]*extract.IssuePage, len(inputs))
+	for i := range inputs {
+		byURL[inputs[i].URL] = &inputs[i]
+	}
+	for _, issue := range issues {
+		if p := byURL[issue.URL]; p != nil {
+			if examples := p.ElementExamples(issue.Code); len(examples) > 0 {
+				result.Examples = append(result.Examples, ElementEvidence{p.URL, issue.Code, examples})
+			}
+		}
+	}
 	select {
 	case <-ctx.Done():
 		return IssueAnalysisResult{}, ctx.Err()
