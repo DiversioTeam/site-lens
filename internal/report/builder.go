@@ -471,6 +471,7 @@ func buildIssueGroups(e evidence) (
 	counts := extract.CountIssues(e.run.Issues, e.identity)
 	grouped := make(map[string]*IssueGroupSummary)
 	locators := map[string]map[string][]string{}
+	usual := e.usualHeadings()
 	strong := map[string]int{} // examples that are more than a hint
 
 	for _, iss := range e.run.Issues {
@@ -505,8 +506,8 @@ func buildIssueGroups(e evidence) (
 		if !strings.Contains(iss.Details, "reason=outside_head") {
 			g.otherReason = true
 		}
-		g.hidden = g.hidden || strings.Contains(iss.Details, extract.HiddenByStyle)
-		g.otherHost = g.otherHost || iss.Code == extract.IssueCodeCanonicalHostDiffers && !sameSiteName(iss.URL, e.pages[iss.URL].CanonicalURL)
+		g.hidden = g.hidden || iss.Severity == seo.IssueInfo && strings.Contains(iss.Details, extract.HiddenByStyle)
+		g.otherHost = g.otherHost || iss.Code == extract.IssueCodeCanonicalHostDiffers && !onlyWWWDiffers(iss.URL, e.pages[iss.URL].CanonicalURL)
 		g.noSkipLink = g.noSkipLink || !strings.Contains(iss.Details, "skip_link=true")
 		g.skipLink = g.skipLink || strings.Contains(iss.Details, "skip_link=true")
 		if locators[iss.Code] == nil {
@@ -516,7 +517,7 @@ func buildIssueGroups(e evidence) (
 		keys := a.Locators[iss.Code]
 		elements := e.elements(iss)
 		if iss.Code == extract.IssueCodeMultipleH1 {
-			keys, elements = e.surplusHeadings(keys, elements)
+			keys, elements = surplusHeadings(usual, keys, elements)
 		}
 		switch iss.Code {
 		case extract.IssueCodeBrokenInternalLink, extract.IssueCodeInternalLinkToRedirect, extract.IssueCodeInternalLinkToNoncanonical, extract.IssueCodeEmptyAnchorText:

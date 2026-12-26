@@ -648,6 +648,14 @@ func TestHiddenCausesAreForReview(t *testing.T) {
 	if !strings.Contains(row.Scope, "Fix 1 of these pages and review the other 2.") || !strings.Contains(row.Impact, "On the pages for review, the page’s own styles hide it at first.") {
 		t.Error(row)
 	}
+	// The hidden cause is on the page to fix. The other has a named twin.
+	links := sampledRun(1, "https://site.test/", "https://site.test/a")
+	warning, note := finding("https://site.test/", "unlabelled_link_element"), finding("https://site.test/a", "unlabelled_link_element")
+	warning.Details, note.Severity = "unlabelled_links=2 hidden_by_style=1", seo.IssueInfo
+	links.Issues = append(links.Issues, warning, note)
+	if row := plainFindings(Build(links, BuildOptions{}))[0]; strings.Contains(row.Impact+row.Request, "hid") || !strings.Contains(row.Impact, "another link names each") {
+		t.Error(row)
+	}
 	r.Issues = r.Issues[1:]
 	if row = plainFindings(Build(r, BuildOptions{}))[0]; row.Priority != "P2" || !strings.Contains(row.Request, "Check whether visitors can open") {
 		t.Error(row)
@@ -666,6 +674,7 @@ func TestPreferredAddressWithWWW(t *testing.T) {
 	}
 	d := DiscoveryAudit{Manifests: []seo.Manifest{
 		{URL: "https://www.site.test/sitemap.xml", Parent: "https://site.test/robots.txt", PartialReason: "scope"},
+		{URL: "http://site.test/sitemap.xml", Parent: "https://site.test/list.xml", PartialReason: "scope"},
 		{URL: "https://files.site.test/sitemap.xml", Parent: "https://site.test/robots.txt", PartialReason: "scope"},
 	}}
 	if f := d.Faults(); len(f) != 1 || !strings.Contains(f[0], "Start the review there") {

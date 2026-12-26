@@ -61,7 +61,7 @@ func (d DiscoveryAudit) Faults() []string {
 		case "http_error", "fetch_failed":
 			problem = "did not open for us"
 		case "scope":
-			if sameSiteName(m.URL, m.Parent) {
+			if onlyWWWDiffers(m.URL, m.Parent) {
 				problem = "has the other form of this address, with or without www, so we did not read it. Start the review there to include it"
 			}
 		}

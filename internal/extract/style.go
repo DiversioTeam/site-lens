@@ -147,15 +147,11 @@ func (s *pageStyles) parse(css string, conditional bool, depth int) {
 		css = body[min(len(body), end+1):]
 		body = body[:end]
 		if prelude == "" || prelude[0] != '@' {
-			s.add(prelude, body, conditional)
+			s.add(prelude, body, conditional, 0, depth)
 			continue
 		}
-		name, query, _ := strings.Cut(prelude[1:], " ")
-		if i := strings.IndexByte(name, '('); i >= 0 {
-			name = name[:i]
-			query = prelude
-		}
-		switch strings.ToLower(name) {
+		name, query := atRule(prelude)
+		switch name {
 		case "media":
 			always, never := mediaCondition(query)
 			if !never {
@@ -167,13 +163,33 @@ func (s *pageStyles) parse(css string, conditional bool, depth int) {
 	}
 }
 
-func (s *pageStyles) add(prelude, body string, conditional bool) {
+func atRule(prelude string) (name, query string) {
+	name = prelude[1:]
+	if i := strings.IndexFunc(name, func(r rune) bool { return unicode.IsSpace(r) || r == '(' }); i >= 0 {
+		name, query = name[:i], name[i:]
+	}
+	return strings.ToLower(name), query
+}
+
+// add stores one rule. The extra weight stands for outer selectors that a
+// nested rule carries and that we do not read.
+func (s *pageStyles) add(prelude, body string, conditional bool, extra, depth int) {
+	if depth > 8 {
+		return
+	}
+	var nested [][2]string
 	type value struct{ set, hides, important bool }
 	var values [2]value
 	for body != "" {
-		end := cssEnd(body, ";")
-		decl := body[:end]
+		end := cssEnd(body, ";{")
+		decl, block := body[:end], end < len(body) && body[end] == '{'
 		body = body[min(len(body), end+1):]
+		if block {
+			end = cssEnd(body, "}")
+			nested = append(nested, [2]string{strings.TrimSpace(decl), body[:end]})
+			body = body[min(len(body), end+1):]
+			continue
+		}
 		key, raw, _ := strings.Cut(decl, ":")
 		v := strings.ToLower(strings.Join(strings.Fields(raw), " "))
 		v, important := strings.CutSuffix(strings.ReplaceAll(v, "! important", "!important"), "!important")
@@ -191,17 +207,30 @@ func (s *pageStyles) add(prelude, body string, conditional bool) {
 			values[property] = value{true, hides, important}
 		}
 	}
+	// Nested rules only show. They come last, so they win a tie.
+	defer func() {
+		for _, rule := range nested {
+			if !strings.HasPrefix(rule[0], "@") {
+				s.add(withoutParent(rule[0]), rule[1], true, extra+10_000, depth+1)
+			} else if name, query := atRule(rule[0]); name != "media" {
+				s.add(prelude, rule[1], true, extra, depth+1)
+			} else if _, never := mediaCondition(query); !never {
+				s.add(prelude, rule[1], true, extra, depth+1)
+			}
+		}
+	}()
 	if !values[displayRule].set && !values[visibilityRule].set {
 		return
 	}
-	for prelude != "" {
-		end := cssEnd(prelude, ",")
-		raw := strings.TrimSpace(prelude[:end])
-		prelude = prelude[min(len(prelude), end+1):]
+	for rest := prelude; rest != ""; {
+		end := cssEnd(rest, ",")
+		raw := strings.TrimSpace(rest[:end])
+		rest = rest[min(len(rest), end+1):]
 		selector, weight, exact, ok := parseSelector(raw)
 		if !ok {
 			continue
 		}
+		weight += extra
 		s.order++
 		for property, v := range values {
 			if !v.set || v.hides && (conditional || !exact || temporaryState(selector)) {
@@ -215,6 +244,19 @@ func (s *pageStyles) add(prelude, body string, conditional bool) {
 			s.rules[property][key] = append(s.rules[property][key], styleRule{selector, [3]int{important, weight, s.order}, v.hides})
 		}
 	}
+}
+
+// withoutParent drops the sign for the outer selector. The rest matches more.
+func withoutParent(selector string) string {
+	var b strings.Builder
+	for i := range len(selector) {
+		if selector[i] != '&' {
+			b.WriteByte(selector[i])
+		} else if i+1 == len(selector) || strings.IndexByte(".:#[", selector[i+1]) < 0 {
+			b.WriteByte('*')
+		}
+	}
+	return b.String()
 }
 
 // temporaryState finds rules that end when the page's scripts start.
@@ -491,7 +533,7 @@ func (s *pageStyles) winner(n *html.Node, property int) (hides, set bool) {
 	}
 	name := styleProperties[property]
 	// A style attribute that hides was handled before this step.
-	for decl := range strings.SplitSeq(strings.ToLower(attr(n, "style")), ";") {
+	for decl := range strings.SplitSeq(strings.ReplaceAll(strings.ToLower(attr(n, "style")), "! important", "!important"), ";") {
 		if k, _, ok := strings.Cut(decl, ":"); ok && (strings.TrimSpace(k) == name || strings.TrimSpace(k) == "all") && (best[0] == 0 || strings.Contains(decl, "!important")) {
 			return false, true
 		}

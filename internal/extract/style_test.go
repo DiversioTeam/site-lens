@@ -28,47 +28,60 @@ func severity(t *testing.T, code, page string) (seo.IssueSeverity, string) {
 func TestHiddenByOwnStyle(t *testing.T) {
 	const field = `<div id="box" class="pop up" data-state="shut"><p><input type="range" class="slider"></p></div>`
 	for css, hidden := range map[string]bool{
-		".pop{display:none}":                                            true,
-		".pop{visibility:hidden}":                                       true,
-		".pop{visibility:collapse;opacity:0}":                           true,
-		"/* .x{ */ .pop { DISPLAY : NONE !important }":                  true,
-		"#box .slider{display:none}":                                    true,
-		"div.pop > p{display:none}":                                     true,
-		"div.pop > input{display:none}":                                 false,
-		"[data-state=shut]{display:none}":                               true,
-		`[data-state^="sh"] input{display:none}`:                        true,
-		"[data-state=open]{display:none}":                               false,
-		".other,.up{display:none}":                                      true,
-		"@media screen{.pop{display:none}}":                             true,
-		"@media print{.pop{display:none}}":                              false,
-		"@media (max-width:600px){.pop{display:none}}":                  false,
-		"@supports (display:grid){.pop{display:none}}":                  false,
-		".pop{display:none}@media (min-width:9px){.pop{display:block}}": false,
-		".pop{display:none}@media print{.pop{display:block}}":           true,
-		".pop{display:none}.pop{display:block}":                         false,
-		".pop{display:block}.pop{display:none}":                         true,
-		"#box{display:block}.pop{display:none}":                         false,
-		"#box{display:block}.pop{display:none!important}":               true,
-		".pop{display:none}.pop.open{display:block}":                    true,
-		".pop{display:none}.pop:hover{display:block}":                   true,
-		".pop{display:none}.pop:not(.shut){display:block}":              false,
-		".pop:not(.open){display:none}":                                 false,
-		".pop::before{display:none}":                                    false,
-		".pop{visibility:hidden}.slider{visibility:visible}":            false,
-		".pop{display:none}.slider{visibility:visible}":                 true,
-		"[x-cloak],.no-js .pop{display:none}":                           false,
-		"@import url(a.css);@font-face{src:url('}')}.pop{display:none}": true,
-		"p + .pop{display:none}":                                        false,
-		".pop{display:none":                                             true,
-		".pop{content:'}';display:none}":                                true,
-		"}}}.pop{":                                                      false,
-		"body{display:none}":                                            false,
-		`.po\70{display:none}`:                                          true,
-		".pop{display:none}.pop{all:unset}":                             false,
-		".pop{all:unset}.pop{display:none}":                             true,
-		".pop{display:none;all:initial}":                                false,
-		".pop{visibility:hidden}.pop{all:revert}":                       false,
-		".pop{display:none!important}.pop{all:unset}":                   true,
+		".pop{display:none}":                                               true,
+		".pop{visibility:hidden}":                                          true,
+		".pop{visibility:collapse;opacity:0}":                              true,
+		"/* .x{ */ .pop { DISPLAY : NONE !important }":                     true,
+		"#box .slider{display:none}":                                       true,
+		"div.pop > p{display:none}":                                        true,
+		"div.pop > input{display:none}":                                    false,
+		"[data-state=shut]{display:none}":                                  true,
+		`[data-state^="sh"] input{display:none}`:                           true,
+		"[data-state=open]{display:none}":                                  false,
+		".other,.up{display:none}":                                         true,
+		"@media screen{.pop{display:none}}":                                true,
+		"@media print{.pop{display:none}}":                                 false,
+		"@media (max-width:600px){.pop{display:none}}":                     false,
+		"@supports (display:grid){.pop{display:none}}":                     false,
+		".pop{display:none}@media (min-width:9px){.pop{display:block}}":    false,
+		".pop{display:none}@media print{.pop{display:block}}":              true,
+		".pop{display:none}.pop{display:block}":                            false,
+		".pop{display:block}.pop{display:none}":                            true,
+		"#box{display:block}.pop{display:none}":                            false,
+		"#box{display:block}.pop{display:none!important}":                  true,
+		".pop{display:none}.pop.open{display:block}":                       true,
+		".pop{display:none}.pop:hover{display:block}":                      true,
+		".pop{display:none}.pop:not(.shut){display:block}":                 false,
+		".pop:not(.open){display:none}":                                    false,
+		".pop::before{display:none}":                                       false,
+		".pop{visibility:hidden}.slider{visibility:visible}":               false,
+		".pop{display:none}.slider{visibility:visible}":                    true,
+		"[x-cloak],.no-js .pop{display:none}":                              false,
+		"@import url(a.css);@font-face{src:url('}')}.pop{display:none}":    true,
+		"p + .pop{display:none}":                                           false,
+		".pop{display:none":                                                true,
+		".pop{content:'}';display:none}":                                   true,
+		"}}}.pop{":                                                         false,
+		"body{display:none}":                                               false,
+		`.po\70{display:none}`:                                             true,
+		".pop{display:none}@media\n(min-width:9px){.pop{display:block}}":   false,
+		".pop{display:none}@media\tscreen{.pop{display:block}}":            false,
+		".pop{display:none}@supports\n(display:grid){.pop{display:block}}": false,
+		".pop{display:none;@media (min-width:9px){display:block}}":         false,
+		".pop{display:none;@media print{display:block}}":                   true,
+		".pop{display:none;.child{color:red}display:block}":                false,
+		".pop{.child{color:red}display:none}":                              true,
+		".pop{display:none}div{.pop{display:block}}":                       false,
+		".pop{display:none}.up{&.pop{display:block}}":                      false,
+		".pop{display:none;&:hover{display:block}}":                        true,
+		".pop{display:none;&.open{display:block}}":                         true,
+		"#box.pop{display:none}main{& ~ .pop{display:block}}":              false,
+		".x{.pop{display:none}}":                                           false,
+		".pop{display:none}.pop{all:unset}":                                false,
+		".pop{all:unset}.pop{display:none}":                                true,
+		".pop{display:none;all:initial}":                                   false,
+		".pop{visibility:hidden}.pop{all:revert}":                          false,
+		".pop{display:none!important}.pop{all:unset}":                      true,
 		"": false,
 	} {
 		got, details := severity(t, IssueCodeUnlabelledFormField, "<style>"+css+"</style><main>Text</main>"+field)
@@ -81,13 +94,14 @@ func TestHiddenByOwnStyle(t *testing.T) {
 func TestHiddenAndVisibleCauses(t *testing.T) {
 	const css = "<style>.pop{display:none}</style>"
 	for page, want := range map[string]seo.IssueSeverity{
-		css + `<div class=pop><button></button></div>`:                                seo.IssueInfo,
-		css + `<div class=pop><button></button></div><button class=go></button>`:      seo.IssueWarning,
-		`<noscript>` + css + `</noscript><div class=pop><button></button></div>`:      seo.IssueWarning,
-		`<style media=print>.pop{display:none}</style><p class=pop><button></button>`: seo.IssueWarning,
-		css + `<p class=pop style="display:block"><button></button>`:                  seo.IssueWarning,
-		css + `<p class=pop style="all:unset"><button></button>`:                      seo.IssueWarning,
-		css + `<div class=pop><main><button></button></main></div>`:                   seo.IssueWarning,
+		css + `<div class=pop><button></button></div>`:                                                                seo.IssueInfo,
+		css + `<div class=pop><button></button></div><button class=go></button>`:                                      seo.IssueWarning,
+		`<noscript>` + css + `</noscript><div class=pop><button></button></div>`:                                      seo.IssueWarning,
+		`<style media=print>.pop{display:none}</style><p class=pop><button></button>`:                                 seo.IssueWarning,
+		css + `<p class=pop style="display:block"><button></button>`:                                                  seo.IssueWarning,
+		`<style>.pop{display:none!important}</style><p class=pop style="display:block ! important"><button></button>`: seo.IssueWarning,
+		css + `<p class=pop style="all:unset"><button></button>`:                                                      seo.IssueWarning,
+		css + `<div class=pop><main><button></button></main></div>`:                                                   seo.IssueWarning,
 	} {
 		if got, details := severity(t, IssueCodeUnnamedButton, page); got != want {
 			t.Error(page, got, details)
@@ -167,7 +181,7 @@ func TestBuilderClassesNameNothing(t *testing.T) {
 
 // A button's empty value is the fault. A field's value is private.
 func TestEmptyButtonValueIsShown(t *testing.T) {
-	p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<input type="submit" value=""><input type="text" value="secret">`))
+	p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<input type="submit" value=" "><input type="text" value="secret">`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +195,7 @@ func TestEmptyButtonValueIsShown(t *testing.T) {
 }
 
 func FuzzPageStyles(f *testing.F) {
-	for _, s := range []string{".a{display:none}", "@media x{.a>b+c~d{display:none}}", `[a="b"]:not(.c)\`, "a{b:'", "/*", ".\\"} {
+	for _, s := range []string{".a{display:none}", ".a{&.b{@media x{display:block}}c{", "@media x{.a>b+c~d{display:none}}", `[a="b"]:not(.c)\`, "a{b:'", "/*", ".\\"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, css string) {

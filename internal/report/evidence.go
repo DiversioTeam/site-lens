@@ -406,15 +406,20 @@ func (e evidence) denominator(code string) int {
 	return len(seen)
 }
 
-// surplusHeadings leaves out headings that are also the only one on other
-// pages. The site's own title is right there, so the fault is the other one.
-func (e evidence) surplusHeadings(keys, elements []string) ([]string, []string) {
+// usualHeadings finds main headings that are the only one on some page.
+func (e evidence) usualHeadings() map[string]bool {
 	usual := map[string]bool{}
 	for _, p := range e.pages {
 		if own := p.Accessible.Locators[extract.IssueCodeMultipleH1]; p.H1Count == 1 && len(own) == 1 && own[0] != "" {
 			usual[own[0]] = true
 		}
 	}
+	return usual
+}
+
+// surplusHeadings leaves out headings that are also the only one on other
+// pages. The site's own title is right there, so the fault is the other one.
+func surplusHeadings(usual map[string]bool, keys, elements []string) ([]string, []string) {
 	extra := slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return usual[k] })
 	if len(extra) == 0 || len(extra) == len(keys) {
 		return keys, elements
@@ -428,11 +433,15 @@ func (e evidence) surplusHeadings(keys, elements []string) ([]string, []string) 
 	return extra, shown
 }
 
-// sameSiteName compares two addresses without a www in front.
-func sameSiteName(a, b string) bool {
+// onlyWWWDiffers reports two forms of one address, with and without www.
+func onlyWWWDiffers(a, b string) bool {
 	x, e1 := url.Parse(a)
 	y, e2 := url.Parse(b)
-	return e1 == nil && e2 == nil && x.Host != "" && strings.TrimPrefix(strings.ToLower(x.Host), "www.") == strings.TrimPrefix(strings.ToLower(y.Host), "www.")
+	if e1 != nil || e2 != nil {
+		return false
+	}
+	from, to := strings.ToLower(x.Host), strings.ToLower(y.Host)
+	return from != "" && from != to && strings.TrimPrefix(from, "www.") == strings.TrimPrefix(to, "www.")
 }
 
 func (e evidence) elements(issue seo.DetectedIssue) []string {

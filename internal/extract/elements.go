@@ -54,7 +54,7 @@ func elementExample(n *html.Node, ids map[string]*html.Node) string {
 		}
 		part := fmt.Sprintf(" %s=%q", key, shortExample(v, 80))
 		// An empty value is why such a button has no name. Never keep a filled one.
-		if key == "type" && n.Data == "input" && hasAttr(n, "value") && attr(n, "value") == "" && slices.Contains([]string{"submit", "button", "reset"}, strings.ToLower(v)) {
+		if key == "type" && n.Data == "input" && hasAttr(n, "value") && strings.TrimSpace(attr(n, "value")) == "" && slices.Contains([]string{"submit", "button", "reset"}, strings.ToLower(v)) {
 			part += ` value=""`
 		}
 		if utf8.RuneCountInString(tag+part+"> "+text) <= 200 {
