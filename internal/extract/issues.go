@@ -1489,7 +1489,7 @@ func (e IssueRuleEngine) EvaluateSiteAIReadiness(runID int64, check seo.SiteAIRe
 	}
 
 	var web, blockedSearch []string
-	critical := false
+	critical, chosen := false, true
 	// Only older path checks lack both page counts and web search policies.
 	hasWeb := slices.ContainsFunc(check.Crawlers, func(p seo.AICrawlerPolicy) bool {
 		return p.Role == seo.CrawlerRoleWeb
@@ -1511,6 +1511,7 @@ func (e IssueRuleEngine) EvaluateSiteAIReadiness(runID int64, check seo.SiteAIRe
 			critical = critical || policy.StartBlocked || policy.BlockedPages*2 > policy.Pages
 		case seo.AICrawlerRoleSearch:
 			blockedSearch = append(blockedSearch, agent)
+			chosen = chosen && policy.Named
 		case seo.AICrawlerRoleTraining:
 			if !hasWeb && policy.Pages == 0 {
 				blockedTraining = append(blockedTraining, agent)
@@ -1527,8 +1528,12 @@ func (e IssueRuleEngine) EvaluateSiteAIReadiness(runID int64, check seo.SiteAIRe
 		issues = append(issues, issue)
 	}
 	if len(blockedSearch) > 0 {
-		issues = append(issues, e.issue(sitePage, IssueCodeAISearchCrawlerBlocked,
-			fmt.Sprintf("robots_url=%s blocked=%s", strings.TrimSpace(check.RobotsURL), strings.Join(blockedSearch, ", "))))
+		issue := e.issue(sitePage, IssueCodeAISearchCrawlerBlocked,
+			fmt.Sprintf("robots_url=%s blocked=%s", strings.TrimSpace(check.RobotsURL), strings.Join(blockedSearch, ", ")))
+		if chosen {
+			issue.Severity = seo.IssueInfo // Somebody wrote a rule for each of them.
+		}
+		issues = append(issues, issue)
 	}
 	if len(blockedTraining) > 0 {
 		issues = append(issues, e.issue(sitePage, IssueCodeAITrainingCrawlerBlocked,

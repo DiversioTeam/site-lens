@@ -493,3 +493,34 @@ func TestSampleLimitHidesNoFault(t *testing.T) {
 		}
 	}
 }
+
+func TestChoicesAndForwardsAreNoFaults(t *testing.T) {
+	const home, file = "https://site.test/", "https://site.test/plan.pdf"
+	r := sampledRun(1, home, file, "https://site.test/gone")
+	r.Pages = r.Pages[:1]
+	r.Attempts[1].StatusCode, r.Attempts[1].ErrorType = nil, "out_of_scope"
+	r.Attempts[1].Hops = []seo.ResponseHop{{StatusCode: 302, ResolvedURL: "https://files.test/plan.pdf"}}
+	r.Attempts[2].StatusCode = new(404)
+	r.FailedAttempts = 2
+	clean := Build(r, BuildOptions{})
+	if clean.Run.Failed != 1 || clean.Run.Elsewhere != 1 {
+		t.Error(clean.Run)
+	}
+	html, err := RenderStakeholderHTML(clean)
+	if err != nil || !strings.Contains(html, "Addresses that lead to another site</span><strong>1<") {
+		t.Error("forward to another site is missing", err)
+	}
+
+	block := finding(home, "ai_search_crawler_blocked")
+	block.Severity, block.Details = seo.IssueInfo, "robots_url=https://site.test/robots.txt blocked=OAI-SearchBot (/), PerplexityBot (/)"
+	r.Issues = []seo.DetectedIssue{block}
+	d := Build(r, BuildOptions{})
+	if *d.Health.AIGEO != *clean.Health.AIGEO {
+		t.Error("a choice costs points", *d.Health.AIGEO, *clean.Health.AIGEO)
+	}
+	for _, row := range plainFindings(d) {
+		if strings.Contains(row.Problem, "AI search") && (row.Scope != "In robots.txt: OAI-SearchBot, PerplexityBot" || row.Priority != "P2") {
+			t.Error(row)
+		}
+	}
+}

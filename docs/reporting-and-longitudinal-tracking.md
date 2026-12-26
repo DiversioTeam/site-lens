@@ -270,7 +270,8 @@ For a breakdown of `run.failed_attempts`, use `run.not_allowed` for addresses
 blocked by robots.txt and `run.failed` for the rest. A temporary refusal
 can count as a failure without proving the link is broken. `run.refused_attempts` counts
 attempts that the site asked to repeat later, and `run.read_later` the addresses
-still waiting for that. The owner report lists them apart from failures.
+still waiting for that. The owner report lists them apart from failures. `run.elsewhere` counts addresses that forward to another site. The
+crawl did not open them, so `run.failed` leaves them out.
 
 The comparison counts a finding once per page. While one address of a page still
 fails, the finding is still open, even if a copy was repaired.

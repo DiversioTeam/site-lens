@@ -347,6 +347,10 @@ The table gives the default severity. The following checks use page evidence.
   no text description. A missing main area is information when one of the
   first five links skips to the content or no more than five links form a menu.
 - `meta_refresh_loop` is an error for pages that forward in a circle.
+- `ai_search_crawler_blocked` is information when robots.txt has a group for
+  each blocked service. A block that comes from the wildcard group is a warning.
+- `template_variable_leak` also reads image descriptions that hold nothing else.
+- `missing_image_alt` covers images that load late, such as `data-lazy-src`.
 
 Version 23 reads names from text, image descriptions and ARIA labels.
 The first named main heading supplies the saved H1. Hidden headings do

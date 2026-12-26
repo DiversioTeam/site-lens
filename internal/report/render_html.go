@@ -252,6 +252,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>Addresses read</span><strong>{{.Run.Read}}</strong></div>
       <div class="kv"><span>Pages reviewed</span><strong>{{.Coverage.PageCount}}</strong></div>
       <div class="kv"><span>Addresses that failed</span><strong>{{subtract .Run.Failed .Run.Refused}}</strong></div>
+      {{with .Run.Elsewhere}}<div class="kv"><span>Addresses that lead to another site</span><strong>{{.}}</strong></div>{{end}}
       {{with .Run.ReadLater}}<div class="kv"><span>Addresses the site asked us to read later</span><strong>{{.}}</strong></div>{{end}}
       <div class="kv"><span>Addresses the site asked us to skip</span><strong>{{.Run.NotAllowed}}</strong></div>
  <p>We count each page once. An address can also lead to a copy, to another page or to a file, such as a PDF.</p>

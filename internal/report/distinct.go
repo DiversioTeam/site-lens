@@ -143,6 +143,13 @@ func (g IssueGroupSummary) closed() bool {
 	return g.Severity == seo.IssueInfo && (g.Code == extract.IssueCodeNoindexRobotsMeta || g.Code == extract.IssueCodeXRobotsNoindex)
 }
 
+func (g IssueGroupSummary) firstDetails() string {
+	if len(g.Examples) == 0 {
+		return ""
+	}
+	return g.Examples[0].Details
+}
+
 func (g IssueGroupSummary) describeExamples(row *PlainFinding, examples []string) {
 	if g.Code == "page_alias" {
 		row.Problem = g.Title + "."
@@ -152,6 +159,11 @@ func (g IssueGroupSummary) describeExamples(row *PlainFinding, examples []string
 		row.Problem = "The preferred address is in the wrong part of the page."
 		row.Impact = "Search engines ignore it there and may pick another address."
 		row.Request = "Move the tag into the head. Look for an element before it that ends the head early"
+	}
+	if g.Code == extract.IssueCodeAISearchCrawlerBlocked && g.Severity == seo.IssueInfo {
+		row.Problem = "The site turns away some AI search services by name."
+		row.Impact = "That can be a deliberate choice. People who ask these services may not find the site."
+		row.Request = "Confirm that this is what you want"
 	}
 	if g.Code == extract.IssueCodeMainLandmarkMissing && g.Severity == seo.IssueInfo {
 		row.Impact = "Screen readers can jump straight to a marked area. We saw no long menu that people must listen to first."

@@ -93,7 +93,7 @@ func trackingPixel(n *html.Node) bool {
 		style[strings.TrimSpace(k)] = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(v), "!important"))
 	}
 	// Some pages start with a tiny copy or give the real size as a minimum.
-	if hasAttr(n, "srcset") || hasAttr(n, "data-src") || hasAttr(n, "data-srcset") || style["min-width"] != "" || style["min-height"] != "" {
+	if hasAttr(n, "srcset") || slices.ContainsFunc(lazySources, func(key string) bool { return hasAttr(n, key) }) || style["min-width"] != "" || style["min-height"] != "" {
 		return false
 	}
 	tiny := func(v string) bool {

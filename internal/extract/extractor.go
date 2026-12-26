@@ -665,8 +665,15 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 				return
 			}
 			switch tag {
-			case "article", "main", "h1":
+			case "article", "main":
 				content = true
+			case "h1":
+				// A logo in the site header is often marked as the main heading.
+				logo := false
+				for p := n.Parent; p != nil && p.Data != "main" && p.Data != "article"; p = p.Parent {
+					logo = logo || p.Data == "header"
+				}
+				content = content || !logo
 			case "p":
 				content = content || len(strings.Fields(textContent(n))) >= 20
 			case "a":

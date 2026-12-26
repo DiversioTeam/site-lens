@@ -413,3 +413,24 @@ func TestAuditSitemapSamples(t *testing.T) {
 		})
 	}
 }
+
+func TestAuditForwardsToAnotherSite(t *testing.T) {
+	t.Chdir(t.TempDir())
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprint(w, `<html><title>Page</title><p>Text</p><a href="/plan.pdf?v=1">Plan</a><a href="/plain">Plain</a><a href="/gone">Gone</a>`)
+		case "/plan.pdf":
+			http.Redirect(w, r, "https://files.test/plan.pdf", http.StatusFound)
+		case "/plain":
+			http.Redirect(w, r, "http://site.test/plain", http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	out := ordinaryCLI(t, "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
+	// The move to plain HTTP and the missing page are faults of the site.
+	if !strings.Contains(out, "2 failed, 0 waiting. 1 on another site.") {
+		t.Error(out)
+	}
+}

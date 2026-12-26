@@ -299,3 +299,16 @@ func TestCampaignAddressesComeLast(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestNamedCrawlerGroups(t *testing.T) {
+	for body, want := range map[string]bool{
+		"User-agent: OAI-SearchBot\nDisallow: /": true,
+		"User-agent: *\nDisallow: /":             false,
+	} {
+		for _, p := range crawlerPolicies(parseRobotsTxt([]byte(body), time.Now()), "/", false) {
+			if p.UserAgent == "OAI-SearchBot" && (p.Allowed || p.Named != want) {
+				t.Error(body, p)
+			}
+		}
+	}
+}

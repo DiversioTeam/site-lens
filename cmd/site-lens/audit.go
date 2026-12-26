@@ -140,6 +140,9 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 	if n := data.Coverage.OutsideSeedPath; n != nil && *n > 0 {
 		fmt.Printf(" %d outside the starting path.", *n)
 	}
+	if data.Run.Elsewhere > 0 {
+		fmt.Printf(" %d on another site.", data.Run.Elsewhere)
+	}
 	if data.Run.NotAllowed > 0 {
 		fmt.Printf(" %d not allowed by robots.txt.", data.Run.NotAllowed)
 	}

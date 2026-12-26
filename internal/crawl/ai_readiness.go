@@ -138,6 +138,7 @@ func crawlerPolicies(rules *robotsRules, target string, web bool) []seo.AICrawle
 		}
 		allowed, matched := rules.decision(target, p.UserAgent)
 		p.Allowed, p.MatchedRule = allowed, redactedRule(matched, target)
+		p.Named = matched != "" && rules.selectRules(p.UserAgent).named
 		switch {
 		case rules.allowAll:
 			p.Reason = "missing"

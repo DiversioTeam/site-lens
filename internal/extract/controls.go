@@ -10,6 +10,9 @@ import (
 )
 
 // Keep one address per image. A browser may choose a different candidate.
+// Lazy loading keeps the real address beside a tiny placeholder.
+var lazySources = []string{"data-src", "data-lazy-src", "data-original", "data-srcset", "data-lazy-srcset"}
+
 func imageSource(base string, n *html.Node) string {
 	if u, _, ok := resolveHTTPLinkMustParse(base, attr(n, "src")); ok {
 		return u
@@ -29,6 +32,16 @@ func imageSource(base string, n *html.Node) string {
 		if u, _, ok := resolveHTTPLinkMustParse(base, strings.TrimRight(raw, ",")); ok {
 			return u
 		}
+	}
+	for _, key := range lazySources {
+		raw, _, _ := strings.Cut(strings.TrimSpace(attr(n, key)), " ")
+		if u, _, ok := resolveHTTPLinkMustParse(base, raw); raw != "" && ok {
+			return u
+		}
+	}
+	// An embedded picture has no address. A one-pixel GIF is a placeholder.
+	if src := strings.TrimSpace(attr(n, "src")); strings.HasPrefix(strings.ToLower(src), "data:image/") && !strings.Contains(src, "R0lGODlhAQAB") {
+		return "data:image"
 	}
 	return ""
 }

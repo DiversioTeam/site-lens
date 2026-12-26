@@ -137,6 +137,14 @@ func plainFindings(data ReportData) []PlainFinding {
 			if g.Code == "search_crawler_blocked" && len(g.Examples) > 0 {
 				scope = g.Examples[0].Details
 			}
+			if _, list, ok := strings.Cut(g.firstDetails(), " blocked="); ok && g.Code == "ai_search_crawler_blocked" {
+				var names []string
+				for s := range strings.SplitSeq(list, ", ") {
+					name, _, _ := strings.Cut(s, " ")
+					names = append(names, name)
+				}
+				scope = "In robots.txt: " + strings.Join(names, ", ")
+			}
 		} else if g.EligibleCount == 1 {
 			scope = "1 of 1 page"
 		}

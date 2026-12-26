@@ -395,6 +395,7 @@ type AICrawlerPolicy struct {
 	Target       string        `json:"target,omitempty"`
 	Reason       string        `json:"reason,omitempty"`
 	MatchedRule  string        `json:"matched_rule,omitempty"`
+	Named        bool          `json:"named,omitempty"` // robots.txt has a group for this agent
 }
 
 // SiteAIReadiness captures site-level AI/GEO discovery facts from robots.txt

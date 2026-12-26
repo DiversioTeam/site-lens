@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Images that load late count when they lack a description. A description that is only template text, such as `{{ title }}`, is a finding.
+- A block in robots.txt that names each AI search service is a choice. It becomes a note, names the services and costs no points. A block for every robot is still a warning.
+- An address that forwards to another site no longer counts as failed. The report has a line for it.
+- A logo marked as the main heading no longer hides a long menu.
 - Rule version 26 follows HTML refreshes of up to ten seconds. Forwarding pages get one warning. The destination keeps its depth and starting path after a pause.
 - Score model `deterministic-v3` and version 26 findings count identical pages once. Reports show how many addresses share the page and which pages each check covers.
 - Pages count as copies only when their text, title, description, images and preferred address agree. Pages that name another preferred address no longer count towards shared titles and descriptions. Copies closed to search no longer make a site look hidden.
