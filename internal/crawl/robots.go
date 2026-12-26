@@ -321,6 +321,7 @@ func (c *robotsCache) rulesForRequest(ctx context.Context, rawURL string, yield 
 }
 
 func (c *robotsCache) fetchRulesLocked(ctx context.Context, robotsURL string, now time.Time) *robotsRules {
+	defer readingRobots(ctx)()
 	result := &robotsRules{fetchedAt: now, maxAge: time.Minute, failure: "unreachable"}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, robotsURL, nil)
 	if err != nil {

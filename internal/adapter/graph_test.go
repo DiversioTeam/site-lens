@@ -393,3 +393,39 @@ func TestRateLimitedCoverage(t *testing.T) {
 		t.Fatal(err, audit.Limitations)
 	}
 }
+
+// A start page that forwards by HTML is a step on the way, not a document.
+func TestGraphFollowsHTMLRefresh(t *testing.T) {
+	r := graphFixture()
+	for i := range r.Attempts {
+		if r.Attempts[i].URL == graphHome+"start" {
+			r.Attempts[i] = report.AttemptFact{URL: graphHome + "start", StatusCode: new(200), ContentType: "text/html"}
+		}
+	}
+	plain, err := AuditGraph(nil, 1, graphFixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Pages = append(r.Pages, report.PageFact{URL: graphHome + "start", StatusCode: 200, ContentType: "text/html", RefreshURL: graphHome})
+	a, err := AuditGraph(nil, 1, r)
+	if err != nil || a.Root != graphHome || a.Pages != plain.Pages || a.Reachable != plain.Reachable || a.Edges != plain.Edges {
+		t.Fatalf("%v %+v", err, a)
+	}
+}
+
+// The start redirects to a page that forwards by HTML to the home page.
+func TestGraphFollowsMixedForwarding(t *testing.T) {
+	r := graphFixture()
+	for i := range r.Attempts {
+		if r.Attempts[i].URL == graphHome+"start" {
+			r.Attempts[i].FinalURL = graphHome + "bridge"
+		}
+	}
+	r.Attempts = append(r.Attempts, report.AttemptFact{URL: graphHome + "bridge", StatusCode: new(200), ContentType: "text/html"})
+	r.Pages = append(r.Pages, report.PageFact{URL: graphHome + "bridge", StatusCode: 200, ContentType: "text/html", RefreshURL: "https://EXAMPLE.test:443"})
+	plain, _ := AuditGraph(nil, 1, graphFixture())
+	a, err := AuditGraph(nil, 1, r)
+	if err != nil || a.Root != graphHome || a.Pages != plain.Pages || a.Reachable != plain.Reachable || a.Incomplete != plain.Incomplete {
+		t.Fatalf("%v %+v", err, a)
+	}
+}

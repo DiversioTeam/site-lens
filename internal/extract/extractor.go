@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -166,6 +167,7 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 
 	indexing.Locale = &seo.LocaleEvidence{}
 	out := seo.PageExtraction{Indexing: indexing}
+	out.Accessibility.ClientTemplate = boolPtr(false)
 	out.Accessibility.Elements = make(map[string][]string)
 	out.Accessibility.LinkElements = make(map[string]string)
 	out.Accessibility.LinkLocators = make(map[string]string)
@@ -175,6 +177,7 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 	extractDocumentLinks(root, pageURL, baseURL, &out, labels)
 	extractDocumentAccessibility(root, baseURL, &out, labels)
 	extractDocumentText(root, limit, &out)
+	out.ContentSignals.RefreshURL = refreshTarget(root, pageURL, baseURL)
 	out.Passages = extractPassages(root, baseURL, out.Lang, out.MetaTags, limit)
 	return out, nil
 }
@@ -222,6 +225,9 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 	walk = func(n *html.Node) {
 		if n.Type == html.ElementNode {
 			observeEntityMarkup(n, out.Indexing.Markup)
+			if clientBinding(n) || scriptTemplate(n) {
+				out.Accessibility.ClientTemplate = boolPtr(true)
+			}
 			switch strings.ToLower(n.Data) {
 			case "html":
 				if out.Indexing.Locale == nil {
@@ -386,6 +392,16 @@ func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.Pag
 	sourceOrigin := normalize.Origin(source)
 	sourceKey, _ := normalize.Normalize(pageURL)
 
+	// A page can declare its feeds in the head and link to them without a type.
+	feeds := map[string]bool{}
+	for n := range root.Descendants() {
+		if n.Type == html.ElementNode && n.Data == "link" && feedType(n) {
+			if u, _, ok := resolveHTTPLink(base, attr(n, "href")); ok {
+				feeds[u] = true
+			}
+		}
+	}
+
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
 		if n.Type == html.ElementNode && (n.Data == "a" || n.Data == "area") {
@@ -420,6 +436,7 @@ func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.Pag
 					out.ExternalLinksCount++
 				}
 				out.Links = append(out.Links, seo.ExtractedLink{
+					Feed:         feedType(n) || feeds[linkURL],
 					URL:          linkURL,
 					AnchorText:   cleanText(text),
 					IsInternal:   isInternal,
@@ -606,6 +623,8 @@ func documentIDs(root *html.Node) map[string]*html.Node {
 //     aria-label, aria-labelledby, title, or nested svg title/aria-label)
 func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.PageExtraction, labels map[string]*html.Node) {
 	mainCount := 0
+	navigation, content := false, false
+	listLinks := map[*html.Node]int{}
 	prevHeadingLevel := 0
 	var previous, lastSkip *html.Node
 	headingSkips := make([]string, 0)
@@ -643,6 +662,29 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 				}
 				return
 			}
+			switch tag {
+			case "nav":
+				navigation = true
+			case "article", "main", "p", "h1":
+				content = true
+			case "a":
+				if attr(n, "href") != "" && !navigation {
+					for parent := n.Parent; parent != nil; parent = parent.Parent {
+						if parent.Data == "header" {
+							navigation = true
+							break
+						}
+						if !content && (parent.Data == "ul" || parent.Data == "ol") {
+							listLinks[parent]++
+							if listLinks[parent] > 5 {
+								navigation = true
+								break
+							}
+						}
+					}
+				}
+			}
+			navigation = navigation || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "navigation")
 			if tag == "main" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "main") {
 				mainCount++
 				rememberElement(out, IssueCodeMultipleMainLandmarks, n, labels)
@@ -724,9 +766,9 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	hasMain := mainCount > 0
 	out.Accessibility = seo.AccessibilitySignals{
 		LinkLocators: out.Accessibility.LinkLocators, Locators: out.Accessibility.Locators, Elements: out.Accessibility.Elements, LinkElements: out.Accessibility.LinkElements,
-		EmailLinks:              out.Accessibility.EmailLinks,
-		Controls:                controls,
-		HasMainLandmark:         boolPtr(hasMain),
+		EmailLinks:     out.Accessibility.EmailLinks,
+		Controls:       controls,
+		ClientTemplate: out.Accessibility.ClientTemplate, HasNavigation: boolPtr(navigation), HasMainLandmark: boolPtr(hasMain),
 		MainLandmarkCount:       mainCount,
 		HeadingOutlineEvaluated: true,
 		HeadingLevelSkips:       headingSkips,
@@ -1185,4 +1227,79 @@ func truncateUTF8(s string, maxBytes int) string {
 
 func utf8Valid(s string) bool {
 	return utf8.ValidString(s)
+}
+
+func feedType(n *html.Node) bool {
+	media, _, _ := strings.Cut(strings.ToLower(attr(n, "type")), ";")
+	switch strings.TrimSpace(media) {
+	case "application/rss+xml", "application/atom+xml", "application/feed+json":
+		return true
+	}
+	return false
+}
+
+// A browser ignores a script with an unknown type. Frameworks keep templates there.
+func scriptTemplate(n *html.Node) bool {
+	if n.Data != "script" {
+		return false
+	}
+	kind := strings.ToLower(attr(n, "type"))
+	return slices.ContainsFunc([]string{"template", "mustache", "handlebars"}, func(s string) bool { return strings.Contains(kind, s) })
+}
+
+func clientBinding(n *html.Node) bool {
+	if n.Data == "app-root" {
+		return true
+	}
+	for _, a := range n.Attr {
+		switch a.Key {
+		case "id":
+			switch strings.ToLower(a.Val) {
+			case "app", "root", "app-root", "__next", "__nuxt", "__gatsby":
+				return true
+			}
+		case "data-bind", "data-reactroot":
+			return true
+		default:
+			for _, prefix := range []string{"v-", ":", "@", "ng-", "x-", "data-ng-"} {
+				if len(a.Key) > len(prefix) && strings.HasPrefix(a.Key, prefix) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// The first valid refresh wins, including a slow refresh or a reload.
+var refreshContent = regexp.MustCompile(`(?i)^\s*([0-9]+(?:\.[0-9]+)?)\s*(?:[;,]\s*(?:url\s*=\s*)?(.*))?$`)
+
+func refreshTarget(root *html.Node, pageURL, base string) string {
+	for n := range root.Descendants() {
+		if n.Type != html.ElementNode || n.Namespace != "" || n.Data != "meta" || !strings.EqualFold(strings.TrimSpace(attr(n, "http-equiv")), "refresh") {
+			continue
+		}
+		m := refreshContent.FindStringSubmatch(strings.TrimSpace(attr(n, "content")))
+		if m == nil {
+			continue
+		}
+		if m[2] == "" {
+			return ""
+		}
+		target, _, ok := resolveHTTPLinkMustParse(base, strings.Trim(m[2], `"'`))
+		if !ok {
+			continue
+		}
+		key, err := normalize.Normalize(target)
+		if err != nil {
+			continue
+		}
+		self, _ := normalize.Normalize(pageURL)
+		delay, _ := strconv.ParseFloat(m[1], 64)
+		if delay > 10 || key == self {
+			return ""
+		}
+		return target
+	}
+	return ""
 }

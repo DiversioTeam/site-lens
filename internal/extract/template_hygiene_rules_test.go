@@ -229,8 +229,12 @@ func TestTemplateVariableLeakRule(t *testing.T) {
 			if found == nil {
 				t.Fatalf("expected %s issue, got %+v", IssueCodeTemplateVariableLeak, issues)
 			}
-			if found.Severity != seo.IssueError {
-				t.Fatalf("severity = %q, want %q", found.Severity, seo.IssueError)
+			want := seo.IssueError
+			if tc.wantFields[0] == "h1" {
+				want = seo.IssueWarning
+			}
+			if found.Severity != want {
+				t.Fatalf("severity = %q, want %q", found.Severity, want)
 			}
 			for _, field := range tc.wantFields {
 				if !strings.Contains(found.Details, field) {

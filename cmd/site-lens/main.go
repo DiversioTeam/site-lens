@@ -1019,15 +1019,23 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	}
 	if !runtimeCfg.CrawlExternal {
 		lookup := sched.LookupSeed(ctx, rawURL, nil)
+		command := programName() + " crawl run"
+		if audit != nil {
+			command = programName() + " audit"
+			if v := flags["max-urls"]; v != "" {
+				command += " --max-urls " + shellQuote(v)
+			}
+		}
 		if ctx.Err() != nil {
 			return fmt.Errorf("Stopped before confirming the starting address. Run the command again.")
 		}
-		settled, err = settleSeed(rawURL, lookup)
+		settled, err = settleSeed(rawURL, lookup, command)
 		if err != nil {
 			if !keepSeed {
 				return err
 			}
 			// The starting host may still have pages listed in its sitemap.
+			status.clear()
 			fmt.Fprintf(os.Stderr, "%v\nKeeping the starting address for its sitemap.\n", err)
 			settled = rawURL
 		}
@@ -1037,6 +1045,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 			return err
 		}
 		if audit == nil {
+			status.clear()
 			fmt.Printf("%s forwards to %s, so that one is crawled.\n", normalize.Redact(rawURL), normalize.Redact(settled))
 		}
 		for i := range sitemapURLs {
@@ -1110,6 +1119,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		progress.SetupPending = true
 	}
 	discovery := sched.Discovery()
+	status.clear()
 	if discovery != nil && discovery.SampleLimit > 0 {
 		sitemapLimitNotice(discovery.SampleLimit)
 	} else if discovery != nil && discovery.Partial && audit == nil {
@@ -1207,7 +1217,7 @@ func crawlPipeline(db *storage.DB, cfg *config.Config, run *storage.Run, runtime
 			if err != nil {
 				return err
 			}
-			start, urls, err := db.PageAccessURLs(run.ID, seedKey)
+			start, urls, err := adapter.PageAccessURLs(db, run.ID, seedKey)
 			if err != nil {
 				return err
 			}
@@ -1277,6 +1287,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	}
 	startTime := time.Now()
 	stats, err := orch.Run(ctx, run.ID)
+	status.stop()
 	for origin, wait := range sched.DeferredOrigins() {
 		fmt.Fprintf(os.Stderr, "Deferred remaining addresses at %s. The site asked for Retry-After %q. Try again later.\n", origin, wait)
 	}
@@ -1309,8 +1320,8 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 			return err
 		}
 		why := noPagesReason(attempts, true, stats.CompletionReason)
-		if audit != nil && why == noSite {
-			return fmt.Errorf(noSite)
+		if audit != nil && strings.HasPrefix(why, noSite) {
+			return fmt.Errorf("%s", why)
 		}
 		reason := fmt.Errorf("run %d saved no page of %s, so there is nothing to report\n%s", run.ID, runtimeCfg.SeedURL, why)
 		if runtimeCfg.SourceRevision != "" && audit == nil {
@@ -1690,12 +1701,14 @@ func readSitemaps(ctx context.Context, sched *crawl.Scheduler, sitemapURLs []str
 	return sched.DiscoveryStep(ctx, func() error {
 		var sitemapErr error
 		for _, sitemapURL := range sitemapURLs {
+			status.clear()
 			fmt.Printf("Loading sitemap: %s\n", normalize.Redact(sitemapURL))
 			if err := sched.AddSitemapContext(ctx, sitemapURL); err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
 				sitemapErr = fmt.Errorf("could not read sitemap %q: %w", normalize.Redact(sitemapURL), err)
+				status.clear()
 				fmt.Fprintln(os.Stderr, sitemapErr)
 			}
 		}

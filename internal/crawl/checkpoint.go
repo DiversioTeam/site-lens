@@ -24,6 +24,7 @@ import (
 const maxFrontierBytes = 60 << 20
 
 type frontierCheckpoint struct {
+	SampleSeed     string                      `json:"sample_seed,omitempty"`
 	Version        int                         `json:"version"`
 	Frontier       *ResumeState                `json:"frontier"`
 	Discovery      seo.Discovery               `json:"discovery"`
@@ -194,6 +195,9 @@ func (s *Scheduler) Snapshot() (json.RawMessage, error) {
 	slices.Sort(state.Seen)
 	slices.Sort(state.OwnerSeeds)
 	cp := frontierCheckpoint{Version: 1, Frontier: state, Discovery: s.discovery, ManifestsSeen: copyStringSet(s.manifestsSeen), Robots: s.snapshotPolicies()}
+	if s.config.Audit && s.queue.seed != s.config.SeedURL {
+		cp.SampleSeed = s.queue.seed
+	}
 	slices.Sort(cp.ManifestsSeen)
 	p := s.policy
 	p.mu.Lock()
@@ -288,6 +292,9 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 			return errInvalidFrontier
 		}
 		seen[key] = true
+	}
+	if cp.SampleSeed != "" && (!s.config.Audit || !seen[cp.SampleSeed] || unsafeCheckpointReference(cp.SampleSeed) || limits.checkURL(cp.SampleSeed, false) != nil) {
+		return errInvalidFrontier
 	}
 	for key, reason := range f.Skipped {
 		if unsafeCheckpointReference(key) {
@@ -440,6 +447,9 @@ func (s *Scheduler) Restore(raw json.RawMessage) error {
 		return errInvalidFrontier
 	}
 	s.restoreState(cp.Frontier, growth)
+	if cp.SampleSeed != "" {
+		s.queue.seed = cp.SampleSeed
+	}
 	s.discovery = cp.Discovery
 	for _, key := range cp.ManifestsSeen {
 		s.manifestsSeen[key] = true

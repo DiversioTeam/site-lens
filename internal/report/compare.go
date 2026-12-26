@@ -81,10 +81,10 @@ func compare(base, target evidence) RunDiff {
 	targetCov, newBroken := buildCoverage(target)
 	_, _, baseCodes, baseGroups := buildIssueGroups(base)
 	_, _, targetCodes, targetGroups := buildIssueGroups(target)
-	diff.Totals = &ComparisonTotals{BasePages: len(base.pages), TargetPages: len(target.pages), BaseIssues: len(base.run.Issues), TargetIssues: len(target.run.Issues)}
-	diff.SavedPagesDelta = len(target.pages) - len(base.pages)
+	diff.Totals = &ComparisonTotals{BasePages: len(base.distinct), TargetPages: len(target.distinct), BaseIssues: issueCount(baseCodes), TargetIssues: issueCount(targetCodes)}
+	diff.SavedPagesDelta = len(target.distinct) - len(base.distinct)
 	diff.BrokenURLsDelta = len(newBroken) - len(oldBroken)
-	diff.TotalIssuesDelta = len(target.run.Issues) - len(base.run.Issues)
+	diff.TotalIssuesDelta = diff.Totals.TargetIssues - diff.Totals.BaseIssues
 	diff.IssueCodeDeltas = issueCodeDeltas(baseCodes, targetCodes)
 	diff.compareURLs(base, target, oldBroken, newBroken)
 	diff.compareFindings(base, target)
@@ -96,12 +96,14 @@ func compare(base, target evidence) RunDiff {
 		diff.ScoreUnavailableReason = "Target run — " + target.unavailableReason()
 	case diff.ComparablePages == 0:
 		diff.ScoreUnavailableReason = "No shared HTML pages"
-	case diff.URLCounts.Unobserved > 0:
+	case diff.URLCounts.Unobserved > 0 && !onlyOmittedAliases(base, target, diff):
 		diff.ScoreUnavailableReason = "Some baseline URLs were not retested"
 	default:
-		before := computeHealthScores(baseCov, base.scoreGroups(baseGroups), "")
-		after := computeHealthScores(targetCov, target.scoreGroups(targetGroups), "")
-		if before.SEO == nil || after.SEO == nil || !sameSearchPages(base, target) {
+		before := computeHealthScores(baseCov.forScore(), base.scoreGroups(baseGroups), "")
+		after := computeHealthScores(targetCov.forScore(), target.scoreGroups(targetGroups), "")
+		if (diff.URLCounts.Unobserved > 0 || diff.URLCounts.Added > 0) && baseCodes["page_alias"] != targetCodes["page_alias"] {
+			diff.ScoreUnavailableReason = "Check the same addresses again to compare the search score"
+		} else if before.SEO == nil || after.SEO == nil || !sameSearchPages(base, target) {
 			diff.ScoreUnavailableReason = "Search, AI search and overall scores cannot be compared. The pages for the search checks changed or none were left"
 		} else {
 			diff.OverallScoreDelta = new(*after.Overall - *before.Overall)
@@ -120,15 +122,32 @@ func sameSearchPages(a, b evidence) bool {
 	if ruleNumber(a.ruleVersion()) < 24 {
 		return true
 	}
-	for url, p := range a.pages {
-		q, ok := b.pages[url]
-		if !p.NoIndex && (!ok || q.NoIndex) {
-			return false
+	return sameOpenPages(a, b) && sameOpenPages(b, a)
+}
+
+func sameOpenPages(a, b evidence) bool {
+	for key, addresses := range a.addresses {
+		if len(b.addresses[key]) > 0 && (len(addresses) > 1 || len(b.addresses[key]) > 1) {
+			continue
+		}
+		for _, url := range addresses {
+			if q, ok := b.pages[url]; !ok || q.NoIndex {
+				return false
+			}
 		}
 	}
-	for url, p := range b.pages {
-		q, ok := a.pages[url]
-		if !p.NoIndex && (!ok || q.NoIndex) {
+	return true
+}
+
+// URL coverage still reports every omitted address. A second copy of
+// content that was retested need not block a page score comparison.
+func onlyOmittedAliases(a, b evidence, d RunDiff) bool {
+	if d.URLCounts.Unobserved != len(d.UnobservedURLs) {
+		return false
+	}
+	for _, url := range d.UnobservedURLs {
+		key := a.identity[url]
+		if key == "" || b.distinct[key] == "" || len(a.addresses[key]) < 2 || a.pages[url].NoIndex {
 			return false
 		}
 	}
@@ -297,7 +316,9 @@ func (d *RunDiff) compareURLs(base, target evidence, oldBroken, newBroken []Brok
 				d.RemovedURLs = append(d.RemovedURLs, u)
 			}
 		case target.observedSuccess(u) && !redirected(a):
-			if oldFailures[u] {
+			if _, forwards := target.forward[u]; oldFailures[u] && forwards && !target.landed(u) {
+				d.UnobservedBrokenURLs = append(d.UnobservedBrokenURLs, u)
+			} else if oldFailures[u] {
 				d.FixedBrokenURLs = append(d.FixedBrokenURLs, u)
 			}
 		default:
@@ -412,6 +433,20 @@ func (e evidence) linkFailed(code, url string, l linkTarget) bool {
 	return false
 }
 
+// knows reports whether this run settled what became of every page. An
+// address that now forwards or fails can no longer be a copy.
+func (e evidence) knows(pages map[string]PageFact) bool {
+	for u := range pages {
+		_, read := e.pages[u]
+		_, forwards := e.forward[u]
+		a, asked := e.attempts[u]
+		if !read && !forwards && !e.moved(u) && !e.withdrawn(u) && !(asked && e.broken(a)) {
+			return false
+		}
+	}
+	return true
+}
+
 // A missing finding can mean an improvement, a removed subject, or missing
 // facts. Only the first is a verified fix.
 func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
@@ -420,7 +455,7 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 		if sc == nil || sc.BaseURL != k.URL {
 			return "unobserved"
 		}
-		if k.Code == extract.IssueCodeLLMSTxtMissing && sc.LLMSTxtStatus >= 200 && sc.LLMSTxtStatus < 300 && sc.LLMSTxtBytes > 0 && sc.LLMSTxtKind == "text" {
+		if k.Code == extract.IssueCodeLLMSTxtMissing && sc.LLMSTxtStatus >= 200 && sc.LLMSTxtStatus < 400 && sc.LLMSTxtBytes > 0 && sc.LLMSTxtKind == "text" {
 			return "fixed"
 		}
 		for _, p := range sc.Crawlers {
@@ -447,6 +482,11 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 	case "page_alias", extract.IssueCodeCanonicalCycle, extract.IssueCodeDuplicateTitle, extract.IssueCodeDuplicateMetaDescription, extract.IssueCodeDuplicateContentNormalized:
 		if !fullCohort {
 			return "unobserved"
+		}
+	case extract.IssueCodeCanonicalMissing:
+		// The finding about a copy asks for the same tag.
+		if page.CanonicalURL == "" && page.CanonicalCount == 0 {
+			return "still_failing"
 		}
 	case extract.IssueCodeNoSnippet, extract.IssueCodeNoindexRobotsMeta, extract.IssueCodeXRobotsNoindex:
 		if !page.DirectivesObserved {
@@ -482,7 +522,8 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 			if e.moved(k.Target) {
 				return "moved"
 			}
-			if !e.observedSuccess(k.Target) || redirected(e.attempts[k.Target]) {
+			_, forwards := e.forward[k.Target]
+			if !e.observedSuccess(k.Target) || redirected(e.attempts[k.Target]) || forwards && !e.landed(k.Target) {
 				return "unobserved"
 			}
 		}
@@ -495,25 +536,28 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 }
 
 func (d *RunDiff) compareFindings(base, target evidence) {
-	oldKeys, newKeys := base.findingKeys(), target.findingKeys()
+	before, after := base.comparison(target), target.comparison(base)
 	d.FindingCounts = make(map[string]int)
 	add := func(k FindingChange, change string) {
 		k.Change = change
 		d.FindingCounts[change]++
 		d.FindingChanges = append(d.FindingChanges, k)
 	}
-	for k := range oldKeys {
-		if newKeys[k] {
+	for k, u := range before.chosen {
+		if still, ok := before.remains(k, after); ok {
+			k.URL = still
 			add(k, "still_failing")
 		} else {
-			add(k, target.missingFinding(k, d.ComparablePages == len(base.pages)))
+			k.URL = u
+			add(k, target.missingFinding(k, target.knows(base.pages)))
 		}
 	}
-	for k := range newKeys {
-		if oldKeys[k] {
+	for k, u := range after.chosen {
+		if _, ok := after.remains(k, before); ok {
 			continue
 		}
-		switch base.missingFinding(k, d.ComparablePages == len(target.pages)) {
+		k.URL = u
+		switch base.missingFinding(k, base.run.Exhausted() || base.knows(target.pages)) {
 		case "fixed":
 			add(k, "introduced")
 		case "still_failing":
@@ -546,4 +590,50 @@ func (d RunDiff) CountsTargets() bool {
 		}
 	}
 	return false
+}
+
+// comparedFindings holds the findings of one run for a comparison with another.
+type comparedFindings struct {
+	rows   map[FindingChange]bool     // by address
+	pages  map[FindingChange][]string // by page, with the addresses that fail
+	chosen map[FindingChange]string   // the address shown for each page
+}
+
+// Compare a shared example of each finding. A restriction or a broken
+// preference seen only at an omitted address cannot be called repaired.
+func (e evidence) comparison(other evidence) comparedFindings {
+	c := comparedFindings{e.findingKeys(), map[FindingChange][]string{}, map[FindingChange]string{}}
+	for k := range c.rows {
+		u := k.URL
+		if k.Scope == "page" {
+			k.URL = e.subject(u)
+		}
+		c.pages[k] = append(c.pages[k], u)
+		prev, ok := c.chosen[k]
+		shared := other.pages[u].URL != ""
+		priorShared := other.pages[prev].URL != ""
+		if !ok || shared && !priorShared || shared == priorShared && u < prev {
+			c.chosen[k] = u
+		}
+	}
+	return c
+}
+
+// remains names an address at which the finding about page k is still true in
+// the other run. Either the same address fails in both runs, or the page has
+// not changed and fails at one of its other addresses.
+func (c comparedFindings) remains(k FindingChange, other comparedFindings) (string, bool) {
+	still := ""
+	for _, u := range c.pages[k] {
+		row := k
+		row.URL = u
+		if other.rows[row] && (still == "" || u < still) {
+			still = u
+		}
+	}
+	if still != "" {
+		return still, true
+	}
+	u, same := other.chosen[k]
+	return u, same
 }

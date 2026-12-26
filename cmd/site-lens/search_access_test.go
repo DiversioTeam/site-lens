@@ -22,13 +22,16 @@ func TestSearchAccess(t *testing.T) {
 			fmt.Fprint(w, "User-agent: Googlebot\nUser-agent: Bingbot\nDisallow: /\nUser-agent: GPTBot\nUser-agent: OAI-SearchBot\nDisallow: /p\n")
 		case "/":
 			fmt.Fprint(w, "<html>")
-			for i := range 11 {
+			for i := range 12 {
 				fmt.Fprintf(w, "<a href='/p%d'>link</a>", i)
 			}
 		case "/llms.txt":
 			http.NotFound(w, r)
+		case "/p11":
+			// A second address for /p0 must not increase the blocked count.
+			fmt.Fprint(w, "<html>Page /p0"+strings.Repeat(" and more words", 10)+"</html>")
 		default:
-			fmt.Fprint(w, "<html>Page</html>")
+			fmt.Fprintf(w, "<html>Page %s%s</html>", r.URL.Path, strings.Repeat(" and more words", 10))
 		}
 	})
 	ordinaryCLI(t, "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
@@ -265,5 +268,56 @@ func TestPrivateCanonicalIsNotRequested(t *testing.T) {
 	raw, _ := os.ReadFile("rep/report.json")
 	if fmt.Sprint(asked) != "[open-value]" || strings.Contains(string(raw), "canonical_target_broken") {
 		t.Fatal(asked)
+	}
+}
+
+// Regional pages share their text but are separate pages. Their access counts must agree with the report.
+func TestSearchAccessKeepsSeparatePages(t *testing.T) {
+	t.Chdir(t.TempDir())
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		text := strings.Repeat("the same words ", 10)
+		switch r.URL.Path {
+		case "/robots.txt":
+			fmt.Fprint(w, "User-agent: Googlebot\nDisallow: /us\n")
+		case "/":
+			fmt.Fprint(w, "<html><title>Home</title><a href='/uk'>UK</a><a href='/us'>US</a></html>")
+		case "/uk", "/us":
+			fmt.Fprintf(w, "<html><title>Shop %s</title><body>%s</body></html>", r.URL.Path, text)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	ordinaryCLI(t, "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
+	html, _ := os.ReadFile("rep/stakeholder.html")
+	if !strings.Contains(string(html), "We reviewed 3 pages.") || !strings.Contains(string(html), "blocked on 1 of 3 pages") {
+		t.Error("a blocked regional page is missing")
+	}
+}
+
+func TestForwardingDestinations(t *testing.T) {
+	audit := func(pages map[string]string) string {
+		t.Chdir(t.TempDir())
+		fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+			body, ok := pages[r.URL.Path]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			fmt.Fprint(w, body)
+		})
+		ordinaryCLI(t, "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
+		html, _ := os.ReadFile("rep/summary.md")
+		return string(html)
+	}
+	refresh := `<html><meta http-equiv="refresh" content="0;url=%s">`
+	// The only destination is closed to everyone.
+	got := audit(map[string]string{"/": fmt.Sprintf(refresh, "/b"), "/robots.txt": "User-agent: *\nDisallow: /b\n"})
+	if strings.Contains(got, "allowed") && !strings.Contains(got, "blocked") {
+		t.Error(got)
+	}
+	// The preferred address sends visitors back, so nobody should link to it.
+	got = audit(map[string]string{"/": `<html><a href="/a">A</a>`, "/a": `<html><link rel="canonical" href="/b">Page`, "/b": fmt.Sprintf(refresh, "/a")})
+	if strings.Contains(got, "internal_link_to_noncanonical_url") || !strings.Contains(got, "canonical_target_re") {
+		t.Error(got)
 	}
 }

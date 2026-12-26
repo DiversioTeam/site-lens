@@ -31,8 +31,8 @@ func TestFirstAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log(out)
-	if strings.Count(out, "\n") != 5 {
-		t.Errorf("expected five lines")
+	if strings.Count(out, "\n") != 6 {
+		t.Errorf("expected six lines")
 	}
 	for _, want := range []string{"1 page saved", "1 waiting", "No score", "--max-urls 2", "1 of 1 page (", srv.URL, "first/stakeholder.html"} {
 		if !strings.Contains(out, want) {

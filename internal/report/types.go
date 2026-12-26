@@ -20,7 +20,6 @@ const (
 
 // RunSnapshot is the storage-agnostic input representing one crawl run.
 type RunSnapshot struct {
-	ScoreIssues          []seo.DetectedIssue `json:"-"`
 	CapturedValidators   bool
 	Rendering            *RenderAudit
 	Experience           *ExperienceSummary
@@ -60,6 +59,7 @@ type RunSnapshot struct {
 
 // PageFact is the minimal saved-page projection needed for reporting and diffs.
 type PageFact struct {
+	RefreshURL          string
 	AlternateCount      int
 	EmptyBody           bool
 	CanonicalCount      int
@@ -75,6 +75,7 @@ type PageFact struct {
 	Title               string
 	MetaDescription     string
 	TextHash            string
+	TextUnits           int
 	NormalizedTokenHash string
 	Images              []seo.ImageReference
 	Accessible          seo.AccessibilitySignals
@@ -206,9 +207,13 @@ type RunSummary struct {
 	SavedPages       int                `json:"saved_pages"`
 	LeftOut          int                `json:"left_out,omitempty"`
 	NotAllowed       int                `json:"not_allowed,omitempty"`
-	Failed           int                `json:"failed"`
-	FailedAttempts   int                `json:"failed_attempts"`
-	DepthReached     int                `json:"depth_reached"`
+	// Refused counts the failed attempts that a site asked us to repeat later,
+	// and ReadLater the addresses still waiting for that.
+	Refused        int `json:"refused_attempts,omitempty"`
+	ReadLater      int `json:"read_later,omitempty"`
+	Failed         int `json:"failed"`
+	FailedAttempts int `json:"failed_attempts"`
+	DepthReached   int `json:"depth_reached"`
 }
 
 // HealthScores summarizes deterministic 0-100 category health scores.
@@ -224,9 +229,12 @@ type HealthScores struct {
 
 // CoverageSummary summarizes HTTP status distribution and HTML page metrics.
 type CoverageSummary struct {
+	DistinctPages             *int `json:"distinct_pages,omitempty"`
 	OutsideSeedPath           *int `json:"outside_seed_path,omitempty"`
 	StartExcluded             bool `json:"start_excluded,omitempty"`
-	noSearch                  bool
+	noSearch, mostlyClosed    bool
+	openPages                 int
+	ForwardingPages           int               `json:"forwarding_pages,omitempty"`
 	IncompletePreviews        int               `json:"incomplete_preview_pages,omitempty"`
 	UnreadOmitted             int               `json:"unread_omitted"`
 	ValidatorsCaptured        *int              `json:"validators_captured,omitempty"`
@@ -265,6 +273,7 @@ type BrokenURLEntry struct {
 
 // IssueExample represents one affected URL sample inside an IssueGroupSummary.
 type IssueExample struct {
+	SamePage bool     `json:"same_page,omitempty"`
 	Elements []string `json:"elements,omitempty"`
 	URL      string   `json:"url"`
 	Details  string   `json:"details,omitempty"`
@@ -272,6 +281,7 @@ type IssueExample struct {
 
 // IssueGroupSummary aggregates findings for one deterministic control code.
 type IssueGroupSummary struct {
+	PageLabel       string            `json:"page_label,omitempty"`
 	TemplateElement string            `json:"template_element,omitempty"`
 	TemplatePages   int               `json:"template_pages,omitempty"`
 	InfoPages       int               `json:"info_pages,omitempty"`

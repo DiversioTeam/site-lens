@@ -158,10 +158,11 @@ func isLikelyIntentionalTemplateDocExample(raw string, matches []string) bool {
 }
 
 func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
-	candidates := []struct {
+	type candidate struct {
 		field  string
 		values []string
-	}{
+	}
+	candidates := []candidate{
 		{field: "title", values: []string{page.Title}},
 		{field: "meta_description", values: []string{page.MetaDescription}},
 		{field: "h1", values: []string{page.H1}},
@@ -172,6 +173,18 @@ func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
 		{field: "twitter:description", values: collectMetaValuesIgnoreCase(page.TwitterTags, "twitter:description")},
 	}
 
+	var extra []string
+	for k := range page.OGTags {
+		key := strings.ToLower(strings.TrimSpace(k))
+		if strings.HasPrefix(key, "og:") && key != "og:title" && key != "og:description" {
+			extra = append(extra, key)
+		}
+	}
+	sort.Strings(extra)
+	for _, k := range slices.Compact(extra) {
+		candidates = append(candidates, candidate{k, collectMetaValuesIgnoreCase(page.OGTags, k)})
+	}
+	client := page.Accessibility.ClientTemplate
 	var fields []string
 	var tokens []string
 	seenToken := make(map[string]struct{})
@@ -180,6 +193,9 @@ func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
 		fieldMatched := false
 		for _, raw := range c.values {
 			matches := templateVariablePattern.FindAllString(raw, -1)
+			if client != nil && *client && (c.field == "heading" || c.field == "h1") {
+				matches = slices.DeleteFunc(matches, func(m string) bool { return !strings.HasPrefix(m, "%") })
+			}
 			if c.field != "heading" && isDefaultText(raw) {
 				matches = []string{cleanText(raw)}
 			}

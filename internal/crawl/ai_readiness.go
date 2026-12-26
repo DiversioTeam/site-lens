@@ -103,17 +103,9 @@ func (s *Scheduler) CheckSiteAIReadiness(ctx context.Context, rawBaseURL string)
 	s.rememberPrivateAccess(rawBaseURL)
 	policies := crawlerPolicies(rules, target, false)
 	llmsURL := origin + "/llms.txt"
-	status, body, err := fetchPlainResource(ctx, s.aux, llmsURL, s.robots.defaultUserAgent())
+	status, kind, size := fetchGuide(ctx, s.aux, llmsURL, s.robots.defaultUserAgent())
 	if ctx.Err() != nil {
 		return seo.SiteAIReadiness{}, ctx.Err()
-	}
-	size := 0
-	kind := ""
-	if err != nil {
-		status = 0
-	} else if status >= 200 && status < 300 {
-		kind = guideKind(status, body)
-		size = len(bytes.TrimSpace(body[:min(len(body), defaultAIReadinessMaxBytes)]))
 	}
 	return seo.SiteAIReadiness{
 		BaseURL: origin, RobotsURL: robotsURL, RobotsStatus: rules.status, RobotsHasHTML: rules.hasHTML,
@@ -191,8 +183,9 @@ func (s *Scheduler) pageAccess(raw string) []seo.AICrawlerPolicy {
 }
 
 // CountPageAccess checks the starting response independently of the saved
-// page count. Each saved document contributes once, including the start.
-func (s *Scheduler) CountPageAccess(check *seo.SiteAIReadiness, start string, pages []string) {
+// page count. Any allowed copy makes the page available. A refusal is
+// conclusive only when all addresses are known to be blocked.
+func (s *Scheduler) CountPageAccess(check *seo.SiteAIReadiness, start string, pages [][]string) {
 	s.robots.mu.Lock()
 	defer s.robots.mu.Unlock()
 	check.Crawlers = slices.Clone(s.pageAccess(start))
@@ -201,8 +194,16 @@ func (s *Scheduler) CountPageAccess(check *seo.SiteAIReadiness, start string, pa
 		p.StartBlocked = p.Blocked()
 		p.Pages = len(pages)
 	}
-	for _, page := range pages {
-		for i, decision := range s.pageAccess(page) {
+	for _, group := range pages {
+		best := slices.Clone(s.pageAccess(group[0]))
+		for _, page := range group[1:] {
+			for i, d := range s.pageAccess(page) {
+				if d.Allowed || d.Unknown && !best[i].Allowed {
+					best[i] = d
+				}
+			}
+		}
+		for i, decision := range best {
 			switch {
 			case decision.Unknown:
 				check.Crawlers[i].UnknownPages++
@@ -235,23 +236,56 @@ func redactedRule(rule, target string) string {
 	return rule
 }
 
-func fetchPlainResource(ctx context.Context, client *http.Client, targetURL, userAgent string) (int, []byte, error) {
+func fetchGuide(ctx context.Context, client *http.Client, targetURL, userAgent string) (int, string, int) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
-		return 0, nil, err
+		return 0, "", 0
 	}
 	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Accept", "text/plain,text/markdown,*/*;q=0.8")
 
-	resp, err := client.Do(req)
+	c := *client
+	first := 0
+	wrongTarget := false
+	c.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if first == 0 {
+			first = next.Response.StatusCode
+		}
+		if !strings.HasSuffix(next.URL.Path, "/llms.txt") {
+			wrongTarget = true
+			return http.ErrUseLastResponse
+		}
+		if client.CheckRedirect != nil {
+			return client.CheckRedirect(next, via)
+		}
+		if len(via) >= 10 {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}
+	resp, err := c.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return first, "", 0
 	}
 	defer resp.Body.Close()
-
+	status := resp.StatusCode
+	if first == 0 {
+		first = status
+	}
+	if wrongTarget || status == 404 || status == 410 {
+		return first, "empty", 0
+	}
+	if status < 200 || status >= 300 {
+		return first, "", 0
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, defaultAIReadinessMaxBytes+1))
 	if err != nil {
-		return resp.StatusCode, nil, err
+		return first, "partial", 0
 	}
-	return resp.StatusCode, body, nil
+	kind := guideKind(status, body)
+	media, _, _ := strings.Cut(resp.Header.Get("Content-Type"), ";")
+	if strings.EqualFold(media, "text/html") || strings.EqualFold(media, "application/xhtml+xml") {
+		kind = "html"
+	}
+	return first, kind, len(bytes.TrimSpace(body[:min(len(body), defaultAIReadinessMaxBytes)]))
 }

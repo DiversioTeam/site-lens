@@ -17,7 +17,7 @@ func sameOrigin(a, b string) bool {
 	return e == nil && f == nil && x.Scheme == y.Scheme && x.Host == y.Host
 }
 
-func settleSeed(seed, final string) (string, error) {
+func settleSeed(seed, final, command string) (string, error) {
 	_, from, err := ensureHTTPURL(seed)
 	if err != nil {
 		return "", err
@@ -34,7 +34,7 @@ func settleSeed(seed, final string) (string, error) {
 		return to.String(), nil
 	}
 	to.RawQuery = ""
-	return "", fmt.Errorf("%s forwards to another host, port or scheme (%s). To crawl it, run\n  site-lens crawl run %s", from.Host, to.Host, normalize.Redact(to.String()))
+	return "", fmt.Errorf("%s forwards to another host, port or scheme (%s). To check it, run\n  %s %s", from.Host, to.Host, command, normalize.Redact(to.String()))
 }
 
 const budgetAdvice = "The limit on requests, bytes or time was used up before the first page. Raise it in the configuration."
@@ -92,13 +92,16 @@ func noPagesReason(attempts []storage.URLAttempt, includeServerText bool, reason
 	case seo.AttemptFilteredOut:
 		return "The filters in the configuration leave this address out."
 	case seo.AttemptDNSError:
+		if u, err := url.Parse(first.RawURL); err == nil && strings.Contains(u.Hostname(), ".") && !strings.HasPrefix(u.Hostname(), "www.") {
+			return noSite + " Check the spelling, or try www." + u.Hostname() + "."
+		}
 		return noSite
 	case seo.AttemptTimeout:
 		return "It did not answer in time. Try again later, or raise crawl.timeout in the configuration."
 	case seo.AttemptConnRefused, seo.AttemptConnError:
 		return "The connection failed. Check the address, and that the site is up."
 	case seo.AttemptSSLError:
-		return "Its certificate cannot be trusted, so the connection was closed. A browser would warn as well."
+		return "Its certificate could not be verified, so the connection was closed. Check its date, its name and that the server sends the whole certificate chain. Some browsers can fill in a missing part."
 	case seo.AttemptDecodingError:
 		return "The compressed page could not be read. Send plain HTML or valid gzip."
 	case seo.AttemptExtractionFailed:
@@ -180,5 +183,5 @@ func checkSeedMove(old, next string, flags map[string]string, p seo.ProviderPoli
 	if reason == "" {
 		return nil
 	}
-	return fmt.Errorf("The site moved but %s uses the old address. Update the settings and run\n  site-lens crawl run %s", reason, normalize.Redact(next))
+	return fmt.Errorf("The site moved but %s uses the old address. Update the settings and run\n  %s crawl run %s", reason, programName(), normalize.Redact(next))
 }

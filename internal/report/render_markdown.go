@@ -37,7 +37,7 @@ func RenderMarkdown(data ReportData) string {
 		fmt.Fprintf(&b, "Crawl stopped with reason %s. %d waiting. %d requests had an observed outcome. %d URLs redirected.\n\n", data.Run.CompletionReason, data.Run.Waiting, data.Coverage.ObservedURLs, data.Coverage.RedirectURLCount)
 	}
 	fmt.Fprintf(&b, "HTML restrictions · %d noindex, %d nosnippet. Header evidence for %d of %d saved pages.\n\n",
-		data.Coverage.NoindexPages, data.Coverage.NoSnippetPages, data.Coverage.HTMLWithHeaderEvidence, data.Coverage.SavedHTMLPages)
+		data.Coverage.NoindexPages, data.Coverage.NoSnippetPages, data.Coverage.HTMLWithHeaderEvidence, data.Coverage.Content())
 	if data.Coverage.ValidatorsCaptured != nil {
 		fmt.Fprintf(&b, "Stored validators · %d.\n\n", *data.Coverage.ValidatorsCaptured)
 	}
@@ -91,6 +91,10 @@ func RenderMarkdown(data ReportData) string {
 		b.WriteString("| Priority | Control | Category | Affected | Share |\n")
 		b.WriteString("|---|---|---|---:|---:|\n")
 		for _, fix := range data.PriorityFixes {
+			if fix.Code == "meta_refresh_redirect" {
+				fmt.Fprintf(&b, "| **%s** | %s (`%s`) | %s | %d | — |\n", fix.Priority, fix.Title, fix.Code, fix.Category, fix.Affected)
+				continue
+			}
 			denominator := data.Coverage.ObservedURLs
 			for _, group := range data.IssueGroups {
 				if group.Code == fix.Code {
@@ -107,7 +111,7 @@ func RenderMarkdown(data ReportData) string {
 	counts := data.Coverage.DispositionCounts
 	deferred, incomplete := counts["rate_limited"]+counts["robots_unavailable"], counts["incomplete_body"]+counts["file_too_large"]
 	if deferred+incomplete > 0 {
-		fmt.Fprintf(&b, "%d deferred, %d incomplete. Inspect responses with `site-lens query --run %d --status all`.\n\n", deferred, incomplete, data.Run.ID)
+		fmt.Fprintf(&b, "%d deferred, %d incomplete. Inspect responses with `site-lens query --run %d --status all` and the same `--db` as for this report.\n\n", deferred, incomplete, data.Run.ID)
 	}
 	b.WriteString("## Broken URLs & Fetch Failures\n\n")
 	if len(data.BrokenURLs) == 0 && data.Coverage.SavedHTMLPages == 0 {
@@ -136,7 +140,7 @@ func RenderMarkdown(data ReportData) string {
 		b.WriteString("- Typed JSON-LD coverage unavailable. No eligible HTML pages.\n")
 	} else {
 		fmt.Fprintf(&b, "- Typed JSON-LD coverage · %d / %d HTML pages (%.1f%%)\n",
-			data.AIGEO.PagesWithValidJSONLD, data.Coverage.SavedHTMLPages, data.AIGEO.StructuredDataCoverage)
+			data.AIGEO.PagesWithValidJSONLD, data.Coverage.PageCount(), data.AIGEO.StructuredDataCoverage)
 	}
 	fmt.Fprintf(&b, "- **Invalid JSON-LD Pages:** %d\n", data.AIGEO.InvalidJSONLDPages)
 	fmt.Fprintf(&b, "- **Unrendered Shortcode / Encoded Markup Pollution:** %d pages\n", data.AIGEO.RawMarkupPollutionPages)
@@ -301,7 +305,7 @@ func RenderDiffMarkdown(diff RunDiff) string {
 			scoreDelta(diff.A11yScoreDelta), scoreDelta(diff.AIGEOScoreDelta))
 	}
 	u := diff.URLCounts
-	fmt.Fprintf(&b, "- **URL coverage** · %d shared HTML pages, %d added, %d removed, %d moved, %d withdrawn, %d unobserved\n",
+	fmt.Fprintf(&b, "- **URL coverage** · %d shared HTML addresses, %d added, %d removed, %d moved, %d withdrawn, %d unobserved\n",
 		diff.ComparablePages, u.Added, u.Removed, u.Moved, u.Withdrawn, u.Unobserved)
 	fmt.Fprintf(&b, "- **Broken URLs** · %d newly broken, %d first seen broken, %d still broken, %d fixed, %d unobserved\n",
 		u.NewlyBroken, u.FirstSeenBroken, u.StillBroken, u.FixedBroken, u.UnobservedBroken)
@@ -386,8 +390,8 @@ func statusLabel(code *int, errType string) string {
 // SampleScoreText labels the scope of a score outside the HTML report.
 func (data ReportData) SampleScoreText() string {
 	noun := "pages"
-	if data.Coverage.SavedHTMLPages == 1 {
+	if data.Coverage.PageCount() == 1 {
 		noun = "page"
 	}
-	return fmt.Sprintf("Sample score for the %d %s read is %s/100.", data.Coverage.SavedHTMLPages, noun, FormatScore(data.SampleHealth.Overall))
+	return fmt.Sprintf("Sample score for the %d %s read is %s/100.", data.Coverage.PageCount(), noun, FormatScore(data.SampleHealth.Overall))
 }

@@ -40,6 +40,8 @@ var htmlFuncs = template.FuncMap{
 	"policySummary":  policyView,
 	"routeReasons":   func(reasons []string) string { return strings.ReplaceAll(strings.Join(reasons, ", "), "_", " ") },
 	"signedDelta":    signedDelta,
+	"subtract":       func(a, b int) int { return max(0, a-b) },
+	"outsideStart":   outsideStart,
 	"scoreDelta":     scoreDelta,
 	"score":          FormatScore,
 	"crawlerPath":    crawlerPath,
@@ -177,7 +179,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="mono muted">SITE LENS &middot; WEBSITE REVIEW &middot; {{readableDate .Run.CreatedAt}}</div>
       <h1>{{with startAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{addressName .}}</a>{{else}}{{.Site.BaseDomain}}{{end}}</h1>
       {{if eq .Run.State "paused"}}<strong>Unfinished report</strong>{{end}}
-      <p>We reviewed {{.Coverage.SavedHTMLPages}} {{if eq .Coverage.SavedHTMLPages 1}}page{{else}}pages{{end}}.
+      <p>We reviewed {{.Coverage.PageCount}} {{if eq .Coverage.PageCount 1}}page{{else}}pages{{end}}.
       {{with $rows}}{{with index . 0}}<strong>First request for the website team</strong> &mdash; {{.Request}}.{{end}}
       {{else}}{{if .Coverage.SavedHTMLPages}}These checks found no problems.{{else}}Check the starting address and try again.{{end}}{{end}}</p>
     </div>
@@ -185,7 +187,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   {{$scores := .Health}}
   {{if and (not .Health.Overall) .SampleHealth.Overall}}
   {{$scores = .SampleHealth}}
-  <h2>Score of the {{.Coverage.SavedHTMLPages}} {{if eq .Coverage.SavedHTMLPages 1}}page{{else}}pages{{end}} read. {{if or .Run.Waiting (eq .Run.CompletionReason "budget")}}The site has more.{{else}}We could not check the whole site.{{end}}</h2>
+  <h2>Score of the {{.Coverage.PageCount}} {{if eq .Coverage.PageCount 1}}page{{else}}pages{{end}} read. {{if or .Run.Waiting (eq .Run.CompletionReason "budget")}}The site has more.{{else}}We could not check the whole site.{{end}}</h2>
   {{if index .Coverage.DispositionCounts "rate_limited"}}<p>The site limited requests. Try again later.</p>{{end}}
   {{end}}
   {{if $scores.Overall}}
@@ -246,12 +248,14 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     <div class="card">
       <div class="mono muted">PAGES AND LINKS</div>
       <div class="kv"><span>Addresses read</span><strong>{{.Run.Read}}</strong></div>
-      <div class="kv"><span>Pages reviewed</span><strong>{{.Run.SavedPages}}</strong></div>
-      <div class="kv"><span>Addresses that failed</span><strong>{{.Run.Failed}}</strong></div>
+      <div class="kv"><span>Pages reviewed</span><strong>{{.Coverage.PageCount}}</strong></div>
+      <div class="kv"><span>Addresses that failed</span><strong>{{subtract .Run.Failed .Run.Refused}}</strong></div>
+      {{with .Run.ReadLater}}<div class="kv"><span>Addresses the site asked us to read later</span><strong>{{.}}</strong></div>{{end}}
       <div class="kv"><span>Addresses the site asked us to skip</span><strong>{{.Run.NotAllowed}}</strong></div>
- <p>We count each page once. An address can also lead to a file, such as a PDF.</p>
+ <p>We count each page once. An address can also lead to a copy, to another page or to a file, such as a PDF.</p>
+ {{with outsideStart .}}<p>{{.}}</p>{{end}}
  {{if .Run.LeftOut}}<p>{{.Run.LeftOut}} {{if eq .Run.LeftOut 1}}address{{else}}addresses{{end}} left out because of the limit on requests.</p>{{end}}
- {{with .Run.Waiting}}<p>The site has at least {{.}} more {{if eq . 1}}address{{else}}addresses{{end}}. {{with $.Coverage.SavedHTMLPages}}This report covers the first {{.}} {{if eq . 1}}page{{else}}pages{{end}}.{{end}}</p>{{end}}
+ {{with .Run.Waiting}}<p>The site has at least {{.}} more {{if eq . 1}}address{{else}}addresses{{end}}. {{with $.Coverage.PageCount}}This report covers the first {{.}} {{if eq . 1}}page{{else}}pages{{end}}.{{end}}</p>{{end}}
       {{with .Coverage.DispositionCounts}}
       {{if or (index . "session_limit") (index . "calendar_limit") (index . "query_family_limit") (index . "template_limit")}}<p>Some addresses were left out to avoid checking too many similar pages.</p>{{end}}
       {{if index . "sign_in"}}<p>We left out links that may contain private sign-in details.</p>{{end}}
@@ -290,10 +294,10 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
         <td><span class="pill {{priorityClass .Priority}}">{{priorityLabel .Priority}}</span></td>
         <td><strong>{{.Problem}}</strong><div>{{.Scope}}</div>
           <ul class="clean">{{range .Examples}}<li>{{if webAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{.}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>
-          {{with .Element}}<code>{{.}}</code>{{end}}
+          {{with .Element}}<div class="muted">In the code: <code>{{.}}</code></div>{{end}}
         </td>
         <td>{{.Impact}}</td>
-        <td>{{.Request}}.{{with .Term}}<div class="muted">In the code: <code>{{.}}</code></div>{{end}}</td>
+        <td>{{.Request}}.{{with .Term}}<div class="muted">Name in the code: <code>{{.}}</code></div>{{end}}</td>
       </tr>
     {{end}}
     </tbody>
@@ -399,7 +403,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
     {{with .Diff.Totals}}<p>Pages {{.BasePages}} → {{.TargetPages}} · Issues {{.BaseIssues}} → {{.TargetIssues}}</p>{{end}}
     Changes in totals · Pages {{signedDelta .Diff.SavedPagesDelta}} &middot; Broken: {{signedDelta .Diff.BrokenURLsDelta}} &middot; Issues: {{signedDelta .Diff.TotalIssuesDelta}} &middot; Overall: {{scoreDelta .Diff.OverallScoreDelta}} &middot; SEO: {{scoreDelta .Diff.SEOScoreDelta}} · Technical: {{scoreDelta .Diff.TechnicalScoreDelta}} &middot; A11y: {{scoreDelta .Diff.A11yScoreDelta}} &middot; AI/GEO: {{scoreDelta .Diff.AIGEOScoreDelta}}
     {{if .Diff.ScoreUnavailableReason}}<p>Score changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
-    <p>{{.Diff.ComparablePages}} shared HTML pages · {{.Diff.URLCounts.FixedBroken}} broken URLs fixed · {{.Diff.URLCounts.StillBroken}} still broken · {{.Diff.URLCounts.UnobservedBroken}} broken URLs unobserved · {{.Diff.URLCounts.Moved}} moved URLs</p>
+    <p>{{.Diff.ComparablePages}} shared HTML addresses · {{.Diff.URLCounts.FixedBroken}} broken URLs fixed · {{.Diff.URLCounts.StillBroken}} still broken · {{.Diff.URLCounts.UnobservedBroken}} broken URLs unobserved · {{.Diff.URLCounts.Moved}} moved URLs</p>
     {{if .Diff.CountsTargets}}<p>Issue totals group findings. Changes count individual links and other affected items separately.</p>{{end}}
     {{with .Diff.FindingCounts}}<p>New {{index . "introduced"}} · Fixed {{index . "fixed"}} · Still there {{index . "still_failing"}} · Not looked at again {{index . "unobserved"}} · Excluded from search {{index . "excluded_from_search"}} · First seen {{index . "first_seen"}} · Moved {{index . "moved"}} · Withdrawn {{index . "withdrawn"}}</p>{{end}}
     {{end}}
@@ -408,7 +412,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
 
   <h2>Observed indexing and snippet restrictions</h2>
   <div class="card mono">
-    HTML · {{.Coverage.NoindexPages}} noindex · {{.Coverage.NoSnippetPages}} nosnippet · {{.Coverage.HTMLWithHeaderEvidence}} of {{.Coverage.SavedHTMLPages}} pages with header evidence
+    HTML · {{.Coverage.NoindexPages}} noindex · {{.Coverage.NoSnippetPages}} nosnippet · {{.Coverage.HTMLWithHeaderEvidence}} of {{.Coverage.Content}} pages with header evidence
     {{if .Coverage.NonHTMLWithHeaderEvidence}}<br>Non-HTML · {{.Coverage.NoindexNonHTML}} noindex · {{.Coverage.NoSnippetNonHTML}} nosnippet · {{.Coverage.NonHTMLWithHeaderEvidence}} resources with header evidence{{end}}
   </div>
   <h2 id="broken">Broken URLs &amp; Referring Internal Pages ({{len .BrokenURLs}})</h2>
@@ -479,7 +483,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
       <div class="kv"><span>Broken URLs (4xx/5xx/err)</span><strong>{{.Coverage.BrokenURLCount}}</strong></div>
       <div class="kv"><span>Redirected requests</span><strong>{{.Coverage.RedirectURLCount}}</strong></div>
       <div class="kv"><span>HTML noindex / nosnippet</span><strong>{{.Coverage.NoindexPages}} / {{.Coverage.NoSnippetPages}}</strong></div>
-      <div class="kv"><span>HTML header evidence</span><strong>{{.Coverage.HTMLWithHeaderEvidence}} / {{.Coverage.SavedHTMLPages}}</strong></div>
+      <div class="kv"><span>HTML header evidence</span><strong>{{.Coverage.HTMLWithHeaderEvidence}} / {{.Coverage.Content}}</strong></div>
       {{if .Coverage.NonHTMLWithHeaderEvidence}}<div class="kv"><span>Non-HTML noindex / nosnippet</span><strong>{{.Coverage.NoindexNonHTML}} / {{.Coverage.NoSnippetNonHTML}}</strong></div>{{end}}
       <div class="kv"><span>Median Word Count</span><strong>{{with .Coverage.MedianWordCount}}{{.}}{{else}}{{uncountedWords .Coverage}}{{end}}</strong></div>
     </div>
@@ -582,7 +586,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
         <td><span class="pill {{sevClass .Severity}}">{{.Severity}}</span></td>
         <td>{{.Category}}</td>
         <td><strong>{{.Title}}</strong><div class="mono muted">{{.Code}}</div></td>
-        <td class="mono">{{.Count}} of {{.EligibleCount}} ({{pct .AffectedPct}})</td>
+        <td class="mono">{{if .EligibleCount}}{{.Count}} of {{.EligibleCount}} ({{pct .AffectedPct}}){{else}}{{.Count}}{{end}}</td>
         <td>
           <div>{{.Summary}}</div><div>{{.WhyItMatters}}</div>
           {{if .TemplateElement}}<div>Check <code>{{.TemplateElement}}</code> in the template. It appears on {{.TemplatePages}} of {{.Count}} affected pages.</div>{{end}}

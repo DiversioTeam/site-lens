@@ -765,3 +765,23 @@ func TestOnlyVerifiedCanonicalGetsLinkAdvice(t *testing.T) {
 		}
 	}
 }
+
+func TestDistinctIssueSummaryKeepsEachAddress(t *testing.T) {
+	db, id := setupIssueRunnerRun(t, "aliases")
+	defer db.Close()
+	p := contentSignalSavedPage(id, "https://site.test/a", "", "", testSHA256Hex("b"), 100, testSHA256Hex("a"))
+	q := p
+	q.RawURL = "https://site.test/b"
+	q.NormalizedURL = q.RawURL
+	q.CanonicalURL = ""
+	if _, err := db.InsertPages([]storage.SavedPage{p, q}); err != nil {
+		t.Fatal(err)
+	}
+	if _, urls, err := PageAccessURLs(db, id, p.RawURL); err != nil || len(urls) != 1 {
+		t.Error("aliases in access counts", urls, err)
+	}
+	result, err := NewIssueRunner(db).RunWithOptions(t.Context(), id, IssueRunOptions{RuleCodes: []string{"missing_title"}})
+	if err != nil || result.IssuesFound != 1 || result.CodeCounts["missing_title"] != 1 || result.IssuesInserted != 2 {
+		t.Error(result, err)
+	}
+}

@@ -191,7 +191,7 @@ func (o *Orchestrator) restoreProgress(ctx context.Context, id int64) error {
 
 // PausedAccess replays the captured rules as of collection. This private
 // snapshot never authorizes a request and is separate from final checks.
-func PausedAccess(cp *seo.CrawlCheckpoint, seed string, pages []string) []seo.AICrawlerPolicy {
+func PausedAccess(cp *seo.CrawlCheckpoint, seed string, pages [][]string) []seo.AICrawlerPolicy {
 	var saved struct {
 		Frontier struct {
 			Robots map[string]checkpointPolicy `json:"robots"`
@@ -212,9 +212,7 @@ func PausedAccess(cp *seo.CrawlCheckpoint, seed string, pages []string) []seo.AI
 	if len(s.robots.rules) == 0 {
 		return nil
 	}
-	if len(pages) == 0 {
-		pages = []string{seed}
-	}
+
 	var check seo.SiteAIReadiness
 	s.CountPageAccess(&check, seed, pages)
 	return check.Crawlers

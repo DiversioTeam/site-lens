@@ -146,7 +146,7 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Code:  IssueCodeTemplateVariableLeak,
 		Title: "Unfinished template text", Severity: seo.IssueError, Category: seo.IssueCategorySEO,
 		Summary: "The page still shows a template instruction or default text.", WhyItMatters: "Readers may think the page is unfinished.", HowToFix: []string{"Replace the sample text or fill in the missing part of the template."},
-		EvidenceFields: []string{"saved_pages.title", "saved_pages.meta_description", "saved_pages.h1", "saved_pages.h2", "saved_pages.h3", "saved_pages.og_tags_json", "saved_pages.twitter_tags_json"},
+		EvidenceFields: []string{"saved_pages.title", "saved_pages.meta_description", "saved_pages.h1", "saved_pages.h2", "saved_pages.h3", "saved_pages.accessibility_json", "saved_pages.og_tags_json", "saved_pages.twitter_tags_json"},
 	},
 	{
 		Code:         IssueCodeStaleYearInTitle,
@@ -531,7 +531,10 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.word_count", "saved_pages.text_hash"},
 	},
 	{
-		Code: "page_alias", Title: "The same page has two addresses", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
+		Code: "meta_refresh_redirect", Title: "The page forwards with an old method", Severity: seo.IssueWarning, Category: seo.IssueCategoryTechnical,
+		Summary: "The page forwards with an old method.", WhyItMatters: "Visitors wait and search engines may keep the wrong address.", HowToFix: []string{"Redirect on the server with status 301 or 308."}, EvidenceFields: []string{"saved_pages.content_signals_json"},
+	}, {
+		Code: "page_alias", Title: "The same page has several addresses", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
 		Summary: "The same page opens at more than one address.", WhyItMatters: "Search engines may choose the wrong address.", HowToFix: []string{"Redirect the extra address or set a preferred address."}, EvidenceFields: []string{"saved_pages.text_hash", "saved_pages.canonical_url"},
 	}, {
 		Code:         IssueCodeDuplicateTitle,
@@ -860,7 +863,6 @@ type IssueLink struct {
 // back into production defaults before any issue rows are emitted.
 type IssueRuleEngine struct {
 	// Score the same content regardless of publication choices. Never publish this pass as findings.
-	IncludeExcludedForScoring    bool
 	RuleVersion                  string
 	ThinContentWordThreshold     int
 	DuplicateContentMinWordCount int
@@ -885,6 +887,7 @@ func NewIssueRuleEngine() IssueRuleEngine {
 // for grouped controls such as duplicate_title or duplicate_content_normalized:
 // a single page can only be judged as duplicate when its peers are available.
 type IssueAnalysisOptions struct {
+	StartURL  string
 	RuleCodes []string
 	PageURLs  []string
 }
@@ -956,9 +959,14 @@ func (e IssueRuleEngine) AnalyzePages(pages []IssuePage) []seo.DetectedIssue {
 func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options IssueAnalysisOptions) []seo.DetectedIssue {
 	e = e.withDefaults()
 
+	issues := make([]seo.DetectedIssue, 0)
 	eligible := make([]IssuePage, 0, len(pages))
 	for _, page := range pages {
 		if page.eligibleForHTMLRules() {
+			if dest := page.ContentSignals.RefreshURL; dest != "" {
+				issues = append(issues, e.issue(page, "meta_refresh_redirect", normalize.Redact(dest)))
+				continue
+			}
 			eligible = append(eligible, page)
 		}
 	}
@@ -972,20 +980,23 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	// without reparsing HTML or scanning full body text.
 	var searchable []IssuePage
 	excluded := make(map[string]bool)
+	identities := make([]PageIdentity, len(eligible))
+	for i, page := range eligible {
+		identities[i] = page.Identity()
+	}
+	keys := PageKeys(identities)
+	open, distinct := map[string]bool{}, map[string]bool{}
 	for _, page := range eligible {
-		if !e.IncludeExcludedForScoring && page.ExcludedFromSearch() {
+		distinct[keys[page.URL]] = true
+		if !page.ExcludedFromSearch() {
+			open[keys[page.URL]] = true
+		} else {
 			excluded[page.URL] = true
 			continue
 		}
 		searchable = append(searchable, page)
 	}
-	logical, aliases, extra := pageAliases(searchable)
-	titleGroups := duplicateGroups(logical, func(page IssuePage) string { return comparableText(page.Title) })
-	metaDescriptionGroups := duplicateGroups(logical, func(page IssuePage) string { return comparableText(page.MetaDescription) })
-	contentGroups := duplicateGroups(logical, func(page IssuePage) string {
-		return page.normalizedContentDuplicateKey(e.DuplicateContentMinWordCount)
-	})
-
+	logical, aliases, extra := pageAliases(searchable, keys)
 	edges := map[string]string{}
 	for _, p := range eligible {
 		target := p.CanonicalURL
@@ -997,14 +1008,36 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		}
 	}
 	cycles := CanonicalCycles(edges)
+	// A filtered list that names the full list may share its title.
+	deferred := map[string]bool{}
+	for _, p := range logical {
+		if target := edges[p.URL]; target != "" && directoryAddress(target) != directoryAddress(p.URL) && !cycles[p.URL] && !p.canonicalFails() {
+			deferred[p.URL] = true
+		}
+	}
+	separate := slices.DeleteFunc(slices.Clone(logical), func(p IssuePage) bool { return deferred[p.URL] })
+	titleGroups := duplicateGroups(separate, func(page IssuePage) string { return comparableText(page.Title) })
+	metaDescriptionGroups := duplicateGroups(separate, func(page IssuePage) string { return comparableText(page.MetaDescription) })
+	contentGroups := duplicateGroups(separate, func(page IssuePage) string {
+		return page.normalizedContentDuplicateKey(e.DuplicateContentMinWordCount)
+	})
 	skips := map[string][]string{}
+	skipKeys := map[string]string{}
 	for _, p := range eligible {
 		if p.Accessibility.HeadingOutlineEvaluated && len(p.Accessibility.HeadingLevelSkips) > 0 {
-			skips[p.URL] = p.Accessibility.Locators[IssueCodeHeadingLevelSkip]
+			key := keys[p.URL]
+			skipKeys[p.URL] = key
+			for _, k := range p.Accessibility.Locators[IssueCodeHeadingLevelSkip] {
+				if !slices.Contains(skips[key], k) {
+					skips[key] = append(skips[key], k)
+				}
+			}
+			if len(skips[key]) == 0 {
+				skips[key] = nil
+			}
 		}
 	}
 	common, _ := RepeatedElement(skips)
-	issues := make([]seo.DetectedIssue, 0)
 	for _, page := range eligible {
 		if excluded[page.URL] {
 			local := slices.DeleteFunc(e.pageLocalIssues(page), func(i seo.DetectedIssue) bool { return SearchOnly(i.Code) })
@@ -1015,13 +1048,9 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 			issues = append(issues, e.issue(page, IssueCodeCanonicalCycle, "canonical_url="+edges[page.URL]))
 		}
 		if target := edges[page.URL]; target != "" && target != page.URL {
-			status := 0
-			if page.CanonicalStatus != nil {
-				status = *page.CanonicalStatus
-			}
-			failure := seo.AttemptStatus(page.CanonicalError)
+			status := page.canonicalStatus()
 			switch {
-			case failure.IsRedirectFailure() || failure.IsNetworkError() || status >= 400 && !seo.RetryLater(status, page.CanonicalError):
+			case page.canonicalFails():
 				issues = append(issues, e.issue(page, IssueCodeCanonicalTargetBroken, fmt.Sprintf("canonical_url=%s status=%d error=%s", target, status, page.CanonicalError)))
 			case page.CanonicalMoved || page.CanonicalRedirect != 0 || status >= 300 && status < 400 && status != 304 || page.CanonicalFinal != "" && page.CanonicalFinal != target:
 				code := "canonical_target_redirect"
@@ -1055,11 +1084,17 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 				return false
 			})
 			if !joined && !extra[page.URL] {
-				issues = append(issues, e.issue(page, "page_alias", strings.Join(duplicateExampleURLs(peers), " and ")))
+				var addresses []string
+				for _, peer := range peers[:min(10, len(peers))] {
+					addresses = append(addresses, peer.URL)
+				}
+				alias := e.issue(page, "page_alias", strings.Join(addresses, ", "))
+				alias.Title = fmt.Sprintf("The same page has %d addresses", len(peers))
+				issues = append(issues, alias)
 			}
 		}
 		issues = append(issues, local...)
-		if extra[page.URL] {
+		if extra[page.URL] || deferred[page.URL] {
 			continue
 		}
 		if key := comparableText(page.Title); key != "" && len(titleGroups[key]) > 1 {
@@ -1076,9 +1111,17 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		}
 	}
 
+	// A page with an open copy is not hidden from search.
+	if closed := len(distinct) - len(open); closed*2 <= len(distinct) {
+		for j, i := range issues {
+			if (i.Code == IssueCodeNoindexRobotsMeta || i.Code == IssueCodeXRobotsNoindex) && i.URL != options.StartURL {
+				issues[j].Severity = seo.IssueInfo
+			}
+		}
+	}
 	if common != "" {
 		for j, issue := range issues {
-			if keys := skips[issue.URL]; issue.Code == IssueCodeHeadingLevelSkip && len(keys) == 1 && keys[0] == common {
+			if keys := skips[skipKeys[issue.URL]]; issue.Code == IssueCodeHeadingLevelSkip && len(keys) == 1 && keys[0] == common {
 				issues[j].Severity = seo.IssueInfo
 			}
 		}
@@ -1161,8 +1204,14 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 			fmt.Sprintf("%s max=%d", lengthDetail("title", titleLength, chars), DefaultTitleTooLongMax)))
 	}
 	if fields, tokens := detectTemplateVariableLeaks(page); len(tokens) > 0 {
-		issues = append(issues, e.issue(page, IssueCodeTemplateVariableLeak,
-			fmt.Sprintf("fields=%s tokens=%s", strings.Join(fields, ","), strings.Join(tokens, ","))))
+		i := e.issue(page, IssueCodeTemplateVariableLeak,
+			fmt.Sprintf("fields=%s tokens=%s", strings.Join(fields, ","), strings.Join(tokens, ",")))
+		if !slices.ContainsFunc(fields, func(f string) bool {
+			return f == "title" || f == "meta_description" || f == "og:title" || f == "og:description"
+		}) {
+			i.Severity = seo.IssueWarning
+		}
+		issues = append(issues, i)
 	}
 	if staleYear, matchedSuffix, ok := detectStaleGuideYearInTitle(page.Title, e.ReferenceYear); ok {
 		issues = append(issues, e.issue(page, IssueCodeStaleYearInTitle,
@@ -1257,9 +1306,6 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 		}
 		issues = append(issues, e.issue(page, code, robotsEvidence(meta.NoIndex, header.NoIndex)))
 	}
-	if e.IncludeExcludedForScoring {
-		noIndex = false
-	}
 	if noSnippet {
 		issues = append(issues, e.issue(page, IssueCodeNoSnippet, robotsEvidence(meta.NoSnippet, header.NoSnippet)))
 	}
@@ -1340,7 +1386,11 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	// Deterministic HTML accessibility controls (fail-closed for legacy rows).
 	if page.Accessibility.HasMainLandmark != nil {
 		if !*page.Accessibility.HasMainLandmark {
-			issues = append(issues, e.issue(page, IssueCodeMainLandmarkMissing, "main_landmark_count=0"))
+			i := e.issue(page, IssueCodeMainLandmarkMissing, "main_landmark_count=0")
+			if nav := page.Accessibility.HasNavigation; nav != nil && !*nav {
+				i.Severity = seo.IssueInfo
+			}
+			issues = append(issues, i)
 		} else if page.Accessibility.MainLandmarkCount > 1 {
 			issues = append(issues, e.issue(page, IssueCodeMultipleMainLandmarks,
 				fmt.Sprintf("main_landmark_count=%d", page.Accessibility.MainLandmarkCount)))
@@ -1445,7 +1495,7 @@ func (e IssueRuleEngine) EvaluateSiteAIReadiness(runID int64, check seo.SiteAIRe
 	}
 	// A failed, denied or rate-limited request doesn't establish absence.
 	status := check.LLMSTxtStatus
-	if status == 404 || status == 410 || (status >= 200 && status < 300 && check.LLMSTxtBytes <= 0) {
+	if status == 404 || status == 410 || check.LLMSTxtKind == "html" || check.LLMSTxtKind == "empty" || (status >= 200 && status < 300 && check.LLMSTxtBytes <= 0 && check.LLMSTxtKind == "") {
 		issues = append(issues, e.issue(sitePage, IssueCodeLLMSTxtMissing,
 			fmt.Sprintf("llms_txt_url=%s status=%d bytes=%d", strings.TrimSpace(check.LLMSTxtURL), check.LLMSTxtStatus, check.LLMSTxtBytes)))
 	}
@@ -1670,14 +1720,26 @@ func textLengths(raw string) (int, int) {
 	return cells, chars
 }
 
-// duplicateGroups builds one map from comparable duplicate keys to pages. This
-// is the intentional first duplicate heuristic: cheap O(n) grouping before we
-// ever add heavier similarity algorithms.
+func (p IssuePage) canonicalStatus() int {
+	if p.CanonicalStatus == nil {
+		return 0
+	}
+	return *p.CanonicalStatus
+}
+
+func (p IssuePage) canonicalFails() bool {
+	failure, status := seo.AttemptStatus(p.CanonicalError), p.canonicalStatus()
+	return failure.IsRedirectFailure() || failure.IsNetworkError() || status >= 400 && !seo.RetryLater(status, p.CanonicalError)
+}
+
 // Scripts give each such link a purpose of its own.
 func scriptTarget(u string) bool {
 	return u == "" || strings.HasSuffix(u, "#") || strings.HasPrefix(strings.ToLower(u), "javascript:")
 }
 
+// duplicateGroups builds one map from comparable duplicate keys to pages. This
+// is the intentional first duplicate heuristic: cheap O(n) grouping before we
+// ever add heavier similarity algorithms.
 func duplicateGroups(pages []IssuePage, keyFunc func(IssuePage) string) map[string][]IssuePage {
 	groups := make(map[string][]IssuePage)
 	for _, page := range pages {

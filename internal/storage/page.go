@@ -535,30 +535,15 @@ func storedWords(p *SavedPage) any {
 	return p.WordCount
 }
 
-// PageAccessURLs keeps request spellings. For a denied redirect the last
-// request is the destination, while final_url still names the redirecting page.
-func (db *DB) PageAccessURLs(runID int64, seedKey string) (string, []string, error) {
+// PageAccessStart keeps the request spelling of the starting address. For a
+// denied redirect the last request is the destination, while final_url still
+// names the redirecting page.
+func (db *DB) PageAccessStart(runID int64, seedKey string) (string, error) {
 	var start string
 	err := db.conn.QueryRow(`SELECT COALESCE((SELECT
 		COALESCE(CASE WHEN a.error_type=? THEN json_extract(h.hops_json, '$[#-1].request_url') END, h.final_url)
 		FROM url_attempts a LEFT JOIN attempt_history h ON h.attempt_id=a.id
 		WHERE a.run_id=? AND a.normalized_url=?
 		ORDER BY a.id DESC LIMIT 1),'')`, seo.AttemptRobotsDenied, runID, seedKey).Scan(&start)
-	if err != nil {
-		return "", nil, err
-	}
-	rows, err := db.conn.Query("SELECT raw_url FROM saved_pages WHERE run_id=? ORDER BY id", runID)
-	if err != nil {
-		return "", nil, err
-	}
-	defer rows.Close()
-	var pages []string
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return "", nil, err
-		}
-		pages = append(pages, raw)
-	}
-	return start, pages, rows.Err()
+	return start, err
 }

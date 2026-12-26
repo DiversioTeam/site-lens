@@ -313,6 +313,32 @@ adding a catalog entry with evidence fields
 
 ## Current rule set
 
+Version 26 adds `meta_refresh_redirect`. When the first valid HTML refresh
+sends visitors elsewhere within ten seconds, the saved page gets one warning.
+Replace the refresh with a 301 or 308 redirect. Crawl again to check the
+destination. A reload or a change of fragment alone keeps the usual checks.
+Old captures without a recorded target keep their page checks.
+
+The table gives the default severity. The following checks use page evidence.
+
+- `template_variable_leak` is an error only in the title, description,
+  `og:title` or `og:description`. A match in a heading is a warning.
+  A sign of a script template, such as `v-show`, `ng-model`, `x-data` or
+  an app root, suppresses `{{…}}` in headings. Metadata stays in view.
+  Body text is not checked, because a page may explain the syntax.
+- `main_landmark_missing` is informational without navigation. Look for
+  a navigation element or role, header links, or a list with more than
+  five links before the content starts.
+- A search exclusion is informational unless it affects the starting page
+  or more than half the saved content pages. Check both the page and its
+  response headers before removing an intentional exclusion.
+- `page_alias` counts addresses open to search that show the same page. The full
+  body text, title, description and images must agree. Addresses that each name
+  a different preferred address stay separate. Text shorter than 20 words is no
+  evidence, because pages built by a script often share a short notice.
+  It lists up to ten. Directory indexes and agreed preferred addresses
+  still count as one page without an extra warning.
+
 Version 23 reads names from text, image descriptions and ARIA labels.
 The first named main heading supplies the saved H1. Hidden headings do
 not change the outline. Check the result in a browser if scripts or
@@ -375,7 +401,8 @@ Rule version `extraction-issues-v26`
 | `canonical_points_to_different_url` | SEO | info | Canonical URL points to a different page URL |
 | `canonical_host_differs` | SEO | info | Canonical URL uses a different host |
 | `thin_content` | Content | info | Thin content |
-| `page_alias` | SEO | warning | The same page has two addresses |
+| `meta_refresh_redirect` | Technical | warning | The page forwards with an old method |
+| `page_alias` | SEO | warning | The same page has several addresses |
 | `duplicate_title` | Content | warning | Duplicate title |
 | `duplicate_meta_description` | Content | warning | Duplicate meta description |
 | `duplicate_content_normalized` | Content | warning | Duplicate normalized content |
@@ -400,6 +427,8 @@ Rule version `extraction-issues-v26`
 Run `site-lens crawl ai-readiness https://example.org/ --format json`
 with an authorized origin. An application may send the home page for
 every unknown path. The HTTP status and byte count can look healthy.
+Read `llms_txt_status` for the original address. A redirect to a path
+other than another `llms.txt` counts as missing, as does an HTML response.
 Check `llms_txt_kind` for `html`, `empty`, `non_text` or `partial`.
 Only a successful, nonempty `text` observation can verify a previous
 missing-guide repair. This heuristic checks the opening document markup
@@ -407,8 +436,7 @@ and text encoding. It does not validate the guide's accuracy or usefulness.
 
 If `robots_has_html` is true, inspect the origin fallback and any proxy
 that prepends directives. The crawler still evaluates the recorded rules.
-These diagnostics are independent of scoring and the versioned absence
-check. A historical byte count alone cannot confirm a repair.
+The optional guide does not affect scores. A historical byte count alone cannot confirm a repair.
 
 ### Length checks
 

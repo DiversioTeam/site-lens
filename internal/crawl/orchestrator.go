@@ -732,6 +732,8 @@ func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, de
 		return fmt.Errorf("final URL: %w", err)
 	}
 	internalLinksCount, externalLinksCount := recomputeExtractedLinkCounts(pageKey, extraction.Links)
+	refresh := extraction.ContentSignals.RefreshURL
+	extraction.ContentSignals.RefreshURL = normalize.Redact(refresh)
 	inserted, err := o.store.SavePage(ctx, PageRecord{
 		Passages:           extraction.Passages,
 		Indexing:           extraction.Indexing,
@@ -791,7 +793,9 @@ func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, de
 		if redactedToken.MatchString(preferred) || normalize.Redact(preferred) != preferred {
 			preferred = ""
 		}
-		if dest, err := normalize.Normalize(preferred); err == nil && dest != "" && dest != pageKey {
+		if refresh != "" {
+			o.scheduler.forward(key, pageURL, refresh, depth)
+		} else if dest, err := normalize.Normalize(preferred); err == nil && dest != "" && dest != pageKey {
 			if err := o.scheduler.AddDiscovered(preferred, pageURL, depth, pageOrigin(preferred) == pageOrigin(pageURL)); err == nil {
 				o.scheduler.queue.prefer(dest)
 			}
@@ -864,6 +868,9 @@ func (o *Orchestrator) recordLinksAndDiscover(ctx context.Context, runID int64,
 			Placement:    placement,
 		})
 
+		if o.config.Audit && link.Feed {
+			continue
+		}
 		if err := o.scheduler.AddDiscovered(link.URL, rawURL, depth, isInternal); err != nil {
 			o.logger.Printf("could not queue the link %q on %s: %v", normalize.Redact(link.URL), normURL, normalize.Redact(err.Error()))
 		}
@@ -947,6 +954,8 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 	o.dispositions[key] = disposition
 	if o.config.Audit {
 		o.scheduler.queue.segments[pathSegment(key)]++
+		path, _, _ := strings.Cut(key, "?")
+		o.scheduler.queue.segments["?"+path]++
 	}
 	return nil
 }

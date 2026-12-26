@@ -124,7 +124,7 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 		if manifest != nil {
 			fmt.Println(filepath.Join(dir, manifest.StakeholderFile))
 		}
-		return fmt.Errorf("save report for run %d: %w. Choose a writable folder and run site-lens --db=%s report generate --run %d --out review", id, err, shellQuote(db.Path()), id)
+		return fmt.Errorf("save report for run %d: %w. Choose a writable folder and run %s --db=%s report generate --run %d --out review", id, err, programName(), shellQuote(db.Path()), id)
 	}
 	if paused {
 		fmt.Println("Unfinished report")
@@ -187,6 +187,8 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 		}
 		fmt.Println()
 	}
+	// Scripts read the path from the last line.
+	fmt.Println("Report for the owner below. Repair steps are in technical.html beside it.")
 	fmt.Println(filepath.Join(manifest.PackageDir, manifest.StakeholderFile))
 	return nil
 }
@@ -199,5 +201,6 @@ func pageCount(n int) string {
 }
 
 func sitemapLimitNotice(n int) {
-	fmt.Fprintf(os.Stderr, "Stopped after %d sitemap entries. No action is needed for a sample. To read a longer list, raise --max-urls above %d.\n", n, n/20)
+	status.clear()
+	fmt.Fprintf(os.Stderr, "Read the first %d sitemap entries. That is enough for a sample of this size.\n", n)
 }

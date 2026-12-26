@@ -20,7 +20,8 @@ A second Ctrl+C exits immediately and can leave the report incomplete.
 HTTP 429 or 503 with a valid Retry-After means the site asked for a slower
 pace. A 429 without a wait time also gets a short delay. The countdown
 shows the next try. After two such refusals in a row on the same host,
-the audit pauses only if it can still read another address. Give the site
+the audit pauses only if it can still read another address. An audit tries a
+refused address once more. A crawl uses its `retries` setting. Give the site
 time before resuming. The two
 refused addresses count as failed. Resume continues with the waiting list.
 Use a new audit to check those two addresses again.

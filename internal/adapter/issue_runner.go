@@ -196,18 +196,24 @@ func (r *IssueRunner) RunWithOptions(ctx context.Context, runID int64, options I
 	if err := ensureScopedPageURLsExist(inputs, options.PageURLs); err != nil {
 		return IssueAnalysisResult{}, err
 	}
-	issues, err := evaluateRun(r.engine, run, inputs, siteAI, extract.IssueAnalysisOptions{
+	issues, err := evaluateRun(r.engine, run, inputs, attempts, siteAI, extract.IssueAnalysisOptions{
 		RuleCodes: options.RuleCodes,
 		PageURLs:  options.PageURLs,
 	})
 	if err != nil {
 		return IssueAnalysisResult{}, err
 	}
-	result := summarizeIssues(r.engine.RuleVersion, len(pages), issues)
+	var identities []extract.PageIdentity
 	byURL := make(map[string]*extract.IssuePage, len(inputs))
 	for i := range inputs {
-		byURL[inputs[i].URL] = &inputs[i]
+		p := &inputs[i]
+		byURL[p.URL] = p
+		if p.ContentSignals.RefreshURL == "" {
+			identities = append(identities, p.Identity())
+		}
 	}
+	counts := extract.CountIssues(issues, extract.PageKeys(identities))
+	result := IssueAnalysisResult{RuleVersion: r.engine.RuleVersion, SavedPagesScanned: len(pages), IssuesFound: counts.Total, SeverityCounts: counts.Severity, CategoryCounts: counts.Category, CodeCounts: counts.Code}
 	for _, issue := range issues {
 		if p := byURL[issue.URL]; p != nil {
 			if examples := p.ElementExamples(issue.Code); len(examples) > 0 {
@@ -274,9 +280,24 @@ func runPolicy(db *storage.DB, siteID, runID int64) (*seo.SiteAIReadiness, error
 
 // Both a refresh and a read-only replay use the original run's reference
 // year. Only the writer replaces persisted evidence.
-func evaluateRun(engine extract.IssueRuleEngine, run *storage.Run, pages []extract.IssuePage, siteAI *seo.SiteAIReadiness, options extract.IssueAnalysisOptions) ([]seo.DetectedIssue, error) {
+func evaluateRun(engine extract.IssueRuleEngine, run *storage.Run, pages []extract.IssuePage, attempts []storage.URLAttempt, siteAI *seo.SiteAIReadiness, options extract.IssueAnalysisOptions) ([]seo.DetectedIssue, error) {
 	if engine.ReferenceYear <= 0 {
 		engine.ReferenceYear = parseRunReferenceYear(run.CreatedAt)
+	}
+	var cfg seo.RuntimeConfig
+	if json.Unmarshal([]byte(run.ConfigJSON), &cfg) == nil && cfg.SeedURL != "" {
+		moves := map[string]string{}
+		for _, a := range attempts {
+			if a.FinalURL != "" && a.FinalURL != a.NormalizedURL {
+				moves[a.NormalizedURL], _ = normalize.Normalize(a.FinalURL)
+			}
+		}
+		for _, p := range pages {
+			if p.ContentSignals.RefreshURL != "" {
+				moves[p.URL], _ = normalize.Normalize(p.ContentSignals.RefreshURL)
+			}
+		}
+		options.StartURL = normalize.Destination(cfg.SeedURL, moves)
 	}
 	applyTemplateThresholds(pages, run.ConfigJSON)
 	return engine.AnalyzeRun(run.ID, pages, siteAI, options)
@@ -489,6 +510,12 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 			inputs[i].CanonicalFinal = a.final
 			if j, saved := inputIndexByURL[key]; saved && a.statusCode != nil && *a.statusCode == 200 && !a.moved && a.redirectStatus == 0 && (a.final == "" || a.final == key) && (a.errorType == "" || a.errorType == string(seo.AttemptSuccess)) {
 				target := inputs[j]
+				if next := target.ContentSignals.RefreshURL; next != "" {
+					// The preferred page sends visitors on, like a redirect.
+					inputs[i].CanonicalMoved = true
+					inputs[i].CanonicalFinal, _ = normalize.Normalize(next)
+					continue
+				}
 				self, _ := normalize.Normalize(target.CanonicalURL)
 				if !target.ExcludedFromSearch() && target.StatusCode == 200 && (self == key || len(target.Canonicals) == 0 && target.CanonicalURL == "") {
 					canonicalByURL[p.URL] = key
@@ -557,24 +584,4 @@ func latestAttemptByURL(attempts []storage.URLAttempt) map[string]attemptTargetS
 		}
 	}
 	return attemptStateByURL
-}
-
-// summarizeIssues builds the compact status payload used by the CLI, tests,
-// and future admin UI. The detailed findings live in the issues table; this is
-// only the run-level rollup humans see immediately after a refresh.
-func summarizeIssues(ruleVersion string, savedPagesScanned int, issues []seo.DetectedIssue) IssueAnalysisResult {
-	result := IssueAnalysisResult{
-		RuleVersion:       ruleVersion,
-		SavedPagesScanned: savedPagesScanned,
-		IssuesFound:       len(issues),
-		SeverityCounts:    make(map[seo.IssueSeverity]int),
-		CategoryCounts:    make(map[seo.IssueCategory]int),
-		CodeCounts:        make(map[string]int),
-	}
-	for _, issue := range issues {
-		result.SeverityCounts[issue.Severity]++
-		result.CategoryCounts[issue.Category]++
-		result.CodeCounts[issue.Code]++
-	}
-	return result
 }

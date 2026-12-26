@@ -214,6 +214,10 @@ func (s *Scheduler) AddSeed(rawURL string, depth int) error {
 
 // AddDiscovered never expands the set of operator-approved origins.
 func (s *Scheduler) AddDiscovered(rawURL, sourceURL string, depth int, isInternal bool) error {
+	return s.scheduleFrom(rawURL, sourceURL, depth+1, discoveredCandidate, internalOrUpgrade(rawURL, sourceURL, isInternal))
+}
+
+func internalOrUpgrade(rawURL, sourceURL string, isInternal bool) bool {
 	// HTTP and HTTPS are different origins for link counts. An upgrade
 	// can still be queued, subject to the seed policy and the new site's rules.
 	eligible := isInternal
@@ -222,7 +226,20 @@ func (s *Scheduler) AddDiscovered(rawURL, sourceURL string, depth int, isInterna
 			eligible = defaultUpgrade(pageOrigin(sourceURL), to, normalize.Origin(to))
 		}
 	}
-	return s.scheduleFrom(rawURL, sourceURL, depth+1, discoveredCandidate, eligible)
+	return eligible
+}
+
+// A refresh has its own request budget entry but does not add a link hop.
+func (s *Scheduler) forward(key, source, target string, depth int) {
+	dest, err := normalize.Normalize(target)
+	if err != nil || dest == key {
+		return
+	}
+	internal := internalOrUpgrade(target, source, pageOrigin(source) == pageOrigin(target))
+	if s.scheduleFrom(target, "", depth, discoveredCandidate, internal) != nil {
+		return
+	}
+	s.queue.prioritize(dest, key, depth)
 }
 
 type candidateSource uint8
@@ -639,6 +656,7 @@ func (s *Scheduler) markDiscovered(rawURL string) {
 
 // A candidate rejected before dispatch spends no logical attempt.
 func (s *Scheduler) unschedule(key, reason string) {
+	s.queue.forgetSeed(key, s.config.SeedURL)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.seen, key)
@@ -730,7 +748,16 @@ func auditAsset(raw string) bool {
 	if err != nil {
 		return false
 	}
+	switch strings.ToLower(path.Base(u.Path)) {
+	case "feed", "rss", "atom", "rss.xml", "atom.xml", "feed.xml", "index.xml", "feed.json":
+		return true
+	}
+	if u.Query().Get("feed") != "" {
+		return true
+	}
 	switch strings.ToLower(path.Ext(u.Path)) {
+	case ".rss", ".atom":
+		return true
 	case ".jpg", ".jpeg", ".webp", ".avif", ".png", ".gif", ".svg", ".bmp", ".ico", ".heic", ".tiff", ".tif",
 		".mov", ".mp4", ".m4v", ".webm", ".avi", ".mkv", ".mpeg", ".mpg", ".wmv", ".ogv",
 		".mp3", ".wav", ".flac", ".aac", ".m4a", ".ogg", ".oga", ".opus",

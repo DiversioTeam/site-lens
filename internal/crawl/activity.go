@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 	"sync"
 	"time"
 )
@@ -68,6 +69,9 @@ func phase(ctx context.Context, line string, left int) {
 	if a, _ := ctx.Value(activityKey{}).(*activity); a != nil {
 		a.Lock()
 		defer a.Unlock()
+		if a.live && a.phase != line && strings.HasPrefix(line, "Reading") {
+			a.write(line)
+		}
 		a.phase = line
 		a.remaining = left
 	}
@@ -90,7 +94,24 @@ func announceWait(ctx context.Context, d, spacing time.Duration, reason string) 
 	seconds := math.Ceil(d.Seconds())
 
 	line := reason + " " + duration(seconds)
-	if spacing > 0 {
+	if a.live && spacing == 0 && strings.HasPrefix(reason, "Waiting between") {
+		progress, _, _ := strings.Cut(a.phase, ", ")
+		line = progress + ", " + duration(seconds) + " between pages"
+	} else if spacing > 0 && a.live {
+		progress, _, _ := strings.Cut(a.phase, ", ")
+		if a.remaining == 0 {
+			progress = a.phase
+		}
+		line = progress + ", " + duration(spacing.Seconds()) + " between pages"
+		if a.remaining > 0 {
+			seconds = math.Ceil(d.Seconds() + spacing.Seconds()*float64(a.remaining-1))
+			left := duration(seconds)
+			if seconds >= 90 {
+				left = fmt.Sprintf("%.0f minutes", math.Round(seconds/60))
+			}
+			line += ", up to " + left + " left"
+		}
+	} else if spacing > 0 {
 		line = "This site asks for " + duration(spacing.Seconds()) + " between pages"
 		if a.remaining > 0 {
 			seconds := math.Ceil(d.Seconds() + spacing.Seconds()*float64(a.remaining-1))
@@ -139,4 +160,21 @@ func retryCountdown(ctx context.Context, until time.Time, next, total int) error
 			return err
 		}
 	}
+}
+
+// Show the initial policy fetch without losing a later page count on a cache miss.
+func readingRobots(ctx context.Context) func() {
+	a, _ := ctx.Value(activityKey{}).(*activity)
+	if a == nil || !a.live {
+		return func() {}
+	}
+	a.Lock()
+	defer a.Unlock()
+	if a.remaining > 0 && !strings.HasPrefix(a.phase, "0 ") {
+		return func() {}
+	}
+	previous := a.phase
+	a.phase = "Reading robots.txt"
+	a.write(a.phase)
+	return func() { a.Lock(); a.phase = previous; a.Unlock() }
 }

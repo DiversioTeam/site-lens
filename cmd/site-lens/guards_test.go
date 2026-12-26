@@ -342,7 +342,7 @@ func TestUnknownHostAudit(t *testing.T) {
 	defer func() { os.Stderr = stderr; f.Close() }()
 	err = run([]string{"--db", "audit.db", "audit", "https://missing.test/", "--delay", "0"})
 	log, _ := os.ReadFile("log")
-	if err == nil || err.Error() != "There is no site by that name." || strings.Contains(string(log), "Check the sitemap") {
+	if err == nil || err.Error() != "There is no site by that name. Check the spelling, or try www.missing.test." || strings.Contains(string(log), "Check the sitemap") {
 		t.Error(err, string(log))
 	}
 }

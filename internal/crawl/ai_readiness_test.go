@@ -142,7 +142,7 @@ func TestUnsavedStartAccess(t *testing.T) {
 	s := NewScheduler(seo.RuntimeConfig{}, nil)
 	s.robots.rules["https://a.test"] = parseRobotsTxt([]byte("User-agent: Googlebot\nDisallow: /start\n"), time.Time{})
 	s.robots.rules["https://b.test"] = parseRobotsTxt([]byte("User-agent: *\nAllow: /\n"), time.Time{})
-	for _, pages := range [][]string{nil, {"https://b.test/start"}} {
+	for _, pages := range [][][]string{nil, {{"https://b.test/start"}}} {
 		var check seo.SiteAIReadiness
 		s.CountPageAccess(&check, "https://a.test/start", pages)
 		if len(check.Crawlers) != len(DefaultAICrawlers)+2 {
@@ -166,7 +166,7 @@ func TestPrivatePageAccess(t *testing.T) {
 		raw := site + path
 		s.rememberPrivateAccess(raw)
 		var check seo.SiteAIReadiness
-		s.CountPageAccess(&check, site+"/", []string{site + "/", normalize.Redact(raw)})
+		s.CountPageAccess(&check, site+"/", [][]string{{site + "/"}, {normalize.Redact(raw)}})
 		for _, p := range check.Crawlers {
 			if p.UserAgent == "Googlebot" && (p.BlockedPages != 1 || p.UnknownPages != 0 || p.StartBlocked) {
 				t.Error(p)
@@ -183,9 +183,59 @@ func TestPrivatePageAccess(t *testing.T) {
 	// A redacted, unsaved start cannot be cleared by observing a different page.
 	var resumed seo.SiteAIReadiness
 	s.privateAccess = nil
-	s.CountPageAccess(&resumed, normalize.Redact(site+"/guide?token=private-answer"), []string{site + "/other"})
+	s.CountPageAccess(&resumed, normalize.Redact(site+"/guide?token=private-answer"), [][]string{{site + "/other"}})
 	if got := resumed.Crawlers[0].AccessSummary(); got != "unknown" {
 		t.Error("lost start reported as", got)
+	}
+}
+func TestGuideDestination(t *testing.T) {
+	for dest, want := range map[string]string{"/": "empty", "/docs/llms.txt": "text", "/html/llms.txt": "html"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/robots.txt":
+				w.WriteHeader(404)
+			case "/llms.txt":
+				http.Redirect(w, r, dest, 302)
+			case "/html/llms.txt":
+				w.Header().Set("Content-Type", "text/html")
+				w.Write([]byte("<p>Welcome</p>"))
+			default:
+				w.Write([]byte("# Guide"))
+			}
+		}))
+		got, err := CheckSiteAIReadiness(t.Context(), srv.URL, srv.Client())
+		srv.Close()
+		if err != nil || got.LLMSTxtStatus != 302 || got.LLMSTxtKind != want {
+			t.Error(dest, err, got.LLMSTxtStatus, got.LLMSTxtKind)
+		}
+	}
+}
+func TestAuditFeed(t *testing.T) {
+	for _, p := range []string{"/feed", "/blog/feed/?id=1", "/x.rss", "/x.atom", "/x/rss.xml", "/atom.xml", "/feed.xml", "/posts/index.xml", "/rss/", "/feed.json", "/?feed=rss2"} {
+		if !auditAsset("https://site.test" + p) {
+			t.Error(p)
+		}
+	}
+}
+
+func TestFeedNamesInOrdinaryPages(t *testing.T) {
+	for _, p := range []string{"/feedback", "/rss-help", "/feed/cattle", "/?feedback=1"} {
+		if auditAsset("https://site.test" + p) {
+			t.Error(p)
+		}
+	}
+}
+
+func TestAccessForOnePageAtTwoAddresses(t *testing.T) {
+	s := NewScheduler(seo.RuntimeConfig{}, nil)
+	const site = "https://site.test"
+	s.robots.rules[site] = parseRobotsTxt([]byte("User-agent: *\nDisallow: /closed\n"), time.Time{})
+	var check seo.SiteAIReadiness
+	s.CountPageAccess(&check, site+"/", [][]string{{site + "/closed", site + "/copy"}, {site + "/closed/a", site + "/closed/b"}})
+	for _, policy := range check.Crawlers {
+		if policy.Pages != 2 || policy.BlockedPages != 1 {
+			t.Error(policy)
+		}
 	}
 }
 
@@ -202,5 +252,28 @@ func TestPrivateAccessBeforeRobots(t *testing.T) {
 	s.CountPageAccess(&check, normalize.Redact(raw), nil)
 	if !check.Crawlers[0].StartBlocked {
 		t.Error(check.Crawlers[0])
+	}
+}
+
+// Several views of one list must not use up a small sample.
+func TestSampleReadsOtherPagesBeforeViews(t *testing.T) {
+	q := &urlQueue{index: map[string]bool{}, segments: map[string]int{"news": 1, "?https://site.test/news": 1}, quota: 5, seed: "https://site.test/"}
+	for _, u := range []string{"https://site.test/news?topic=1", "https://site.test/news?topic=2", "https://site.test/about", "https://site.test/item?id=1"} {
+		q.items = append(q.items, queueItem{RawURL: u, NormURL: u, Depth: 1})
+	}
+	var got []string
+	for range 4 {
+		got = append(got, q.popSample(nil).NormURL)
+	}
+	// Unread pages of a section that filled its share still come before another view.
+	q.quota = 1
+	for _, u := range []string{"https://site.test/news?topic=3", "https://site.test/news/one"} {
+		q.items = append(q.items, queueItem{RawURL: u, NormURL: u, Depth: 1})
+	}
+	if u := q.popSample(nil).NormURL; u != "https://site.test/news/one" {
+		t.Error(u)
+	}
+	if want := "https://site.test/about https://site.test/item?id=1 https://site.test/news?topic=1 https://site.test/news?topic=2"; strings.Join(got, " ") != want {
+		t.Error(got)
 	}
 }

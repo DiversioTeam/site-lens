@@ -143,3 +143,16 @@ func OutsideSeedPath(seed, raw string) bool {
 	u, err := url.Parse(raw)
 	return err != nil || Origin(start) != Origin(u) || u.EscapedPath() != prefix && !strings.HasPrefix(u.EscapedPath(), prefix+"/")
 }
+
+// Destination follows captured redirects and refreshes without fetching them.
+func Destination(start string, moves map[string]string) string {
+	key, _ := Normalize(start)
+	for range len(moves) {
+		next := moves[key]
+		if next == "" || next == key {
+			break
+		}
+		key = next
+	}
+	return key
+}

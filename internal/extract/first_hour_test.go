@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"slices"
@@ -232,7 +233,7 @@ func TestOnlyTemplateSkipIsLighter(t *testing.T) {
 
 func TestPageAliases(t *testing.T) {
 	a := contentSignalIssuePage(1, "https://site.test/", "Our full opening times", "Hours for the coming week", strings.Repeat("a", 64), 100, strings.Repeat("b", 64))
-	for _, path := range []string{"index.html", "copy", "preferred"} {
+	for _, path := range []string{"index.html", "copy", "preferred", "other"} {
 		b := a
 		b.ID++
 		b.URL += path
@@ -240,15 +241,88 @@ func TestPageAliases(t *testing.T) {
 		if path == "preferred" {
 			b.CanonicalURL = a.URL
 		}
+		if path == "copy" {
+			b.CanonicalURL = ""
+		}
 		var got []string
 		for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{a, b}) {
 			if strings.HasPrefix(i.Code, "duplicate_") || i.Code == "page_alias" {
 				got = append(got, i.Code)
 			}
 		}
-		if path == "copy" && fmt.Sprint(got) != "[page_alias]" || path != "copy" && len(got) != 0 {
+		want := map[string]string{"copy": "[page_alias]", "other": "[duplicate_title duplicate_meta_description duplicate_content_normalized duplicate_title duplicate_meta_description duplicate_content_normalized]"}[path]
+		if fmt.Sprint(got) != cmp.Or(want, "[]") {
 			t.Error(path, got)
 		}
+	}
+}
+
+func TestCopiesNeedTheSameContent(t *testing.T) {
+	base := PageIdentity{URL: "https://site.test/a", TextHash: strings.Repeat("a", 64), Title: "Chairs", Description: "Our chairs", TextUnits: 90,
+		Images: []seo.ImageReference{{URL: "https://site.test/chair.jpg?w=200", Alt: "Chair"}}}
+	for name, tc := range map[string]struct {
+		change func(*PageIdentity)
+		copies bool
+	}{
+		"address only": {func(*PageIdentity) {}, true},
+		"image size": {func(p *PageIdentity) {
+			p.Images = []seo.ImageReference{{URL: "https://site.test/chair.jpg?w=900", Alt: "Chair"}}
+		}, true},
+		"title":       {func(p *PageIdentity) { p.Title = "Tables" }, false},
+		"description": {func(p *PageIdentity) { p.Description = "Our tables" }, false},
+		"image": {func(p *PageIdentity) {
+			p.Images = []seo.ImageReference{{URL: "https://site.test/table.jpg", Alt: "Chair"}}
+		}, false},
+		"image text": {func(p *PageIdentity) {
+			p.Images = []seo.ImageReference{{URL: "https://site.test/chair.jpg", Alt: "Table"}}
+		}, false},
+		"names itself":        {func(p *PageIdentity) { p.Canonical = p.URL }, true},
+		"names the other one": {func(p *PageIdentity) { p.Canonical = "https://site.test/a" }, true},
+	} {
+		other := base
+		other.URL = "https://site.test/b"
+		tc.change(&other)
+		if keys := PageKeys([]PageIdentity{base, other}); (keys[base.URL] == keys[other.URL]) != tc.copies {
+			t.Error(name, keys)
+		}
+	}
+
+	// Two regions can share every word. Both name themselves on purpose.
+	uk, us, plain := base, base, base
+	uk.URL, us.URL, plain.URL = "https://site.test/uk/", "https://site.test/us/", "https://site.test/us/index.html"
+	uk.Canonical, us.Canonical = uk.URL, us.URL
+	keys := PageKeys([]PageIdentity{uk, us, plain, base})
+	if keys[uk.URL] == keys[us.URL] || keys[us.URL] != keys[plain.URL] || keys[base.URL] != base.URL {
+		t.Error(keys)
+	}
+
+	// The notice of a page built by a script is no evidence of a copy.
+	base.TextUnits = 7
+	other := base
+	other.URL = "https://site.test/b"
+	if keys := PageKeys([]PageIdentity{base, other}); keys[base.URL] == keys[other.URL] {
+		t.Error("script notice", keys)
+	}
+}
+
+func TestSharedTitleNeedsSeparatePages(t *testing.T) {
+	list := contentSignalIssuePage(1, "https://site.test/news", "News", "Everything we wrote this year", strings.Repeat("a", 64), 100, strings.Repeat("b", 64))
+	filter := contentSignalIssuePage(2, "https://site.test/news?topic=1", "News", "Everything we wrote this year", strings.Repeat("c", 64), 100, strings.Repeat("d", 64))
+	filter.CanonicalURL = list.URL
+	shared := func(pages ...IssuePage) bool {
+		codes := issueCodes(NewIssueRuleEngine().AnalyzePages(pages))
+		return slices.Contains(codes, "duplicate_title") || slices.Contains(codes, "duplicate_meta_description")
+	}
+	if shared(list, filter) {
+		t.Error("a filtered list that names the full list")
+	}
+	filter.CanonicalStatus = new(404)
+	if !shared(list, filter) {
+		t.Error("the preferred address does not work")
+	}
+	filter.CanonicalURL, filter.CanonicalStatus = filter.URL, nil
+	if !shared(list, filter) {
+		t.Error("two separate pages")
 	}
 }
 
@@ -444,5 +518,90 @@ func TestNamedLinkCoversOnlyItsOwnDestination(t *testing.T) {
 		if got != want {
 			t.Error(links, got, d.Accessibility.NamedTargets, d.Accessibility.UnnamedTargets)
 		}
+	}
+}
+
+func TestClosedCopiesAreHints(t *testing.T) {
+	var pages []IssuePage
+	for i, path := range []string{"a", "a/print", "a/plain", "b", "b/print", "b/plain"} {
+		first := path[:1]
+		p := contentSignalIssuePage(int64(i+1), "https://site.test/"+path, "Guide "+first, "Everything about guide "+first, strings.Repeat(first, 64), 100, strings.Repeat(first, 64))
+		p.CanonicalURL = "https://site.test/" + first
+		if path != first {
+			p.RobotsMeta = "noindex"
+		}
+		pages = append(pages, p)
+	}
+	for _, i := range NewIssueRuleEngine().AnalyzePages(pages) {
+		if i.Code == IssueCodeNoindexRobotsMeta && i.Severity != seo.IssueInfo {
+			t.Error(i)
+		}
+	}
+}
+
+func TestFrameworkTemplatesInScripts(t *testing.T) {
+	for markup, leaks := range map[string]bool{
+		`<h1>Offers for {{ customer }}</h1>`:                                                            true,
+		`<h1>Offers for {{ customer }}</h1><script type="text/x-template"><p>x</p></script>`:            false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/template"><p>x</p></script>`:              false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/mustache"><p>x</p></script>`:              false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/x-handlebars-template"><p>x</p></script>`: false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/ng-template"><p>x</p></script>`:           false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/javascript">run()</script>`:               true,
+		`<title>Offers for {{ customer }}</title><script type="text/x-template"><p>x</p></script>`:      true,
+	} {
+		d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(markup))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, tokens := detectTemplateVariableLeaks(IssuePage{Title: d.Title, MetaDescription: d.MetaDescription, H1: d.H1, ContentSignals: d.ContentSignals, Accessibility: d.Accessibility})
+		if (len(tokens) > 0) != leaks {
+			t.Error(markup, tokens)
+		}
+	}
+}
+
+// A form that appears twice gives its fields the same ID twice.
+func TestRepeatedFieldID(t *testing.T) {
+	form := `<form><label for="name">Name</label><input id="name" type="text"></form>`
+	d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte("<main>"+form+form+"</main>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := d.Accessibility.Elements[IssueCodeUnlabelledFormField]
+	if len(got) != 1 || !strings.Contains(got[0], "An earlier element has the same ID") {
+		t.Error(got)
+	}
+}
+
+func TestCopyEvidence(t *testing.T) {
+	if n := TextUnits(0, "\u66f8"); n != 1 {
+		t.Error("one character is a known length", n)
+	}
+	for _, tc := range []struct {
+		a, b string
+		same bool
+	}{{"/photo?id=rose&w=100", "/photo?id=herb&w=100", false}, {"/photo.jpg?w=100", "/photo.jpg?w=200&v=3", true}, {"/photo?id=rose&W=100", "/photo?id=rose", true}} {
+		if got := imageKey("https://site.test"+tc.a) == imageKey("https://site.test"+tc.b); got != tc.same {
+			t.Error(tc)
+		}
+	}
+	// The order of the links must not decide which copy speaks for the page.
+	a := contentSignalIssuePage(1, "https://site.test/a", "Store", "", strings.Repeat("a", 64), 100, strings.Repeat("b", 64))
+	b := a
+	b.ID, b.URL = 2, "https://site.test/b"
+	a.CanonicalURL, b.CanonicalURL = b.URL, b.URL
+	for _, pages := range [][]IssuePage{{a, b}, {b, a}} {
+		keys := PageKeys([]PageIdentity{a.Identity(), b.Identity()})
+		if logical, _, extra := pageAliases(pages, keys); len(logical) != 1 || logical[0].URL != b.URL || !extra[a.URL] || extra[b.URL] {
+			t.Error(logical, extra)
+		}
+	}
+}
+
+func TestDeclaredFeeds(t *testing.T) {
+	d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<head><link rel="alternate" type="application/rss+xml" href="/latest"></head><a href="/latest">Subscribe</a><a type="application/feed+json" href="/json">JSON</a><a href="/about">About</a>`))
+	if err != nil || len(d.Links) != 3 || !d.Links[0].Feed || !d.Links[1].Feed || d.Links[2].Feed {
+		t.Error(err, d.Links)
 	}
 }

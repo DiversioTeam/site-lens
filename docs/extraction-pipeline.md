@@ -375,14 +375,17 @@ not a stack of old and new deterministic extraction versions mixed together
 Main text is meant to be useful but bounded:
 
 ```text
-visible body text ─▶ cleaned whitespace ─▶ word_count
+visible body text ─▶ cleaned whitespace ─▶ word_count when available
                                       ├─▶ text_hash
                                       └─▶ main_text, capped at 200 KB
 ```
 
 Important details:
 
-- `word_count`, `text_hash`, and `content_signals_json.normalized_token_hash`
+- Site Lens counts words only where spaces reliably separate them.
+  For Chinese, Japanese, Thai and other [unsupported languages](locales.md),
+  the report says “not counted”. Character tokens can still help compare text.
+- When available, `word_count`, `text_hash`, and `content_signals_json.normalized_token_hash`
   use the full extracted text.
 - `main_text` may be truncated for storage safety.
 - `main_text_truncated=true` tells downstream code not to assume the text is

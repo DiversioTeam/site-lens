@@ -13,12 +13,15 @@ import (
 // Evidence indexes are built from observations, never from the absence of a
 // finding. In particular, the destination of a link may be outside the sample.
 type evidence struct {
-	noWordReview map[string]bool
-	run          RunSnapshot
-	pages        map[string]PageFact
-	attempts     map[string]AttemptFact
-	links        map[string]map[string]linkTarget
-	imageAlt     map[string]map[string]bool
+	distinct, identity map[string]string
+	addresses          map[string][]string
+	forward            map[string]string
+	noWordReview       map[string]bool
+	run                RunSnapshot
+	pages              map[string]PageFact
+	attempts           map[string]AttemptFact
+	links              map[string]map[string]linkTarget
+	imageAlt           map[string]map[string]bool
 }
 
 // Source and target form one identity even when the same URL appears in
@@ -30,7 +33,7 @@ type linkTarget struct {
 
 func indexRun(run RunSnapshot) evidence {
 	e := evidence{
-		run:      run,
+		forward: map[string]string{}, run: run,
 		pages:    make(map[string]PageFact, len(run.Pages)),
 		attempts: make(map[string]AttemptFact, len(run.Attempts)),
 		links:    make(map[string]map[string]linkTarget),
@@ -77,6 +80,11 @@ func indexRun(run RunSnapshot) evidence {
 					p.CanonicalURL = u
 				}
 			}
+			if p.RefreshURL != "" {
+				target, _ := normalize.Normalize(p.RefreshURL)
+				e.forward[p.URL] = target
+				continue
+			}
 			e.pages[p.URL] = p
 			for _, img := range p.Images {
 				if img.URL == "" || img.HasAlt == nil {
@@ -105,6 +113,7 @@ func indexRun(run RunSnapshot) evidence {
 		}
 		e.links[l.SourceURL][l.TargetURL] = edge
 	}
+	e.indexContent()
 	return e
 }
 
@@ -118,6 +127,9 @@ func (e evidence) ruleVersion() string {
 func (e evidence) unavailableReason() string {
 	switch {
 	case len(e.pages) == 0:
+		if len(e.forward) > 0 {
+			return "All saved pages forward to other addresses. Check the destinations"
+		}
 		return "No eligible HTML pages"
 	case e.run.State != "" && e.run.State != string(seo.RunCompleted):
 		return "Crawl did not complete"
@@ -187,9 +199,18 @@ func redirected(a AttemptFact) bool {
 		(a.StatusCode != nil && *a.StatusCode >= 300 && *a.StatusCode < 400 && *a.StatusCode != 304)
 }
 
+// refused reports whether the site asked for the request to come later.
+func (a AttemptFact) refused() bool {
+	status := 0
+	if a.StatusCode != nil {
+		status = *a.StatusCode
+	}
+	return seo.RetryLater(status, a.ErrorType)
+}
+
 func (e evidence) excluded(a AttemptFact) bool {
 	// A deferred host was not asked, so its page has no answer of its own.
-	if a.StatusCode != nil && *a.StatusCode == 429 || a.ErrorType == string(seo.AttemptRateLimited) {
+	if a.refused() {
 		return true
 	}
 	switch e.run.Dispositions[a.URL] {
@@ -201,6 +222,22 @@ func (e evidence) excluded(a AttemptFact) bool {
 		return true
 	}
 	return false
+}
+
+// landed reports whether the visitor ends on a saved page. A page that forwards
+// answers with success, but its destination can be missing or lead back.
+func (e evidence) landed(url string) bool {
+	seen := map[string]bool{}
+	for !seen[url] {
+		seen[url] = true
+		if next, forwards := e.forward[url]; forwards {
+			url = next
+		} else if a := e.attempts[url]; redirected(a) && a.FinalURL != "" {
+			url = a.FinalURL
+		}
+	}
+	_, saved := e.pages[url]
+	return saved
 }
 
 func (e evidence) observedSuccess(url string) bool {
@@ -306,27 +343,22 @@ func (e evidence) linkObserved(code, url string, l linkTarget) bool {
 }
 
 func (e evidence) denominator(code string) int {
+	if code == "meta_refresh_redirect" {
+		return 0
+	}
 	if subjectScope(code) == "site" {
 		return 1
 	}
-	n := 0
 	seen := map[string]bool{}
 	for _, p := range e.pages {
+		if code == "page_alias" && extract.ExactContentKey(p.TextHash) == "" {
+			continue
+		}
 		if e.eligible(p, code) {
-			if ruleNumber(e.ruleVersion()) >= 26 && (code == "page_alias" || code == extract.IssueCodeDuplicateTitle || code == extract.IssueCodeDuplicateMetaDescription || code == extract.IssueCodeDuplicateContentNormalized) {
-				if key := extract.ExactContentKey(p.TextHash); key != "" {
-					if seen[key] {
-						continue
-					}
-					seen[key] = true
-				} else if code == "page_alias" {
-					continue
-				}
-			}
-			n++
+			seen[e.subject(p.URL)] = true
 		}
 	}
-	return n
+	return len(seen)
 }
 
 func (e evidence) elements(issue seo.DetectedIssue) []string {

@@ -122,7 +122,7 @@ func TestOwnerReportSaysWhatHappened(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"No score. Every page asks to stay out of search.", `<a href="https://site.test/guide/"`, ">site.test/guide/<", "The two reviews differ in their pages, settings or checks, or one is unfinished.", "In the code:", "rel=&#34;canonical&#34;"} {
+	for _, want := range []string{"No score. Every page asks to stay out of search.", `<a href="https://site.test/guide/"`, ">site.test/guide/<", "The two reviews differ in their pages, settings or checks, or one is unfinished.", "Name in the code:", "rel=&#34;canonical&#34;"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q", want)
 		}
@@ -130,6 +130,16 @@ func TestOwnerReportSaysWhatHappened(t *testing.T) {
 	for _, bad := range []string{"seed_url", "Discovery sources"} {
 		if strings.Contains(html, bad) {
 			t.Errorf("found %q", bad)
+		}
+	}
+}
+
+func TestLocalServerIsNoLink(t *testing.T) {
+	for address, linked := range map[string]bool{"http://127.0.0.1:8080/": false, "http://[::1]/": false, "http://localhost:3000/": false, "https://site.test/": true} {
+		d := ReportData{Site: SiteSummary{BaseURL: address, BaseDomain: "name"}}
+		html, err := RenderStakeholderHTML(d)
+		if err != nil || strings.Contains(html, `<h1><a href=`) != linked {
+			t.Error(address, err)
 		}
 	}
 }

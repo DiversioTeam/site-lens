@@ -46,7 +46,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	coverage, brokenURLs := buildCoverage(currentEvidence)
 	sevCounts, catCounts, codeCounts, groups := buildIssueGroups(currentEvidence)
 	scoreGroups := currentEvidence.scoreGroups(groups)
-	health := computeHealthScores(coverage, scoreGroups, currentEvidence.unavailableReason())
+	health := computeHealthScores(coverage.forScore(), scoreGroups, currentEvidence.unavailableReason())
 	aiGEO := buildAIGEOSummary(currentEvidence, codeCounts)
 	a11y := buildAccessibilitySummary(currentEvidence, codeCounts)
 	var runtime seo.RuntimeConfig
@@ -55,16 +55,26 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	if u, err := normalize.Normalize(seed); err == nil {
 		seed = u
 	}
+	moves := maps.Clone(currentEvidence.forward)
+	for _, a := range current.Attempts {
+		if a.FinalURL != "" && a.FinalURL != a.URL {
+			moves[a.URL], _ = normalize.Normalize(a.FinalURL)
+		}
+	}
+	typed := seed
+	if dest := normalize.Destination(seed, moves); currentEvidence.pages[dest].URL != "" || currentEvidence.attempts[dest].URL != "" {
+		seed = dest
+	}
 	if runtime.Audit {
 		coverage.OutsideSeedPath = new(int)
 		for address := range currentEvidence.pages {
-			if normalize.OutsideSeedPath(seed, address) {
+			if normalize.OutsideSeedPath(typed, address) && normalize.OutsideSeedPath(seed, address) {
 				(*coverage.OutsideSeedPath)++
 			}
 		}
 	}
 	coverage.StartExcluded = currentEvidence.pages[seed].NoIndex || currentEvidence.pages[currentEvidence.attempts[seed].FinalURL].NoIndex
-	keyPages := map[string]bool{seed: true}
+	keyPages := map[string]bool{typed: true, seed: true}
 	if dest := currentEvidence.attempts[seed].FinalURL; dest != "" {
 		keyPages[dest] = true
 	}
@@ -77,9 +87,20 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	}
 	priorityFixes := buildPriorityFixes(brokenURLs, groups, coverage.ObservedURLs, keyPages)
 
+	refused, later := 0, 0
+	for _, a := range current.Attempts {
+		if a.refused() {
+			refused++
+		}
+	}
+	for _, a := range currentEvidence.attempts {
+		if a.refused() {
+			later++
+		}
+	}
 	sample := health
 	if health.Overall == nil && len(currentEvidence.pages) > 0 && current.State == "completed" && !incompleteRules(ruleVersion) {
-		sample = computeHealthScores(coverage, scoreGroups, "")
+		sample = computeHealthScores(coverage.forScore(), scoreGroups, "")
 	}
 	data := ReportData{
 		SampleHealth:   sample,
@@ -125,6 +146,8 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			SavedPages:       progress.Saved,
 			FailedAttempts:   current.FailedAttempts,
 			NotAllowed:       coverage.StatusBuckets["robots_denied"],
+			Refused:          refused,
+			ReadLater:        later,
 			Failed:           max(0, current.FailedAttempts-coverage.StatusBuckets["robots_denied"]),
 			DepthReached:     current.DepthReached,
 		},
@@ -195,7 +218,7 @@ func (t *TrendBuilder) Add(run RunSnapshot) {
 	t.previous = RunSnapshot{SiteID: run.SiteID, BaseDomain: run.BaseDomain, RuleVersion: e.ruleVersion(), NormalizationVersion: run.NormalizationVersion, ConfigJSON: run.ConfigJSON}
 	cov, _ := buildCoverage(e)
 	_, _, codeCounts, groups := buildIssueGroups(e)
-	health := computeHealthScores(cov, e.scoreGroups(groups), e.unavailableReason())
+	health := computeHealthScores(cov.forScore(), e.scoreGroups(groups), e.unavailableReason())
 	aiGEO := buildAIGEOSummary(e, codeCounts)
 
 	dateLabel := run.CreatedAt
@@ -209,19 +232,19 @@ func (t *TrendBuilder) Add(run RunSnapshot) {
 		NormalizationVersion: run.NormalizationVersion,
 		Date:                 dateLabel,
 		State:                run.State,
-		SavedPages:           cov.SavedHTMLPages,
+		SavedPages:           cov.PageCount(),
 		BrokenURLs:           cov.BrokenURLCount,
-		TotalIssues:          len(run.Issues),
+		TotalIssues:          issueCount(codeCounts),
 		Health:               health,
 		JSONLDPercent:        aiGEO.StructuredDataCoverage,
 	})
 }
 
-func incompletePreviews(issues []seo.DetectedIssue) int {
+func (e evidence) incompletePreviews() int {
 	previews := map[string]bool{}
-	for _, i := range issues {
+	for _, i := range e.run.Issues {
 		if previewRule(i.Code) {
-			previews[i.URL] = true
+			previews[e.subject(i.URL)] = true
 		}
 	}
 	return len(previews)
@@ -251,8 +274,8 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		if seenRef[l.TargetURL] == nil {
 			seenRef[l.TargetURL] = make(map[string]bool)
 		}
-		if !seenRef[l.TargetURL][l.SourceURL] {
-			seenRef[l.TargetURL][l.SourceURL] = true
+		if key := e.subject(l.SourceURL); !seenRef[l.TargetURL][key] {
+			seenRef[l.TargetURL][key] = true
 			referrers[l.TargetURL] = append(referrers[l.TargetURL], l.SourceURL)
 		}
 	}
@@ -336,10 +359,12 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 
 	for _, p := range e.pages {
 		htmlCount++
-		if extract.NeedsSegmentation(p.Lang) || e.noWordReview[p.URL] && p.WordCount == 0 {
-			uncounted++
-		} else if p.WordCount > 0 {
-			wordCounts = append(wordCounts, p.WordCount)
+		if e.distinct[e.subject(p.URL)] == p.URL {
+			if extract.NeedsSegmentation(p.Lang) || e.noWordReview[p.URL] && p.WordCount == 0 {
+				uncounted++
+			} else if p.WordCount > 0 {
+				wordCounts = append(wordCounts, p.WordCount)
+			}
 		}
 		if p.NoIndex {
 			noindexCount++
@@ -360,18 +385,24 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 	}
 
 	medianWords := new(int)
-	if uncounted*2 > htmlCount {
+	if uncounted*2 > len(e.distinct) {
 		medianWords = nil
 	} else if len(wordCounts) > 0 {
 		sort.Ints(wordCounts)
-		medianWords = &wordCounts[len(wordCounts)/2]
+		middle := len(wordCounts) / 2
+		*medianWords = wordCounts[middle]
+		if len(wordCounts)%2 == 0 {
+			*medianWords = (wordCounts[middle-1] + wordCounts[middle]) / 2
+		}
+	} else if htmlCount == 0 && len(e.forward) > 0 {
+		medianWords = nil
 	}
 	avgRespMs := 0
 	if respSamples > 0 {
 		avgRespMs = totalRespMs / respSamples
 	}
 
-	return CoverageSummary{noSearch: ruleNumber(e.ruleVersion()) >= 24 && htmlCount > 0 && noindexCount == htmlCount,
+	return CoverageSummary{DistinctPages: new(len(e.distinct)), ForwardingPages: len(e.forward), mostlyClosed: (len(e.distinct)-len(e.addresses))*2 > len(e.distinct), openPages: len(e.addresses), noSearch: ruleNumber(e.ruleVersion()) >= 24 && htmlCount > 0 && noindexCount == htmlCount,
 		ConditionalRequests: conditional, RevalidatedPages: revalidated, ValidationRetries: fallbacks,
 		NoSnippetPages:            noSnippetCount,
 		HTMLWithHeaderEvidence:    headerCount,
@@ -381,13 +412,13 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		Dispositions:              e.run.Dispositions,
 		DispositionCounts:         counts,
 		ObservedURLs:              observed,
-		SavedHTMLPages:            htmlCount,
+		SavedHTMLPages:            htmlCount + len(e.forward),
 		StatusBuckets:             buckets,
 		BrokenURLCount:            len(broken),
 		RedirectURLCount:          redirectCount,
 		NoindexPages:              noindexCount,
 		NonCanonicalPages:         nonCanonicalCount,
-		IncompletePreviews:        incompletePreviews(e.run.Issues),
+		IncompletePreviews:        e.incompletePreviews(),
 		MedianWordCount:           medianWords, UncountedPages: uncounted,
 		AvgResponseTimeMs: avgRespMs,
 	}, broken
@@ -416,21 +447,13 @@ func buildIssueGroups(e evidence) (
 	map[string]int,
 	[]IssueGroupSummary,
 ) {
-	sevCounts := map[seo.IssueSeverity]int{
-		seo.IssueError:   0,
-		seo.IssueWarning: 0,
-		seo.IssueInfo:    0,
-	}
-	catCounts := make(map[seo.IssueCategory]int)
-	codeCounts := make(map[string]int)
+	counts := extract.CountIssues(e.run.Issues, e.identity)
 	grouped := make(map[string]*IssueGroupSummary)
 	locators := map[string]map[string][]string{}
+	strong := map[string]int{} // examples that are more than a hint
 
 	for _, iss := range e.run.Issues {
-		sevCounts[iss.Severity]++
-		catCounts[iss.Category]++
-		codeCounts[iss.Code]++
-
+		key := e.subject(iss.URL)
 		g := grouped[iss.Code]
 		if g == nil {
 			def, ok := extract.IssueRuleDefinition(iss.Code)
@@ -450,13 +473,13 @@ func buildIssueGroups(e evidence) (
 			}
 			grouped[iss.Code] = g
 		}
-		g.Count++
+		g.Count = counts.Code[iss.Code]
 		if severityRank(iss.Severity) > severityRank(g.Severity) {
 			g.Severity = iss.Severity
 		}
-		mixed := iss.Code == extract.IssueCodeHeadingLevelSkip || iss.Code == extract.IssueCodeUnlabelledLink || iss.Code == extract.IssueCodeThinContent
-		if mixed && iss.Severity == seo.IssueInfo {
-			g.InfoPages++
+		mixed := iss.Code == extract.IssueCodeHeadingLevelSkip || iss.Code == extract.IssueCodeUnlabelledLink || iss.Code == extract.IssueCodeThinContent || iss.Code == extract.IssueCodeMainLandmarkMissing
+		if mixed {
+			g.InfoPages = counts.Info[iss.Code]
 		}
 		if locators[iss.Code] == nil {
 			locators[iss.Code] = map[string][]string{}
@@ -471,11 +494,12 @@ func buildIssueGroups(e evidence) (
 				}
 			}
 		}
-		locators[iss.Code][iss.URL] = keys
+		locators[iss.Code][key] = append(locators[iss.Code][key], keys...)
 		// Put warning examples first even if hints already filled the list.
-		at := g.Count - 1
-		if mixed && iss.Severity == seo.IssueWarning {
-			at -= g.InfoPages
+		at := len(g.Examples)
+		if mixed && iss.Severity != seo.IssueInfo {
+			at = strong[iss.Code]
+			strong[iss.Code]++
 		}
 		if at < maxIssueExamplesPerGroup {
 			g.Examples = slices.Insert(g.Examples, at, IssueExample{URL: iss.URL, Details: iss.Details, Elements: e.elements(iss)})
@@ -489,7 +513,12 @@ func buildIssueGroups(e evidence) (
 		g.TemplateElement, g.TemplatePages = extract.RepeatedElement(locators[g.Code])
 		// Stored findings can outlive the optional input fields used today.
 		// A positive result itself establishes that its subject was evaluated.
+		if g.Code == "meta_refresh_redirect" {
+			out = append(out, *g)
+			continue
+		}
 		g.EligibleCount = max(g.Count, e.denominator(g.Code))
+		e.describeGroup(g)
 		g.AffectedPct = round1(float64(g.Count) * 100.0 / float64(g.EligibleCount))
 		out = append(out, *g)
 	}
@@ -504,23 +533,13 @@ func buildIssueGroups(e evidence) (
 		}
 		return out[i].Code < out[j].Code
 	})
-	return sevCounts, catCounts, codeCounts, out
+	return counts.Severity, counts.Category, counts.Code, out
 }
 
 func (e evidence) scoreGroups(groups []IssueGroupSummary) []IssueGroupSummary {
-	if e.run.ScoreIssues != nil {
-		e.run.Issues = e.run.ScoreIssues
-		e.pages = maps.Clone(e.pages)
-		for url, page := range e.pages {
-			page.NoIndex = false
-			e.pages[url] = page
-		}
-		_, _, _, groups = buildIssueGroups(e)
-	}
-	// Count the union before examples are capped. The scoring sample can
-	// include pages excluded from search and therefore absent from the table.
-	if count := incompletePreviews(e.run.Issues); count > 0 {
-		groups = append(slices.Clip(groups), IssueGroupSummary{Code: "previews", Category: seo.IssueCategorySocial, Severity: seo.IssueInfo, Count: count, EligibleCount: max(count, len(e.pages))})
+	// Count the union before examples are capped.
+	if count := e.incompletePreviews(); count > 0 {
+		groups = append(slices.Clip(groups), IssueGroupSummary{Code: "previews", Category: seo.IssueCategorySocial, Severity: seo.IssueInfo, Count: count, EligibleCount: max(count, len(e.addresses))})
 	}
 	return groups
 }
@@ -547,6 +566,9 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		if previewRule(g.Code) || g.Code == extract.IssueCodeTwitterCardMissing {
 			continue
 		}
+		if g.Severity == seo.IssueInfo && (g.Code == extract.IssueCodeNoindexRobotsMeta || g.Code == extract.IssueCodeXRobotsNoindex) {
+			continue // A few closed pages are normal and get no row.
+		}
 		urgent[g.Code] = g.Severity != seo.IssueInfo
 		if g.Code == extract.IssueCodeAITrainingCrawlerBlocked || g.Code == extract.IssueCodeLLMSTxtMissing || g.Code == extract.IssueCodeNoSnippet {
 			continue // Publisher choices and optional guides do not reduce health.
@@ -554,7 +576,11 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		// A fault in a part that few pages have must not count as a fault of the site.
 		pages := g.EligibleCount
 		if g.Scope != "site" {
-			pages = max(pages, cov.SavedHTMLPages)
+			sample := cov.SavedHTMLPages
+			if cov.openPages > 0 && (extract.SearchOnly(g.Code) || g.Code == "previews") {
+				sample = cov.openPages
+			}
+			pages = max(pages, sample)
 		}
 		rate := math.Min(1.0, float64(g.Count)/float64(pages))
 		weight := 18.0
@@ -598,6 +624,10 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 
 	// Share out the points each part lost among its findings. A part with many
 	// faults then outranks a small one. Combine both effects of broken addresses.
+	shown := map[string]float64{"overall": float64(overall)}
+	for key := range weights {
+		shown[key] = scores[key]
+	}
 	causes := map[string][]string{}
 	for _, key := range []string{"seo", "technical", "accessibility", "ai_geo", "overall"} {
 		if cov.noSearch && key != "technical" && key != "accessibility" {
@@ -608,7 +638,8 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 			if key != "overall" && scores[key] < 100 {
 				losses["overall"][code] += weights[key] * (100 - scores[key]) * math.Log1p(-loss/100) / math.Log(scores[key]/100)
 			}
-			if explanations[code].Problem != "" {
+			// Nothing explains a full score. A rare fault can round up to it.
+			if explanations[code].Problem != "" && clampScore(shown[key]) < 100 {
 				codes = append(codes, code)
 			}
 		}
@@ -619,6 +650,10 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 			}
 			if losses[key][a] != losses[key][b] {
 				return losses[key][a] > losses[key][b]
+			}
+			// The first request uses the same order.
+			if harm(a) != harm(b) {
+				return harm(a) > harm(b)
 			}
 			return a < b
 		})
@@ -639,10 +674,10 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 }
 
 func buildAIGEOSummary(e evidence, codeCounts map[string]int) AIGEOSummary {
-	htmlPages := len(e.pages)
+	htmlPages := len(e.distinct)
 	validJSONLD := 0
-	for _, p := range e.pages {
-		if p.HasValidJSONLD {
+	for _, u := range e.distinct {
+		if e.pages[u].HasValidJSONLD {
 			validJSONLD++
 		}
 	}
@@ -676,17 +711,26 @@ func buildAccessibilitySummary(e evidence, codeCounts map[string]int) Accessibil
 	}
 	out.Scope = "The accessibility score covers only the static checks that ran. It cannot prove WCAG conformance. Test the page with a keyboard and a screen reader."
 	var buttons, fields int
-	for _, page := range e.pages {
+	for _, u := range e.distinct {
+		page := e.pages[u]
 		if n := page.Accessible.EmailLinks; n != nil {
 			if out.EmailLinks == nil {
 				out.EmailLinks = new(int)
 			}
 			*out.EmailLinks += *n
 		}
+	}
+	// Copies count once, but a control can lack its name at one address only.
+	worst := map[string][2]int{}
+	for u, page := range e.pages {
 		if c := page.Accessible.Controls; c != nil {
-			buttons += c.UnnamedButtons
-			fields += c.UnlabelledFields
+			n := worst[e.subject(u)]
+			worst[e.subject(u)] = [2]int{max(n[0], c.UnnamedButtons), max(n[1], c.UnlabelledFields)}
 		}
+	}
+	for _, n := range worst {
+		buttons += n[0]
+		fields += n[1]
 	}
 	var checks []string
 	for _, check := range []struct{ code, label string }{
@@ -772,8 +816,10 @@ func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, obs
 			priority = "P1"
 		}
 		samples := make([]string, 0, 5)
-		for i := 0; i < len(g.Examples) && i < 5; i++ {
-			samples = append(samples, g.Examples[i].URL)
+		for _, ex := range g.Examples {
+			if !ex.SamePage && len(samples) < 5 {
+				samples = append(samples, ex.URL)
+			}
 		}
 		fixes = append(fixes, PriorityFix{
 			Priority:     priority,

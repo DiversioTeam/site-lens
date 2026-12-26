@@ -1,6 +1,9 @@
 package main
 
 import (
+	"fmt"
+	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -25,7 +28,7 @@ func TestSettleSeed(t *testing.T) {
 		{"https://example.test/", "https://elsewhere.test/", "", "forwards to another host, port or scheme (elsewhere.test)"},
 		{"https://example.test:8443/", "https://www.example.test/", "", "another host"},
 	} {
-		got, err := settleSeed(tc.seed, tc.final)
+		got, err := settleSeed(tc.seed, tc.final, "site-lens crawl run")
 		if got != tc.want || (err != nil) != (tc.fails != "") || (err != nil && !strings.Contains(err.Error()+"\n", tc.fails)) {
 			t.Errorf("%s -> %s: %q %v", tc.seed, tc.final, got, err)
 		}
@@ -116,6 +119,38 @@ func TestEmptyRateLimitedCrawl(t *testing.T) {
 	for _, attempts := range [][]storage.URLAttempt{nil, {{ErrorType: "rate_limited"}}} {
 		if got := noPagesReason(attempts, true, "rate_limited"); !strings.Contains(got, "longer wait") {
 			t.Error(got)
+		}
+	}
+}
+
+func TestProgramName(t *testing.T) {
+	old := os.Args[0]
+	defer func() { os.Args[0] = old }()
+	for name, want := range map[string]string{
+		"site-lens": "site-lens", "./site-lens": "./site-lens", "/opt/my tools/site-lens": "'/opt/my tools/site-lens'", "/tmp/go-build/main.test": "site-lens",
+	} {
+		os.Args[0] = name
+		if got := programName(); got != want {
+			t.Error(name, got)
+		}
+	}
+}
+
+func TestMovedAuditKeepsItsLimit(t *testing.T) {
+	t.Chdir(t.TempDir())
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			http.NotFound(w, r)
+		} else if r.Host == "other.test" || r.URL.Host == "other.test" {
+			fmt.Fprint(w, "<html>Moved here</html>")
+		} else {
+			http.Redirect(w, r, "https://other.test/", 301)
+		}
+	})
+	for command, want := range map[string]string{"audit": "site-lens audit --max-urls 15 https://other.test/", "crawl run": "site-lens crawl run https://other.test/"} {
+		err := run(append([]string{"--db", "run.db"}, append(strings.Fields(command), "https://site.test/", "--max-urls", "15", "--delay", "0")...))
+		if err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Error(command, err)
 		}
 	}
 }

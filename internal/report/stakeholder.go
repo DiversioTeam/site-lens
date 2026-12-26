@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"slices"
 	"sort"
@@ -15,6 +16,7 @@ type explanation struct{ Problem, Impact string }
 // Each entry describes what was actually observed and who may be affected.
 // Keep the repair request in the same vocabulary as the command line.
 var explanations = map[string]explanation{
+	"meta_refresh_redirect":             {"The page forwards with an old method.", "Visitors wait and search engines may keep the wrong address."},
 	"search_crawler_blocked":            {"The site blocks a search crawler.", "People may miss these pages in search results."},
 	"previews":                          {"Link previews are incomplete.", "People who receive a link may see a preview that leaves out key details."},
 	"canonical_cycle":                   {"Preferred addresses point in a circle.", "Search engines cannot tell which page to show."},
@@ -58,11 +60,11 @@ var explanations = map[string]explanation{
 	"canonical_points_to_different_url": {"The page names another address as the preferred one.", "People searching may see that page instead."},
 	"canonical_host_differs":            {"The preferred page uses a different site address.", "People searching may land on another site."},
 	"thin_content":                      {"The page has little text.", "A short page may be enough."},
-	"page_alias":                        {"The same page has two addresses.", "Search engines may choose the wrong address."},
+	"page_alias":                        {"The same page has several addresses.", "Search engines may choose the wrong address."},
 	"duplicate_title":                   {"Several pages share a title.", "Readers may confuse them in search results."},
 	"duplicate_meta_description":        {"Several pages share a description.", "People searching may struggle to choose the right page."},
 	"duplicate_content_normalized":      {"Several pages have the same wording.", "Readers may be unsure which copy to trust."},
-	"structured_data_missing":           {"The page does not label key details for search engines.", "Search engines may miss details such as prices or opening hours."},
+	"structured_data_missing":           {"The page does not label key details for search engines.", "Search engines may miss some details about the page."},
 	"jsonld_invalid":                    {"Some details for search engines are unreadable.", "People searching may miss useful details about the page."},
 	"raw_markup_pollution":              {"Code appears in the page text.", "Readers may see unfinished content."},
 	"answer_readiness_weak":             {"A long page has no subheadings or extra details for search services.", "Readers may struggle to find a specific answer."},
@@ -86,6 +88,17 @@ type PlainFinding struct {
 	NeverRare                bool // about the whole site or a key page
 }
 
+// harm puts barriers to completing a task first among findings of equal weight.
+func harm(code string) int {
+	switch code {
+	case "noindex_robots_meta", "x_robots_noindex":
+		return 2
+	case "viewport_missing", "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element", "missing_image_alt":
+		return 1
+	}
+	return 0
+}
+
 func plainFindings(data ReportData) []PlainFinding {
 	var rows []PlainFinding
 	add := func(code, priority, scope string, examples []string, count int, neverRare bool) {
@@ -97,15 +110,7 @@ func plainFindings(data ReportData) []PlainFinding {
 		if action == "" {
 			action = "Review the saved finding with the site team"
 		}
-		// Among findings of equal severity, put barriers to completing a task first.
-		harm := 0
-		switch code {
-		case "noindex_robots_meta", "x_robots_noindex":
-			harm = 2
-		case "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element", "missing_image_alt":
-			harm = 1
-		}
-		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count, "", terms[code], neverRare})
+		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm(code), count, "", terms[code], neverRare})
 	}
 	for _, f := range data.PriorityFixes {
 		if f.Code == "broken_urls" || f.Code == "broken_key_urls" {
@@ -115,8 +120,11 @@ func plainFindings(data ReportData) []PlainFinding {
 	var previewURLs []string
 	missing := map[string]bool{}
 	previewPriority := ""
-	previewEligible := 0
+	previewEligible, previewLabel := 0, ""
 	for _, g := range data.IssueGroups {
+		if g.Severity == seo.IssueInfo && (g.Code == "noindex_robots_meta" || g.Code == "x_robots_noindex") {
+			continue
+		}
 		if g.Code == "twitter_card_missing" {
 			continue
 		}
@@ -133,11 +141,11 @@ func plainFindings(data ReportData) []PlainFinding {
 			scope = "1 of 1 page"
 		}
 		if g.Scope != "site" && g.EligibleCount != data.Coverage.SavedHTMLPages {
-			scope += eligiblePages(g.Code)
+			scope = g.pageScope(scope)
 		}
 		var examples []string
 		for _, ex := range g.Examples {
-			if ex.URL != "" {
+			if ex.URL != "" && !ex.SamePage {
 				examples = append(examples, ex.URL)
 			}
 		}
@@ -148,7 +156,7 @@ func plainFindings(data ReportData) []PlainFinding {
 		case "warning":
 			priority = "P1"
 		}
-		if (g.Code == "noindex_robots_meta" || g.Code == "x_robots_noindex") && (data.Coverage.StartExcluded || data.Coverage.NoindexPages*2 > data.Coverage.SavedHTMLPages) {
+		if (g.Code == "noindex_robots_meta" || g.Code == "x_robots_noindex") && (data.Coverage.StartExcluded || data.Coverage.mostlyClosed) {
 			priority = "P0"
 		}
 		if previewRule(g.Code) {
@@ -157,6 +165,7 @@ func plainFindings(data ReportData) []PlainFinding {
 				previewPriority = priority
 			}
 			previewEligible = max(previewEligible, g.EligibleCount)
+			previewLabel = g.PageLabel
 			for _, raw := range examples {
 				if !slices.Contains(previewURLs, raw) {
 					previewURLs = append(previewURLs, raw)
@@ -164,23 +173,29 @@ func plainFindings(data ReportData) []PlainFinding {
 			}
 			continue
 		}
-		if g.TemplatePages > 0 {
+		// Some of these pages have a fault of their own.
+		if g.TemplatePages > 0 && (g.InfoPages == 0 || priority != "P1") {
 			scope += fmt.Sprintf(". The same element on %d of %d pages. One change to the shared layout may fix them all.", g.TemplatePages, g.Count)
 		}
 		affected := g.Count
 		if g.InfoPages > 0 && priority == "P1" {
 			affected -= g.InfoPages
 			examples = examples[:min(len(examples), affected)]
-			scope = strings.TrimSuffix(scope, ".") + fmt.Sprintf(". Fix %d and review the other %d.", affected, g.InfoPages)
+			scope = strings.TrimSuffix(scope, ".") + fmt.Sprintf(". Fix %d of these pages and review the other %d.", affected, g.InfoPages)
 		}
 		add(g.Code, priority, scope, examples, affected, g.Scope == "site")
 		row := &rows[len(rows)-1]
-		for _, ex := range g.Examples[:min(len(examples), 3)] {
-			if len(ex.Elements) > 0 {
+		for _, ex := range g.Examples {
+			if len(ex.Elements) > 0 && slices.Contains(row.Examples, ex.URL) {
 				element := ex.Elements[0]
 				// Skips store the previous heading followed by the one that jumps.
 				if g.Code == "heading_level_skip" && len(ex.Elements) > 1 {
 					element = ex.Elements[1]
+				}
+				// Say the cause in words. The shortened example can lose it.
+				if before, _, ok := strings.Cut(element, ". An earlier element has the same ID"); ok {
+					element = before
+					row.Impact += " On the example page, an earlier element has the same ID, so a label for that ID does not reach the field."
 				}
 				r := []rune(element)
 				if len(r) > 120 {
@@ -203,6 +218,7 @@ func plainFindings(data ReportData) []PlainFinding {
 				row.Impact += " On the pages for review, another link names each destination."
 			}
 		}
+		g.describeExamples(row, examples)
 	}
 	if previewPriority != "" {
 		n := data.Coverage.IncompletePreviews
@@ -214,8 +230,8 @@ func plainFindings(data ReportData) []PlainFinding {
 				scope = "1 of 1 page"
 			}
 		}
-		if previewEligible != data.Coverage.SavedHTMLPages {
-			scope += " open to search"
+		if previewLabel != "" {
+			scope = IssueGroupSummary{Count: n, EligibleCount: previewEligible, PageLabel: previewLabel}.pageScope("")
 		}
 		add("previews", previewPriority, scope, previewURLs, n, false)
 		var parts, tags []string
@@ -235,6 +251,7 @@ func plainFindings(data ReportData) []PlainFinding {
 		rows[len(rows)-1].Request = "Add a " + request + " for shared links"
 		rows[len(rows)-1].Term = strings.Join(tags, ", ")
 	}
+	data.Coverage = data.Coverage.forScore()
 	sort.SliceStable(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
 		if a.Priority != b.Priority {
@@ -307,6 +324,7 @@ var terms = map[string]string{
 }
 
 var actions = map[string]string{
+	"meta_refresh_redirect":             "Redirect on the server with status 301 or 308",
 	"search_crawler_blocked":            "Allow search crawlers to read public pages in robots.txt",
 	"ai_search_crawler_blocked":         "Confirm which search services should have access",
 	"ai_training_crawler_blocked":       "Confirm the policy for training on this material",
@@ -406,7 +424,8 @@ func changeText(f FindingChange) string {
 // several reviews that started at different pages.
 func startAddress(d ReportData) string {
 	for _, s := range []string{d.Run.StartURL, d.Site.BaseURL} {
-		if webAddress(s) {
+		// A server on the author's own computer is gone for everyone else.
+		if u, err := url.Parse(s); err == nil && webAddress(s) && u.Hostname() != "localhost" && !net.ParseIP(u.Hostname()).IsLoopback() {
 			return s
 		}
 	}
@@ -459,7 +478,7 @@ func uncountedWords(c CoverageSummary) string {
 	if c.UncountedPages == 0 {
 		return "not counted"
 	}
-	return fmt.Sprintf("not counted for %d of %d pages", c.UncountedPages, c.SavedHTMLPages)
+	return fmt.Sprintf("not counted for %d of %d pages", c.UncountedPages, c.forScore().SavedHTMLPages)
 }
 
 func eligiblePages(code string) string {
@@ -502,4 +521,21 @@ func eligiblePages(code string) string {
 		return " with a word count"
 	}
 	return " open to search"
+}
+
+// outsideStart tells the reader when the sample went beyond the section that
+// the review was asked for.
+func outsideStart(d ReportData) string {
+	n := d.Coverage.OutsideSeedPath
+	if n == nil || *n == 0 {
+		return ""
+	}
+	u, err := url.Parse(d.Run.StartURL)
+	if err != nil || strings.Trim(u.Path, "/") == "" {
+		return ""
+	}
+	if *n == 1 {
+		return "The review also read 1 address outside " + u.Path + "."
+	}
+	return fmt.Sprintf("The review also read %d addresses outside %s.", *n, u.Path)
 }

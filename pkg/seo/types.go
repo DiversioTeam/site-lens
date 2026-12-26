@@ -251,6 +251,7 @@ type PageExtraction struct {
 // `TextHash` is an exact cleaned-text hash, while `NormalizedTokenHash` is a
 // more normalization-friendly fingerprint for topic-level reuse.
 type ContentSignals struct {
+	RefreshURL          string             `json:"refresh_url,omitempty"`
 	EmptyBody           bool               `json:"empty_body,omitempty"`
 	NormalizedTokenHash string             `json:"normalized_token_hash,omitempty"`
 	TopTerms            []ContentFrequency `json:"top_terms,omitempty"`
@@ -322,6 +323,7 @@ type AnalyticsMarker struct {
 // classification. Storage may later deduplicate occurrences into source-target
 // edges, but extraction intentionally preserves DOM order.
 type ExtractedLink struct {
+	Feed         bool          `json:"feed,omitempty"`
 	URL          string        `json:"url"`
 	AnchorText   string        `json:"anchor_text,omitempty"`
 	IsInternal   bool          `json:"is_internal"`
@@ -345,6 +347,8 @@ type ControlNames struct {
 // Pointer/evaluated flags preserve fail-closed semantics for older SQLite rows
 // created before these fields existed.
 type AccessibilitySignals struct {
+	ClientTemplate           *bool               `json:"client_template,omitempty"`
+	HasNavigation            *bool               `json:"has_navigation,omitempty"`
 	LinkLocators             map[string]string   `json:"link_locators,omitempty"`
 	Locators                 map[string][]string `json:"locators,omitempty"`
 	Elements                 map[string][]string `json:"elements,omitempty"`
@@ -423,6 +427,10 @@ func (s SiteAIReadiness) DocumentNotes() []string {
 	case "partial":
 		notes = append(notes, "Only part of /llms.txt was available. Guide content is unverified.")
 	case "empty":
+		// An absent optional file has its own finding.
+		if s.LLMSTxtStatus >= 300 {
+			break
+		}
 		notes = append(notes, "The /llms.txt response has no usable text.")
 	}
 	return notes

@@ -11,7 +11,7 @@ var commandHelpText = map[string]string{
 Usage:
   site-lens audit <url> [--no-sitemaps] [--user-agent <name>] [--max-urls <n>] [--delay <s>] [--out <new-folder>]
 
-Tries up to 100 pages by default. Links come first. Use --no-sitemaps to
+Tries up to 100 addresses by default. Links come first. Use --no-sitemaps to
 skip sitemap discovery. A sample score covers only the pages read.
 Use --user-agent only on your own sites.
 Open stakeholder.html in ./site-lens-report-<host>-<date> or your new folder.

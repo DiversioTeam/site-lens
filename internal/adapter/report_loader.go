@@ -220,7 +220,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		if err != nil {
 			return report.RunSnapshot{}, fmt.Errorf("map run facts for in-memory issue evaluation: %w", err)
 		}
-		issues, err = evaluateRun(extract.NewIssueRuleEngine(), run, inputs, siteAI, extract.IssueAnalysisOptions{})
+		issues, err = evaluateRun(extract.NewIssueRuleEngine(), run, inputs, attempts, siteAI, extract.IssueAnalysisOptions{})
 		if err != nil {
 			return report.RunSnapshot{}, fmt.Errorf("evaluate run %d: %w", runID, err)
 		}
@@ -264,8 +264,10 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 			URL:                 normalize.Redact(p.NormalizedURL),
 			MetaDescription:     normalize.Redact(p.MetaDescription),
 			TextHash:            p.TextHash,
+			TextUnits:           extract.TextUnits(p.WordCount, p.MainText),
 			Accessible:          payloads.Accessibility,
 			Images:              payloads.Images,
+			RefreshURL:          payloads.ContentSignals.RefreshURL,
 			EmptyBody:           payloads.ContentSignals.EmptyBody,
 			NormalizedTokenHash: payloads.ContentSignals.NormalizedTokenHash,
 			CanonicalURL:        control.preferred,
@@ -341,28 +343,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	if err != nil {
 		return report.RunSnapshot{}, fmt.Errorf("load experience: %w", err)
 	}
-	// Keep the content sample fixed when a page asks to leave search.
-	// Only the ordinary, filtered findings appear in reports and storage.
-	var scoreIssues []seo.DetectedIssue
-	excluded := 0
-	for _, p := range pageFacts {
-		if p.NoIndex {
-			excluded++
-		}
-	}
-	if version >= 24 && excluded > 0 && excluded < len(pageFacts) {
-		inputs, err := issuePagesFromRunData(pages, links, attempts, controls)
-		if err != nil {
-			return report.RunSnapshot{}, err
-		}
-		engine := extract.NewIssueRuleEngine()
-		engine.IncludeExcludedForScoring = true
-		scoreIssues, err = evaluateRun(engine, run, inputs, siteAI, extract.IssueAnalysisOptions{})
-		if err != nil {
-			return report.RunSnapshot{}, err
-		}
-	}
-	snap := report.RunSnapshot{ScoreIssues: scoreIssues,
+	snap := report.RunSnapshot{
 		CapturedValidators:   settings.CaptureValidators,
 		Rendering:            report.RenderEvidence(settings.Render, renders),
 		Experience:           experience,
@@ -398,11 +379,15 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	}
 	if run.State == "paused" && siteAI == nil {
 		if cp, err := db.LoadCheckpoint(runID); err == nil && cp != nil {
-			var addresses []string
-			for _, p := range pageFacts {
-				addresses = append(addresses, p.URL)
+			seed, _ := normalize.Normalize(settings.SeedURL)
+			start, addresses, err := PageAccessURLs(db, runID, seed)
+			if err != nil {
+				return report.RunSnapshot{}, err
 			}
-			snap.PausedAccess = crawl.PausedAccess(cp, settings.SeedURL, addresses)
+			if start == "" {
+				start = settings.SeedURL
+			}
+			snap.PausedAccess = crawl.PausedAccess(cp, start, addresses)
 		}
 	}
 	if run.StartedAt != nil {

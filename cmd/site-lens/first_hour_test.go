@@ -127,7 +127,7 @@ func TestAuditSampleOrder(t *testing.T) {
 			return run(append([]string{"--db", "sample.db", "audit", server.URL, "--max-urls", "5", "--delay", "0"}, extra...))
 		})
 		log, _ := os.ReadFile("log")
-		if extra == nil && !strings.Contains(string(log), "1000 sitemap entries. No action is needed") {
+		if extra == nil && !strings.Contains(string(log), "Read the first 1000 sitemap entries. That is enough") {
 			t.Error(string(log))
 		}
 		mu.Lock()
@@ -407,19 +407,30 @@ func TestPartialSearchScore(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	})
-	var before report.HealthScores
 	for _, dir := range []string{"before", "after"} {
 		ordinaryCLI(t, "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", dir)
 		raw, err := os.ReadFile(dir + "/report.json")
+		page, _ := os.ReadFile(dir + "/stakeholder.html")
 		var d report.ReportData
 		if err != nil || json.Unmarshal(raw, &d) != nil || d.Health.Overall == nil {
 			t.Fatal(err, d.Health)
 		}
-		if hide && (*d.Health.Overall > *before.Overall || *d.Health.SEO > *before.SEO || *d.Health.AIGEO > *before.AIGEO) {
-			t.Fatal(d.Health)
+		// Each reason under a score also has a row with its pages.
+		for part, causes := range d.Health.Causes {
+			for _, cause := range causes {
+				if !strings.Contains(string(page), "<strong>"+cause+"</strong>") {
+					t.Error(dir, part, cause)
+				}
+			}
 		}
-		before = d.Health
 		hide = true
+	}
+	// A page that left search is no better page.
+	ordinaryCLI(t, "report", "generate", "--run", "2", "--compare", "1", "--out", "both")
+	raw, _ := os.ReadFile("both/report.json")
+	var d report.ReportData
+	if err := json.Unmarshal(raw, &d); err != nil || d.Diff == nil || d.Diff.SEOScoreDelta != nil || d.Diff.OverallScoreDelta != nil || d.Diff.AIGEOScoreDelta != nil {
+		t.Error(err, d.Diff)
 	}
 }
 

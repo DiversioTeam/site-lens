@@ -4,6 +4,17 @@ The scheduler is the crawl frontier: it decides which URL is eligible to be fetc
 
 It does **not** fetch pages and it does **not** write to storage.
 
+## Forwarding and feeds
+
+A short HTML refresh puts the destination next at the same depth. Each
+request uses the usual limits, filters and robots.txt checks. A page
+already read is skipped. When the starting page forwards, an audit prefers
+the new starting path and keeps that choice through a pause.
+
+Audits keep links to feeds but skip discovered paths ending in `/feed`,
+`/feed/`, `.rss`, `.atom`, `/rss.xml` or `/atom.xml`. Links marked as
+RSS or Atom feeds also stay out of the queue.
+
 ## First principle
 
 A crawler has many candidate URLs, but only some should become fetch attempts.
@@ -33,7 +44,7 @@ normalize URL for dedupe key                       ├─ defensive depth check
         │                                           │
 filter path/query/domain                           ├─ robots denied? return policy error
         │                                           │
-depth gate (MaxDepth=0 means seed URLs only)       ├─ policy unavailable? defer
+depth gate (MaxDepth=0 skips ordinary links)       ├─ policy unavailable? defer
         │                                           │
 mark normalized URL as scheduled                   └─ return URL to orchestrator
         │                                           │
