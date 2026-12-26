@@ -226,6 +226,35 @@ func TestSeedLookupUsesLastRequest(t *testing.T) {
 	}
 }
 
+// The first hop of a redirect is no answer for the page behind it.
+func TestSeedRetriesALostConnectionBehindARedirect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const seed, home = "https://example.test/", "https://example.test/home"
+		cfg := seo.RuntimeConfig{SeedURL: seed, MaxURLs: 1, RespectRobots: true, FollowRedirects: true, Retries: 2}
+		s := NewScheduler(cfg, nil)
+		lost := 0
+		site := syntheticSite(t, map[string]string{seed + "robots.txt": "404 ", seed: "301 " + home, home: "200 <title>Home</title>"}, map[string]int{})
+		rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path == "/home" && lost < 2 {
+				lost++
+				return nil, errors.New("connection reset")
+			}
+			return site(r)
+		})
+		s.setAuxTransport(rt)
+		s.LookupSeed(t.Context(), seed, rt)
+		if s.BindSeed(cfg) != nil || s.AddSeed(seed, 0) != nil {
+			t.Fatal("seed")
+		}
+		f := NewFetcher(FetcherConfig{Retries: 2})
+		f.client.Transport = rt
+		o := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: newTestStore()})
+		if stats, err := o.Run(t.Context(), 1); err != nil || stats.SavedPages != 1 || lost != 2 {
+			t.Fatal(stats, err, lost)
+		}
+	})
+}
+
 func TestUpgradeDoesNotAllowDowngrade(t *testing.T) {
 	const seed = "http://a.test/"
 	hits := map[string]int{}

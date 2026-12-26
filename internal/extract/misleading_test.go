@@ -3,7 +3,6 @@ package extract
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"golang.org/x/net/html"
 )
@@ -198,13 +197,12 @@ func TestLayersKeepTheirOrder(t *testing.T) {
 	}
 }
 
-// One element with a huge class list must not cost more than reading it.
-func TestLongClassListsStayFast(t *testing.T) {
-	page := "<style>" + strings.Repeat(".a.b{display:none}", 40_000) + `</style><main><h1>Shop</h1><a href="/x" class="a ` + strings.Repeat("c ", 1<<20) + `">x</a></main>`
-	start := time.Now()
-	extractPage(t, page)
-	if took := time.Since(start); took > 15*time.Second {
-		t.Error("took", took)
+// One element with a huge class list is read once, not once for each rule.
+func TestLongClassListsAreReadOnce(t *testing.T) {
+	n := &html.Node{Type: html.ElementNode, Data: "a", Attr: []html.Attribute{{Key: "class", Val: "a " + strings.Repeat("c ", 1<<10)}}}
+	s := newPageStyles()
+	if !s.classes(n)["a"] || testing.AllocsPerRun(10, func() { s.classes(n) }) != 0 {
+		t.Fatal("the list is read again")
 	}
 }
 

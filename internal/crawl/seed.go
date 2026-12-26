@@ -123,12 +123,13 @@ func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.Ro
 		}
 	}
 	// This was the first request for the page. Nobody has to ask again, unless
-	// no answer came and the settings allow another try.
+	// the last answer never came and the settings allow another try.
+	lost := result.Status.IsNetworkError() && result.Status != seo.AttemptFileTooLarge
 	answered := slices.ContainsFunc(result.Hops, func(h seo.ResponseHop) bool { return h.StatusCode > 0 })
 	switch result.Status {
 	case seo.AttemptOutOfScope, seo.AttemptBudgetExceeded, seo.AttemptFilteredOut:
 	default:
-		if cfg.RevalidateRunID == 0 && ctx.Err() == nil && (answered || cfg.Retries == 0 && result.Status.IsNetworkError()) {
+		if cfg.RevalidateRunID == 0 && ctx.Err() == nil && (lost && cfg.Retries == 0 || !lost && answered) {
 			look.seedResult = result
 		}
 	}

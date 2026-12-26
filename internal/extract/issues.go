@@ -1380,12 +1380,12 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	} else if !validHTTPCanonicalURL(page.CanonicalURL) {
 		issues = append(issues, e.issue(page, IssueCodeCanonicalInvalid,
 			fmt.Sprintf("canonical_url=%q", strings.TrimSpace(page.CanonicalURL))))
-	} else if canonicalHostDiffers(page.URL, page.CanonicalURL) && page.CanonicalStatus == nil && page.CanonicalError == "" && !page.CanonicalMoved && page.CanonicalRedirect == 0 {
+	} else if CanonicalHostDiffers(page.URL, page.CanonicalURL) && page.CanonicalStatus == nil && page.CanonicalError == "" && !page.CanonicalMoved && page.CanonicalRedirect == 0 {
 		// Crawls stay on their host. The two addresses are evidence enough.
 		issues = append(issues, e.issue(page, IssueCodeCanonicalHostDiffers,
 			fmt.Sprintf("page_url=%q canonical_url=%q", strings.TrimSpace(page.URL), strings.TrimSpace(page.CanonicalURL))))
 	} else if page.CanonicalStatus != nil && *page.CanonicalStatus == 200 && !page.CanonicalMoved && page.CanonicalRedirect == 0 && (page.CanonicalFinal == "" || !canonicalPointsToDifferentURL(page.CanonicalFinal, page.CanonicalURL)) {
-		hostDiffers := canonicalHostDiffers(page.URL, page.CanonicalURL)
+		hostDiffers := CanonicalHostDiffers(page.URL, page.CanonicalURL)
 		if canonicalPointsToDifferentURL(page.URL, page.CanonicalURL) && !hostDiffers {
 			issues = append(issues, e.issue(page, IssueCodeCanonicalDiffers,
 				fmt.Sprintf("page_url=%q canonical_url=%q", strings.TrimSpace(page.URL), strings.TrimSpace(page.CanonicalURL))))
@@ -1675,7 +1675,7 @@ func canonicalPointsToDifferentURL(pageURL, canonicalURL string) bool {
 	return normalizedPageURL != normalizedCanonicalURL
 }
 
-// canonicalHostDiffers compares only the normalized hosts.
+// CanonicalHostDiffers compares only the normalized hosts.
 //
 // This narrower companion rule exists because a different canonical can be a
 // small path/query choice or a bigger cross-host declaration. Splitting the
@@ -1684,7 +1684,7 @@ func canonicalPointsToDifferentURL(pageURL, canonicalURL string) bool {
 // It also lets the generic canonical_points_to_different_url rule stay focused
 // on same-host URL differences instead of emitting redundant evidence for the
 // stronger cross-host case.
-func canonicalHostDiffers(pageURL, canonicalURL string) bool {
+func CanonicalHostDiffers(pageURL, canonicalURL string) bool {
 	normalizedPageURL, err := normalize.Normalize(strings.TrimSpace(pageURL))
 	if err != nil {
 		return false
