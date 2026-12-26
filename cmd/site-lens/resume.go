@@ -41,17 +41,7 @@ func normalContext(flags map[string]string) (context.Context, func(), <-chan str
 	pause := make(chan struct{})
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		select {
-		case <-ctx.Done():
-			return
-		case <-signals:
-			// Restore normal signal handling before starting the pause report.
-			signal.Stop(signals)
-			close(pause)
-			cancel(crawl.ErrInterrupt)
-		}
-	}()
+	go handleInterrupt(ctx, signals, pause, cancel, os.Exit)
 	return ctx, func() { signal.Stop(signals); cancel(nil) }, pause
 }
 
@@ -256,4 +246,22 @@ func resumeCommand(id int64, global, flags map[string]string) string {
 		command += pathFlag("render-worker", worker)
 	}
 	return command
+}
+
+func handleInterrupt(ctx context.Context, signals chan os.Signal, pause chan struct{}, cancel context.CancelCauseFunc, exit func(int)) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-signals:
+		// Restore normal signal handling before starting the pause report.
+		signal.Stop(signals)
+		select {
+		case <-signals:
+			exit(130)
+			return
+		default:
+		}
+		close(pause)
+		cancel(crawl.ErrInterrupt)
+	}
 }

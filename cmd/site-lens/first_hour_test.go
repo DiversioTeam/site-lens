@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -363,5 +364,17 @@ func TestPasteResume(t *testing.T) {
 		if _, _, err := extractGlobalFlags([]string{"--" + key + "=one\ntwo", "audit"}); err == nil {
 			t.Error(key)
 		}
+	}
+}
+func TestQueuedInterrupts(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	ch := make(chan os.Signal, 2)
+	ch <- os.Interrupt
+	ch <- os.Interrupt
+	code := 0
+	handleInterrupt(ctx, ch, make(chan struct{}), cancel, func(n int) { code = n })
+	if code != 130 {
+		t.Error(code)
 	}
 }
