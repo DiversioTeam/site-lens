@@ -13,6 +13,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/net/html/charset"
+	"golang.org/x/text/encoding/unicode"
+
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -145,7 +148,11 @@ func validLastmod(raw, kind string) bool {
 func streamManifest(ctx context.Context, r io.Reader, m *seo.Manifest, visit func(xmlEntry) error) error {
 	bounded := &io.LimitedReader{R: r, N: defaultSitemapMaxSize + 1}
 	br := bufio.NewReader(bounded)
-	if bom, _ := br.Peek(3); bytes.Equal(bom, []byte("\xef\xbb\xbf")) {
+	bom, _ := br.Peek(3)
+	utf16 := bytes.HasPrefix(bom, []byte{0xff, 0xfe}) || bytes.HasPrefix(bom, []byte{0xfe, 0xff})
+	if utf16 {
+		br = bufio.NewReader(unicode.UTF16(unicode.LittleEndian, unicode.ExpectBOM).NewDecoder().Reader(br))
+	} else if bytes.Equal(bom, []byte("\xef\xbb\xbf")) {
 		br.Discard(3)
 	}
 	for {
@@ -188,6 +195,16 @@ func streamManifest(ctx context.Context, r io.Reader, m *seo.Manifest, visit fun
 		return lines.Err()
 	}
 	dec := xml.NewDecoder(br)
+	dec.CharsetReader = func(label string, input io.Reader) (io.Reader, error) {
+		if utf16 && strings.HasPrefix(strings.ToLower(label), "utf-16") {
+			return input, nil
+		}
+		enc, name := charset.Lookup(label)
+		if utf16 || enc == nil || name == "replacement" {
+			return nil, errors.New("check the XML character encoding")
+		}
+		return enc.NewDecoder().Reader(input), nil
+	}
 	var stack []xml.Name
 	var namespace string
 	for {
