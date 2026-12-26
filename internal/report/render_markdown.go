@@ -17,6 +17,9 @@ func RenderMarkdown(data ReportData) string {
 	fmt.Fprintf(&b, "- **Run:** `#%d` (%s) | Created: `%s`\n", data.Run.ID, data.Run.State, data.Run.CreatedAt)
 	fmt.Fprintf(&b, "- **Coverage:** %d HTML pages saved (%d attempted, %d broken URLs, median %d words/page)\n",
 		data.Coverage.SavedHTMLPages, data.Run.Attempted, data.Coverage.BrokenURLCount, data.Coverage.MedianWordCount)
+	if n := data.Coverage.UnreadOmitted; n > 0 {
+		fmt.Fprintf(&b, "%d unread addresses left out of the report. See the database for the full list.\n\n", n)
+	}
 	fmt.Fprintf(&b, "- **Rule Engine:** `%s` | **Score Model:** `%s`\n\n",
 		data.Provenance.RuleVersion, data.Provenance.ScoreModel)
 

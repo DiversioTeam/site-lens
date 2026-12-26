@@ -142,7 +142,7 @@ Start with `discovery.inventory_counts` for the routes in the owner's
 the wider set of manifest and canonical observations. A small crawl can
 verify every owner route while leaving hundreds of sitemap entries
 unobserved. The technical report filters the displayed route sample by
-status, owner inventory, family or URL. The full JSON includes all rows.
+status, owner inventory, family or URL. Reports share a limit of 200 unread address examples across routes and coverage. `coverage.unread_omitted` counts other unread addresses. Totals include them. Use the original database for the full list.
 
 `indexing` separates actual fetch outcome from known indexing and preview
 controls. Each URL has a dated generic view and named product decisions.

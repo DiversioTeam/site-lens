@@ -132,6 +132,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	if len(opts.Analytics) > 0 {
 		data.Analytics = analytics.SummarizeLongitudinal(opts.Analytics)
 	}
+	limitUnread(&data, currentEvidence)
 	return data
 }
 
@@ -735,4 +736,71 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// Use one deterministic sample across both views. Keep the snapshot intact
+// for comparison, offline queries and the full disposition counts.
+func limitUnread(data *ReportData, e evidence) {
+	unread := map[string]bool{}
+	add := func(key string) {
+		if _, ok := e.attempts[key]; ok {
+			return
+		}
+		if _, ok := e.pages[key]; ok {
+			return
+		}
+		unread[key] = true
+	}
+	for k := range data.Coverage.Dispositions {
+		add(k)
+	}
+	if data.Discovery != nil {
+		for _, row := range data.Discovery.Rows {
+			add(row.URL)
+		}
+	}
+	const limit = 200
+	if len(unread) <= limit {
+		return
+	}
+	data.Coverage.UnreadOmitted = len(unread) - limit
+	// Discovery already puts conflicts and owner-supplied routes first.
+	left := limit
+	if d := data.Discovery; d != nil {
+		for _, row := range d.Rows {
+			if unread[row.URL] {
+				delete(unread, row.URL)
+				left--
+				if left == 0 {
+					break
+				}
+			}
+		}
+	}
+	if left > 0 {
+		keys := make([]string, 0, len(unread))
+		for k := range unread {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys[:left] {
+			delete(unread, k)
+		}
+	}
+	kept := make(map[string]string)
+	for k, v := range data.Coverage.Dispositions {
+		if !unread[k] {
+			kept[k] = v
+		}
+	}
+	data.Coverage.Dispositions = kept
+	if d := data.Discovery; d != nil {
+		rows := make([]RouteCheck, 0, limit)
+		for _, row := range d.Rows {
+			if !unread[row.URL] {
+				rows = append(rows, row)
+			}
+		}
+		d.Rows = rows
+	}
 }

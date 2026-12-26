@@ -143,6 +143,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     </div>
   </header>
 
+  {{with .Coverage.UnreadOmitted}}<p>{{.}} unread addresses left out of the report. The database keeps the full list.</p>{{end}}
   {{if .Coverage.ValidatorsCaptured}}<p>Stored validators · {{.Coverage.ValidatorsCaptured}}. Conditional attempts · {{.Coverage.ConditionalRequests}}. Reused after HTTP 304 · {{.Coverage.RevalidatedPages}}. Full retries requested · {{.Coverage.ValidationRetries}}. Status totals describe effective responses.</p>{{end}}
   {{if .Health.UnavailableReason}}<p>Scores unavailable. {{.Health.UnavailableReason}}.</p>{{end}}
   {{with .Diff}}{{with .DiscoveryNote}}<p>{{.}}</p>{{end}}{{end}}
@@ -384,6 +385,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
 
   {{range .Run.Notices}}<p>{{.}}</p>{{end}}
   {{if .Run.CompletionReason}}<p>Completion reason <strong>{{.Run.CompletionReason}} · {{.Run.Waiting}} waiting</strong></p>{{end}}
+  {{with .Coverage.UnreadOmitted}}<p>{{.}} unread addresses left out of the report. The database keeps the full list.</p>{{end}}
   {{if .Coverage.ValidatorsCaptured}}<p>Stored validators · {{.Coverage.ValidatorsCaptured}}. Conditional attempts · {{.Coverage.ConditionalRequests}}. Reused after HTTP 304 · {{.Coverage.RevalidatedPages}}. Full retries requested · {{.Coverage.ValidationRetries}}. Status totals describe effective responses.</p>{{end}}
   {{if .Health.UnavailableReason}}<p>Scores unavailable. {{.Health.UnavailableReason}}.</p>{{end}}
   {{if .Diff}}
@@ -447,7 +449,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   <td>{{.Observed}}{{if .Status}} · HTTP {{.Status}}{{end}}<br>Source entries {{len .Memberships}} · Referring pages {{.InternalSources}}</td>
   <td class="mono">{{if .Canonical}}Canonical {{.Canonical}}<br>{{end}}{{if .FinalURL}}Final {{.FinalURL}}{{end}}{{with .Intent}}{{if .MigrationTarget}}<br>Expected {{.MigrationTarget}}{{end}}{{end}}</td></tr>
   {{end}}{{end}}</tbody></table>
-  {{if gt (len .Rows) 100}}<p>Filters cover the first 100 rows. All {{len .Rows}} routes and their sources are in report.json.</p>{{end}}
+  {{if gt (len .Rows) 100}}<p>Filters cover the first 100 rows. The report includes {{len .Rows}} route examples.</p>{{end}}
   {{end}}
   {{if .ProviderPolicy}}<section id="policy">{{providerPolicy .ProviderPolicy}}</section>{{end}}
   {{if .Indexing}}<section id="indexing">{{indexing .Indexing}}</section>{{end}}
