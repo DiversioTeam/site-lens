@@ -223,9 +223,9 @@ Deterministic issue analysis for run 1
   Rule version:   extraction-issues-v26
   Pages scanned:  12
   Issues found:   7
-  Rows inserted:  7
   By severity:
-    warning  7
+    warning  2
+    info     5
   By category:
     SEO             5
     Content         2
@@ -392,12 +392,12 @@ Rule version `extraction-issues-v26`
 | `canonical_target_return` | SEO | warning | The preferred address redirects back to this page |
 | `canonical_target_broken` | SEO | warning | Broken canonical destination |
 | `invalid_hreflang` | SEO | warning | Invalid language tag |
-| `canonical_missing` | SEO | warning | Missing canonical URL |
+| `canonical_missing` | SEO | info | Missing canonical URL |
 | `canonical_invalid` | SEO | warning | Invalid canonical URL |
 | `canonical_conflict` | SEO | warning | Conflicting canonical destinations |
 | `canonical_points_to_different_url` | SEO | info | Canonical URL points to a different page URL |
 | `canonical_host_differs` | SEO | info | Canonical URL uses a different host |
-| `thin_content` | Content | warning | Thin content |
+| `thin_content` | Content | info | Thin content |
 | `meta_refresh_redirect` | Technical | warning | The page forwards with an old method |
 | `page_alias` | SEO | warning | The same page has several addresses |
 | `duplicate_title` | Content | warning | Duplicate title |
@@ -440,9 +440,9 @@ The optional guide does not affect scores. A historical byte count alone cannot 
 Length rules use display width after whitespace cleanup. Wide and full-width
 letters count twice. Combining accents add no width. When spaces cannot
 identify words reliably, the report says words were not counted. The
-database stores a null word count for these pages. A mixed sample uses
-counted pages for its median. Empty
-fields are handled by `missing_title` / `missing_meta_description` and do not
+database stores a null word count for these pages. Show the median only when at least half
+the pages were counted. A length detail can read
+`length 248 (129 characters, wide ones count double)`. Empty fields are handled by `missing_title` / `missing_meta_description` and do not
 also emit length issues.
 
 Default thresholds:
@@ -825,7 +825,8 @@ content hidden in unsupported markup
 extractor limitation
 ```
 
-So the thin-content rule requires a text signal before it fires:
+An observed empty body on a page open to search is a warning. Otherwise
+the short text hint requires evidence of text:
 
 ```text
 word_count > 0 OR text_hash != ""
@@ -844,7 +845,7 @@ This means:
 
 ```text
 no text signal       ──▶ do not call it thin yet
-42 extracted words   ──▶ thin_content
+42 extracted words   ──▶ thin_content (info)
 500 extracted words  ──▶ no thin_content
 ```
 
@@ -1210,6 +1211,15 @@ a new crawl. Earlier single-path observations keep their original meaning.
 Generic `unavailable_after` dates use the saved run time. A deadline
 that has passed has the same effect as noindex. Dates may include a comma.
 A temporary 503 with Retry-After is not evidence of a broken destination.
+
+Short text and a missing preferred address are hints. An observed empty
+body still earns a warning. When identical pages have different addresses,
+`page_alias` already covers them. An unnamed link is a hint if another
+link on the page names the same destination. All unnamed links on that
+page must have a named alternative. Missing target evidence keeps the
+warning. Wide characters count twice for title and description limits.
+These changes share the unreleased `extraction-issues-v26` revision.
+Saved findings keep their original severities until re-evaluation.
 
 Version 26 counts a text field with only a placeholder separately. Give
 it a label that remains visible while typing. A group name alone does

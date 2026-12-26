@@ -8,11 +8,16 @@
 - A missing main area without navigation is a note. So is a search exclusion, unless it affects the starting page or a majority of pages.
 - Audits skip feed requests. A guide that opens a web page or redirects away from `llms.txt` counts as missing. Check the original HTTP status.
 - Terminal progress names robots.txt and sitemaps, keeps the page count during delays and ends before the next message. Word counts require reliable spaces between words.
+- The owner report uses plain priority labels, readable dates and one short example when available. It explains the sample and what was left out. It follows the reader’s color preference and prints on a light background.
+- In `extraction-issues-v26`, short text and a missing preferred address are hints. An empty body still earns a warning. An unnamed link is a hint when another link names the same destination on that page. Length details explain wide characters. A median requires word counts on at least half the pages.
+- In `deterministic-v3`, a missing title, description or picture for shared links costs at most seven search points in total. The optional card setting costs none. Errors and warnings come before hints under scores. Missing image descriptions rank with unnamed links and fields.
+- Same-host sitemaps in robots.txt use the site’s scheme. Skipped hosts are named. A separate image sitemap can list the same page. A denied redirect counts at its destination. Private addresses wait for a rules check before a decision is kept.
+- `report generate --out` protects unrelated folders. A missing run names the database. An unknown site no longer prompts sitemap advice. The demo counts report rows and the sitemap limit explains what to do next.
 
 - Audits skip obvious downloads and check the starting path first. Links to skipped files still count. The summary counts saved pages outside that path.
 - The report shows when one template change could fix many pages. It gives common problems priority over rare ones. It names the pages counted and shows which fields have only a hint.
 - The same text at two addresses calls for one preferred address or a redirect. Directory indexes and pages that already agree need no rewrite. Length checks are hints. Replace leftover sample text.
-- Score model 3 multiplies the effect of each finding and names the largest causes. Comparisons use the current model for both runs. Changes to the pages open to search also hide the AI search score change.
+- Score model 3 multiplies the effect of each finding and explains the lost points. Comparisons use the current model for both runs. Changes to the pages open to search also hide the AI search score change.
 - The demo shows repairs and a new phone problem. Progress logs skip repeats. Paused reports can use saved crawler rules. Recovery checks the writer in the transaction and leaves private sign-in links out of the last checkpoint.
 
 - Rule version 26 checks preferred addresses within the crawl limits. Correct the canonical tag when it leads back, redirects elsewhere, fails or names another page.

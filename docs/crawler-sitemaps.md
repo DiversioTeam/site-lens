@@ -11,6 +11,13 @@ Each page URL enters ordinary scheduling at depth zero after discovery,
 normalization, filtering, scope checks and deduplication. The scheduler
 checks robots before the page fetch.
 
+For a sitemap declared in robots.txt on the same host, use the site’s
+HTTP or HTTPS address. Default ports are equivalent to omitted ports.
+Redirects and child files still go through all request checks. A page
+listed once in a page sitemap and once with image entries in another
+sitemap is expected. New memberships record `has_images` when the XML
+contains image entries. Older runs keep their original duplicate checks.
+
 ## Flow
 
 ```text

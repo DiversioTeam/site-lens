@@ -1,6 +1,7 @@
 package report
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,7 +37,7 @@ func TestOrderTemplateAndRareBarrier(t *testing.T) {
 		data.IssueGroups = append(data.IssueGroups, g)
 	}
 	rows := FirstRequests(data, 3)
-	if rows[2].Affected != 1 || !strings.Contains(rows[0].Scope, "The same element on 13 of 15 pages. Probably one change in the template.") {
+	if rows[2].Affected != 1 || !strings.Contains(rows[0].Scope, "The same element on 13 of 15 pages. One change to the shared layout may fix them all.") {
 		t.Fatal(rows)
 	}
 }
@@ -56,7 +57,7 @@ func TestScopesAndPausedAccess(t *testing.T) {
 	d := ReportData{Coverage: CoverageSummary{SavedHTMLPages: 10}, AIGEO: AIGEOSummary{PausedAccess: []seo.AICrawlerPolicy{{Role: seo.CrawlerRoleWeb, Pages: 1}}}, IssueGroups: []IssueGroupSummary{{Code: "unlabelled_form_field", Count: 7, EligibleCount: 9}, {Code: "unnamed_button", Count: 1, EligibleCount: 1}}}
 	d.Run.State = "paused"
 	html, err := RenderStakeholderHTML(d)
-	for _, s := range []string{"7 of 9 pages with forms", "1 of 1 page with buttons", "Web search crawlers", "allowed"} {
+	for _, s := range []string{"7 of 9 pages with forms", "1 of 1 page with buttons", "Web search services", "allowed"} {
 		if err != nil || !strings.Contains(html, s) {
 			t.Error(s, err)
 		}
@@ -86,6 +87,49 @@ func TestOverallCausesNameTheWeakestPart(t *testing.T) {
 	for _, cause := range got.Causes["overall"] {
 		if cause == explanations["title_too_long"].Problem {
 			t.Fatal(got.Causes)
+		}
+	}
+}
+
+// A finding about the whole site always counts once. That does not make it rare.
+func TestSiteFindingsAreNotRare(t *testing.T) {
+	data := ReportData{Coverage: CoverageSummary{SavedHTMLPages: 10, ObservedURLs: 10}, PriorityFixes: []PriorityFix{{Code: "broken_key_urls", Priority: "P0", Affected: 1}}}
+	data.IssueGroups = []IssueGroupSummary{
+		{Code: "template_variable_leak", Severity: seo.IssueError, Scope: "page", Count: 5, EligibleCount: 10},
+		{Code: "missing_meta_description", Severity: seo.IssueWarning, Scope: "page", Count: 5, EligibleCount: 10},
+		{Code: "search_crawler_blocked", Severity: seo.IssueWarning, Scope: "site", Count: 1, EligibleCount: 1, Examples: []IssueExample{{Details: "blocked on 1 of 10 pages"}}},
+	}
+	var got []string
+	for _, r := range plainFindings(data) {
+		got = append(got, r.Request)
+	}
+	want := []string{actions["broken_key_urls"], actions["template_variable_leak"], actions["search_crawler_blocked"], actions["missing_meta_description"]}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%q", got)
+	}
+}
+
+// The owner reads why there is no score, which address was reviewed and
+// what to ask for. Names of settings help nobody there.
+func TestOwnerReportSaysWhatHappened(t *testing.T) {
+	d := ReportData{Site: SiteSummary{BaseURL: "https://site.test/", BaseDomain: "site.test"}, Coverage: CoverageSummary{SavedHTMLPages: 1}}
+	d.Run.StartURL = "https://site.test/guide/"
+	d.Health.UnavailableReason = "Discovery sources are incomplete"
+	d.SampleHealth = HealthScores{UnavailableReason: "Every page asks to stay out of search"}
+	d.Diff = &RunDiff{ScoreUnavailableReason: "The starting address (seed_url) differs"}
+	d.IssueGroups = []IssueGroupSummary{{Code: "canonical_missing", Severity: seo.IssueInfo, Count: 1, EligibleCount: 1}}
+	html, err := RenderStakeholderHTML(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"No score. Every page asks to stay out of search.", `<a href="https://site.test/guide/"`, ">site.test/guide/<", "The two reviews did not cover the same pages or settings.", "In the code:", "rel=&#34;canonical&#34;"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	for _, bad := range []string{"seed_url", "Discovery sources"} {
+		if strings.Contains(html, bad) {
+			t.Errorf("found %q", bad)
 		}
 	}
 }

@@ -31,6 +31,11 @@ func pageAliases(pages []IssuePage) ([]IssuePage, map[string][]IssuePage, map[st
 			logical = append(logical, p)
 		}
 	}
+	for _, group := range aliases {
+		for _, p := range group {
+			aliases[p.URL] = group
+		}
+	}
 	return logical, aliases, extra
 }
 
@@ -55,7 +60,7 @@ func joinedAddresses(group []IssuePage) bool {
 		addresses[directoryAddress(p.URL)] = true
 	}
 	for _, p := range group {
-		if target, err := normalize.Normalize(p.CanonicalURL); err == nil && addresses[directoryAddress(target)] && target != p.URL {
+		if target, err := normalize.Normalize(p.CanonicalURL); err == nil && addresses[directoryAddress(target)] && directoryAddress(target) != directoryAddress(p.URL) {
 			delete(addresses, directoryAddress(p.URL))
 		}
 	}

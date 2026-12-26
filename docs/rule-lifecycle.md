@@ -27,7 +27,16 @@ at most. A missing main area without navigation and occasional search
 exclusions are informational. Check the starting address separately.
 An HTML fallback or a redirect away from a guide counts as a missing guide.
 
-One revision covers the changes below. No codes were retired. The local
+Short text and a missing preferred address are hints. An observed empty
+body still earns a warning. When identical pages have different addresses,
+`page_alias` already covers them. An unnamed link is a hint if another
+link on the page names the same destination. All unnamed links on that
+page must have a named alternative. Missing target evidence keeps the
+warning. Wide characters count twice for title and description limits.
+These changes share the unreleased `extraction-issues-v26` revision.
+Saved findings keep their original severities until re-evaluation.
+
+One revision covers these changes. No codes were retired. The local
 fixtures check the examples, not precision on a representative sample.
 The new preferred address warnings distinguish a redirect back
 (`canonical_target_return`), a redirect elsewhere (`canonical_target_redirect`)

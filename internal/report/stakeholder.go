@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -16,7 +17,7 @@ type explanation struct{ Problem, Impact string }
 var explanations = map[string]explanation{
 	"meta_refresh_redirect":             {"The page forwards with an old method.", "Visitors wait and search engines may keep the wrong address."},
 	"search_crawler_blocked":            {"The site blocks a search crawler.", "People may miss these pages in search results."},
-	"previews":                          {"Link previews are incomplete.", "People sharing a link may see the wrong picture or an unclear description."},
+	"previews":                          {"Link previews are incomplete.", "People who receive a link may see a preview that leaves out key details."},
 	"canonical_cycle":                   {"Preferred addresses point in a circle.", "Search engines cannot tell which page to show."},
 	"canonical_target_chain":            {"The preferred address names another page.", "Search engines may choose the wrong page."},
 	"canonical_target_redirect":         {"The preferred address redirects elsewhere.", "Search engines may choose the wrong page."},
@@ -52,17 +53,17 @@ var explanations = map[string]explanation{
 	"noindex_robots_meta":               {"The page asks to stay out of search.", "People searching may miss it. This may be intentional."},
 	"x_robots_noindex":                  {"The site asks search engines to leave this page out.", "People searching may miss it. This may be intentional."},
 	"nosnippet":                         {"The site limits previews in search results.", "People searching may see less detail. This may be intentional."},
-	"canonical_missing":                 {"The page gives no preferred address.", "Search engines may show a different copy."},
+	"canonical_missing":                 {"The page does not say which address search engines should use.", "This matters only when the same page opens at more than one address."},
 	"canonical_invalid":                 {"The preferred address is unclear or invalid.", "Search engines may pick the wrong page."},
 	"canonical_conflict":                {"The page gives several preferred addresses.", "Search engines may show the wrong version."},
 	"canonical_points_to_different_url": {"The page names another address as the preferred one.", "People searching may see that page instead."},
 	"canonical_host_differs":            {"The preferred page uses a different site address.", "People searching may land on another site."},
-	"thin_content":                      {"The page has little readable text.", "Visitors may need more detail to make a decision."},
+	"thin_content":                      {"The page has little text.", "A short page may be enough."},
 	"page_alias":                        {"The same page has several addresses.", "Search engines may choose the wrong address."},
 	"duplicate_title":                   {"Several pages share a title.", "Readers may confuse them in search results."},
 	"duplicate_meta_description":        {"Several pages share a description.", "People searching may struggle to choose the right page."},
 	"duplicate_content_normalized":      {"Several pages have the same wording.", "Readers may be unsure which copy to trust."},
-	"structured_data_missing":           {"We found no extra details for search engines.", "Search services may have less information about the page."},
+	"structured_data_missing":           {"The page does not label key details for search engines.", "Search engines may miss details such as prices or opening hours."},
 	"jsonld_invalid":                    {"Some details for search engines are unreadable.", "People searching may miss useful details about the page."},
 	"raw_markup_pollution":              {"Code appears in the page text.", "Readers may see unfinished content."},
 	"answer_readiness_weak":             {"A long page has no subheadings or extra details for search services.", "Readers may struggle to find a specific answer."},
@@ -82,11 +83,13 @@ type PlainFinding struct {
 	Priority, Scope, Request string
 	Examples                 []string
 	Harm, Affected           int
+	Element, Term            string
+	NeverRare                bool // about the whole site or a key page
 }
 
 func plainFindings(data ReportData) []PlainFinding {
 	var rows []PlainFinding
-	add := func(code, priority, scope string, examples []string, count int) {
+	add := func(code, priority, scope string, examples []string, count int, neverRare bool) {
 		text, ok := explanations[code]
 		if !ok {
 			text = explanation{"An earlier check found a problem.", "Ask the site team who may be affected."}
@@ -100,21 +103,25 @@ func plainFindings(data ReportData) []PlainFinding {
 		switch code {
 		case "noindex_robots_meta", "x_robots_noindex":
 			harm = 2
-		case "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element":
+		case "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element", "missing_image_alt":
 			harm = 1
 		}
-		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count})
+		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count, "", terms[code], neverRare})
 	}
 	for _, f := range data.PriorityFixes {
 		if f.Code == "broken_urls" || f.Code == "broken_key_urls" {
-			add(f.Code, f.Priority, fmt.Sprintf("%d of %d addresses checked", f.Affected, data.Coverage.ObservedURLs), f.SampleURLs, f.Affected)
+			add(f.Code, f.Priority, fmt.Sprintf("%d of %d addresses checked", f.Affected, data.Coverage.ObservedURLs), f.SampleURLs, f.Affected, f.Code == "broken_key_urls")
 		}
 	}
 	var previewURLs []string
+	missing := map[string]bool{}
 	previewPriority := ""
-	previewEligible := 0
+	previewEligible, previewLabel := 0, ""
 	for _, g := range data.IssueGroups {
 		if g.Severity == seo.IssueInfo && (g.Code == "noindex_robots_meta" || g.Code == "x_robots_noindex") {
+			continue
+		}
+		if g.Code == "twitter_card_missing" {
 			continue
 		}
 		if g.Code == "internal_link_to_noncanonical_url" && ruleNumber(data.Provenance.RuleVersion) < 26 {
@@ -149,10 +156,12 @@ func plainFindings(data ReportData) []PlainFinding {
 			priority = "P0"
 		}
 		if previewRule(g.Code) {
+			missing[g.Code] = true
 			if previewPriority == "" || priority < previewPriority {
 				previewPriority = priority
 			}
 			previewEligible = max(previewEligible, g.EligibleCount)
+			previewLabel = g.PageLabel
 			for _, raw := range examples {
 				if !slices.Contains(previewURLs, raw) {
 					previewURLs = append(previewURLs, raw)
@@ -161,15 +170,39 @@ func plainFindings(data ReportData) []PlainFinding {
 			continue
 		}
 		if g.TemplatePages > 0 {
-			scope += fmt.Sprintf(". The same element on %d of %d pages. Probably one change in the template.", g.TemplatePages, g.Count)
+			scope += fmt.Sprintf(". The same element on %d of %d pages. One change to the shared layout may fix them all.", g.TemplatePages, g.Count)
 		}
 		affected := g.Count
 		if g.InfoPages > 0 && priority == "P1" {
 			affected -= g.InfoPages
-			scope += fmt.Sprintf(" Check the content separately on %d more %s.", affected, map[bool]string{true: "page", false: "pages"}[affected == 1])
+			examples = examples[:min(len(examples), affected)]
+			scope = strings.TrimSuffix(scope, ".") + fmt.Sprintf(". Fix %d and review the other %d.", affected, g.InfoPages)
 		}
-		add(g.Code, priority, scope, examples, affected)
-		g.describeExamples(&rows[len(rows)-1], examples)
+		add(g.Code, priority, scope, examples, affected, g.Scope == "site")
+		row := &rows[len(rows)-1]
+		for _, ex := range g.Examples[:min(len(examples), 3)] {
+			if len(ex.Elements) > 0 {
+				element := ex.Elements[0]
+				// Skips store the previous heading followed by the one that jumps.
+				if g.Code == "heading_level_skip" && len(ex.Elements) > 1 {
+					element = ex.Elements[1]
+				}
+				r := []rune(element)
+				if len(r) > 120 {
+					r = append(r[:119], '…')
+				}
+				row.Element = string(r)
+				break
+			}
+		}
+		if g.Code == "unlabelled_link_element" && g.InfoPages > 0 {
+			if priority == "P2" {
+				row.Impact += " Another link on the page names the same destination."
+			} else {
+				row.Impact += " On the pages for review, another link names each destination."
+			}
+		}
+		g.describeExamples(row, examples)
 	}
 	if previewPriority != "" {
 		n := data.Coverage.IncompletePreviews
@@ -180,10 +213,24 @@ func plainFindings(data ReportData) []PlainFinding {
 				scope = "1 of 1 page"
 			}
 		}
-		if previewEligible != data.Coverage.SavedHTMLPages {
-			scope += " open to search"
+		if previewLabel != "" {
+			scope = IssueGroupSummary{Count: n, EligibleCount: previewEligible, PageLabel: previewLabel}.pageScope("")
 		}
-		add("previews", previewPriority, scope, previewURLs, n)
+		add("previews", previewPriority, scope, previewURLs, n, false)
+		var parts []string
+		for _, name := range []string{"title", "description", "image"} {
+			if missing["og_"+name+"_missing"] {
+				if name == "image" {
+					name = "picture"
+				}
+				parts = append(parts, name)
+			}
+		}
+		request := parts[0]
+		if len(parts) > 1 {
+			request = strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
+		}
+		rows[len(rows)-1].Request = "Add a " + request + " for shared links"
 	}
 	data.Coverage = data.Coverage.forScore()
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -193,8 +240,8 @@ func plainFindings(data ReportData) []PlainFinding {
 		}
 		// Use a band to keep the ordering transitive. Search exclusions can
 		// make a whole page unreachable even on a large site.
-		rareA := a.Harm < 2 && a.Affected*5 < data.Coverage.SavedHTMLPages
-		rareB := b.Harm < 2 && b.Affected*5 < data.Coverage.SavedHTMLPages
+		rareA := !a.NeverRare && a.Harm < 2 && a.Affected*5 < data.Coverage.SavedHTMLPages
+		rareB := !b.NeverRare && b.Harm < 2 && b.Affected*5 < data.Coverage.SavedHTMLPages
 		if rareA != rareB {
 			return rareB
 		}
@@ -206,24 +253,69 @@ func plainFindings(data ReportData) []PlainFinding {
 	return rows
 }
 
+// FindingCount counts the rows after grouping link previews and omitting technical hints.
+func FindingCount(data ReportData) int { return len(plainFindings(data)) }
+
 // FirstRequests returns the requests that head the stakeholder report so that the terminal never names another order.
 func FirstRequests(data ReportData, n int) []PlainFinding {
 	rows := plainFindings(data)
 	return rows[:min(len(rows), n)]
 }
 
+// terms give a developer the exact name of what a plain request asks for.
+var terms = map[string]string{
+	"canonical_cycle":                   `link rel="canonical"`,
+	"canonical_target_broken":           `link rel="canonical"`,
+	"canonical_target_return":           `link rel="canonical"`,
+	"canonical_target_redirect":         `link rel="canonical"`,
+	"canonical_target_chain":            `link rel="canonical"`,
+	"canonical_missing":                 `link rel="canonical"`,
+	"canonical_invalid":                 `link rel="canonical"`,
+	"canonical_conflict":                `link rel="canonical"`,
+	"canonical_points_to_different_url": `link rel="canonical"`,
+	"canonical_host_differs":            `link rel="canonical"`,
+	"page_alias":                        `link rel="canonical"`,
+	"invalid_hreflang":                  "hreflang",
+	"missing_title":                     "title",
+	"title_too_short":                   "title",
+	"title_too_long":                    "title",
+	"duplicate_title":                   "title",
+	"missing_meta_description":          `meta name="description"`,
+	"meta_description_too_short":        `meta name="description"`,
+	"meta_description_too_long":         `meta name="description"`,
+	"duplicate_meta_description":        `meta name="description"`,
+	"missing_h1":                        "h1",
+	"multiple_h1":                       "h1",
+	"heading_level_skip":                "h1 to h6",
+	"html_lang_missing":                 "html lang",
+	"viewport_missing":                  `meta name="viewport"`,
+	"charset_missing":                   "meta charset",
+	"previews":                          "og:title, og:description, og:image",
+	"missing_image_alt":                 "alt",
+	"noindex_robots_meta":               "noindex",
+	"x_robots_noindex":                  "X-Robots-Tag",
+	"structured_data_missing":           "JSON-LD, schema.org",
+	"jsonld_invalid":                    "JSON-LD",
+	"main_landmark_missing":             "main",
+	"multiple_main_landmarks":           "main",
+	"unlabelled_form_field":             "label",
+	"placeholder_only_field":            "label",
+	"unnamed_button":                    "aria-label",
+	"unlabelled_link_element":           "aria-label",
+	"llms_txt_missing":                  "llms.txt",
+}
+
 var actions = map[string]string{
 	"meta_refresh_redirect":             "Redirect on the server with status 301 or 308",
 	"search_crawler_blocked":            "Allow search crawlers to read public pages in robots.txt",
-	"previews":                          "Set the title, description and picture for shared links",
 	"ai_search_crawler_blocked":         "Confirm which search services should have access",
 	"ai_training_crawler_blocked":       "Confirm the policy for training on this material",
 	"llms_txt_missing":                  "Decide whether a guide would help people find key pages",
 	"canonical_cycle":                   "Choose one preferred address for these pages",
-	"canonical_target_broken":           "Correct the canonical tag",
-	"canonical_target_return":           "Correct the canonical tag",
-	"canonical_target_redirect":         "Correct the canonical tag",
-	"canonical_target_chain":            "Correct the canonical tag",
+	"canonical_target_broken":           "Correct the preferred page address",
+	"canonical_target_return":           "Correct the preferred page address",
+	"canonical_target_redirect":         "Correct the preferred page address",
+	"canonical_target_chain":            "Correct the preferred page address",
 	"invalid_hreflang":                  "Check the language listed for each translation",
 	"unnamed_button":                    "Give each button a name",
 	"unlabelled_form_field":             "Label each form field",
@@ -254,17 +346,17 @@ var actions = map[string]string{
 	"noindex_robots_meta":               "Check whether this page should stay out of search",
 	"x_robots_noindex":                  "Check why the server hides this page from search",
 	"nosnippet":                         "Check whether search results should hide previews",
-	"canonical_missing":                 "Set the preferred page address",
+	"canonical_missing":                 "Check whether the page needs a preferred address",
 	"canonical_invalid":                 "Correct the preferred page address",
 	"canonical_conflict":                "Choose one preferred page address",
 	"canonical_points_to_different_url": "Check why another page is preferred",
 	"canonical_host_differs":            "Check why another site is preferred",
-	"thin_content":                      "Check whether the page needs more detail",
+	"thin_content":                      "Check that it answers what visitors come for",
 	"duplicate_title":                   "Give each page a distinct title",
 	"page_alias":                        "Redirect the extra address or set a preferred address",
 	"duplicate_meta_description":        "Give each page a distinct description",
 	"duplicate_content_normalized":      "Check for repeated page content",
-	"structured_data_missing":           "Add page details that search engines can read",
+	"structured_data_missing":           "Label important details in the page code where useful",
 	"jsonld_invalid":                    "Fix the page details supplied to search engines",
 	"raw_markup_pollution":              "Remove stray code from the page text",
 	"answer_readiness_weak":             "Make the main answer easier to find",
@@ -277,10 +369,59 @@ var actions = map[string]string{
 
 func previewRule(code string) bool {
 	switch code {
-	case "og_title_missing", "og_description_missing", "og_image_missing", "twitter_card_missing":
+	case "og_title_missing", "og_description_missing", "og_image_missing":
 		return true
 	}
 	return false
+}
+
+func changeText(f FindingChange) string {
+	if f.Code == "twitter_card_missing" {
+		return ""
+	}
+	problem := explanations[f.Code].Problem
+	if problem == "" {
+		return ""
+	}
+	switch f.Change {
+	case "introduced":
+		return "New — " + problem
+	case "fixed":
+		switch f.Code {
+		case "missing_title":
+			return "The page now has a title."
+		case "missing_meta_description":
+			return "The page now has a short description for search results."
+		case "canonical_missing":
+			return "The page now tells search engines which address to use."
+		case "broken_internal_link":
+			return "A link that failed before now works."
+		}
+		return "Resolved since the last review — “" + problem + "”"
+	}
+	return ""
+}
+
+// startAddress prefers the page where the review began. A site can hold
+// several reviews that started at different pages.
+func startAddress(d ReportData) string {
+	for _, s := range []string{d.Run.StartURL, d.Site.BaseURL} {
+		if webAddress(s) {
+			return s
+		}
+	}
+	return ""
+}
+
+func addressName(s string) string {
+	u, err := url.Parse(s)
+	if err != nil {
+		return s
+	}
+	if u.Path == "/" {
+		return u.Host
+	}
+	return u.Host + u.Path
 }
 
 func webAddress(s string) bool {
@@ -294,7 +435,7 @@ type crawlerGroup struct {
 }
 
 func groupCrawlers(policies []seo.AICrawlerPolicy) []crawlerGroup {
-	groups := []crawlerGroup{{Name: "Assistants that answer questions"}, {Name: "Collectors of training text"}, {Name: "Web search crawlers"}}
+	groups := []crawlerGroup{{Name: "Assistants that answer questions"}, {Name: "Collectors of training text"}, {Name: "Web search services"}}
 	for _, p := range policies {
 		i := 0
 		if p.Role == seo.CrawlerRoleWeb {
@@ -314,14 +455,11 @@ func groupCrawlers(policies []seo.AICrawlerPolicy) []crawlerGroup {
 	return slices.DeleteFunc(groups, func(g crawlerGroup) bool { return len(g.Members) == 0 })
 }
 
-func waitingSentence(n int) string {
-	switch n {
-	case 0:
-		return "No addresses are waiting."
-	case 1:
-		return "One address is still waiting."
+func uncountedWords(c CoverageSummary) string {
+	if c.UncountedPages == 0 {
+		return "not counted"
 	}
-	return fmt.Sprintf("%d addresses are still waiting.", n)
+	return fmt.Sprintf("not counted for %d of %d pages", c.UncountedPages, c.forScore().SavedHTMLPages)
 }
 
 func eligiblePages(code string) string {

@@ -20,6 +20,7 @@ const (
 
 // PackageManifest describes one dated, reproducible report package on disk.
 type PackageManifest struct {
+	RunKey          string           `json:"run_key,omitempty"`
 	ProjectSlug     string           `json:"project_slug"`
 	SiteDomain      string           `json:"site_domain"`
 	RunID           int64            `json:"run_id"`
@@ -89,6 +90,7 @@ func WritePackage(data ReportData, packageDir string, updateCurrentPointer bool)
 		reportDate = reportDate[:10]
 	}
 	manifest := &PackageManifest{
+		RunKey:          data.RunKey,
 		ProjectSlug:     data.Project.Slug,
 		SiteDomain:      data.Site.BaseDomain,
 		RunID:           data.Run.ID,

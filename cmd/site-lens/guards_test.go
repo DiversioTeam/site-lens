@@ -324,3 +324,25 @@ func TestRevalidateSettledOrigin(t *testing.T) {
 		})
 	}
 }
+
+func TestUnknownHostAudit(t *testing.T) {
+	t.Chdir(t.TempDir())
+	old, prev := http.DefaultTransport, pageTransport
+	defer func() { http.DefaultTransport, pageTransport = old, prev }()
+	http.DefaultTransport = seedFixture(func(*http.Request) (*http.Response, error) {
+		return nil, &net.DNSError{IsNotFound: true, Err: "no such host"}
+	})
+	pageTransport = http.DefaultTransport
+	f, err := os.Create("log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := os.Stderr
+	os.Stderr = f
+	defer func() { os.Stderr = stderr; f.Close() }()
+	err = run([]string{"--db", "audit.db", "audit", "https://missing.test/", "--delay", "0"})
+	log, _ := os.ReadFile("log")
+	if err == nil || err.Error() != "There is no site by that name." || strings.Contains(string(log), "Check the sitemap") {
+		t.Error(err, string(log))
+	}
+}

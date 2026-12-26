@@ -230,3 +230,19 @@ func TestAccessForOnePageAtTwoAddresses(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivateAccessBeforeRobots(t *testing.T) {
+	s := NewScheduler(seo.RuntimeConfig{RespectRobots: false}, nil)
+	const raw = "https://site.test/shop?token=private-answer"
+	s.rememberPrivateAccess(raw)
+	if len(s.privateAccess) > 0 {
+		t.Error("remembered a decision before the rules arrived")
+	}
+	s.robots.rules["https://site.test"] = parseRobotsTxt([]byte("User-agent: *\nDisallow: /shop"), time.Time{})
+	s.rememberPrivateAccess(raw)
+	var check seo.SiteAIReadiness
+	s.CountPageAccess(&check, normalize.Redact(raw), nil)
+	if !check.Crawlers[0].StartBlocked {
+		t.Error(check.Crawlers[0])
+	}
+}

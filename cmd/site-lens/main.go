@@ -382,6 +382,7 @@ Report, Compare, Query & Analytics commands:
   report export-links --run <id> --out <new-file.jsonl> [--read-only]
   report export --run <id> --out <new-dir> [--re-eval]
   report generate --run <id> [--compare <base-id>] [--out <dir>] [--format all|json|markdown|stakeholder|technical] [--read-only] [--re-eval]
+    For report generate, use a new or empty folder with --out, or a report for the same run in the same database.
   compare         --base <id> --target <id> [--locales] [--format markdown|json] [--read-only] [--re-eval]
   query           --run <id> [--indexing|--policy|--inventory|--locales|--entities|--render|--overlap|--graph [--project-origin <https-origin>] [--to <url>|--simulate-links <plan.json>]] [--issue <code>] [--category <cat>] [--severity <sev>] [--url-contains <substr>] [--status <all|code|3xx|4xx|5xx|broken|blocked>] [--limit <n>] [--format text|markdown|json] [--read-only] [--re-eval]
   analytics import-observations --site <domain-or-id> --file <manifest.json> [--data <export.json|citations.csv>]
@@ -1110,8 +1111,8 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	}
 	discovery := sched.Discovery()
 	if discovery != nil && discovery.SampleLimit > 0 {
-		fmt.Fprintf(os.Stderr, "Stopped after %d sitemap entries. The site may have more.\n", discovery.SampleLimit)
-	} else if discovery != nil && discovery.Partial {
+		sitemapLimitNotice(discovery.SampleLimit)
+	} else if discovery != nil && discovery.Partial && audit == nil {
 		fmt.Fprintln(os.Stderr, "Some addresses may be missing. Check the sitemap addresses in robots.txt.")
 	}
 	if discovery != nil && audit == nil {
@@ -1308,6 +1309,9 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 			return err
 		}
 		why := noPagesReason(attempts, true, stats.CompletionReason)
+		if audit != nil && why == noSite {
+			return fmt.Errorf(noSite)
+		}
 		reason := fmt.Errorf("run %d saved no page of %s, so there is nothing to report\n%s", run.ID, runtimeCfg.SeedURL, why)
 		if runtimeCfg.SourceRevision != "" && audit == nil {
 			for _, a := range attempts {
@@ -1518,7 +1522,6 @@ func printIssueAnalysisResult(result adapter.IssueAnalysisResult) {
 	fmt.Printf("  Rule version:   %s\n", result.RuleVersion)
 	fmt.Printf("  Pages scanned:  %d\n", result.SavedPagesScanned)
 	fmt.Printf("  Issues found:   %d\n", result.IssuesFound)
-	fmt.Printf("  Rows inserted:  %d\n", result.IssuesInserted)
 
 	if result.IssuesFound == 0 {
 		fmt.Println("  No deterministic issues found.")

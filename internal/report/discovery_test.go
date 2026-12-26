@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -93,5 +94,26 @@ func TestCanonicalRetestNeedsEvidence(t *testing.T) {
 	e.pages[target] = PageFact{URL: target}
 	if got := e.missingFinding(k, false); got != "unobserved" {
 		t.Fatal(got)
+	}
+}
+
+func TestPageAndImageSitemap(t *testing.T) {
+	var image seo.Membership
+	if err := json.Unmarshal([]byte(`{"manifest_index":1,"has_images":true}`), &image); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		entries  []seo.Membership
+		conflict bool
+	}{
+		{[]seo.Membership{{}, image}, false},
+		{[]seo.Membership{{}, {Manifest: 1}}, true},
+		{[]seo.Membership{image, image}, true},
+	} {
+		row := RouteCheck{Memberships: tc.entries}
+		listed, _ := row.inspectMemberships([]seo.Manifest{{Kind: "urlset"}, {Kind: "urlset"}})
+		if !listed || slices.Contains(row.Reasons, "duplicate_sitemap_entry") != tc.conflict {
+			t.Error(row)
+		}
 	}
 }

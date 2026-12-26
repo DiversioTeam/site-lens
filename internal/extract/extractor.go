@@ -635,7 +635,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 			}
 			before := *controls
 			ariaHidden = ariaHidden || strings.EqualFold(strings.TrimSpace(attr(n, "aria-hidden")), "true")
-			if !ariaHidden || (tag == "input" || tag == "textarea" || tag == "select") && strings.TrimSpace(attr(n, "tabindex")) != "-1" {
+			if !ariaHidden || (tag == "input" || tag == "textarea" || tag == "select" || tag == "button") && strings.TrimSpace(attr(n, "tabindex")) != "-1" && !hasAttr(n, "disabled") {
 				observeControl(n, labels, native, controls)
 			}
 			if controls.PlaceholderOnly > before.PlaceholderOnly {
@@ -744,9 +744,11 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 
 	if mainCount < 2 {
 		delete(out.Accessibility.Elements, IssueCodeMultipleMainLandmarks)
+		delete(out.Accessibility.Locators, IssueCodeMultipleMainLandmarks)
 	}
 	if out.H1Count < 2 {
 		delete(out.Accessibility.Elements, IssueCodeMultipleH1)
+		delete(out.Accessibility.Locators, IssueCodeMultipleH1)
 	}
 	hasMain := mainCount > 0
 	out.Accessibility = seo.AccessibilitySignals{

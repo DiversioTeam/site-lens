@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -43,13 +44,6 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	}
 
 	coverage, brokenURLs := buildCoverage(currentEvidence)
-	previews := map[string]bool{}
-	for _, issue := range current.Issues {
-		if previewRule(issue.Code) {
-			previews[currentEvidence.subject(issue.URL)] = true
-		}
-	}
-	coverage.IncompletePreviews = len(previews)
 	sevCounts, catCounts, codeCounts, groups := buildIssueGroups(currentEvidence)
 	scoreGroups := currentEvidence.scoreGroups(groups)
 	health := computeHealthScores(coverage.forScore(), scoreGroups, currentEvidence.unavailableReason())
@@ -120,6 +114,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			BaseDomain: current.BaseDomain,
 		},
 		Run: RunSummary{
+			StartURL:         normalize.Redact(runtime.SeedURL),
 			Notices:          progress.Notices,
 			ID:               current.RunID,
 			State:            current.State,
@@ -226,6 +221,16 @@ func (t *TrendBuilder) Add(run RunSnapshot) {
 		Health:               health,
 		JSONLDPercent:        aiGEO.StructuredDataCoverage,
 	})
+}
+
+func (e evidence) incompletePreviews() int {
+	previews := map[string]bool{}
+	for _, i := range e.run.Issues {
+		if previewRule(i.Code) {
+			previews[e.subject(i.URL)] = true
+		}
+	}
+	return len(previews)
 }
 
 func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
@@ -363,10 +368,12 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 	}
 
 	medianWords := new(int)
-	if len(wordCounts) > 0 {
+	if uncounted*2 > len(e.distinct) {
+		medianWords = nil
+	} else if len(wordCounts) > 0 {
 		sort.Ints(wordCounts)
 		medianWords = &wordCounts[len(wordCounts)/2]
-	} else if uncounted > 0 || htmlCount == 0 && len(e.forward) > 0 {
+	} else if htmlCount == 0 && len(e.forward) > 0 {
 		medianWords = nil
 	}
 	avgRespMs := 0
@@ -390,6 +397,7 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		RedirectURLCount:          redirectCount,
 		NoindexPages:              noindexCount,
 		NonCanonicalPages:         nonCanonicalCount,
+		IncompletePreviews:        e.incompletePreviews(),
 		MedianWordCount:           medianWords, UncountedPages: uncounted,
 		AvgResponseTimeMs: avgRespMs,
 	}, broken
@@ -421,6 +429,7 @@ func buildIssueGroups(e evidence) (
 	counts := extract.CountIssues(e.run.Issues, e.identity)
 	grouped := make(map[string]*IssueGroupSummary)
 	locators := map[string]map[string][]string{}
+	strong := map[string]int{} // examples that are more than a hint
 
 	for _, iss := range e.run.Issues {
 		key := e.subject(iss.URL)
@@ -447,7 +456,8 @@ func buildIssueGroups(e evidence) (
 		if severityRank(iss.Severity) > severityRank(g.Severity) {
 			g.Severity = iss.Severity
 		}
-		if iss.Code == extract.IssueCodeHeadingLevelSkip {
+		mixed := iss.Code == extract.IssueCodeHeadingLevelSkip || iss.Code == extract.IssueCodeUnlabelledLink || iss.Code == extract.IssueCodeThinContent || iss.Code == extract.IssueCodeMainLandmarkMissing
+		if mixed {
 			g.InfoPages = counts.Info[iss.Code]
 		}
 		if locators[iss.Code] == nil {
@@ -464,16 +474,15 @@ func buildIssueGroups(e evidence) (
 			}
 		}
 		locators[iss.Code][key] = append(locators[iss.Code][key], keys...)
-		// Keep a content skip in view even when the first ten pages
-		// contain only the repeated template heading.
-		if iss.Code == extract.IssueCodeHeadingLevelSkip && iss.Severity == seo.IssueWarning && g.InfoPages > 0 {
-			ex := IssueExample{URL: iss.URL, Details: iss.Details, Elements: e.elements(iss)}
-			g.Examples = append([]IssueExample{ex}, g.Examples[:min(len(g.Examples), maxIssueExamplesPerGroup-1)]...)
-		} else if len(g.Examples) < maxIssueExamplesPerGroup {
-			g.Examples = append(g.Examples, IssueExample{
-				URL:     iss.URL,
-				Details: iss.Details, Elements: e.elements(iss),
-			})
+		// Put warning examples first even if hints already filled the list.
+		at := len(g.Examples)
+		if mixed && iss.Severity != seo.IssueInfo {
+			at = strong[iss.Code]
+			strong[iss.Code]++
+		}
+		if at < maxIssueExamplesPerGroup {
+			g.Examples = slices.Insert(g.Examples, at, IssueExample{URL: iss.URL, Details: iss.Details, Elements: e.elements(iss)})
+			g.Examples = g.Examples[:min(len(g.Examples), maxIssueExamplesPerGroup)]
 		}
 	}
 
@@ -507,18 +516,22 @@ func buildIssueGroups(e evidence) (
 }
 
 func (e evidence) scoreGroups(groups []IssueGroupSummary) []IssueGroupSummary {
-	if e.run.ScoreIssues == nil {
-		return groups
+	if e.run.ScoreIssues != nil {
+		e.run.Issues = e.run.ScoreIssues
+		e.pages = maps.Clone(e.pages)
+		for url, page := range e.pages {
+			page.NoIndex = false
+			e.pages[url] = page
+		}
+		e.indexContent()
+		_, _, _, groups = buildIssueGroups(e)
 	}
-	e.run.Issues = e.run.ScoreIssues
-	e.pages = maps.Clone(e.pages)
-	for url, page := range e.pages {
-		page.NoIndex = false
-		e.pages[url] = page
+	// Count the union before examples are capped. The scoring sample can
+	// include pages excluded from search and therefore absent from the table.
+	if count := e.incompletePreviews(); count > 0 {
+		groups = append(slices.Clip(groups), IssueGroupSummary{Code: "previews", Category: seo.IssueCategorySocial, Severity: seo.IssueInfo, Count: count, EligibleCount: max(count, len(e.distinct))})
 	}
-	e.indexContent()
-	_, _, _, out := buildIssueGroups(e)
-	return out
+	return groups
 }
 
 // Never report missing evidence as a clean bill of health.
@@ -536,14 +549,14 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 	}
 	apply := func(part, code string, penalty float64) {
 		scores[part] *= 1 - penalty/100
-		if previewRule(code) {
-			code = "previews"
-		}
-		// Several checks share one preview row. Combine their factors too.
-		old := losses[part][code]
-		losses[part][code] = old + (100-old)*penalty/100
+		losses[part][code] = penalty
 	}
+	urgent := map[string]bool{"broken_urls": true}
 	for _, g := range groups {
+		if previewRule(g.Code) || g.Code == extract.IssueCodeTwitterCardMissing {
+			continue
+		}
+		urgent[g.Code] = g.Severity != seo.IssueInfo
 		if g.Code == extract.IssueCodeAITrainingCrawlerBlocked || g.Code == extract.IssueCodeLLMSTxtMissing || g.Code == extract.IssueCodeNoSnippet {
 			continue // Publisher choices and optional guides do not reduce health.
 		}
@@ -610,6 +623,9 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		}
 		sort.Slice(codes, func(i, j int) bool {
 			a, b := codes[i], codes[j]
+			if urgent[a] != urgent[b] {
+				return urgent[a]
+			}
 			if losses[key][a] != losses[key][b] {
 				return losses[key][a] > losses[key][b]
 			}

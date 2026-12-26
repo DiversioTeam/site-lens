@@ -24,6 +24,9 @@ func elementExample(n *html.Node, ids map[string]*html.Node) string {
 		name = placeholderName(n)
 	}
 	text := "no name"
+	if n.Data == "img" {
+		text = "no text description"
+	}
 	if name != "" {
 		text = "Name “" + shortExample(exampleText(name), 64) + "”"
 	}

@@ -24,7 +24,7 @@ const maxManifestEntries = 50_000
 type xmlEntry struct {
 	Loc, Lastmod, Published, Updated string
 	Links                            []manifestLink
-	ambiguous                        bool
+	ambiguous, hasImages             bool
 }
 type manifestLink struct {
 	Rel  string `xml:"rel,attr"`
@@ -60,6 +60,9 @@ func (e *xmlEntry) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 			return nil
 		case xml.StartElement:
 			local := t.Name.Space == start.Name.Space
+			if !local && t.Name.Local == "image" && strings.HasSuffix(t.Name.Space, "/schemas/sitemap-image/1.1") {
+				e.hasImages = true
+			}
 			if t.Name.Local == "link" && (local || t.Name.Space == "http://www.w3.org/1999/xhtml") {
 				var link manifestLink
 				if err := d.DecodeElement(&link, &t); err != nil {

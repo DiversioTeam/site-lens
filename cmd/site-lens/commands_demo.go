@@ -163,7 +163,7 @@ func runDemo(ctx context.Context, dir string) error {
 	if data.Diff.OverallScoreDelta == nil || *data.Diff.OverallScoreDelta <= 0 || data.Diff.TotalIssuesDelta >= 0 || data.Diff.FindingCounts["introduced"] != 1 {
 		return fmt.Errorf("the demo could not confirm the improvement")
 	}
-	fmt.Printf("Findings %d → %d. Score %d → %d. One new problem. The page no longer tells phones how to fit it on screen.\n", data.Diff.Totals.BaseIssues, data.Diff.Totals.TargetIssues, *data.Health.Overall-*data.Diff.OverallScoreDelta, *data.Health.Overall)
+	fmt.Printf("%d findings in the report. Score %d → %d. One new problem. The page no longer tells phones how to fit it on screen.\n", report.FindingCount(data), *data.Health.Overall-*data.Diff.OverallScoreDelta, *data.Health.Overall)
 	diff, err := json.MarshalIndent(data.Diff, "", "  ")
 	if err != nil {
 		return err

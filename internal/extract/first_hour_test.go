@@ -3,6 +3,7 @@ package extract
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -44,7 +45,7 @@ func TestDisplayWidthAndWordBoundaries(t *testing.T) {
 		}
 	}
 	for raw, want := range map[string]int{"図書館の使い方": 14, "한글": 4, "ＡB": 3, "a  b": 3, "e\u0301": 1} {
-		if got := normalizedTextLength(raw); got != want {
+		if got, _ := textLengths(raw); got != want {
 			t.Errorf("%s = %d want %d", raw, got, want)
 		}
 	}
@@ -146,7 +147,7 @@ func TestReportedHeadings(t *testing.T) {
 }
 func TestGraphemeWidths(t *testing.T) {
 	for s, n := range map[string]int{"👨‍👩‍👧‍👦": 2, "도서관": 6, "a‍b": 2, "👩🏽‍🔧": 2} {
-		if got := normalizedTextLength(s); got != n {
+		if got, _ := textLengths(s); got != n {
 			t.Error(s, got, n)
 		}
 	}
@@ -249,6 +250,21 @@ func TestPageAliases(t *testing.T) {
 	}
 }
 
+func TestUnrelatedCopyBesideDirectoryIndex(t *testing.T) {
+	var pages []IssuePage
+	for i, path := range []string{"", "index.html", "copy"} {
+		p := contentSignalIssuePage(int64(i+1), "https://site.test/"+path, "Our full opening times", "Hours for the coming week", strings.Repeat("a", 64), 100, strings.Repeat("b", 64))
+		p.CanonicalURL = ""
+		if path == "index.html" {
+			p.CanonicalURL = "https://site.test/"
+		}
+		pages = append(pages, p)
+	}
+	if got := issueCodes(NewIssueRuleEngine().AnalyzePages(pages)); !slices.Contains(got, "page_alias") {
+		t.Fatal(got)
+	}
+}
+
 func TestLengthIsAHint(t *testing.T) {
 	for _, text := range []string{"", "Hi", strings.Repeat("A", 201)} {
 		p := completeIssuePage(1, "https://site.test/", text, text)
@@ -312,5 +328,89 @@ func TestOutlineRoleFallback(t *testing.T) {
 		if (len(p.H3) > 0) != want || (len(p.Accessibility.HeadingLevelSkips) > 0) != want || strings.Join(p.H2, "") != "More" {
 			t.Error(role, p.H2, p.H3, p.Accessibility.HeadingLevelSkips)
 		}
+	}
+}
+
+func TestAdviceUsesPageEvidence(t *testing.T) {
+	wide := strings.Repeat("本", 119) + "abcdefghij"
+	p := completeIssuePage(1, "https://site.test/", wide, wide)
+	p.CanonicalURL = ""
+	p.WordCount = 12
+	for _, tc := range []struct {
+		body       string
+		empty      bool
+		link, thin string
+	}{
+		{`<a href="/a"></a><a href="https://site.test/a">Read</a>`, false, "info", "info"},
+		{`<a href="/a"></a><a href="/a">Read</a><a href="/b"></a>`, false, "warning", "info"},
+		{"", true, "warning", "warning"},
+	} {
+		doc, err := NewHTMLExtractor().Extract(t.Context(), p.URL, []byte(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Accessibility = doc.Accessibility
+		if tc.empty {
+			p.Accessibility.LinkTargetsObserved = false
+			p.Accessibility.UnlabelledLinksCount = 1
+		}
+		p.ContentSignals.EmptyBody = tc.empty
+		want := map[string]string{"canonical_missing": "info", "thin_content": tc.thin, "unlabelled_link_element": tc.link, "title_too_long": "info", "meta_description_too_long": "info"}
+		for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{p}) {
+			if w, ok := want[i.Code]; ok {
+				if string(i.Severity) != w {
+					t.Errorf("%s: %s want %s", i.Code, i.Severity, w)
+				}
+				if strings.HasSuffix(i.Code, "too_long") && !strings.Contains(i.Details, "length 248 (129 characters, wide ones count double)") {
+					t.Error(i.Details)
+				}
+				delete(want, i.Code)
+			}
+		}
+		if len(want) > 0 {
+			t.Error(want)
+		}
+	}
+}
+
+// A default crawl never asks another host, so the address alone must do.
+func TestOtherHostNeedsNoAnswer(t *testing.T) {
+	p := completeIssuePage(1, "https://site.test/a", "A long enough title", "Sample")
+	p.CanonicalURL = "https://other.test/a"
+	if got := issueCodes(NewIssueRuleEngine().AnalyzePages([]IssuePage{p})); !slices.Contains(got, IssueCodeCanonicalHostDiffers) {
+		t.Error(got)
+	}
+	p.CanonicalStatus = new(404)
+	if got := issueCodes(NewIssueRuleEngine().AnalyzePages([]IssuePage{p})); slices.Contains(got, IssueCodeCanonicalHostDiffers) || !slices.Contains(got, IssueCodeCanonicalTargetBroken) {
+		t.Error(got)
+	}
+}
+
+// Without a page_alias finding nothing else may hide a canonical problem.
+func TestDirectoryIndexKeepsCanonicalProblems(t *testing.T) {
+	for canonical, want := range map[string]string{"": IssueCodeCanonicalMissing, "https://site.test/other": IssueCodeCanonicalDiffers} {
+		var pages []IssuePage
+		for i, path := range []string{"", "index.html"} {
+			p := contentSignalIssuePage(int64(i+1), "https://site.test/"+path, "Our full opening times", "Hours for the coming week", strings.Repeat("a", 64), 100, strings.Repeat("b", 64))
+			p.CanonicalURL, p.CanonicalStatus = canonical, new(200)
+			pages = append(pages, p)
+		}
+		got := issueCodes(NewIssueRuleEngine().AnalyzePages(pages))
+		if !slices.Contains(got, want) || slices.Contains(got, "page_alias") {
+			t.Error(canonical, got)
+		}
+	}
+}
+
+func TestHiddenButtonAndStoredLocators(t *testing.T) {
+	d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<main id=m><h1 id=h>Title</h1><button aria-hidden=true></button><button aria-hidden=true tabindex="-1"></button><button aria-hidden=true disabled></button></main>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := d.Accessibility.Controls; c.UnnamedButtons != 1 {
+		t.Error(c)
+	}
+	if l := d.Accessibility.Locators; len(l[IssueCodeMultipleMainLandmarks])+len(l[IssueCodeMultipleH1]) != 0 {
+		t.Error(l)
 	}
 }

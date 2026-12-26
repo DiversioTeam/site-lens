@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,8 @@ func TestDemoProducesPrivateReplayAndIsolatedSummary(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", home)
 	dir := filepath.Join(t.TempDir(), "review?sample #1")
-	if err := run([]string{"demo", "--out", dir}); err != nil {
+	out, err := captureStdout(t, func() error { return run([]string{"demo", "--out", dir}) })
+	if err != nil {
 		t.Fatal(err)
 	}
 	read := func(file string) []byte {
@@ -32,6 +34,18 @@ func TestDemoProducesPrivateReplayAndIsolatedSummary(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(home); err != nil || len(entries) != 0 {
 		t.Fatalf("demo wrote to normal home: %v, %v", entries, err)
+	}
+	body := string(read("private/stakeholder.html"))
+	for _, bad := range []string{"Fixed — The page has no title", "pages fit on phones", "vs Run #", "#ZgotmplZ"} {
+		if strings.Contains(body, bad) {
+			t.Error(bad)
+		}
+	}
+	if !strings.Contains(body, "The page now has a title.") {
+		t.Error("missing title repair")
+	}
+	if !strings.Contains(out, fmt.Sprintf("%d findings in the report", strings.Count(body, "<tr>")-1)) || strings.Contains(body, "Findings 10") {
+		t.Error(out)
 	}
 	db, err := storage.OpenReadOnly(filepath.Join(dir, "demo.db"))
 	if err != nil {
@@ -91,5 +105,23 @@ func TestDemoRejectsExistingOutputOrExternalInputs(t *testing.T) {
 	}
 	if _, err := os.Stat(newDir); !os.IsNotExist(err) {
 		t.Fatal("invalid input created output")
+	}
+}
+
+func TestResumeAndIssueMessages(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := run([]string{"demo", "--out", "review"}); err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join("review", "demo.db")
+	err := run([]string{"--db", db, "crawl", "resume", "--run", "6"})
+	if err == nil || !strings.Contains(err.Error(), db) || !strings.Contains(err.Error(), "no run 6") {
+		t.Error(err)
+	}
+	out, err := captureStdout(t, func() error {
+		return run([]string{"--db", db, "crawl", "issues", "--run", "2", "--rule", "thin_content"})
+	})
+	if err != nil || strings.Contains(out, "Rows inserted") || !strings.Contains(out, "Issues found") {
+		t.Error(err, out)
 	}
 }

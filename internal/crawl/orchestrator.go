@@ -788,6 +788,11 @@ func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, de
 		}); ok && len(result.Hops) > 0 {
 			preferred = parser.PreferredAddress(pageURL, extraction, result.Hops[len(result.Hops)-1].Links)
 		}
+		// The stored form of a private value cannot be requested. An ordinary
+		// link can still lead to the real address.
+		if redactedToken.MatchString(preferred) || normalize.Redact(preferred) != preferred {
+			preferred = ""
+		}
 		if refresh != "" {
 			o.scheduler.forward(key, pageURL, refresh, depth)
 		} else if dest, err := normalize.Normalize(preferred); err == nil && dest != "" && dest != pageKey {

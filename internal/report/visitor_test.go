@@ -137,3 +137,54 @@ func TestSeveralAliases(t *testing.T) {
 		}
 	}
 }
+
+// Copies of a page add no weight to hints, warnings, previews or uncounted words.
+func TestCopiesAddNoWeight(t *testing.T) {
+	r := sampledRun(1, "/a", "/b", "/c", "/d", "/warned")
+	for i := range r.Pages {
+		if r.Pages[i].URL != "/warned" {
+			r.Pages[i].TextHash = strings.Repeat("a", 64)
+		}
+		r.Pages[i].Lang = map[bool]string{true: "ja", false: "en"}[r.Pages[i].URL != "/warned"]
+	}
+	for _, u := range []string{"/a", "/b", "/c", "/d"} {
+		hint := finding(u, "unlabelled_link_element")
+		hint.Severity = seo.IssueInfo
+		r.Issues = append(r.Issues, hint, finding(u, "og_title_missing"))
+	}
+	r.Issues = append(r.Issues, finding("/warned", "unlabelled_link_element"))
+	d := Build(r, BuildOptions{})
+	if d.Coverage.IncompletePreviews != 1 || *d.Coverage.DistinctPages != 2 || uncountedWords(d.Coverage) != "not counted for 1 of 2 pages" {
+		t.Error(d.Coverage.IncompletePreviews, *d.Coverage.DistinctPages, uncountedWords(d.Coverage))
+	}
+	for _, g := range d.IssueGroups {
+		if g.Code == "unlabelled_link_element" && (g.Count != 2 || g.InfoPages != 1 || g.Examples[0].URL != "/warned") {
+			t.Error(g)
+		}
+	}
+	var scopes []string
+	for _, f := range plainFindings(d) {
+		scopes = append(scopes, f.Scope)
+	}
+	if got := strings.Join(scopes, "|"); !strings.Contains(got, "2 of 2 distinct pages. Fix 1 and review the other 1.") || !strings.Contains(got, "1 of 2 distinct pages") {
+		t.Error(got)
+	}
+	single := r
+	single.Pages = append(r.Pages[:1:1], r.Pages[4])
+	single.Issues = append(r.Issues[:2:2], r.Issues[len(r.Issues)-1])
+	if one := Build(single, BuildOptions{}); *one.Health.Overall != *d.Health.Overall {
+		t.Error(*one.Health.Overall, *d.Health.Overall)
+	}
+}
+
+// A main area can be missing as a hint on one page and as a warning on another.
+func TestMixedMainLandmark(t *testing.T) {
+	r := sampledRun(1, "/a", "/b", "/c")
+	hint := finding("/a", "main_landmark_missing")
+	hint.Severity = seo.IssueInfo
+	r.Issues = []seo.DetectedIssue{hint, finding("/b", "main_landmark_missing")}
+	d := Build(r, BuildOptions{})
+	if row := plainFindings(d)[0]; !strings.HasSuffix(row.Scope, ". Fix 1 and review the other 1.") || row.Examples[0] != "/b" {
+		t.Error(row.Scope, row.Examples)
+	}
+}
