@@ -889,6 +889,7 @@ func NewIssueRuleEngine() IssueRuleEngine {
 // for grouped controls such as duplicate_title or duplicate_content_normalized:
 // a single page can only be judged as duplicate when its peers are available.
 type IssueAnalysisOptions struct {
+	StartURL  string
 	RuleCodes []string
 	PageURLs  []string
 }
@@ -981,10 +982,14 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	// without reparsing HTML or scanning full body text.
 	var searchable []IssuePage
 	excluded := make(map[string]bool)
+	closed := 0
 	for _, page := range eligible {
-		if !e.IncludeExcludedForScoring && page.ExcludedFromSearch() {
-			excluded[page.URL] = true
-			continue
+		if page.ExcludedFromSearch() {
+			closed++
+			if !e.IncludeExcludedForScoring {
+				excluded[page.URL] = true
+				continue
+			}
 		}
 		searchable = append(searchable, page)
 	}
@@ -1075,6 +1080,13 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		}
 	}
 
+	if closed*2 <= len(eligible) {
+		for j, i := range issues {
+			if (i.Code == IssueCodeNoindexRobotsMeta || i.Code == IssueCodeXRobotsNoindex) && i.URL != options.StartURL {
+				issues[j].Severity = seo.IssueInfo
+			}
+		}
+	}
 	if common != "" {
 		for j, issue := range issues {
 			if keys := skips[issue.URL]; issue.Code == IssueCodeHeadingLevelSkip && len(keys) == 1 && keys[0] == common {

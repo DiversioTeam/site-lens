@@ -196,7 +196,7 @@ func (r *IssueRunner) RunWithOptions(ctx context.Context, runID int64, options I
 	if err := ensureScopedPageURLsExist(inputs, options.PageURLs); err != nil {
 		return IssueAnalysisResult{}, err
 	}
-	issues, err := evaluateRun(r.engine, run, inputs, siteAI, extract.IssueAnalysisOptions{
+	issues, err := evaluateRun(r.engine, run, inputs, attempts, siteAI, extract.IssueAnalysisOptions{
 		RuleCodes: options.RuleCodes,
 		PageURLs:  options.PageURLs,
 	})
@@ -274,9 +274,24 @@ func runPolicy(db *storage.DB, siteID, runID int64) (*seo.SiteAIReadiness, error
 
 // Both a refresh and a read-only replay use the original run's reference
 // year. Only the writer replaces persisted evidence.
-func evaluateRun(engine extract.IssueRuleEngine, run *storage.Run, pages []extract.IssuePage, siteAI *seo.SiteAIReadiness, options extract.IssueAnalysisOptions) ([]seo.DetectedIssue, error) {
+func evaluateRun(engine extract.IssueRuleEngine, run *storage.Run, pages []extract.IssuePage, attempts []storage.URLAttempt, siteAI *seo.SiteAIReadiness, options extract.IssueAnalysisOptions) ([]seo.DetectedIssue, error) {
 	if engine.ReferenceYear <= 0 {
 		engine.ReferenceYear = parseRunReferenceYear(run.CreatedAt)
+	}
+	var cfg seo.RuntimeConfig
+	if json.Unmarshal([]byte(run.ConfigJSON), &cfg) == nil && cfg.SeedURL != "" {
+		moves := map[string]string{}
+		for _, a := range attempts {
+			if a.FinalURL != "" && a.FinalURL != a.NormalizedURL {
+				moves[a.NormalizedURL], _ = normalize.Normalize(a.FinalURL)
+			}
+		}
+		for _, p := range pages {
+			if p.ContentSignals.RefreshURL != "" {
+				moves[p.URL], _ = normalize.Normalize(p.ContentSignals.RefreshURL)
+			}
+		}
+		options.StartURL = normalize.Destination(cfg.SeedURL, moves)
 	}
 	applyTemplateThresholds(pages, run.ConfigJSON)
 	return engine.AnalyzeRun(run.ID, pages, siteAI, options)

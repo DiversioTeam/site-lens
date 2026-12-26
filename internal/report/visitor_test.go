@@ -22,3 +22,16 @@ func TestForwardingOnly(t *testing.T) {
 		t.Error(d.Coverage)
 	}
 }
+
+func TestSmallExclusionIsNeverFirst(t *testing.T) {
+	r := sampledRun(1, "/", "/archive")
+	r.BaseURL = "/"
+	r.Pages[1].NoIndex = true
+	i := finding("/archive", "noindex_robots_meta")
+	i.Severity = seo.IssueInfo
+	r.Issues = []seo.DetectedIssue{i}
+	d := Build(r, BuildOptions{})
+	if len(FirstRequests(d, 1)) > 0 || len(d.IssueGroups) != 1 {
+		t.Error(FirstRequests(d, 1))
+	}
+}

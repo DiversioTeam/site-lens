@@ -93,3 +93,39 @@ func TestRefreshPages(t *testing.T) {
 		}
 	}
 }
+
+func TestNoindexMinority(t *testing.T) {
+	a := visitorPage(t, "<p>Start")
+	b := a
+	b.URL += "/archive"
+	b.RobotsMeta = "noindex"
+	c := a
+	c.URL += "/other"
+	c.RobotsHeader = ParseRobotsDirectives("noindex")
+	for _, tc := range []struct {
+		pages []IssuePage
+		want  seo.IssueSeverity
+	}{
+		{[]IssuePage{a, b}, "info"}, {[]IssuePage{a, c}, "info"}, {[]IssuePage{a, b, c}, "warning"},
+	} {
+		for _, i := range NewIssueRuleEngine().AnalyzePages(tc.pages) {
+			if strings.Contains(i.Code, "noindex") && i.Severity != tc.want {
+				t.Error(i.Code, i.Severity, tc.want)
+			}
+		}
+	}
+}
+
+func TestNoindexStart(t *testing.T) {
+	a := visitorPage(t, "<p>Start")
+	a.RobotsMeta = "noindex"
+	b := a
+	b.URL += "/more"
+	b.RobotsMeta = ""
+	for _, i := range NewIssueRuleEngine().AnalyzePagesWithOptions([]IssuePage{b, a}, IssueAnalysisOptions{StartURL: a.URL}) {
+		if i.Code == "noindex_robots_meta" && i.Severity == "warning" {
+			return
+		}
+	}
+	t.Fatal("missing start page warning")
+}

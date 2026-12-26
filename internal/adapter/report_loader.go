@@ -220,7 +220,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		if err != nil {
 			return report.RunSnapshot{}, fmt.Errorf("map run facts for in-memory issue evaluation: %w", err)
 		}
-		issues, err = evaluateRun(extract.NewIssueRuleEngine(), run, inputs, siteAI, extract.IssueAnalysisOptions{})
+		issues, err = evaluateRun(extract.NewIssueRuleEngine(), run, inputs, attempts, siteAI, extract.IssueAnalysisOptions{})
 		if err != nil {
 			return report.RunSnapshot{}, fmt.Errorf("evaluate run %d: %w", runID, err)
 		}
@@ -358,7 +358,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		}
 		engine := extract.NewIssueRuleEngine()
 		engine.IncludeExcludedForScoring = true
-		scoreIssues, err = evaluateRun(engine, run, inputs, siteAI, extract.IssueAnalysisOptions{})
+		scoreIssues, err = evaluateRun(engine, run, inputs, attempts, siteAI, extract.IssueAnalysisOptions{})
 		if err != nil {
 			return report.RunSnapshot{}, err
 		}

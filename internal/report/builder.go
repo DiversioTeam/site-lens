@@ -58,18 +58,14 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	var runtime seo.RuntimeConfig
 	parsed := json.Unmarshal([]byte(current.ConfigJSON), &runtime) == nil
 	seed := cmp.Or(runtime.SeedURL, current.BaseURL)
-	if u, err := normalize.Normalize(seed); err == nil {
-		seed = u
+	moves := maps.Clone(currentEvidence.forward)
+	for _, a := range current.Attempts {
+		if a.FinalURL != "" && a.FinalURL != a.URL {
+			moves[a.URL], _ = normalize.Normalize(a.FinalURL)
+		}
 	}
-	for range currentEvidence.forward {
-		target := currentEvidence.forward[seed]
-		if target == "" {
-			break
-		}
-		if _, saved := currentEvidence.pages[target]; !saved && currentEvidence.forward[target] == "" {
-			break
-		}
-		seed = target
+	if dest := normalize.Destination(seed, moves); currentEvidence.pages[dest].URL != "" {
+		seed = dest
 	}
 	if runtime.Audit {
 		coverage.OutsideSeedPath = new(int)

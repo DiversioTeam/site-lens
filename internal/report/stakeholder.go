@@ -114,6 +114,9 @@ func plainFindings(data ReportData) []PlainFinding {
 	previewPriority := ""
 	previewEligible := 0
 	for _, g := range data.IssueGroups {
+		if g.Severity == seo.IssueInfo && (g.Code == "noindex_robots_meta" || g.Code == "x_robots_noindex") {
+			continue
+		}
 		if g.Code == "internal_link_to_noncanonical_url" && ruleNumber(data.Provenance.RuleVersion) < 26 {
 			continue
 		}
