@@ -39,6 +39,15 @@ def notices(module, version, directory):
         shutil.copyfile(path, output / path.name)
 
 
+def go_license():
+    # Homebrew keeps the license one folder above GOROOT.
+    root = Path(go("env", "GOROOT"))
+    for path in (root / "LICENSE", root.parent / "LICENSE"):
+        if path.is_file() and "The Go Authors" in path.read_text(encoding="utf-8"):
+            return path
+    raise SystemExit(f"missing the Go license in {root} and the folder above it")
+
+
 def package(stage, version):
     binary = stage / "site-lens"
     info = json.loads(go("version", "-m", "-json", str(binary)))
@@ -48,7 +57,7 @@ def package(stage, version):
         raise SystemExit("unexpected target or CGO setting")
     materials = stage / "notices"
     materials.mkdir()
-    shutil.copyfile(Path(go("env", "GOROOT")) / "LICENSE", materials / "Go-LICENSE")
+    shutil.copyfile(go_license(), materials / "Go-LICENSE")
     components = [{"type": "library", "name": "Go standard library", "version": info["GoVersion"]}]
     for dep in sorted(info["Deps"], key=lambda row: row["Path"]):
         if "Replace" in dep or not dep.get("Sum"):
