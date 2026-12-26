@@ -38,6 +38,7 @@ func openDBMode(globalFlags map[string]string, readOnly bool) (*storage.DB, *con
 	if p, ok := globalFlags["db"]; ok {
 		dbPath = p
 	}
+	warnDatabase(dbPath)
 	db, err := storage.OpenReadOnly(dbPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open read-only database %s: %w", dbPath, err)

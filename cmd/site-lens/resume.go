@@ -221,22 +221,22 @@ func matchesSavedSeed(domain string, cfg seo.RuntimeConfig) bool {
 	return err == nil && original.Host == domain && crawl.SeedPartner(original, u)
 }
 
-func resumeCommand(id int64, global, flags map[string]string) string {
-	quote := func(s string) string {
-		if strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-") == "" {
-			return s
-		}
-		return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
+func shellQuote(s string) string {
+	if strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-") == "" {
+		return s
 	}
+	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
+}
+func resumeCommand(id int64, global, flags map[string]string) string {
 	command := "site-lens"
 	for _, name := range []string{"db", "config"} {
 		if v := global[name]; v != "" {
-			command += " --" + name + " " + quote(v)
+			command += " --" + name + " " + shellQuote(v)
 		}
 	}
 	command += fmt.Sprintf(" crawl resume --run %d", id)
 	if worker := flags["render-worker"]; worker != "" {
-		command += " --render-worker " + quote(worker)
+		command += " --render-worker " + shellQuote(worker)
 	}
 	return command
 }

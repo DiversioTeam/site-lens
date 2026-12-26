@@ -151,3 +151,28 @@ func TestAuditAdviceAndMarkup(t *testing.T) {
 		t.Error("missed Schema.org")
 	}
 }
+
+func TestWarnExistingDB(t *testing.T) {
+	t.Chdir(t.TempDir())
+	db, _, err := openDB(map[string]string{"db": "old.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if err = os.Chmod("old.db", 0644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create("log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stderr
+	os.Stderr = f
+	defer func() { os.Stderr = old; f.Close() }()
+	_, _ = captureStdout(t, func() error { return run([]string{"--db", "old.db", "crawl", "status", "--run", "1"}) })
+	log, _ := os.ReadFile("log")
+	st, _ := os.Stat("old.db")
+	if strings.Count(string(log), "chmod 600") != 1 || st.Mode().Perm() != 0644 {
+		t.Error(string(log), st)
+	}
+}

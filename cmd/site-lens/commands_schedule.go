@@ -102,6 +102,7 @@ func executeScheduled(ctx context.Context, job schedule.Job) (schedule.Result, e
 	if err := schedule.PrepareDatabase(job.Database, job.PreviousRunID > 0); err != nil {
 		return result, err
 	}
+	warnDatabase(job.Database)
 	db, err := storage.Open(job.Database)
 	if err != nil {
 		return result, err

@@ -416,6 +416,7 @@ func openDB(globalFlags map[string]string) (*storage.DB, *config.Config, error) 
 		dbPath = p
 	}
 
+	warnDatabase(dbPath)
 	db, err := storage.Open(dbPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open database %s: %w", dbPath, err)

@@ -325,3 +325,8 @@ Project lists, crawl lists and status checks open the file read-only.
 Press Ctrl-C once and wait for the resume command. SIGTERM also asks
 for a pause. Resume with the original settings, even after a move to `www`. If the URL comparison version changed, start a new crawl. After a power failure, check `crawl status` and follow
 the [recovery steps](crawl-resume.md).
+
+New databases and their SQLite side files use mode 0600. New database
+folders use 0700. Existing permissions stay as they are. If other users
+may read the files, the command lists them once on standard error.
+Review who needs access before using the printed chmod command.

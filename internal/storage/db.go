@@ -99,10 +99,20 @@ func openOnce(path string) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("create db dir: %w", err)
 	}
 
+	// SQLite derives WAL and shared memory permissions from the main file.
+	// Reserve new names atomically without changing the process umask.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	if err == nil {
+		if err = f.Close(); err != nil {
+			return nil, err
+		}
+	} else if !os.IsExist(err) {
+		return nil, err
+	}
 	if err := checkDatabase(path, uri, true); err != nil {
 		return nil, err
 	}
