@@ -107,7 +107,7 @@ func (g *graphBuilder) coverage(cfg seo.RuntimeConfig, snap report.RunSnapshot) 
 func (g *graphBuilder) documents(snap report.RunSnapshot) {
 	a, internal := g.audit, g.internal
 	for _, p := range snap.Pages {
-		if !internal(p.URL) || p.StatusCode < 200 || p.StatusCode >= 300 || !isDocument(p.ContentType) {
+		if p.RefreshURL != "" || !internal(p.URL) || p.StatusCode < 200 || p.StatusCode >= 300 || !isDocument(p.ContentType) {
 			continue
 		}
 		switch snap.Dispositions[p.URL] {
@@ -162,6 +162,22 @@ func (g *graphBuilder) destinations(snap report.RunSnapshot) {
 		}
 		idx[key] = i
 		a.Rows[i].Aliases = append(a.Rows[i].Aliases, key)
+	}
+	// A page that forwards by HTML counts as a redirect.
+	forward := map[string]string{}
+	for _, p := range snap.Pages {
+		if p.RefreshURL != "" {
+			forward[p.URL] = p.RefreshURL
+		}
+	}
+	for from := range forward {
+		dest := normalize.Destination(from, forward)
+		if i, ok := idx[dest]; ok && internal(from) {
+			if _, direct := idx[from]; !direct {
+				idx[from] = i
+				a.Rows[i].Aliases = append(a.Rows[i].Aliases, from)
+			}
+		}
 	}
 	if d := snap.Discovery; d != nil {
 		for _, m := range d.Memberships {

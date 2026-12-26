@@ -748,7 +748,10 @@ func auditAsset(raw string) bool {
 		return false
 	}
 	switch strings.ToLower(path.Base(u.Path)) {
-	case "feed", "rss.xml", "atom.xml":
+	case "feed", "rss", "atom", "rss.xml", "atom.xml", "feed.xml", "index.xml", "feed.json":
+		return true
+	}
+	if u.Query().Get("feed") != "" {
 		return true
 	}
 	switch strings.ToLower(path.Ext(u.Path)) {

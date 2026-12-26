@@ -58,13 +58,14 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			moves[a.URL], _ = normalize.Normalize(a.FinalURL)
 		}
 	}
+	typed := seed
 	if dest := normalize.Destination(seed, moves); currentEvidence.pages[dest].URL != "" {
 		seed = dest
 	}
 	if runtime.Audit {
 		coverage.OutsideSeedPath = new(int)
 		for address := range currentEvidence.pages {
-			if normalize.OutsideSeedPath(seed, address) {
+			if normalize.OutsideSeedPath(typed, address) && normalize.OutsideSeedPath(seed, address) {
 				(*coverage.OutsideSeedPath)++
 			}
 		}
@@ -381,7 +382,7 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		avgRespMs = totalRespMs / respSamples
 	}
 
-	return CoverageSummary{DistinctPages: new(len(e.distinct)), noSearch: ruleNumber(e.ruleVersion()) >= 24 && htmlCount > 0 && noindexCount == htmlCount,
+	return CoverageSummary{DistinctPages: new(len(e.distinct)), ForwardingPages: len(e.forward), mostlyClosed: (len(e.distinct)-len(e.addresses))*2 > len(e.distinct), noSearch: ruleNumber(e.ruleVersion()) >= 24 && htmlCount > 0 && noindexCount == htmlCount,
 		ConditionalRequests: conditional, RevalidatedPages: revalidated, ValidationRetries: fallbacks,
 		NoSnippetPages:            noSnippetCount,
 		HTMLWithHeaderEvidence:    headerCount,

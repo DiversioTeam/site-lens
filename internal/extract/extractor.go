@@ -224,7 +224,7 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 	walk = func(n *html.Node) {
 		if n.Type == html.ElementNode {
 			observeEntityMarkup(n, out.Indexing.Markup)
-			if clientBinding(n) {
+			if clientBinding(n) || scriptTemplate(n) {
 				out.Accessibility.ClientTemplate = boolPtr(true)
 			}
 			switch strings.ToLower(n.Data) {
@@ -1218,6 +1218,12 @@ func truncateUTF8(s string, maxBytes int) string {
 
 func utf8Valid(s string) bool {
 	return utf8.ValidString(s)
+}
+
+// A browser ignores a script with an unknown type. Frameworks keep templates there.
+func scriptTemplate(n *html.Node) bool {
+	kind := strings.ToLower(attr(n, "type"))
+	return n.Data == "script" && strings.Contains(kind, "template")
 }
 
 func clientBinding(n *html.Node) bool {

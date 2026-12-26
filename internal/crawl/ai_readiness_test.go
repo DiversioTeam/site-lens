@@ -211,8 +211,16 @@ func TestGuideDestination(t *testing.T) {
 	}
 }
 func TestAuditFeed(t *testing.T) {
-	for _, p := range []string{"/feed", "/blog/feed/?id=1", "/x.rss", "/x.atom", "/x/rss.xml", "/atom.xml"} {
+	for _, p := range []string{"/feed", "/blog/feed/?id=1", "/x.rss", "/x.atom", "/x/rss.xml", "/atom.xml", "/feed.xml", "/posts/index.xml", "/rss/", "/feed.json", "/?feed=rss2"} {
 		if !auditAsset("https://site.test" + p) {
+			t.Error(p)
+		}
+	}
+}
+
+func TestFeedNamesInOrdinaryPages(t *testing.T) {
+	for _, p := range []string{"/feedback", "/rss-help", "/feed/cattle", "/?feedback=1"} {
+		if auditAsset("https://site.test" + p) {
 			t.Error(p)
 		}
 	}

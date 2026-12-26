@@ -37,7 +37,7 @@ func RenderMarkdown(data ReportData) string {
 		fmt.Fprintf(&b, "Crawl stopped with reason %s. %d waiting. %d requests had an observed outcome. %d URLs redirected.\n\n", data.Run.CompletionReason, data.Run.Waiting, data.Coverage.ObservedURLs, data.Coverage.RedirectURLCount)
 	}
 	fmt.Fprintf(&b, "HTML restrictions · %d noindex, %d nosnippet. Header evidence for %d of %d saved pages.\n\n",
-		data.Coverage.NoindexPages, data.Coverage.NoSnippetPages, data.Coverage.HTMLWithHeaderEvidence, data.Coverage.SavedHTMLPages)
+		data.Coverage.NoindexPages, data.Coverage.NoSnippetPages, data.Coverage.HTMLWithHeaderEvidence, data.Coverage.Content())
 	if data.Coverage.ValidatorsCaptured != nil {
 		fmt.Fprintf(&b, "Stored validators · %d.\n\n", *data.Coverage.ValidatorsCaptured)
 	}
@@ -140,7 +140,7 @@ func RenderMarkdown(data ReportData) string {
 		b.WriteString("- Typed JSON-LD coverage unavailable. No eligible HTML pages.\n")
 	} else {
 		fmt.Fprintf(&b, "- Typed JSON-LD coverage · %d / %d HTML pages (%.1f%%)\n",
-			data.AIGEO.PagesWithValidJSONLD, data.Coverage.SavedHTMLPages, data.AIGEO.StructuredDataCoverage)
+			data.AIGEO.PagesWithValidJSONLD, data.Coverage.PageCount(), data.AIGEO.StructuredDataCoverage)
 	}
 	fmt.Fprintf(&b, "- **Invalid JSON-LD Pages:** %d\n", data.AIGEO.InvalidJSONLDPages)
 	fmt.Fprintf(&b, "- **Unrendered Shortcode / Encoded Markup Pollution:** %d pages\n", data.AIGEO.RawMarkupPollutionPages)
@@ -390,8 +390,8 @@ func statusLabel(code *int, errType string) string {
 // SampleScoreText labels the scope of a score outside the HTML report.
 func (data ReportData) SampleScoreText() string {
 	noun := "pages"
-	if data.Coverage.SavedHTMLPages == 1 {
+	if data.Coverage.PageCount() == 1 {
 		noun = "page"
 	}
-	return fmt.Sprintf("Sample score for the %d %s read is %s/100.", data.Coverage.SavedHTMLPages, noun, FormatScore(data.SampleHealth.Overall))
+	return fmt.Sprintf("Sample score for the %d %s read is %s/100.", data.Coverage.PageCount(), noun, FormatScore(data.SampleHealth.Overall))
 }

@@ -55,6 +55,12 @@ func (e evidence) subject(u string) string {
 	return u
 }
 
+// Content is the number of saved addresses with a page of their own.
+func (c CoverageSummary) Content() int { return c.SavedHTMLPages - c.ForwardingPages }
+
+// PageCount leaves out copies and forwarding pages.
+func (c CoverageSummary) PageCount() int { return c.forScore().SavedHTMLPages }
+
 func (c CoverageSummary) forScore() CoverageSummary {
 	if c.DistinctPages != nil {
 		c.SavedHTMLPages = *c.DistinctPages

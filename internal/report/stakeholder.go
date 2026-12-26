@@ -153,7 +153,7 @@ func plainFindings(data ReportData) []PlainFinding {
 		case "warning":
 			priority = "P1"
 		}
-		if (g.Code == "noindex_robots_meta" || g.Code == "x_robots_noindex") && (data.Coverage.StartExcluded || data.Coverage.NoindexPages*2 > data.Coverage.SavedHTMLPages) {
+		if (g.Code == "noindex_robots_meta" || g.Code == "x_robots_noindex") && (data.Coverage.StartExcluded || data.Coverage.mostlyClosed) {
 			priority = "P0"
 		}
 		if previewRule(g.Code) {

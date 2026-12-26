@@ -81,8 +81,8 @@ func compare(base, target evidence) RunDiff {
 	targetCov, newBroken := buildCoverage(target)
 	_, _, baseCodes, baseGroups := buildIssueGroups(base)
 	_, _, targetCodes, targetGroups := buildIssueGroups(target)
-	diff.Totals = &ComparisonTotals{BasePages: len(base.pages), TargetPages: len(target.pages), BaseIssues: issueCount(baseCodes), TargetIssues: issueCount(targetCodes)}
-	diff.SavedPagesDelta = len(target.pages) - len(base.pages)
+	diff.Totals = &ComparisonTotals{BasePages: len(base.distinct), TargetPages: len(target.distinct), BaseIssues: issueCount(baseCodes), TargetIssues: issueCount(targetCodes)}
+	diff.SavedPagesDelta = len(target.distinct) - len(base.distinct)
 	diff.BrokenURLsDelta = len(newBroken) - len(oldBroken)
 	diff.TotalIssuesDelta = diff.Totals.TargetIssues - diff.Totals.BaseIssues
 	diff.IssueCodeDeltas = issueCodeDeltas(baseCodes, targetCodes)
@@ -431,6 +431,20 @@ func (e evidence) linkFailed(code, url string, l linkTarget) bool {
 	return false
 }
 
+// knows reports whether this run settled what became of every page. An
+// address that now forwards or fails can no longer be a copy.
+func (e evidence) knows(pages map[string]PageFact) bool {
+	for u := range pages {
+		_, read := e.pages[u]
+		_, forwards := e.forward[u]
+		a, asked := e.attempts[u]
+		if !read && !forwards && !e.moved(u) && !e.withdrawn(u) && !(asked && e.broken(a)) {
+			return false
+		}
+	}
+	return true
+}
+
 // A missing finding can mean an improvement, a removed subject, or missing
 // facts. Only the first is a verified fix.
 func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
@@ -466,6 +480,11 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 	case "page_alias", extract.IssueCodeCanonicalCycle, extract.IssueCodeDuplicateTitle, extract.IssueCodeDuplicateMetaDescription, extract.IssueCodeDuplicateContentNormalized:
 		if !fullCohort {
 			return "unobserved"
+		}
+	case extract.IssueCodeCanonicalMissing:
+		// The finding about a copy asks for the same tag.
+		if page.CanonicalURL == "" && page.CanonicalCount == 0 {
+			return "still_failing"
 		}
 	case extract.IssueCodeNoSnippet, extract.IssueCodeNoindexRobotsMeta, extract.IssueCodeXRobotsNoindex:
 		if !page.DirectivesObserved {
@@ -525,14 +544,14 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 		if newKeys[k] {
 			add(k, "still_failing")
 		} else {
-			add(k, target.missingFinding(k, d.ComparablePages == len(base.pages)))
+			add(k, target.missingFinding(k, target.knows(base.pages)))
 		}
 	}
 	for k := range newKeys {
 		if oldKeys[k] {
 			continue
 		}
-		switch base.missingFinding(k, d.ComparablePages == len(target.pages)) {
+		switch base.missingFinding(k, base.run.Exhausted() || base.knows(target.pages)) {
 		case "fixed":
 			add(k, "introduced")
 		case "still_failing":

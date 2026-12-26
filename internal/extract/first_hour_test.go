@@ -520,3 +520,42 @@ func TestNamedLinkCoversOnlyItsOwnDestination(t *testing.T) {
 		}
 	}
 }
+
+func TestClosedCopiesAreHints(t *testing.T) {
+	var pages []IssuePage
+	for i, path := range []string{"a", "a/print", "a/plain", "b", "b/print", "b/plain"} {
+		first := path[:1]
+		p := contentSignalIssuePage(int64(i+1), "https://site.test/"+path, "Guide "+first, "Everything about guide "+first, strings.Repeat(first, 64), 100, strings.Repeat(first, 64))
+		p.CanonicalURL = "https://site.test/" + first
+		if path != first {
+			p.RobotsMeta = "noindex"
+		}
+		pages = append(pages, p)
+	}
+	for _, i := range NewIssueRuleEngine().AnalyzePages(pages) {
+		if i.Code == IssueCodeNoindexRobotsMeta && i.Severity != seo.IssueInfo {
+			t.Error(i)
+		}
+	}
+}
+
+func TestFrameworkTemplatesInScripts(t *testing.T) {
+	for markup, leaks := range map[string]bool{
+		`<h1>Offers for {{ customer }}</h1>`:                                                            true,
+		`<h1>Offers for {{ customer }}</h1><script type="text/x-template"><p>x</p></script>`:            false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/template"><p>x</p></script>`:              false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/x-handlebars-template"><p>x</p></script>`: false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/ng-template"><p>x</p></script>`:           false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/javascript">run()</script>`:               true,
+		`<title>Offers for {{ customer }}</title><script type="text/x-template"><p>x</p></script>`:      true,
+	} {
+		d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(markup))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, tokens := detectTemplateVariableLeaks(IssuePage{Title: d.Title, MetaDescription: d.MetaDescription, H1: d.H1, ContentSignals: d.ContentSignals, Accessibility: d.Accessibility})
+		if (len(tokens) > 0) != leaks {
+			t.Error(markup, tokens)
+		}
+	}
+}

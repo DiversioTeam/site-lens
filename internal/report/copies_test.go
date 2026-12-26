@@ -1,0 +1,98 @@
+package report
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+// Eight open pages with two print copies each, one of them behind a forwarding page.
+func printCopies() RunSnapshot {
+	r := sampledRun(1)
+	for i := range 8 {
+		hash := strings.Repeat(string(rune('a'+i%6)), 63) + string(rune('0'+i))
+		page := "https://site.test/" + string(rune('a'+i))
+		for _, u := range []string{page, page + "/print", page + "/plain"} {
+			r.Pages = append(r.Pages, PageFact{URL: u, ContentType: "text/html", StatusCode: 200, TextHash: hash, CanonicalURL: page, NoIndex: u != page, DirectivesObserved: true})
+			r.Attempts = append(r.Attempts, AttemptFact{URL: u, StatusCode: new(200)})
+		}
+	}
+	r.Pages = append(r.Pages, PageFact{URL: "https://site.test/", ContentType: "text/html", StatusCode: 200, RefreshURL: "https://site.test/a", DirectivesObserved: true})
+	r.Attempts = append(r.Attempts, AttemptFact{URL: "https://site.test/", StatusCode: new(200)})
+	r.BaseURL = "https://site.test/"
+	return r
+}
+
+func TestClosedCopiesAreNotUrgent(t *testing.T) {
+	r := printCopies()
+	r.Issues = []seo.DetectedIssue{finding("https://site.test/a/print", "noindex_robots_meta")}
+	d := Build(r, BuildOptions{})
+	if row := plainFindings(d)[0]; row.Priority != "P1" {
+		t.Error(row)
+	}
+	for j := range r.Pages {
+		r.Pages[j].NoIndex = r.Pages[j].NoIndex || j < 15
+	}
+	if row := plainFindings(Build(r, BuildOptions{}))[0]; row.Priority != "P0" {
+		t.Error("five of eight pages are closed", row)
+	}
+}
+
+func TestReportCountsPagesOnce(t *testing.T) {
+	d := Build(printCopies(), BuildOptions{})
+	html, err := RenderStakeholderHTML(d)
+	if err != nil || !strings.Contains(html, "We reviewed 8 pages.") || !strings.Contains(html, "<span>Pages reviewed</span><strong>8</strong>") || strings.Contains(html, "25 pages") {
+		t.Error(err, d.Coverage.SavedHTMLPages)
+	}
+	if text := RenderMarkdown(d); !strings.Contains(text, "Header evidence for 24 of 24 saved pages") {
+		t.Error(text)
+	}
+}
+
+func TestCopiesInComparisons(t *testing.T) {
+	page := func(u, canonical string) PageFact {
+		return PageFact{URL: u, ContentType: "text/html", StatusCode: 200, TextHash: strings.Repeat("a", 64), CanonicalURL: canonical}
+	}
+	ok := func(u string) AttemptFact { return AttemptFact{URL: u, StatusCode: new(200)} }
+	const a, b = "https://site.test/a", "https://site.test/b"
+	one, two := sampledRun(1), sampledRun(2)
+	one.Pages, one.Attempts = []PageFact{page(a, "")}, []AttemptFact{ok(a)}
+	one.Issues = []seo.DetectedIssue{finding(a, "canonical_missing")}
+	two.Pages, two.Attempts = []PageFact{page(a, ""), page(b, "")}, []AttemptFact{ok(a), ok(b)}
+	two.Issues = []seo.DetectedIssue{finding(a, "page_alias")}
+
+	d := Compare(one, two)
+	if d.FindingCounts["fixed"] != 0 || d.FindingCounts["introduced"] != 1 || d.FindingCounts["first_seen"] != 0 {
+		t.Error("a new copy", d.FindingCounts)
+	}
+	if d.Totals.BasePages != 1 || d.Totals.TargetPages != 1 || d.SavedPagesDelta != 0 {
+		t.Error("page totals", d.Totals, d.SavedPagesDelta)
+	}
+	unfinished := one
+	unfinished.CompletionReason = "budget"
+	if d := Compare(unfinished, two); d.FindingCounts["first_seen"] != 1 {
+		t.Error("the first crawl may have missed the copy", d.FindingCounts)
+	}
+
+	for name, attempt := range map[string]AttemptFact{
+		"redirect": {URL: b, StatusCode: new(200), Redirected: true, FinalURL: a},
+		"gone":     {URL: b, StatusCode: new(404)},
+	} {
+		after := one
+		after.RunID = 3
+		after.Attempts = []AttemptFact{ok(a), attempt}
+		if d := Compare(two, after); d.FindingCounts["fixed"] != 1 || d.FindingCounts["unobserved"] != 0 || d.FindingCounts["introduced"] != 0 {
+			t.Error(name, d.FindingCounts)
+		}
+	}
+	forwarding := one
+	forwarding.Pages = []PageFact{page(a, ""), {URL: b, ContentType: "text/html", StatusCode: 200, RefreshURL: a}}
+	forwarding.Attempts = two.Attempts
+	if d := Compare(two, forwarding); d.FindingCounts["fixed"] != 1 {
+		t.Error("forwarding page", d.FindingCounts)
+	}
+	if d := Compare(two, one); d.FindingCounts["unobserved"] != 1 {
+		t.Error("nobody asked for the copy", d.FindingCounts)
+	}
+}

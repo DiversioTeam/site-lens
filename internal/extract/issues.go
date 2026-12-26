@@ -981,10 +981,17 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	// without reparsing HTML or scanning full body text.
 	var searchable []IssuePage
 	excluded := make(map[string]bool)
-	closed := 0
+	identities := make([]PageIdentity, len(eligible))
+	for i, page := range eligible {
+		identities[i] = page.Identity()
+	}
+	keys := PageKeys(identities)
+	open, distinct := map[string]bool{}, map[string]bool{}
 	for _, page := range eligible {
-		if page.ExcludedFromSearch() {
-			closed++
+		distinct[keys[page.URL]] = true
+		if !page.ExcludedFromSearch() {
+			open[keys[page.URL]] = true
+		} else {
 			if !e.IncludeExcludedForScoring {
 				excluded[page.URL] = true
 				continue
@@ -992,11 +999,6 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		}
 		searchable = append(searchable, page)
 	}
-	identities := make([]PageIdentity, len(eligible))
-	for i, page := range eligible {
-		identities[i] = page.Identity()
-	}
-	keys := PageKeys(identities)
 	logical, aliases, extra := pageAliases(searchable, keys)
 	edges := map[string]string{}
 	for _, p := range eligible {
@@ -1112,7 +1114,8 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		}
 	}
 
-	if closed*2 <= len(eligible) {
+	// A page with an open copy is not hidden from search.
+	if closed := len(distinct) - len(open); closed*2 <= len(distinct) {
 		for j, i := range issues {
 			if (i.Code == IssueCodeNoindexRobotsMeta || i.Code == IssueCodeXRobotsNoindex) && i.URL != options.StartURL {
 				issues[j].Severity = seo.IssueInfo

@@ -229,7 +229,8 @@ type CoverageSummary struct {
 	DistinctPages             *int `json:"distinct_pages,omitempty"`
 	OutsideSeedPath           *int `json:"outside_seed_path,omitempty"`
 	StartExcluded             bool `json:"start_excluded,omitempty"`
-	noSearch                  bool
+	noSearch, mostlyClosed    bool
+	ForwardingPages           int               `json:"forwarding_pages,omitempty"`
 	IncompletePreviews        int               `json:"incomplete_preview_pages,omitempty"`
 	UnreadOmitted             int               `json:"unread_omitted"`
 	ValidatorsCaptured        *int              `json:"validators_captured,omitempty"`
