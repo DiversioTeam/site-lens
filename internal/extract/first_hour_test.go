@@ -936,14 +936,21 @@ func TestShortTitlesInWideScripts(t *testing.T) {
 func TestTextBesideTheContent(t *testing.T) {
 	words := strings.Repeat("word ", 310)
 	for body, want := range map[string]bool{
-		"<p>" + words:                                             true,
-		"<aside>" + words + "</aside><p>Text":                     false,
-		`<div class="sidebar">` + words + "</div><p>Text":         false,
-		`<div id="site-cookie-notice">` + words + "</div><p>Text": false,
-		`<div class="sidebar"><main>` + words + "</main></div>":   true,
-		`<body class="cookie-banner"><p>` + words:                 true,
-		"<main><h1>Empty</h1></main><div>" + words + "</div>":     false,
-		"<h1>One</h1><h1>Two</h1><p>" + words:                     false,
+		"<p>" + words:                                                       true,
+		"<aside>" + words + "</aside><p>Text":                               false,
+		`<div class="sidebar">` + words + "</div><p>Text":                   false,
+		`<div id="site-cookie-notice">` + words + "</div><p>Text":           false,
+		`<div class="sidebar"><main>` + words + "</main></div>":             true,
+		`<body class="cookie-banner"><p>` + words:                           true,
+		"<main><h1>Empty</h1></main><div>" + words + "</div>":               false,
+		"<div hidden><main>" + words + "</main></div><p>Text":               false,
+		"<div hidden><main>Old</main></div><main>" + words + "</main>":      true,
+		`<div role="main" class="cookie-policy">` + words + "</div>":        true,
+		`<div role="main" class="cookie-notice">` + words + "</div>":        true,
+		`<div class="cookie-policy">` + words + "</div>":                    true,
+		`<section class="informed-consent">` + words + "</section>":         true,
+		`<div class="x-consent x-consent-popup">` + words + "</div><p>Text": false,
+		"<h1>One</h1><h1>Two</h1><p>" + words:                               false,
 	} {
 		got := slices.ContainsFunc(localIssues(t, body), func(i seo.DetectedIssue) bool { return i.Code == IssueCodeAnswerReadinessWeak })
 		if got != want {

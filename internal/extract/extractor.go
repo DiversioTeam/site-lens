@@ -1032,25 +1032,33 @@ func contentWords(n *html.Node) int {
 // mainArea is the marked main area, or the whole body without one.
 func mainArea(body *html.Node) *html.Node {
 	for n := range body.Descendants() {
-		if n.Type == html.ElementNode && (n.Data == "main" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "main")) {
+		if isMain(n) && !hiddenUpTo(n, body.Parent, false) {
 			return n
 		}
 	}
 	return body
 }
 
+func isMain(n *html.Node) bool {
+	return n.Type == html.ElementNode && (n.Data == "main" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "main"))
+}
+
 // besideContent finds sidebars and cookie notices. Styles often hide a notice.
 func besideContent(n *html.Node) bool {
 	beside := n.Data == "aside" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "complementary")
-	for _, name := range strings.Fields(strings.ToLower(attr(n, "id") + " " + attr(n, "class"))) {
-		beside = beside || name == "sidebar" || name == "widget-area" || strings.Contains(name, "cookie") || strings.Contains(name, "consent")
+	names := strings.ToLower(attr(n, "id") + " " + attr(n, "class"))
+	for _, name := range strings.Fields(names) {
+		beside = beside || name == "sidebar" || name == "widget-area"
 	}
-	if !beside || n.Data == "body" || n.Data == "main" || n.Data == "article" {
+	// A page about cookies can use the word too. A notice also says what it is.
+	cookie, consent := strings.Contains(names, "cookie"), strings.Contains(names, "consent")
+	beside = beside || cookie && consent || (cookie || consent) && slices.ContainsFunc([]string{"banner", "notice", "popup", "modal", "overlay", "dialog", "bar", "message", "sdk"}, func(s string) bool { return strings.Contains(names, s) })
+	if !beside || n.Data == "body" || n.Data == "article" || isMain(n) {
 		return false
 	}
 	// A wrapper can carry the same name as the box inside it.
 	for d := range n.Descendants() {
-		if d.Data == "main" || d.Data == "article" {
+		if d.Data == "article" || isMain(d) {
 			return false
 		}
 	}
