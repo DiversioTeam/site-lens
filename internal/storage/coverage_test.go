@@ -76,3 +76,21 @@ func TestReadOnlyLegacyAndMigratedRequestEvidence(t *testing.T) {
 		t.Fatalf("bad history: %+v %v", rows, err)
 	}
 }
+
+func TestPageAccessUsesLatestDeniedHop(t *testing.T) {
+	db, id := setupExtractionJSONRun(t)
+	defer db.Close()
+	const seed = "https://site.test/"
+	a := URLAttempt{RunID: id, RawURL: seed, NormalizedURL: seed, AttemptNumber: 1, StatusCode: new(200), FinalURL: seed + "old"}
+	b := URLAttempt{RunID: id, RawURL: seed, NormalizedURL: seed, AttemptNumber: 2, FinalURL: seed, ErrorType: string(seo.AttemptRobotsDenied), Hops: []seo.ResponseHop{
+		{Sequence: 1, Try: 1, RequestURL: seed, StatusCode: 301, Termination: "redirect"},
+		{Sequence: 2, Parent: 1, Try: 1, RequestURL: seed + "shop", Termination: string(seo.AttemptRobotsDenied)},
+	}}
+	if err := db.InsertAttempts([]URLAttempt{a, b}); err != nil {
+		t.Fatal(err)
+	}
+	got, pages, err := db.PageAccessURLs(id, seed)
+	if err != nil || got != seed+"shop" || len(pages) != 0 {
+		t.Fatal(got, pages, err)
+	}
+}

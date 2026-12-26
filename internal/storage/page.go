@@ -539,10 +539,11 @@ func storedWords(p *SavedPage) any {
 // request spellings. Comparison keys can change the path or query.
 func (db *DB) PageAccessURLs(runID int64, seedKey string) (string, []string, error) {
 	var start string
-	err := db.conn.QueryRow(`SELECT COALESCE((SELECT h.final_url FROM url_attempts a
-		JOIN attempt_history h ON h.attempt_id=a.id
-		WHERE a.run_id=? AND a.normalized_url=? AND a.status_code IS NOT NULL
-		ORDER BY a.id DESC LIMIT 1),'')`, runID, seedKey).Scan(&start)
+	err := db.conn.QueryRow(`SELECT COALESCE((SELECT
+        COALESCE(CASE WHEN a.error_type=? THEN json_extract(h.hops_json, '$[#-1].request_url') END, h.final_url)
+        FROM url_attempts a LEFT JOIN attempt_history h ON h.attempt_id=a.id
+        WHERE a.run_id=? AND a.normalized_url=?
+		ORDER BY a.id DESC LIMIT 1),'')`, seo.AttemptRobotsDenied, runID, seedKey).Scan(&start)
 	if err != nil {
 		return "", nil, err
 	}
