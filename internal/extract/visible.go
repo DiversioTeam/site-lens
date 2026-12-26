@@ -3,6 +3,7 @@ package extract
 import (
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/net/html"
@@ -17,6 +18,7 @@ func scriptOnly(root *html.Node, out *seo.PageExtraction) bool {
 		return false
 	}
 	scripts, mount := false, false
+	waiting := out.MainText != "" && loadingText(out.MainText)
 	var content func(*html.Node) bool
 	content = func(n *html.Node) bool {
 		if n.Type == html.ElementNode {
@@ -41,7 +43,7 @@ func scriptOnly(root *html.Node, out *seo.PageExtraction) bool {
 					return true
 				}
 			case "path", "rect", "circle", "ellipse", "line", "polygon", "polyline", "image", "use":
-				if n.Namespace == "svg" {
+				if n.Namespace == "svg" && !waiting { // A spinner is no content.
 					return true
 				}
 			case "symbol", "defs":
@@ -59,7 +61,7 @@ func scriptOnly(root *html.Node, out *seo.PageExtraction) bool {
 	if content(root) || !scripts {
 		return false
 	}
-	return out.ContentSignals.EmptyBody || mount && loadingText(out.MainText)
+	return out.ContentSignals.EmptyBody || mount && waiting
 }
 
 // executable reports a script that browsers run. Parsed noscript content has
@@ -72,7 +74,8 @@ func executable(n *html.Node) bool {
 	return kind == "" || kind == "module" || strings.HasSuffix(kind, "javascript")
 }
 
-// loadingText accepts only words that ask to wait. "Closed today" is content.
+// loadingText accepts only words that ask to wait, with at most two more, as in
+// "Loading your dashboard". "Loading dock open today" is content.
 func loadingText(text string) bool {
 	text = strings.ToLower(strings.TrimSpace(text))
 	if utf8.RuneCountInString(text) > 40 {
@@ -81,7 +84,13 @@ func loadingText(text string) bool {
 	if strings.Trim(text, ". …") == "" {
 		return true
 	}
-	return slices.ContainsFunc([]string{"loading", "please wait", "wird geladen", "lädt", "chargement", "cargando", "caricamento", "carregando", "laden...", "laden…", "ładowanie", "読み込み", "加载", "로딩", "загрузка"}, func(w string) bool { return strings.Contains(text, w) })
+	for _, wait := range []string{"loading", "please wait", "wird geladen", "lädt", "chargement", "cargando", "caricamento", "carregando", "laden...", "laden…", "ładowanie", "読み込み", "加载", "로딩", "загрузка", "جارٍ التحميل", "جاري التحميل", "טוען"} {
+		if before, after, ok := strings.Cut(text, wait); ok {
+			rest := strings.FieldsFunc(strings.ReplaceAll(before+" "+after, "please wait", " "), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsMark(r) })
+			return len(rest) <= 2
+		}
+	}
+	return false
 }
 
 // trackingPixel reports an image that nobody is meant to see. An image that
@@ -155,7 +164,7 @@ func nameUnsure(n *html.Node) bool {
 	}
 	// These slider libraries name their own arrows when they start.
 	if slices.ContainsFunc(classes, func(c string) bool {
-		return strings.HasPrefix(c, "splide__arrow") || strings.HasPrefix(c, "swiper-button-")
+		return strings.HasPrefix(c, "splide__arrow") || c == "swiper-button-next" || c == "swiper-button-prev"
 	}) {
 		return true
 	}

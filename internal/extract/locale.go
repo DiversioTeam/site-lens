@@ -196,7 +196,10 @@ func lexicalHint(text string) (string, string) {
 		{"ar", "هذا هذه من على إلى التي في بين عن مع هو"},
 		{"en", "the of is and this for from are with your our"},
 		{"fr", "la le des une les avec pour dans aux est nous"},
-		{"es", "el los las una con del para por esta que como"},
+		{"es", "el los las una con del para por esta que como y es muy más"},
+		{"pt", "o os as uma com do da para por não que como em são mais"},
+		{"it", "il di che per non una sono con della gli nel più"},
+		{"nl", "het een van en dat niet zijn voor met op aan ook"},
 		{"de", "der das und eine den mit für ist die von im"},
 	} {
 		score := 0

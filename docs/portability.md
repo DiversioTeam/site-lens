@@ -58,8 +58,8 @@ quarterly rule review and reported 45 active codes.
 The runner's `exercise` function used separate temporary databases on
 each architecture with no previous binary. Both executions passed
 read-only replay, migration, reopening and backup restore for all seven
-starting shapes. All 35 file hashes matched the [pinned
-receipt](../testdata/portability/normalized.json). The SHA-256 of its
+starting shapes. All 35 file hashes matched the [receipt
+pinned at that time](../testdata/portability/normalized.json). The SHA-256 of its
 canonical JSON `reports` object was
 `4b66a7b67c073b263cc94f85dd7a5a5feee33d54b1b381d27aa436037e1c244c`.
 This check covered translated execution on the development host.

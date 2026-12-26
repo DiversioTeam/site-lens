@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -309,8 +310,11 @@ func SummarizeLongitudinal(snapshots []seo.AnalyticsSnapshot) *LongitudinalSumma
 		Latest:        &latest,
 		Timeline:      ordered,
 	}
-	if len(ordered) >= 2 {
-		prev := ordered[len(ordered)-2]
+	// Compare only periods of one source. Another source lacks these numbers.
+	for _, prev := range slices.Backward(ordered[:len(ordered)-1]) {
+		if prev.Source != latest.Source || prev.PeriodEnd == latest.PeriodEnd {
+			continue
+		}
 		summary.Previous = &prev
 		summary.Deltas = &AnalyticsMetricDeltas{
 			Clicks:             latest.Metrics.Clicks - prev.Metrics.Clicks,
@@ -321,6 +325,7 @@ func SummarizeLongitudinal(snapshots []seo.AnalyticsSnapshot) *LongitudinalSumma
 			AIReferralSessions: latest.Metrics.AIReferralSessions - prev.Metrics.AIReferralSessions,
 			AIReferralEvents:   latest.Metrics.AIReferralKeyEvents - prev.Metrics.AIReferralKeyEvents,
 		}
+		break
 	}
 	return summary
 }
