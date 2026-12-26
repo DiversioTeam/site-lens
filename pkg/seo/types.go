@@ -331,6 +331,7 @@ type ExtractedLink struct {
 
 // ControlNames counts visible controls without retaining any input values.
 type ControlNames struct {
+	PlaceholderOnly  int `json:"placeholder_only,omitempty"`
 	Buttons          int `json:"buttons"`
 	UnnamedButtons   int `json:"unnamed_buttons"`
 	Fields           int `json:"fields"`

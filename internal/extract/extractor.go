@@ -517,7 +517,10 @@ func hasDescendantElement(n *html.Node, tag string) bool {
 }
 
 func hiddenFromReader(n *html.Node) bool {
-	if hasAttr(n, "inert") || strings.EqualFold(strings.TrimSpace(attr(n, "aria-hidden")), "true") {
+	return visuallyHidden(n) || strings.EqualFold(strings.TrimSpace(attr(n, "aria-hidden")), "true")
+}
+func visuallyHidden(n *html.Node) bool {
+	if hasAttr(n, "inert") {
 		return true
 	}
 	for decl := range strings.SplitSeq(strings.ToLower(attr(n, "style")), ";") {
@@ -604,20 +607,32 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	unlabelledCount := 0
 	unlabelledExamples := make([]string, 0, maxStoredUnlabelledLinks)
 
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
+	var walk func(*html.Node, bool)
+	walk = func(n *html.Node, ariaHidden bool) {
 		if n.Type == html.ElementNode {
 			tag := strings.ToLower(n.Data)
-			if skippedTextElements[tag] || hiddenUpTo(n, n.Parent, true) {
+			if skippedTextElements[tag] || hiddenUpTo(n, n.Parent, false) || visuallyHidden(n) {
 				return
 			}
 			before := *controls
-			observeControl(n, labels, native, controls)
+			ariaHidden = ariaHidden || strings.EqualFold(strings.TrimSpace(attr(n, "aria-hidden")), "true")
+			if !ariaHidden || (tag == "input" || tag == "textarea" || tag == "select") && strings.TrimSpace(attr(n, "tabindex")) != "-1" {
+				observeControl(n, labels, native, controls)
+			}
+			if controls.PlaceholderOnly > before.PlaceholderOnly {
+				rememberElement(out, "placeholder_only_field", n)
+			}
 			if controls.UnlabelledFields > before.UnlabelledFields {
 				rememberElement(out, IssueCodeUnlabelledFormField, n)
 			}
 			if controls.UnnamedButtons > before.UnnamedButtons {
 				rememberElement(out, IssueCodeUnnamedButton, n)
+			}
+			if ariaHidden {
+				for c := n.FirstChild; c != nil; c = c.NextSibling {
+					walk(c, ariaHidden)
+				}
+				return
 			}
 			if tag == "main" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "main") {
 				mainCount++
@@ -680,10 +695,10 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 			}
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
+			walk(c, ariaHidden)
 		}
 	}
-	walk(root)
+	walk(root, false)
 
 	if mainCount < 2 {
 		delete(out.Accessibility.Elements, IssueCodeMultipleMainLandmarks)

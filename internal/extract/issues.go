@@ -693,6 +693,9 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Summary: "A button has no name in the saved HTML.", WhyItMatters: "A screen reader may announce a button without saying what it does.",
 		HowToFix: []string{"Write the action inside the button. Give an icon button an aria-label.", "Check the name with a screen reader."}, EvidenceFields: []string{"saved_pages.accessibility_json"},
 	}, {
+		Code: "placeholder_only_field", Title: "A field has only a hint", Severity: seo.IssueInfo, Category: seo.IssueCategoryAccessibility,
+		Summary: "A placeholder is the only name for a field.", WhyItMatters: "The hint disappears when somebody types.", HowToFix: []string{"Add a visible label that stays beside the field."}, EvidenceFields: []string{"saved_pages.accessibility_json"},
+	}, {
 		Code: IssueCodeUnlabelledFormField, Title: "Form field has no label", Severity: seo.IssueWarning, Category: seo.IssueCategoryAccessibility,
 		Summary: "A form field has no label or other accessible name in the saved HTML.", WhyItMatters: "People may have to guess what to enter.",
 		HowToFix: []string{"Add a visible label. Match its for attribute to the field ID.", "Check the name with a screen reader."}, EvidenceFields: []string{"saved_pages.accessibility_json"},
@@ -1333,6 +1336,9 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	if c := page.Accessibility.Controls; c != nil {
 		if c.UnnamedButtons > 0 {
 			issues = append(issues, e.issue(page, IssueCodeUnnamedButton, fmt.Sprintf("unnamed_buttons=%d", c.UnnamedButtons)))
+		}
+		if c.PlaceholderOnly > 0 {
+			issues = append(issues, e.issue(page, "placeholder_only_field", fmt.Sprintf("placeholder_only=%d", c.PlaceholderOnly)))
 		}
 		if c.UnlabelledFields > 0 {
 			issues = append(issues, e.issue(page, IssueCodeUnlabelledFormField, fmt.Sprintf("unlabelled_fields=%d", c.UnlabelledFields)))

@@ -168,3 +168,22 @@ func TestPreferredAddressAdvice(t *testing.T) {
 		}
 	}
 }
+
+func TestReachableFieldNames(t *testing.T) {
+	doc, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`
+ <label hidden for=q>Search</label><input id=q><input id=q placeholder="Quick search">
+ <input aria-labelledby=x placeholder="ignored"><span hidden id=x>Term</span>
+ <input aria-label="Phone" placeholder="ignored"><textarea title="Notes" placeholder="ignored"></textarea>
+ <div hidden><input></div><input inert><div style="display:none"><input></div><input style="visibility: hidden">
+ <input aria-hidden=true tabindex="-1"><input aria-hidden=true><input type=checkbox placeholder=ignored>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := completeIssuePage(1, "https://site.test/", "Search", "Search")
+	p.Accessibility = doc.Accessibility
+	c := p.Accessibility.Controls
+	got := strings.Join(issueCodes(NewIssueRuleEngine().AnalyzePages([]IssuePage{p})), ",")
+	if c.Fields != 7 || c.UnlabelledFields != 2 || !strings.Contains(got, "placeholder_only_field") {
+		t.Fatal(c, got)
+	}
+}

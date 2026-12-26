@@ -262,7 +262,7 @@ func (e evidence) eligible(p PageFact, code string) bool {
 		return p.Accessible.HeadingOutlineEvaluated
 	case extract.IssueCodeUnnamedButton:
 		return p.Accessible.Controls != nil && p.Accessible.Controls.Buttons > 0
-	case extract.IssueCodeUnlabelledFormField:
+	case "placeholder_only_field", extract.IssueCodeUnlabelledFormField:
 		return p.Accessible.Controls != nil && p.Accessible.Controls.Fields > 0
 	case extract.IssueCodeUnlabelledLink:
 		return p.Accessible.UnlabelledLinksEvaluated

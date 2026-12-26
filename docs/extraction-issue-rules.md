@@ -386,6 +386,7 @@ Rule version `extraction-issues-v26`
 | `multiple_main_landmarks` | Accessibility | warning | Multiple main landmarks |
 | `heading_level_skip` | Accessibility | warning | Heading hierarchy skips a level |
 | `unnamed_button` | Accessibility | warning | Button has no accessible name |
+| `placeholder_only_field` | Accessibility | info | A field has only a hint |
 | `unlabelled_form_field` | Accessibility | warning | Form field has no label |
 | `unlabelled_link_element` | Accessibility | warning | Link element has no accessible name |
 | `search_crawler_blocked` | SEO | warning | Search crawler blocked by robots.txt |
@@ -1183,3 +1184,8 @@ a new crawl. Earlier single-path observations keep their original meaning.
 Generic `unavailable_after` dates use the saved run time. A deadline
 that has passed has the same effect as noindex. Dates may include a comma.
 A temporary 503 with Retry-After is not evidence of a broken destination.
+
+Version 26 counts a text field with only a placeholder separately. Give
+it a label that remains visible while typing. A group name alone does
+not name a field. The first matching ID gets the label. Hidden labels
+can supply names. This checks saved HTML and inline styles only.

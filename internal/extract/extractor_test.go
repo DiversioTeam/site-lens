@@ -387,7 +387,7 @@ func TestControlNames(t *testing.T) {
 		for _, iss := range NewIssueRuleEngine().AnalyzePages([]IssuePage{page}) {
 			if iss.Code == code {
 				found = true
-				if code != IssueCodeMissingImageAlt && !strings.Contains(iss.Details, "=2") {
+				if code == "unnamed_button" && !strings.Contains(iss.Details, "=2") || code == "unlabelled_form_field" && !strings.Contains(iss.Details, "=1") {
 					t.Error(iss)
 				}
 			}
@@ -434,5 +434,15 @@ func TestAccessibleDestination(t *testing.T) {
 		if err != nil || p.Accessibility.UnnamedTargets[0] != "https://a.test/a" || strings.Contains(strings.Join(p.Accessibility.UnlabelledLinkExamples, " "), "secret") {
 			t.Error(p.Accessibility, err)
 		}
+	}
+}
+
+func TestPlaceholderDoesNotNameCheckbox(t *testing.T) {
+	doc, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<input type="checkbox" placeholder="Accept"><input type="unknown" placeholder="Text">`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Accessibility.Controls.PlaceholderOnly != 1 || doc.Accessibility.Controls.UnlabelledFields != 1 {
+		t.Fatal(doc.Accessibility.Controls)
 	}
 }
