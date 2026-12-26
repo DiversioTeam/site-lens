@@ -296,7 +296,7 @@ func groupCrawlers(policies []seo.AICrawlerPolicy) []crawlerGroup {
 			i = 1
 		}
 		g := &groups[i]
-		state := crawlerState(p)
+		state := p.AccessSummary()
 		if len(g.Members) == 0 {
 			g.State = state
 		} else if g.State != state {

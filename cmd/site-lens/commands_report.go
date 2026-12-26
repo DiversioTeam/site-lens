@@ -99,11 +99,14 @@ func cmdCrawlAIReadiness(flags map[string]string, positional []string) error {
 	}
 	fmt.Println("  AI Crawler Policies:")
 	for _, c := range check.Crawlers {
-		status := "ALLOW"
-		if c.Unknown {
-			status = "UNKNOWN"
-		} else if !c.Allowed {
+		status := c.AccessSummary()
+		switch status {
+		case "allowed":
+			status = "ALLOW"
+		case "blocked":
 			status = "BLOCK"
+		case "unknown":
+			status = "UNKNOWN"
 		}
 		fmt.Printf("    %-20s %-10s %-7s %s (%s)\n", c.UserAgent, "["+string(c.Role)+"]", status, c.Target, c.Reason)
 	}

@@ -781,4 +781,7 @@ Version 25 reads the first HTML title even after the head ends. The
 visible outline includes heading roles and levels. Focusable headings and
 headings with global ARIA properties keep their meaning when marked
 presentational. Open a closed dialog to check its contents separately.
+The first recognized role wins. For example, a heading used as a button
+leaves the outline. Unknown roles are skipped. Passages and page text both
+leave out closed dialogs and titles placed in the body.
 Width estimates compose Korean syllables and group joined emoji.

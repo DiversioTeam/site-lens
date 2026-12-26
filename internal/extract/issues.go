@@ -1373,6 +1373,10 @@ func (e IssueRuleEngine) EvaluateSiteAIReadiness(runID int64, check seo.SiteAIRe
 
 	var web, blockedSearch []string
 	critical := false
+	// Only older path checks lack both page counts and web search policies.
+	hasWeb := slices.ContainsFunc(check.Crawlers, func(p seo.AICrawlerPolicy) bool {
+		return p.Role == seo.CrawlerRoleWeb
+	})
 	var blockedTraining []string
 	for _, policy := range check.Crawlers {
 		if !policy.Blocked() {
@@ -1380,7 +1384,7 @@ func (e IssueRuleEngine) EvaluateSiteAIReadiness(runID int64, check seo.SiteAIRe
 		}
 		agent := policy.UserAgent
 		if policy.Pages > 0 {
-			agent += fmt.Sprintf(" blocked on %d of %d pages", policy.BlockedPages, policy.Pages)
+			agent += " " + policy.AccessSummary()
 		} else if policy.Target != "" {
 			agent += " (" + policy.Target + ")"
 		}
@@ -1391,7 +1395,7 @@ func (e IssueRuleEngine) EvaluateSiteAIReadiness(runID int64, check seo.SiteAIRe
 		case seo.AICrawlerRoleSearch:
 			blockedSearch = append(blockedSearch, agent)
 		case seo.AICrawlerRoleTraining:
-			if policy.Pages == 0 {
+			if !hasWeb && policy.Pages == 0 {
 				blockedTraining = append(blockedTraining, agent)
 			}
 		}

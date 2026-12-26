@@ -1202,15 +1202,18 @@ func crawlPipeline(db *storage.DB, cfg *config.Config, run *storage.Run, runtime
 			if aiErr != nil {
 				return fmt.Errorf("collect run %d site policy: %w", run.ID, aiErr)
 			}
-			pages, err := db.ListPages(run.ID)
+			seedKey, err := normalize.Normalize(priorities[0])
 			if err != nil {
 				return err
 			}
-			urls := make([]string, len(pages))
-			for i, p := range pages {
-				urls[i] = p.NormalizedURL
+			start, urls, err := db.PageAccessURLs(run.ID, seedKey)
+			if err != nil {
+				return err
 			}
-			sched.CountPageAccess(&aiCheck, priorities[0], urls)
+			if start == "" {
+				start = priorities[0]
+			}
+			sched.CountPageAccess(&aiCheck, start, urls)
 			aiCheck.SiteID = run.SiteID
 			aiCheck.RunID = &run.ID
 			if _, err := db.SaveSiteAIReadiness(aiCheck); err != nil {

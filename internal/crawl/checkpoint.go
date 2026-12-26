@@ -293,7 +293,7 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 		if unsafeCheckpointReference(key) {
 			return errUnsafeFrontier
 		}
-		if seen[key] || (reason != signInSkip && reason != "request_limit" && reason != "evaluated" && reason != "scope" && reason != "filter" && reason != "depth" && !growthSkipped(reason)) {
+		if seen[key] || (reason != signInSkip && reason != "budget" && reason != "request_limit" && reason != "evaluated" && reason != "scope" && reason != "filter" && reason != "depth" && !growthSkipped(reason)) {
 			return errInvalidFrontier
 		}
 	}

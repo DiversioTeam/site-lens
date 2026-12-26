@@ -42,10 +42,13 @@ baseline before using one for a release decision.
 
 ## Version 25
 
-The new search_crawler_blocked check warns when a web search crawler
-cannot read a saved page. It becomes an error for the starting page or
-a majority of pages. Training access remains a choice. Earlier captures
-without page counts keep their path observations. No codes were retired.
+The `search_crawler_blocked` check warns when a web search crawler
+cannot read a saved page. It becomes an error for the starting address
+or a majority of saved pages. Check the destination after a redirect.
+A blocked start counts even if no page was saved. A new crawl records
+web search policies even in that case. Older checks with only a single
+path keep their findings, including training restrictions. New crawls
+treat training access as a choice. No codes were retired.
 
 ## Version 24
 

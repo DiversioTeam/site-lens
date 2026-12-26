@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -214,5 +215,18 @@ func TestRefusedRobotsEvidence(t *testing.T) {
 		if d := policyRow(t, p, "chatgpt", "training", srv.URL); d.State != "unknown" || d.Reason == "" {
 			t.Error(d)
 		}
+	}
+}
+
+func TestProviderRedactedPriority(t *testing.T) {
+	s := providerFixture("User-agent: GPTBot\nDisallow: /guide?token=private-answer\n")
+	raw := normalize.Redact("https://example.test/guide?token=private-answer")
+	snap, err := s.ProviderPolicy([]string{raw}, nil, seo.ProviderPolicyConfig{}, "2026-12-11")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := policyRow(t, snap, "chatgpt", "training", "https://example.test/")
+	if got.RobotsState != "unknown" || got.State != "unknown" || got.MatchedRule != "" {
+		t.Error(got.RobotsState, got.State, got.MatchedRule)
 	}
 }

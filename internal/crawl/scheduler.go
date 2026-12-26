@@ -119,6 +119,7 @@ type Scheduler struct {
 	sampleEntries int
 	budgetSkipped int
 	seedResult    *FetchResult
+	privateAccess map[string][]seo.AICrawlerPolicy // guarded by robots.mu
 	// Discovery producers may perform network work. Never hold mu while reading a manifest.
 	discoveryMu   sync.Mutex
 	discovery     seo.Discovery
@@ -480,7 +481,11 @@ func (s *Scheduler) restoreState(state *ResumeState, growth *growthTracker) {
 	s.growth = growth
 	maps.Copy(s.skipped, state.Skipped)
 	s.budgetSkipped = 0
-	for _, reason := range s.skipped {
+	for key, reason := range s.skipped {
+		if reason == "budget" { // Older version 1 checkpoints.
+			reason = "request_limit"
+			s.skipped[key] = reason
+		}
 		if reason == "request_limit" {
 			s.budgetSkipped++
 		}

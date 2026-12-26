@@ -424,7 +424,7 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 			return "fixed"
 		}
 		for _, p := range sc.Crawlers {
-			if crawlerRule(p) == k.Code && p.UserAgent+" "+p.Target == k.Target && !p.Unknown && p.UnknownPages == 0 && !p.Blocked() {
+			if crawlerRule(p) == k.Code && p.UserAgent+" "+p.Target == k.Target && p.AccessKnown() && !p.Blocked() {
 				return "fixed"
 			}
 		}

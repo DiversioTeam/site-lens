@@ -34,7 +34,6 @@ var htmlFuncs = template.FuncMap{
 	"signedDelta":    signedDelta,
 	"scoreDelta":     scoreDelta,
 	"score":          FormatScore,
-	"crawlerState":   crawlerState,
 	"crawlerPath":    crawlerPath,
 	"scoreColor": func(score *int) string {
 		if score == nil {
@@ -254,12 +253,12 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       {{with .AIGEO.SiteCheck}}
       {{range groupCrawlers .Crawlers}}
       <div class="kv"><span>{{.Name}}</span>{{if .State}}<strong>{{.State}}</strong>{{end}}</div>
-      {{if not .State}}{{range .Members}}<div class="kv"><span>{{.UserAgent}}</span><strong>{{crawlerState .}}</strong></div>{{end}}{{end}}
+      {{if not .State}}{{range .Members}}<div class="kv"><span>{{.UserAgent}}</span><strong>{{.AccessSummary}}</strong></div>{{end}}{{end}}
       {{end}}
       {{if .RobotsHasHTML}}<p>robots.txt includes part of a web page. Ask the site team to serve only crawler instructions there.</p>{{end}}
       {{if eq .LLMSTxtKind "html"}}<p>The optional guide at /llms.txt opens a web page. Check that address if you meant to publish a text guide.</p>{{else if .DocumentNotes}}{{range .DocumentNotes}}{{if containsGuide .}}<p>{{.}}</p>{{end}}{{end}}{{end}}
       {{else with .AIGEO.PausedAccess}}<p>Access in robots.txt for the pages saved so far</p>
-      {{range groupCrawlers .}}<div>{{.Name}} — {{if .State}}{{.State}}{{else}}{{range .Members}}{{.UserAgent}} {{crawlerState .}} {{end}}{{end}}</div>{{end}}
+      {{range groupCrawlers .}}<div>{{.Name}} — {{if .State}}{{.State}}{{else}}{{range .Members}}{{.UserAgent}} {{.AccessSummary}} {{end}}{{end}}</div>{{end}}
       {{else}}{{if eq .Run.State "paused"}}<p>We have not checked access yet. Resume the crawl to check it.</p>{{else}}<p>We could not check access for these services.</p>{{end}}{{end}}
     </div>
   </section>
@@ -473,7 +472,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
       <div class="kv"><span>Weak Answer Structure</span><strong>{{.AIGEO.WeakAnswerReadiness}}</strong></div>
       {{if .AIGEO.SiteCheck}}
       {{range .AIGEO.SiteCheck.DocumentNotes}}<p class="notice">{{.}}</p>{{end}}
-      {{range .AIGEO.SiteCheck.Crawlers}}<div class="kv"><span>{{.UserAgent}}{{if not .Pages}} on {{crawlerPath .}}{{end}}</span><strong>{{crawlerState .}}</strong></div>{{end}}
+      {{range .AIGEO.SiteCheck.Crawlers}}<div class="kv"><span>{{.UserAgent}}{{if not .Pages}} on {{crawlerPath .}}{{end}}</span><strong>{{.AccessSummary}}</strong></div>{{end}}
       <div class="kv"><span>/llms.txt Status</span><strong>{{if .AIGEO.SiteCheck.LLMSTxtStatus}}HTTP {{.AIGEO.SiteCheck.LLMSTxtStatus}}{{if .AIGEO.SiteCheck.LLMSTxtBytes}} ({{.AIGEO.SiteCheck.LLMSTxtBytes}} B){{end}}{{else}}unknown{{end}}</strong></div>
       {{end}}
     </div>

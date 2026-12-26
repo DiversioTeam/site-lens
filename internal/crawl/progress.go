@@ -216,9 +216,6 @@ func PausedAccess(cp *seo.CrawlCheckpoint, seed string, pages []string) []seo.AI
 		pages = []string{seed}
 	}
 	var check seo.SiteAIReadiness
-	for _, bot := range DefaultAICrawlers {
-		check.Crawlers = append(check.Crawlers, seo.AICrawlerPolicy{UserAgent: bot.UserAgent, Role: bot.Role, Unknown: true})
-	}
 	s.CountPageAccess(&check, seed, pages)
 	return check.Crawlers
 }

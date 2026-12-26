@@ -10,7 +10,10 @@
 
 - Rule version 26 checks preferred addresses within the crawl limits. Correct the canonical tag when it leads back, redirects elsewhere, fails or names another page.
 
-- Rule version 25 reports blocked web search crawlers and counts access on the pages saved. Training access is a choice. It also handles expired search instructions, accessible heading levels, closed dialogs, misplaced titles and joined characters.
+- Rule version 25 checks web search access at the starting address even when no pages were saved. After a redirect, it checks the destination. Reports show confirmed blocks before unknown pages. Training access is a choice.
+- Search checks use the query values sent with the request. If a private value is lost after a pause, access is unknown. Crawl again to check it.
+- Passages leave out closed dialogs and misplaced titles. The heading outline skips headings used as buttons, tabs or other controls. Version 25 also handles expired search instructions and joined characters.
+- Resume accepts older pauses that reached a request limit. After a redirect, the crawler waits for the host that refused robots.txt and tries again there.
 - Retry-After on HTTP 503 now gives a wait instead of a broken page. Short robots.txt refusals can recover. Redirects slow down the host that answered. Request limits now show how many addresses were left out.
 
 - Resume after a long wait or a write error. Check the printed time and report path. The second interrupt exits immediately.
