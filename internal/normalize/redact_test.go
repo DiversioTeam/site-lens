@@ -88,6 +88,15 @@ func TestSpaceInAnAddress(t *testing.T) {
 	}
 }
 
+// Random tests found these. The hidden form must not be hidden once more.
+func TestHiddenOnce(t *testing.T) {
+	for _, s := range []string{"https://site.test/?Policy=statetoken=redacted-=https://", "https://site.test/%26?Policy==secret=redacted-,", "https://site.test/#https://%40=%25%40[x]next&@"} {
+		if got := RedactURL(s); got == s || RedactURL(got) != got {
+			t.Error(s, got)
+		}
+	}
+}
+
 func TestMoreCredentialNames(t *testing.T) {
 	long := strings.Repeat("eyJTdGF0ZW1lbnQi", 4)
 	for _, name := range []string{"reset_code", "client_key", "consumer_key", "auth[token]", "user[password]", "AWSAccessKeyId", "GoogleAccessId", "passcode", "otp", "pw", "csrf", "xsrf_token", "magic_link", "sharing_key", "resetCode", "Policy"} {
@@ -96,7 +105,7 @@ func TestMoreCredentialNames(t *testing.T) {
 			t.Error(name, got)
 		}
 	}
-	for _, field := range []string{"filter[color]=blue", "policy=shipping", "discount_code=SUMMER", "product_code=12", "pass_through=1", "tag=a%26b", "q=50%25", "next=%2Fshop%3Fpage%3D2", "utm_term=a%3Db"} {
+	for _, field := range []string{"filter[color]=blue", "policy=shipping", "discount_code=SUMMER", "product_code=12", "pass_through=1", "tag=a%26b", "q=50%25", "next=%2Fshop%3Fpage%3D2", "utm_term=a%3Db", "utm_term=a=b", "q=50%=x"} {
 		if s := "/?" + field; Redact(s) != s {
 			t.Error(s, Redact(s))
 		}
@@ -115,6 +124,7 @@ func TestEncodedAddressInAParameter(t *testing.T) {
 	for _, value := range []string{
 		"%2Fcb%3Ftoken%3Dpart1+secret%26x%3D1", "%2Fcb%3Ftoken%3D+secret%26x%3D1", "%2Fcb%3Ftoken%3Dpart1%27secret", "%2Fcb%3Ftoken%3Dpart1%20secret", "%2Fcb%3Ftoken%3Dsecret%zz",
 		"https%3A%2F%2Fuser%3Apass+secret%40site.test%2F", "https%3A%2F%2Fuser%3A%22secret%40site.test", "%252Fcb%253Ftoken%253Dsecret", "https%253A%252F%252Fuser%253Asecret%2540site.test%252F", "%2Fcb%3Fauth%255Btoken%255D%3Dsecret", "/cb?token%3Dsecret", "%7B%22token%22%3A%22secret%22%7D", "ftp%3A%2F%2Fuser%3Asecret%40site.test%2F", "%2Fcb%3Ftoken%3Dpart1?secret", "%7B%22token%22%3A+%22secret%22%7D",
+		"api_key%3Dsecret%26foo%3Dbar", "token%3Dsecret", "1?state=token%3Dsecret", "state%3Dtoken%253Dsecret", "token=secret", "a=b=api_key=secret",
 	} {
 		got := Redact("/login?next=" + value + "&lang=en")
 		if strings.Contains(got, "secret") || !strings.HasSuffix(got, "&lang=en") || Redact(got) != got {
