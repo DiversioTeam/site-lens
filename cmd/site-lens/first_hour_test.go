@@ -226,3 +226,27 @@ func TestFirstCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestEmailAddresses(t *testing.T) {
+	t.Chdir(t.TempDir())
+	hits := 0
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprint(w, `<html><a href="/cdn-cgi/l/email-protection#123">Email</a><a href="https://site.test/cdn-cgi/l/email-protection/more">Contact</a><a href="mailto:a@site.test">Mail</a><a href="/cdn-cgi/other">Other</a></html>`)
+		case "/cdn-cgi/other":
+			hits++
+			fmt.Fprint(w, "<html>Other</html>")
+		case "/robots.txt", "/llms.txt":
+			http.NotFound(w, r)
+		default:
+			t.Error(r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	ordinaryCLI(t, "audit", "https://site.test/", "--out", "review", "--delay", "0")
+	b, _ := os.ReadFile("review/report.json")
+	if hits != 1 || !strings.Contains(string(b), `"email_links": 3`) || !strings.Contains(string(b), `"failed_attempts": 0`) {
+		t.Error("wrong mail or failure count", hits)
+	}
+}

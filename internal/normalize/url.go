@@ -124,3 +124,8 @@ func EscapeQuery(raw string) string {
 	}
 	return out.String()
 }
+
+// EmailPath identifies a script-decoded email link, not an HTTP document.
+func EmailPath(u *url.URL) bool {
+	return u != nil && strings.HasPrefix(u.Path, "/cdn-cgi/l/email-protection")
+}

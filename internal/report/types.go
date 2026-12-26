@@ -302,6 +302,7 @@ type AIGEOSummary struct {
 
 // AccessibilitySummary distills deterministic HTML accessibility counts.
 type AccessibilitySummary struct {
+	EmailLinks            *int   `json:"email_links,omitempty"`
 	Scope                 string `json:"scope,omitempty"`
 	UnnamedButtons        *int   `json:"unnamed_buttons,omitempty"`
 	UnlabelledFields      *int   `json:"unlabelled_fields,omitempty"`

@@ -411,7 +411,15 @@ func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.Pag
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
 		if n.Type == html.ElementNode && (n.Data == "a" || n.Data == "area") {
-			linkURL, parsedTarget, ok := resolveHTTPLink(base, attr(n, "href"))
+			raw := strings.TrimSpace(attr(n, "href"))
+			linkURL, parsedTarget, ok := resolveHTTPLink(base, raw)
+			if normalize.EmailPath(parsedTarget) || strings.HasPrefix(strings.ToLower(raw), "mailto:") {
+				if out.Accessibility.EmailLinks == nil {
+					out.Accessibility.EmailLinks = new(int)
+				}
+				(*out.Accessibility.EmailLinks)++
+				ok = false
+			}
 			if ok && strings.Contains(attr(n, "href"), "#") {
 				key, err := normalize.Normalize(linkURL)
 				ok = err == nil && key != sourceKey
@@ -658,6 +666,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 
 	hasMain := mainCount > 0
 	out.Accessibility = seo.AccessibilitySignals{
+		EmailLinks:              out.Accessibility.EmailLinks,
 		Controls:                controls,
 		HasMainLandmark:         boolPtr(hasMain),
 		MainLandmarkCount:       mainCount,

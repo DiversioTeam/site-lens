@@ -406,6 +406,9 @@ func retryAfter(header string, now time.Time) time.Duration {
 
 func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	p := t.s.policy
+	if normalize.EmailPath(req.URL) {
+		return nil, ErrOutOfScope
+	}
 	if (t.renderAsset || t.lookup) && (req.Method != http.MethodGet || !t.s.filterMatch(req.URL.String(), req.URL.String())) {
 		return nil, ErrOutOfScope
 	}

@@ -420,6 +420,8 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 				locErr = errDowngrade
 			}
 			switch {
+			case normalize.EmailPath(location):
+				hop.Termination = "not_followed"
 			case errors.Is(locErr, errDowngrade):
 				result.Status = seo.AttemptOutOfScope
 				result.ErrorMessage = errDowngrade.Error()

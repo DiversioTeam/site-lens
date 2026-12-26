@@ -239,6 +239,12 @@ func (s *Scheduler) schedule(rawURL string, depth int, seed, isInternal bool) er
 }
 
 func (s *Scheduler) scheduleFrom(rawURL, sourceURL string, depth int, source candidateSource, isInternal bool) error {
+	if u, err := url.Parse(rawURL); err == nil && normalize.EmailPath(u) {
+		if source == operatorSeed {
+			return errors.New("This is an email link. Start with a web page.")
+		}
+		return nil
+	}
 	s.markDiscovered(rawURL)
 	nURL, err := normalize.Normalize(rawURL)
 	if err != nil {

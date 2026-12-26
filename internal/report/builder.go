@@ -553,6 +553,12 @@ func buildAccessibilitySummary(e evidence, codeCounts map[string]int) Accessibil
 	out.Scope = "The accessibility score covers only the static checks that ran. It cannot prove WCAG conformance. Test the page with a keyboard and a screen reader."
 	var buttons, fields int
 	for _, page := range e.pages {
+		if n := page.Accessible.EmailLinks; n != nil {
+			if out.EmailLinks == nil {
+				out.EmailLinks = new(int)
+			}
+			*out.EmailLinks += *n
+		}
 		if c := page.Accessible.Controls; c != nil {
 			buttons += c.UnnamedButtons
 			fields += c.UnlabelledFields
