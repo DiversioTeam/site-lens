@@ -2,6 +2,7 @@ package crawl
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
@@ -42,5 +43,32 @@ func TestChargedRequestsHaveALimit(t *testing.T) {
 	}
 	if s.policy.remaining != 0 || s.policy.requests["https://site.test"] != 2 {
 		t.Fatal(s.policy.remaining, s.policy.requests)
+	}
+}
+
+// A second crash right after a resume must not forget what the first one sent.
+func TestChargedCheckpointKeepsTheCount(t *testing.T) {
+	cfg := seo.RuntimeConfig{SeedURL: "https://site.test/", MaxRequests: 6, MaxURLs: 10}
+	o := &Orchestrator{config: cfg, scheduler: NewScheduler(cfg, nil), backoff: newBackoffTracker(), dispositions: map[string]string{}, progress: ProgressOptions{ConfigHash: "h", SetupPending: true}}
+	if err := o.scheduler.AddDiscovered(cfg.SeedURL, "", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	cp, err := o.checkpoint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := ChargeCheckpoint(cfg, nil, cp, []string{"https://site.test/a", "https://site.test/b"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := restored(cfg, nil, next)
+	if err != nil || again.scheduler.policy.remaining != 3 {
+		t.Fatal(again.scheduler.policy.remaining, err)
+	}
+	if _, err := ChargeCheckpoint(cfg, nil, next, []string{"https://site.test/a", "https://site.test/b"}, true); !errors.Is(err, ErrNoRequestsLeft) {
+		t.Error(err)
+	}
+	if _, err := ChargeCheckpoint(cfg, nil, next, []string{"https://site.test/a", "https://site.test/b"}, false); err != nil {
+		t.Error(err)
 	}
 }

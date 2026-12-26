@@ -517,9 +517,6 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 	o.lastProgress = time.Now()
 	startedAt := o.attempted
 	lastRecovery := startedAt
-	if o.progress.Recovered { // Keep the charged requests if this fails again.
-		lastRecovery = -recoveryPages
-	}
 	for {
 		phase(ctx, FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, o.scheduler.Metrics().Pending, o.failedAttempts, o.notFailed), max(0, o.config.MaxURLs-o.attempted))
 		if err := context.Cause(ctx); err != nil {

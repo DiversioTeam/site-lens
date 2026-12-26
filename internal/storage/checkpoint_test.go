@@ -292,7 +292,7 @@ func TestCheckpointCompetingResumes(t *testing.T) {
 	f.check(t, f.db, false)
 }
 
-func accept(seo.CrawlCheckpoint, Recovery) error { return nil }
+func accept(c seo.CrawlCheckpoint, _ Recovery) (seo.CrawlCheckpoint, error) { return c, nil }
 
 func TestRecoveryUsesOneConnection(t *testing.T) {
 	f := checkpointFixture(t)
@@ -335,7 +335,7 @@ func TestRecoveryAsksFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused := errors.New("other settings")
-	if _, err := f.db.RecoverRun(f.id, func(seo.CrawlCheckpoint, Recovery) error { return refused }); !errors.Is(err, refused) {
+	if _, err := f.db.RecoverRun(f.id, func(c seo.CrawlCheckpoint, _ Recovery) (seo.CrawlCheckpoint, error) { return c, refused }); !errors.Is(err, refused) {
 		t.Fatal(err)
 	}
 	pages, err := f.db.ListPages(f.id)
@@ -344,7 +344,7 @@ func TestRecoveryAsksFirst(t *testing.T) {
 		t.Fatal(len(pages), run, err, runErr)
 	}
 	got, err := f.db.RecoverRun(f.id, accept)
-	if err != nil || got == nil || got.Pages != 1 || !reflect.DeepEqual(got.Requests, []string{later + "?1", later, social}) {
+	if err != nil || got == nil || got.Pages != 1 || got.Errors != 0 || !reflect.DeepEqual(got.Requests, []string{later + "?1", later, social}) {
 		t.Fatal(got, err)
 	}
 	f.check(t, f.db, true)

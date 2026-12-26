@@ -235,3 +235,52 @@ func TestAddressOfAnUnfinishedRun(t *testing.T) {
 	}
 	ordinaryCLI(t, "crawl", "issues", "--run", "1", "--url", "HTTPS://site.test:443/a#top")
 }
+
+// Broken addresses are results too. A resume may not drop them when the limit
+// leaves no room to ask again, and it may never go past that limit.
+func TestResumeKeepsBrokenAddressesAndTheLimit(t *testing.T) {
+	for _, c := range []struct {
+		trigger, refusal string
+	}{
+		{"BEFORE INSERT ON crawl_recovery WHEN NEW.attempted > 1", "cannot continue"},
+		{"BEFORE INSERT ON url_attempts WHEN NEW.normalized_url LIKE '%/dead2'", "cannot continue"},
+	} {
+		t.Run(c.trigger, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			hits := 0
+			fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+				hits++
+				if r.URL.Path != "/" {
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "text/html")
+				fmt.Fprint(w, `<title>Home</title><a href="/dead1">1</a><a href="/dead2">2</a>`)
+			})
+			db, err := storage.Open("run.db")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			if _, err := db.Conn().Exec("CREATE TRIGGER refuse " + c.trigger + " BEGIN SELECT RAISE(ABORT,'full'); END"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile("c.json", []byte(`{"crawl":{"max_requests":4,"delay":0}}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := run([]string{"--db", "run.db", "--config", "c.json", "crawl", "run", "https://site.test/"}); err == nil {
+				t.Fatal("the write succeeded")
+			}
+			if _, err := db.Conn().Exec("DROP TRIGGER refuse"); err != nil {
+				t.Fatal(err)
+			}
+			before, _ := db.ListAttempts(1)
+			if err := run([]string{"--db", "run.db", "--config", "c.json", "crawl", "resume", "--run", "1"}); err == nil || !strings.Contains(err.Error(), c.refusal) {
+				t.Error(err)
+			}
+			if after, err := db.ListAttempts(1); err != nil || len(after) != len(before) || len(after) < 2 || hits > 4 {
+				t.Error(len(before), len(after), hits, err)
+			}
+		})
+	}
+}

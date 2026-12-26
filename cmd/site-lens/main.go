@@ -1346,11 +1346,11 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 			// Pause if nothing happened since the recovery point. Otherwise keep
 			// everything as it is. Only a resume that passed its checks may read
 			// pages again, and it counts the requests that were already sent.
-			got, recoveryErr := db.RecoverRun(run.ID, func(_ seo.CrawlCheckpoint, r storage.Recovery) error {
+			got, recoveryErr := db.RecoverRun(run.ID, func(c seo.CrawlCheckpoint, r storage.Recovery) (seo.CrawlCheckpoint, error) {
 				if r.Pages > 0 || len(r.Requests) > 0 {
-					return errWorkAtStake
+					return c, errWorkAtStake
 				}
-				return nil
+				return c, nil
 			})
 			if recoveryErr == nil && got != nil {
 				return fmt.Errorf("crawl run %d paused: %w. Fix the write error and try %s", run.ID, err, progress.ResumeCommand)

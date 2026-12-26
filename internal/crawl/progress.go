@@ -27,8 +27,6 @@ type ProgressOptions struct {
 	PauseRequested <-chan struct{}
 	ConfigHash     string
 	Resume         *seo.CrawlCheckpoint
-	Recovered      bool     // the run ended without a pause
-	Charge         []string // requests after the recovery point
 	// Only the crawler itself can add discoveries after setup. Polling for
 	// asynchronous producers would waste the remaining deadline in this mode.
 	ClosedFrontier bool
@@ -90,13 +88,11 @@ func (o *Orchestrator) waitForAdmission(ctx context.Context, completed int) erro
 	return nil
 }
 
-func (o *Orchestrator) saveProgress(ctx context.Context, id int64, stats *OrchestratorStats) error {
+// checkpoint writes down everything that a later resume needs.
+func (o *Orchestrator) checkpoint() (cp seo.CrawlCheckpoint, err error) {
 	frontier, err := o.scheduler.Snapshot()
 	if err != nil {
-		if stats == nil {
-			return nil
-		} // Some queues contain private addresses. Never persist them.
-		return err
+		return cp, err
 	}
 	state := progressState{
 		LastLimitedHost: o.lastLimitedHost,
@@ -116,12 +112,22 @@ func (o *Orchestrator) saveProgress(ctx context.Context, id int64, stats *Orches
 	o.backoff.mu.Unlock()
 	payload, err := json.Marshal(state)
 	if err != nil {
-		return err
+		return cp, err
 	}
 	if len(payload) > maxFrontierBytes+8<<20 {
-		return errQueueTooLong
+		return cp, errQueueTooLong
 	}
-	cp := seo.CrawlCheckpoint{Version: 1, ConfigHash: o.progress.ConfigHash, Payload: payload}
+	return seo.CrawlCheckpoint{Version: 1, ConfigHash: o.progress.ConfigHash, Payload: payload}, nil
+}
+
+func (o *Orchestrator) saveProgress(ctx context.Context, id int64, stats *OrchestratorStats) error {
+	cp, err := o.checkpoint()
+	if err != nil {
+		if stats == nil && !errors.Is(err, errQueueTooLong) {
+			return nil
+		} // Some queues contain private addresses. Never persist them.
+		return err
+	}
 	m := o.scheduler.Metrics()
 	metrics := seo.RunMetrics{Discovered: m.Discovered, Scheduled: m.Scheduled, Attempted: o.attempted, SavedPages: o.savedPages, FailedAttempts: o.failedAttempts, DepthReached: o.maxDepth}
 	// Report pending entries separately. Loading them into o.dispositions
@@ -150,7 +156,6 @@ func (o *Orchestrator) restoreProgress(ctx context.Context, id int64) error {
 	if err := o.loadProgress(); err != nil {
 		return err
 	}
-	o.scheduler.ChargeRequests(o.progress.Charge)
 	if err := context.Cause(ctx); err != nil {
 		return err
 	}
@@ -159,17 +164,42 @@ func (o *Orchestrator) restoreProgress(ctx context.Context, id int64) error {
 }
 
 // CheckCheckpoint reports whether a crawl with these settings can continue
-// from c. again lists requests that it would have to repeat. It changes nothing.
-func CheckCheckpoint(cfg seo.RuntimeConfig, filters *filter.CompiledSet, c seo.CrawlCheckpoint, again []string) error {
-	s := NewScheduler(cfg, filters)
-	if err := (&Orchestrator{config: cfg, scheduler: s, backoff: newBackoffTracker(),
-		progress: ProgressOptions{Resume: &c, ConfigHash: c.ConfigHash}}).loadProgress(); err != nil {
-		return err
+// from c. It changes nothing.
+func CheckCheckpoint(cfg seo.RuntimeConfig, filters *filter.CompiledSet, c seo.CrawlCheckpoint) error {
+	_, err := restored(cfg, filters, c)
+	return err
+}
+
+func restored(cfg seo.RuntimeConfig, filters *filter.CompiledSet, c seo.CrawlCheckpoint) (*Orchestrator, error) {
+	o := &Orchestrator{config: cfg, scheduler: NewScheduler(cfg, filters), backoff: newBackoffTracker(),
+		progress: ProgressOptions{Resume: &c, ConfigHash: c.ConfigHash}}
+	return o, o.loadProgress()
+}
+
+// ChargeCheckpoint returns c with the requests that were sent after it, so a
+// crawl that ends again right away still knows them. With again, the limit must
+// also leave room to repeat them. Nobody recorded the requests that were on
+// their way at the end, so one for each worker counts as sent.
+func ChargeCheckpoint(cfg seo.RuntimeConfig, filters *filter.CompiledSet, c seo.CrawlCheckpoint, spent []string, again bool) (seo.CrawlCheckpoint, error) {
+	repeated := len(spent)
+	for range max(1, cfg.Concurrency) {
+		spent = append(spent, cfg.SeedURL)
 	}
-	if s.ChargeRequests(again) < len(again) || s.ChargeRequests(again) < len(again) {
-		return ErrNoRequestsLeft
+	if again {
+		probe, err := restored(cfg, filters, c)
+		if err != nil {
+			return c, err
+		}
+		if probe.scheduler.ChargeRequests(spent) < len(spent) || probe.scheduler.ChargeRequests(spent[:repeated]) < repeated {
+			return c, ErrNoRequestsLeft
+		}
 	}
-	return nil
+	o, err := restored(cfg, filters, c)
+	if err != nil {
+		return c, err
+	}
+	o.scheduler.ChargeRequests(spent)
+	return o.checkpoint()
 }
 
 func (o *Orchestrator) loadProgress() error {
