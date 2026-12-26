@@ -132,3 +132,16 @@ func TestOwnerReportNamesARepeatedFieldID(t *testing.T) {
 		t.Error(rows)
 	}
 }
+
+func TestEqualLossesNameTheWorstBarrierFirst(t *testing.T) {
+	var groups []IssueGroupSummary
+	for _, code := range []string{"heading_level_skip", "main_landmark_missing", "missing_image_alt", "unlabelled_form_field"} {
+		groups = append(groups, IssueGroupSummary{Code: code, Category: seo.IssueCategoryAccessibility, Severity: seo.IssueWarning, Count: 15, EligibleCount: 15})
+	}
+	got := computeHealthScores(CoverageSummary{SavedHTMLPages: 15}, groups, "")
+	for _, key := range []string{"overall", "accessibility"} {
+		if want := explanations["missing_image_alt"].Problem + explanations["unlabelled_form_field"].Problem; strings.Join(got.Causes[key], "") != want {
+			t.Error(key, got.Causes[key])
+		}
+	}
+}

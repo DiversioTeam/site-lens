@@ -635,6 +635,10 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 			if losses[key][a] != losses[key][b] {
 				return losses[key][a] > losses[key][b]
 			}
+			// The first request uses the same order.
+			if harm(a) != harm(b) {
+				return harm(a) > harm(b)
+			}
 			return a < b
 		})
 		for _, code := range codes[:min(len(codes), 2)] {

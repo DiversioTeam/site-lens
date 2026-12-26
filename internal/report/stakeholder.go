@@ -88,6 +88,17 @@ type PlainFinding struct {
 	NeverRare                bool // about the whole site or a key page
 }
 
+// harm puts barriers to completing a task first among findings of equal weight.
+func harm(code string) int {
+	switch code {
+	case "noindex_robots_meta", "x_robots_noindex":
+		return 2
+	case "viewport_missing", "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element", "missing_image_alt":
+		return 1
+	}
+	return 0
+}
+
 func plainFindings(data ReportData) []PlainFinding {
 	var rows []PlainFinding
 	add := func(code, priority, scope string, examples []string, count int, neverRare bool) {
@@ -99,15 +110,7 @@ func plainFindings(data ReportData) []PlainFinding {
 		if action == "" {
 			action = "Review the saved finding with the site team"
 		}
-		// Among findings of equal severity, put barriers to completing a task first.
-		harm := 0
-		switch code {
-		case "noindex_robots_meta", "x_robots_noindex":
-			harm = 2
-		case "viewport_missing", "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element", "missing_image_alt":
-			harm = 1
-		}
-		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count, "", terms[code], neverRare})
+		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm(code), count, "", terms[code], neverRare})
 	}
 	for _, f := range data.PriorityFixes {
 		if f.Code == "broken_urls" || f.Code == "broken_key_urls" {
