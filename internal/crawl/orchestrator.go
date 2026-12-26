@@ -336,9 +336,9 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 			o.finalizing = true
 		}
 		o.scheduler.omitSignInLinks()
-		ratePaused := stats.RatePaused
+		ratePaused, status := stats.RatePaused, stats.RefusalStatus
 		stats = o.stats()
-		stats.RatePaused = ratePaused
+		stats.RatePaused, stats.RefusalStatus = ratePaused, status
 		if pauseErr := o.saveProgress(context.WithoutCancel(ctx), runID, stats); pauseErr == nil {
 			stats.CompletionReason = "paused"
 			return stats, nil
@@ -616,7 +616,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 		}
 		if o.config.Audit {
 			host := ""
-			if result.StatusCode == 429 || result.rateLimited {
+			if result.rateLimited {
 				host = extractDomain(result.FinalURL)
 				if host == "" {
 					host = extractDomain(raw)
@@ -626,6 +626,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 				o.lastLimitedHost = ""
 				stats := o.stats()
 				stats.RatePaused = true
+				stats.RefusalStatus = result.StatusCode
 				return stats, errPauseRequested
 			}
 			o.lastLimitedHost = host
@@ -903,7 +904,7 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 		}
 		cache.mu.Unlock()
 	}
-	if r.StatusCode == 429 || r.rateLimited {
+	if r.rateLimited {
 		disposition = "rate_limited"
 	}
 	o.dispositions[key] = disposition
@@ -957,6 +958,7 @@ func (o *Orchestrator) stats() *OrchestratorStats {
 // These are the same counters stored in the runs table.
 type OrchestratorStats struct {
 	Notices          []string
+	RefusalStatus    int
 	RatePaused       bool
 	CompletionReason string
 	Discovered       int // total unique URLs found (before filtering)

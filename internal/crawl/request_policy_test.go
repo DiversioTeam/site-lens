@@ -199,7 +199,7 @@ func TestPolicyUnreachableRobots(t *testing.T) {
 		status int
 		reason string
 	}{
-		{503, "unreachable"}, {429, "rate_limited"}, {0, "timeout"},
+		{503, "rate_limited"}, {429, "rate_limited"}, {0, "timeout"},
 	} {
 		t.Run(tc.reason+fmt.Sprint(tc.status), func(t *testing.T) {
 			const seed = "https://example.test/guide?token=private"

@@ -237,7 +237,7 @@ func (e evidence) eligible(p PageFact, code string) bool {
 		return p.AlternateCount > 0
 	case extract.IssueCodeCanonicalTargetBroken:
 		a := e.attempts[p.CanonicalURL]
-		return p.CanonicalURL != "" && p.CanonicalURL != p.URL && (e.observedSuccess(p.CanonicalURL) || a.StatusCode != nil && *a.StatusCode >= 400 && *a.StatusCode != 429 || seo.AttemptStatus(a.ErrorType).IsRedirectFailure())
+		return p.CanonicalURL != "" && p.CanonicalURL != p.URL && (e.observedSuccess(p.CanonicalURL) || a.StatusCode != nil && *a.StatusCode >= 400 && !seo.RetryLater(*a.StatusCode, a.ErrorType) || seo.AttemptStatus(a.ErrorType).IsRedirectFailure())
 	case extract.IssueCodeCanonicalCycle:
 		_, ok := e.pages[p.CanonicalURL]
 		return ok

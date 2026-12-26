@@ -274,7 +274,7 @@ func (c *profileReview) intent(path, intent string) profileResult {
 		return missingEvidence(intent, c.dispositions[key])
 	}
 	at := c.attempts[key]
-	if at.StatusCode != nil && *at.StatusCode == 429 {
+	if at.StatusCode != nil && seo.RetryLater(*at.StatusCode, at.ErrorType) {
 		return missingEvidence(intent, "rate_limited")
 	}
 	if at.StatusCode != nil && *at.StatusCode >= 400 {

@@ -397,6 +397,22 @@ func waitForRequest(ctx context.Context, d time.Duration) error {
 
 // Accept both forms of Retry-After. A single origin cannot hold the whole
 // run indefinitely through an unbounded wait.
+// A 503 is temporary evidence only when the server supplies a retry time.
+func asksToWait(resp *http.Response) bool {
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return true
+	}
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		return false
+	}
+	raw := strings.TrimSpace(resp.Header.Get("Retry-After"))
+	if _, err := strconv.ParseUint(raw, 10, 64); err == nil {
+		return true
+	}
+	_, err := http.ParseTime(raw)
+	return err == nil
+}
+
 func retryAfter(header string, now time.Time) time.Duration {
 	delay := time.Second
 	if seconds, err := strconv.ParseUint(strings.TrimSpace(header), 10, 64); err == nil {
@@ -495,7 +511,7 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		c.jar.SetCookies(r.URL, resp.Cookies())
 	}
-	if resp.StatusCode == http.StatusTooManyRequests || (t.lookup && resp.StatusCode >= 500 && resp.StatusCode < 600) {
+	if asksToWait(resp) || (t.lookup && resp.StatusCode >= 500 && resp.StatusCode < 600) {
 		now := time.Now()
 		until := now.Add(retryAfter(resp.Header.Get("Retry-After"), now))
 		p.mu.Lock()

@@ -126,37 +126,46 @@ func TestAuditRateLimitedRobots(t *testing.T) {
 	})
 }
 func TestDeferredAudit(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		t.Chdir(t.TempDir())
-		interruptRun(t)
-		os.WriteFile("cfg", []byte(`{"crawl":{"retries":0}}`), 0600)
-		hits := 0
-		fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
-			switch r.URL.Path {
-			case "/":
-				fmt.Fprint(w, `<html><a href="/a">A</a><a href="/b">B</a></html>`)
-			case "/a":
-				w.Header().Set("Retry-After", "61")
-				w.WriteHeader(429)
-			case "/b":
-				hits++
-				fmt.Fprint(w, "<html>Read</html>")
-			default:
-				http.NotFound(w, r)
-			}
+	for _, code := range []int{429, 503} {
+		t.Run(fmt.Sprint(code), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				t.Chdir(t.TempDir())
+				interruptRun(t)
+				os.WriteFile("cfg", []byte(`{"crawl":{"retries":0}}`), 0600)
+				hits := 0
+				fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+					switch r.URL.Path {
+					case "/":
+						fmt.Fprint(w, `<html><a href="/a">A</a><a href="/b">B</a></html>`)
+					case "/a":
+						w.Header().Set("Retry-After", "61")
+						w.WriteHeader(code)
+					case "/b":
+						hits++
+						fmt.Fprint(w, "<html>Read</html>")
+					default:
+						http.NotFound(w, r)
+					}
+				})
+				out := ordinaryCLI(t, "--config", "cfg", "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
+				if !strings.Contains(out, "Resume after 2000-01-01 00:01:01 UTC") || hits != 0 {
+					t.Error(out, hits)
+				}
+				interruptRun(t)
+				early := ordinaryCLI(t, "--config", "cfg", "crawl", "resume", "--run", "1")
+				if !strings.Contains(early, "Resume after") || hits != 0 {
+					t.Error(early, hits)
+				}
+				time.Sleep(62 * time.Second)
+				interruptRun(t)
+				out = ordinaryCLI(t, "--config", "cfg", "crawl", "resume", "--run", "1")
+				if hits != 1 {
+					t.Error(out)
+				}
+				checkAuditReport(t, "rep/stakeholder.html", out, false)
+			})
 		})
-		out := ordinaryCLI(t, "--config", "cfg", "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
-		if !strings.Contains(out, "Resume after 2000-01-01 00:01:01 UTC") || hits != 0 {
-			t.Error(out, hits)
-		}
-		time.Sleep(62 * time.Second)
-		interruptRun(t)
-		out = ordinaryCLI(t, "--config", "cfg", "crawl", "resume", "--run", "1")
-		if hits != 1 {
-			t.Error(out)
-		}
-		checkAuditReport(t, "rep/stakeholder.html", out, false)
-	})
+	}
 }
 func TestLastRefusals(t *testing.T) {
 	for _, limit := range []string{"3", "100"} {
@@ -208,6 +217,49 @@ func TestShortRobotsRefusal(t *testing.T) {
 				out := ordinaryCLI(t, "crawl", "status", "--run", "1")
 				if hits != 2 || err == nil || !strings.Contains(err.Error(), "Try again later") || !strings.Contains(out, "1 failed, 0 waiting") {
 					t.Error(hits, err, out)
+				}
+			})
+		})
+	}
+}
+func TestServiceWait(t *testing.T) {
+	for _, where := range []string{"/robots.txt", "/a", "/map.xml"} {
+		t.Run(where, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				t.Chdir(t.TempDir())
+				interruptRun(t)
+				var limited time.Time
+				hits := 0
+				fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+					if !limited.IsZero() && time.Since(limited) < 4*time.Second {
+						t.Errorf("too early %s %s", r.URL, time.Since(limited))
+					}
+					if r.URL.Path == where {
+						hits++
+						if hits == 1 || where == "/a" {
+							limited = time.Now()
+							w.Header().Set("Retry-After", "4")
+							w.WriteHeader(503)
+							return
+						}
+					}
+					switch r.URL.Path {
+					case "/robots.txt":
+						fmt.Fprint(w, "User-agent: *\nAllow: /\nSitemap: https://site.test/map.xml\n")
+					case "/map.xml":
+						fmt.Fprint(w, "<urlset></urlset>")
+					case "/":
+						fmt.Fprint(w, `<html><a href="/a">A</a><a href="/b">B</a></html>`)
+					case "/a", "/b":
+						fmt.Fprint(w, "<html>Page</html>")
+					default:
+						http.NotFound(w, r)
+					}
+				})
+				out := ordinaryCLI(t, "audit", "https://site.test", "--delay", "0", "--out", "rep")
+				raw, _ := os.ReadFile("rep/report.json")
+				if hits == 0 || where == "/robots.txt" && hits != 2 || where == "/a" && (!strings.Contains(out, "Try again later") || strings.Contains(string(raw), "broken_internal_link")) {
+					t.Error(hits, out)
 				}
 			})
 		})

@@ -1322,7 +1322,11 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 			fmt.Println("The site limited requests. Resume after", at.Add(time.Second-1).UTC().Format("2006-01-02 15:04:05 UTC"))
 		}
 		if stats.RatePaused {
-			fmt.Println("The site refused two addresses in a row (HTTP 429). We stopped asking. Try again later.")
+			status := ""
+			if stats.RefusalStatus > 0 {
+				status = fmt.Sprintf(" (HTTP %d)", stats.RefusalStatus)
+			}
+			fmt.Printf("The site refused two addresses in a row%s. We stopped asking. Try again later.\n", status)
 		}
 		fmt.Printf("Crawl paused. %s. Resume with %s\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled, stats.FailedAttempts, stats.NotAllowed), progress.ResumeCommand)
 		if audit != nil && stats.SavedPages > 0 {

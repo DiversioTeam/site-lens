@@ -140,7 +140,7 @@ func (g *graphBuilder) destinations(snap report.RunSnapshot) {
 			continue
 		}
 		code := *attempt.StatusCode
-		if code >= 400 && code != 429 {
+		if code >= 400 && !seo.RetryLater(code, attempt.ErrorType) {
 			results[key] = "broken"
 			continue
 		}

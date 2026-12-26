@@ -1017,7 +1017,7 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 			if page.CanonicalStatus != nil {
 				status = *page.CanonicalStatus
 			}
-			if status >= 400 && status != 429 || seo.AttemptStatus(page.CanonicalError).IsRedirectFailure() {
+			if status >= 400 && !seo.RetryLater(status, page.CanonicalError) || seo.AttemptStatus(page.CanonicalError).IsRedirectFailure() {
 				issues = append(issues, e.issue(page, IssueCodeCanonicalTargetBroken, fmt.Sprintf("canonical_url=%s status=%d error=%s", target, status, page.CanonicalError)))
 			}
 		}
@@ -1695,7 +1695,7 @@ func brokenInternalLinks(links []IssueLink) []IssueLink {
 		}
 		if link.TargetStatusCode != nil {
 			status := *link.TargetStatusCode
-			if status >= 400 && status != 429 {
+			if status >= 400 && !seo.RetryLater(status, link.TargetErrorType) {
 				broken = append(broken, link)
 			}
 			continue

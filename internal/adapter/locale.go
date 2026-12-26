@@ -196,7 +196,7 @@ func LocaleAudit(configJSON string, pages []storage.SavedPage, attempts []storag
 		if a.RedirectStatus() != 0 {
 			redirects[key] = true
 		}
-		if a.StatusCode != nil && *a.StatusCode >= 400 && *a.StatusCode != 429 || seo.AttemptStatus(a.ErrorType).IsRedirectFailure() {
+		if a.StatusCode != nil && *a.StatusCode >= 400 && !seo.RetryLater(*a.StatusCode, a.ErrorType) || seo.AttemptStatus(a.ErrorType).IsRedirectFailure() {
 			broken[key] = true
 		}
 		if _, ok := terminalDirectives(a); !ok {

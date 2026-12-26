@@ -160,6 +160,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   {{if and (not .Health.Overall) .SampleHealth.Overall}}
   {{$scores = .SampleHealth}}
   <h2>Score of the {{.Coverage.SavedHTMLPages}} {{if eq .Coverage.SavedHTMLPages 1}}page{{else}}pages{{end}} read. {{if or .Run.Waiting (eq .Run.CompletionReason "budget")}}The site has more.{{else}}We could not check the whole site.{{end}}</h2>
+  {{if index .Coverage.DispositionCounts "rate_limited"}}<p>The site limited requests. Try again later.</p>{{end}}
   {{end}}
   {{if $scores.Overall}}
   <section class="grid grid-5">

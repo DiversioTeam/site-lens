@@ -339,7 +339,7 @@ func (c *robotsCache) fetchRulesLocked(ctx context.Context, robotsURL string, no
 	case resp.StatusCode == http.StatusPartialContent || resp.StatusCode == 200 && resp.Header.Get("Content-Range") != "":
 		result.failure = "partial_response"
 		return result
-	case resp.StatusCode == http.StatusTooManyRequests:
+	case asksToWait(resp):
 		result.failure = "rate_limited"
 		result.maxAge = retryAfter(resp.Header.Get("Retry-After"), now)
 		return result

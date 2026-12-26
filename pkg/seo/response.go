@@ -33,6 +33,11 @@ type CrawlCoverage struct {
 	Dispositions         map[string]string
 }
 
+// RetryLater keeps temporary refusals separate from broken addresses.
+func RetryLater(status int, kind string) bool {
+	return status == 429 || AttemptStatus(kind) == AttemptRateLimited
+}
+
 // IsRedirectFailure distinguishes incomplete redirect chains from the
 // intentionally unfollowed response of a no-follow crawl.
 func (s AttemptStatus) IsRedirectFailure() bool {
