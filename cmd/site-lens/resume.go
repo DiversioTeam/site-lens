@@ -237,16 +237,23 @@ func shellQuote(s string) string {
 	}
 	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
 }
+func pathFlag(name, v string) string {
+	sep := " "
+	if _, command := commandHelpText[v]; command || strings.HasPrefix(v, "-") {
+		sep = "="
+	}
+	return " --" + name + sep + shellQuote(v)
+}
 func resumeCommand(id int64, global, flags map[string]string) string {
 	command := "site-lens"
 	for _, name := range []string{"db", "config"} {
 		if v := global[name]; v != "" {
-			command += " --" + name + " " + shellQuote(v)
+			command += pathFlag(name, v)
 		}
 	}
 	command += fmt.Sprintf(" crawl resume --run %d", id)
 	if worker := flags["render-worker"]; worker != "" {
-		command += " --render-worker " + shellQuote(worker)
+		command += pathFlag("render-worker", worker)
 	}
 	return command
 }

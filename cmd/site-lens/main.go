@@ -254,6 +254,9 @@ func extractGlobalFlags(args []string) (map[string]string, []string, error) {
 		if strings.TrimSpace(value) == "" {
 			err = fmt.Errorf("--%s requires a file path", key)
 		}
+		if strings.ContainsAny(value, "\r\n") {
+			err = fmt.Errorf("--%s needs a path without line breaks", key)
+		}
 		flags[key] = value
 	}
 	return flags, remaining, err
@@ -683,6 +686,9 @@ func cmdCrawl(args []string, globalFlags map[string]string) error {
 		sub = positional[0]
 	}
 
+	if strings.ContainsAny(fl["render-worker"], "\r\n") {
+		return fmt.Errorf("--render-worker needs a path without line breaks")
+	}
 	switch sub {
 	case "resume":
 		if err := validateFlags(args, "run revision pause-after render-worker", "pause-on-interrupt", 1); err != nil {

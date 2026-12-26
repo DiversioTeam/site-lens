@@ -351,3 +351,17 @@ func TestWriteRecovery(t *testing.T) {
 		})
 	}
 }
+func TestPasteResume(t *testing.T) {
+	for _, s := range []string{"audit", "--db", "crawl", "--config", "file.db"} {
+		command := strings.Fields(resumeCommand(1, map[string]string{"db": s, "config": s}, nil))
+		g, args, err := extractGlobalFlags(command[1:])
+		if err != nil || g["db"] != s || g["config"] != s || args[0] != "crawl" {
+			t.Error(command, err)
+		}
+	}
+	for _, key := range []string{"db", "config"} {
+		if _, _, err := extractGlobalFlags([]string{"--" + key + "=one\ntwo", "audit"}); err == nil {
+			t.Error(key)
+		}
+	}
+}
