@@ -997,7 +997,11 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		keepSeed = keepSeed || sameOrigin(m, rawURL)
 	}
 	if !runtimeCfg.CrawlExternal {
-		settled, err = settleSeed(rawURL, sched.LookupSeed(ctx, rawURL, nil))
+		lookup := sched.LookupSeed(ctx, rawURL, nil)
+		if ctx.Err() != nil {
+			return fmt.Errorf("Stopped before confirming the starting address. Run the command again.")
+		}
+		settled, err = settleSeed(rawURL, lookup)
 		if err != nil {
 			if !keepSeed {
 				return err
