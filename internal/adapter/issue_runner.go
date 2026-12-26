@@ -321,7 +321,7 @@ func ensureScopedPageURLsExist(inputs []extract.IssuePage, pageURLs []string) er
 	}
 	for _, pageURL := range pageURLs {
 		if !seen[pageURL] {
-			return fmt.Errorf("scoped issue rerun URL %q is not a saved page in this run", pageURL)
+			return fmt.Errorf("scoped issue rerun URL %q is not a saved page in this run", normalize.Redact(pageURL))
 		}
 	}
 	return nil

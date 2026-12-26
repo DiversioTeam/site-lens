@@ -727,7 +727,7 @@ func FormatProgress(attempted, limit, saved, waiting, failed int, not seo.NotFai
 	for _, part := range []struct {
 		n    int
 		text string
-	}{{not.Denied, "not allowed"}, {not.Elsewhere, "on another site"}, {not.Limited, "cut short by a limit"}} {
+	}{{not.Denied, "not allowed"}, {not.Elsewhere, "on another site"}, {not.Limited, "cut short by a limit"}, {not.Later, "asked us to come later"}} {
 		if part.n > 0 {
 			failure += fmt.Sprintf(", %d %s", part.n, part.text)
 		}
@@ -926,7 +926,7 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 	o.attempted++
 	if r.Status != seo.AttemptSuccess && r.Status != seo.AttemptRedirect {
 		o.failedAttempts++
-		o.notFailed.Add(r.Status, r.RawURL, r.Hops)
+		o.notFailed.Add(r.Status, r.StatusCode, r.RawURL, r.Hops)
 	}
 	disposition := "failed"
 	switch r.Status {

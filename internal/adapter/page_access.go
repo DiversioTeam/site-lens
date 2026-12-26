@@ -9,36 +9,43 @@ import (
 	"github.com/DiversioTeam/site-lens/internal/storage"
 )
 
+// PageAccess holds the addresses for the crawler access checks.
+type PageAccess struct {
+	Start string     // where the starting address ends
+	Via   []string   // what it forwards through on the way there
+	Pages [][]string // the addresses of each saved page
+}
+
 // PageAccessURLs returns the requested starting address and the saved pages
 // for the crawler access checks. Addresses of one page form one group, by the
 // same definition as in findings and reports. Forwarding pages are left out.
-func PageAccessURLs(db *storage.DB, runID int64, seedKey string) (string, [][]string, error) {
+func PageAccessURLs(db *storage.DB, runID int64, seedKey string) (PageAccess, error) {
 	start, err := db.PageAccessStart(runID, seedKey)
 	if err != nil {
-		return "", nil, err
+		return PageAccess{}, err
 	}
 	run, err := db.GetRun(runID)
 	if err != nil {
-		return "", nil, err
+		return PageAccess{}, err
 	}
 	if run == nil {
-		return "", nil, fmt.Errorf("run %d not found", runID)
+		return PageAccess{}, fmt.Errorf("run %d not found", runID)
 	}
 	pages, err := db.ListPages(runID)
 	if err != nil {
-		return "", nil, err
+		return PageAccess{}, err
 	}
 	attempts, err := db.ListAttempts(runID)
 	if err != nil {
-		return "", nil, err
+		return PageAccess{}, err
 	}
 	_, controls, err := indexDocuments(pages, attempts, run.CreatedAt)
 	if err != nil {
-		return "", nil, err
+		return PageAccess{}, err
 	}
 	inputs, err := issuePagesFromRunData(pages, nil, attempts, controls)
 	if err != nil {
-		return "", nil, err
+		return PageAccess{}, err
 	}
 	// A start that forwards by HTML is judged by its destination, which can be
 	// an address that was never read.
@@ -52,6 +59,11 @@ func PageAccessURLs(db *storage.DB, runID int64, seedKey string) (string, [][]st
 		spelling[p.URL] = pages[i].RawURL
 	}
 	key, _ := normalize.Normalize(cmp.Or(start, seedKey))
+	last := map[string]storage.URLAttempt{}
+	for _, a := range attempts {
+		last[a.NormalizedURL] = a
+	}
+	via := passed(last[cmp.Or(seedKey, key)])
 	first, seen := start, map[string]bool{}
 	for forward[key] != "" {
 		if seen[key] {
@@ -59,12 +71,14 @@ func PageAccessURLs(db *storage.DB, runID int64, seedKey string) (string, [][]st
 			break
 		}
 		seen[key] = true
+		via = append(via, spelling[key])
 		key = forward[key]
+		via = append(via, passed(last[key])...)
 		start = spelling[key]
 		// The destination can redirect once more, even to an address that is closed.
 		reached, err := db.PageAccessStart(runID, key)
 		if err != nil {
-			return "", nil, err
+			return PageAccess{}, err
 		}
 		if reached != "" {
 			start = reached
@@ -91,5 +105,17 @@ func PageAccessURLs(db *storage.DB, runID int64, seedKey string) (string, [][]st
 		index[key] = len(groups)
 		groups = append(groups, []string{requested[i]})
 	}
-	return start, groups, nil
+	return PageAccess{start, via, groups}, nil
+}
+
+// passed returns the addresses that redirected in the last try of a request.
+func passed(a storage.URLAttempt) []string {
+	var via []string
+	for _, h := range a.Hops {
+		if h.Try != a.Hops[len(a.Hops)-1].Try || h.StatusCode/100 != 3 || h.StatusCode == 304 || h.ResolvedURL == "" {
+			continue
+		}
+		via = append(via, h.RequestURL)
+	}
+	return via
 }

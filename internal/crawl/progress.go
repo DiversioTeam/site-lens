@@ -210,7 +210,7 @@ func (o *Orchestrator) loadProgress() error {
 	var state progressState
 	dec := json.NewDecoder(bytes.NewReader(cp.Payload))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&state) != nil || dec.Decode(new(any)) != io.EOF || state.Dispositions == nil || state.Attempted < 0 || state.Saved < 0 || state.Failed < 0 || state.Saved > state.Attempted || state.Failed > state.Attempted-state.Saved || min(state.NotFailed.Denied, state.NotFailed.Elsewhere, state.NotFailed.Limited) < 0 || state.NotFailed.Denied+state.NotFailed.Elsewhere+state.NotFailed.Limited > state.Failed || state.Depth < 0 || depthExceedsLimit(o.config.MaxDepth, state.Depth) || (o.config.MaxURLs > 0 && (state.Attempted > o.config.MaxURLs || state.Attempted == o.config.MaxURLs && !state.Finalizing)) {
+	if dec.Decode(&state) != nil || dec.Decode(new(any)) != io.EOF || state.Dispositions == nil || state.Attempted < 0 || state.Saved < 0 || state.Failed < 0 || state.Saved > state.Attempted || state.Failed > state.Attempted-state.Saved || min(state.NotFailed.Denied, state.NotFailed.Elsewhere, state.NotFailed.Limited, state.NotFailed.Later) < 0 || state.NotFailed.Sum() > state.Failed || state.Depth < 0 || depthExceedsLimit(o.config.MaxDepth, state.Depth) || (o.config.MaxURLs > 0 && (state.Attempted > o.config.MaxURLs || state.Attempted == o.config.MaxURLs && !state.Finalizing)) {
 		return errors.New("inconsistent crawl progress")
 	}
 	if err := o.scheduler.Restore(state.Frontier); err != nil {
@@ -252,7 +252,7 @@ func (o *Orchestrator) loadProgress() error {
 
 // PausedAccess replays the captured rules as of collection. This private
 // snapshot never authorizes a request and is separate from final checks.
-func PausedAccess(cp *seo.CrawlCheckpoint, seed string, pages [][]string) []seo.AICrawlerPolicy {
+func PausedAccess(cp *seo.CrawlCheckpoint, seed string, pages [][]string, via ...string) []seo.AICrawlerPolicy {
 	var saved struct {
 		Frontier struct {
 			Robots map[string]checkpointPolicy `json:"robots"`
@@ -275,6 +275,6 @@ func PausedAccess(cp *seo.CrawlCheckpoint, seed string, pages [][]string) []seo.
 	}
 
 	var check seo.SiteAIReadiness
-	s.CountPageAccess(&check, seed, pages)
+	s.CountPageAccess(&check, seed, pages, via...)
 	return check.Crawlers
 }

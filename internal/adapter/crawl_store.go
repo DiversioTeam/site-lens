@@ -168,6 +168,9 @@ func (s *CrawlStore) SavePage(ctx context.Context, p crawl.PageRecord) (bool, er
 	for i := range p.Images {
 		p.Images[i].URL = normalize.Redact(p.Images[i].URL)
 	}
+	for i := range p.JSONLD {
+		p.JSONLD[i].Raw = normalize.Redact(p.JSONLD[i].Raw)
+	}
 	for i := range p.Hreflang {
 		p.Hreflang[i].URL = normalize.Redact(p.Hreflang[i].URL)
 	}

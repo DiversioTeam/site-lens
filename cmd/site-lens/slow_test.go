@@ -38,7 +38,7 @@ func TestSlowAudit(t *testing.T) {
 			t.Error(hits, time.Since(start), out)
 		}
 		status := ordinaryCLI(t, "crawl", "status", "--run", "1")
-		if !strings.Contains(status, "1 of 100 read, 1 saved, 2 failed, 1 waiting") {
+		if !strings.Contains(status, "1 of 100 read, 1 saved, 2 asked us to come later, 1 waiting") {
 			t.Error(status)
 		}
 		for file, words := range map[string][]string{"report.json": {`"read": 1`, `"attempted": 3`, `"failed_attempts": 2`, `"waiting": 1`}, "stakeholder.html": {"failed</span><strong>0", "read later</span><strong>2", "reviewed</span><strong>1"}} {
@@ -52,7 +52,7 @@ func TestSlowAudit(t *testing.T) {
 		recovered = true
 		interruptRun(t)
 		out = ordinaryCLI(t, "crawl", "resume", "--run", "1")
-		if hits != 5 || !strings.Contains(out, "2 read, 2 pages saved, 2 failed, 0 waiting.") {
+		if hits != 5 || !strings.Contains(out, "2 read, 2 pages saved, 0 failed, 0 waiting. 2 asked us to come later.") {
 			t.Error(out, hits)
 		}
 		checkAuditReport(t, "review/stakeholder.html", out, false)

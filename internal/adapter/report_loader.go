@@ -1,9 +1,11 @@
 package adapter
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -360,6 +362,14 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	if err != nil {
 		return report.RunSnapshot{}, fmt.Errorf("load experience: %w", err)
 	}
+	// An earlier version may have saved a key that is hidden today.
+	dispositions := make(map[string]string, len(coverage.Dispositions))
+	for address, d := range coverage.Dispositions {
+		dispositions[normalize.Redact(address)] = d
+	}
+	if coverage.Dispositions == nil {
+		dispositions = nil
+	}
 	snap := report.RunSnapshot{
 		CapturedValidators:   settings.CaptureValidators,
 		Rendering:            report.RenderEvidence(settings.Render, renders),
@@ -370,7 +380,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		Indexing:             indexing,
 		ProviderPolicy:       policy,
 		CompletionReason:     seo.SummarizeCrawl(run.Scheduled, run.Attempted, run.SavedPages, coverage.CompletionReason, coverage.Dispositions).Reason,
-		Dispositions:         coverage.Dispositions,
+		Dispositions:         dispositions,
 		NormalizationVersion: coverage.NormalizationVersion,
 		RuleVersion:          ruleVersion,
 		ProjectSlug:          projectSlug,
@@ -397,14 +407,11 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	if run.State == "paused" && siteAI == nil {
 		if cp, err := db.LoadCheckpoint(runID); err == nil && cp != nil {
 			seed, _ := normalize.Normalize(settings.SeedURL)
-			start, addresses, err := PageAccessURLs(db, runID, seed)
+			access, err := PageAccessURLs(db, runID, seed)
 			if err != nil {
 				return report.RunSnapshot{}, err
 			}
-			if start == "" {
-				start = settings.SeedURL
-			}
-			snap.PausedAccess = crawl.PausedAccess(cp, start, addresses)
+			snap.PausedAccess = crawl.PausedAccess(cp, cmp.Or(access.Start, settings.SeedURL), access.Pages, access.Via...)
 		}
 	}
 	if run.StartedAt != nil {
@@ -726,7 +733,7 @@ func mapAttempts(attempts []storage.URLAttempt) ([]report.AttemptFact, error) {
 			NoSnippet:          header.NoSnippet != "",
 			FinalURL:           finalURL,
 			Redirected:         a.RedirectStatus() != 0 || len(chain) > 0,
-			Hops:               a.Hops,
+			Hops:               safeHops(a.Hops),
 			URL:                normalize.Redact(a.NormalizedURL),
 			StatusCode:         a.StatusCode,
 			ErrorType:          a.ErrorType,
@@ -736,6 +743,20 @@ func mapAttempts(attempts []storage.URLAttempt) ([]report.AttemptFact, error) {
 	}
 
 	return attemptFacts, nil
+}
+
+// safeHops hides keys that an earlier version saved with the answers.
+func safeHops(hops []seo.ResponseHop) []seo.ResponseHop {
+	hops = slices.Clone(hops)
+	for i := range hops {
+		h := &hops[i]
+		h.RequestURL, h.Location, h.ResolvedURL = normalize.Redact(h.RequestURL), normalize.Redact(h.Location), normalize.Redact(h.ResolvedURL)
+		h.Links = slices.Clone(h.Links)
+		for j := range h.Links {
+			h.Links[j] = normalize.Redact(h.Links[j])
+		}
+	}
+	return hops
 }
 
 // A missing evaluation on an older run and a paused crawl both need

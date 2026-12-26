@@ -211,7 +211,7 @@ type RunSummary struct {
 	SavedPages       int                `json:"saved_pages"`
 	LeftOut          int                `json:"left_out,omitempty"`
 	NotAllowed       int                `json:"not_allowed,omitempty"`
-	// Refused counts the failed attempts that a site asked us to repeat later,
+	// Refused counts the attempts that a site asked us to repeat later,
 	// and ReadLater the addresses still waiting for that.
 	Refused        int `json:"refused_attempts,omitempty"`
 	ReadLater      int `json:"read_later,omitempty"`

@@ -555,7 +555,7 @@ func TestMoveToPlainHTTPIsAFault(t *testing.T) {
 		a := AttemptFact{URL: "https://site.test/go", ErrorType: "out_of_scope", Hops: []seo.ResponseHop{
 			{RequestURL: "https://site.test/go", StatusCode: 302, ResolvedURL: "https://blog.site.test/step"},
 			{RequestURL: "https://blog.site.test/step", StatusCode: 302, ResolvedURL: next}}}
-		if a.leavesSite() != want {
+		if seo.LeavesSite(seo.AttemptStatus(a.ErrorType), a.URL, a.Hops) != want {
 			t.Error(next)
 		}
 	}

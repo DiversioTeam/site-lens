@@ -218,17 +218,16 @@ func redirected(a AttemptFact) bool {
 		(a.StatusCode != nil && *a.StatusCode >= 300 && *a.StatusCode < 400 && *a.StatusCode != 304)
 }
 
-func (a AttemptFact) leavesSite() bool {
-	return seo.LeavesSite(seo.AttemptStatus(a.ErrorType), a.URL, a.Hops)
+func (a AttemptFact) status() int {
+	if a.StatusCode == nil {
+		return 0
+	}
+	return *a.StatusCode
 }
 
 // refused reports whether the site asked for the request to come later.
 func (a AttemptFact) refused() bool {
-	status := 0
-	if a.StatusCode != nil {
-		status = *a.StatusCode
-	}
-	return seo.RetryLater(status, a.ErrorType)
+	return seo.RetryLater(a.status(), a.ErrorType)
 }
 
 func (e evidence) excluded(a AttemptFact) bool {

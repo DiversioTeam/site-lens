@@ -88,10 +88,11 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	priorityFixes := buildPriorityFixes(brokenURLs, groups, coverage.ObservedURLs, keyPages)
 	keyBroken := slices.ContainsFunc(priorityFixes, func(f PriorityFix) bool { return f.Code == "broken_key_urls" })
 
-	refused, later := 0, 0
+	later := 0
+	var not seo.NotFailed
 	for _, a := range current.Attempts {
-		if a.refused() {
-			refused++
+		if a.ErrorType != "" || a.refused() {
+			not.Add(seo.AttemptStatus(a.ErrorType), a.status(), a.URL, a.Hops)
 		}
 	}
 	for _, a := range currentEvidence.attempts {
@@ -168,12 +169,12 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			LeftOut:          progress.LeftOut,
 			SavedPages:       progress.Saved,
 			FailedAttempts:   current.FailedAttempts,
-			NotAllowed:       coverage.StatusBuckets["robots_denied"],
-			Refused:          refused,
+			NotAllowed:       not.Denied,
+			Refused:          not.Later,
 			ReadLater:        later,
-			Failed:           max(0, current.FailedAttempts-coverage.StatusBuckets["robots_denied"]-coverage.StatusBuckets["elsewhere"]-coverage.StatusBuckets["limited"]),
-			Limited:          coverage.StatusBuckets["limited"],
-			Elsewhere:        coverage.StatusBuckets["elsewhere"],
+			Failed:           not.Failed(current.FailedAttempts),
+			Limited:          not.Limited,
+			Elsewhere:        not.Elsewhere,
 			DepthReached:     current.DepthReached,
 		},
 		Health:         health,
@@ -332,12 +333,6 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 				buckets["robots_denied"]++
 			} else {
 				buckets["deferred"]++
-			}
-			if a.leavesSite() {
-				buckets["elsewhere"]++
-			}
-			if a.ErrorType == string(seo.AttemptBudgetExceeded) {
-				buckets["limited"]++
 			}
 			continue
 		}

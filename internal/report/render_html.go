@@ -40,7 +40,6 @@ var htmlFuncs = template.FuncMap{
 	"policySummary":  policyView,
 	"routeReasons":   func(reasons []string) string { return strings.ReplaceAll(strings.Join(reasons, ", "), "_", " ") },
 	"signedDelta":    signedDelta,
-	"subtract":       func(a, b int) int { return max(0, a-b) },
 	"outsideStart":   outsideStart,
 	"closedPages":    closedPages,
 	"emptyPages":     func(d ReportData) bool { return d.SampleHealth.UnavailableReason == scriptOnlyReason },
@@ -250,7 +249,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="mono muted">PAGES AND LINKS</div>
       <div class="kv"><span>Addresses read</span><strong>{{.Run.Read}}</strong></div>
       <div class="kv"><span>Pages reviewed</span><strong>{{.Coverage.PageCount}}</strong></div>
-      <div class="kv"><span>Addresses that failed</span><strong>{{subtract .Run.Failed .Run.Refused}}</strong></div>
+      <div class="kv"><span>Addresses that failed</span><strong>{{.Run.Failed}}</strong></div>
       {{with .Run.Elsewhere}}<div class="kv"><span>Addresses that lead to another site</span><strong>{{.}}</strong></div>{{end}}{{with .Run.Limited}}<div class="kv"><span>Addresses that our own limit cut short</span><strong>{{.}}</strong></div>{{end}}
       {{with .Run.ReadLater}}<div class="kv"><span>Addresses the site asked us to read later</span><strong>{{.}}</strong></div>{{end}}
       <div class="kv"><span>Addresses the site asked us to skip</span><strong>{{.Run.NotAllowed}}</strong></div>

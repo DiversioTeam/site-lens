@@ -41,6 +41,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -562,6 +563,25 @@ func resolveProject(db *storage.DB, flags map[string]string, domain string) (*st
 		return nil, fmt.Errorf("create project %q: %w", slug, err)
 	}
 	return proj, nil
+}
+
+// ownerProject finds the project that has the other form of the address
+// already. An earlier version could give each form a project of its own.
+func ownerProject(db *storage.DB, proj *storage.Project, typed, settled string) (*storage.Project, error) {
+	if settled != otherName(typed) {
+		return proj, nil
+	}
+	if known, err := hasSite(db, proj.ID, settled); err != nil || known {
+		return proj, err
+	}
+	owner, err := db.GetProjectBySlug(strings.ReplaceAll(settled, ".", "-"))
+	if err != nil || owner == nil {
+		return proj, err
+	}
+	if known, err := hasSite(db, owner.ID, settled); err != nil || !known {
+		return proj, err
+	}
+	return owner, nil
 }
 
 func otherName(domain string) string {
@@ -1099,6 +1119,11 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		if rawURL, parsedURL, err = ensureHTTPURL(settled); err != nil {
 			return fmt.Errorf("invalid URL %q: %w", settled, err)
 		}
+		if flags["project"] == "" && runtimeCfg.RevalidateRunID == 0 {
+			if proj, err = ownerProject(db, proj, domain, parsedURL.Host); err != nil {
+				return err
+			}
+		}
 		site, err = resolveSite(db, proj.ID, normalize.Redact(rawURL), parsedURL.Host)
 		if err != nil {
 			return err
@@ -1270,14 +1295,11 @@ func crawlPipeline(db *storage.DB, cfg *config.Config, run *storage.Run, runtime
 			if err != nil {
 				return err
 			}
-			start, urls, err := adapter.PageAccessURLs(db, run.ID, seedKey)
+			access, err := adapter.PageAccessURLs(db, run.ID, seedKey)
 			if err != nil {
 				return err
 			}
-			if start == "" {
-				start = priorities[0]
-			}
-			sched.CountPageAccess(&aiCheck, start, urls)
+			sched.CountPageAccess(&aiCheck, cmp.Or(access.Start, priorities[0]), access.Pages, access.Via...)
 			aiCheck.SiteID = run.SiteID
 			aiCheck.RunID = &run.ID
 			if _, err := db.SaveSiteAIReadiness(aiCheck); err != nil {
@@ -1595,6 +1617,10 @@ func savedAddresses(db *storage.DB, run *storage.Run, typed string, options *ada
 	if full, _, urlErr := ensureHTTPURL(typed); err == nil && key == "" && urlErr == nil {
 		key, err = db.SavedAddress(runID, full)
 	}
+	if err == nil && key == "" && strings.Contains(typed, "redacted-") {
+		// The lists show a hidden key, and this run still has the key itself.
+		key, err = db.HiddenAddress(runID, typed)
+	}
 	if err != nil {
 		return err
 	}
@@ -1611,7 +1637,7 @@ func issueScopeLabel(options adapter.IssueRunOptions) string {
 		parts = append(parts, "rule="+strings.Join(options.RuleCodes, ","))
 	}
 	if len(options.PageURLs) > 0 {
-		parts = append(parts, "url="+strings.Join(options.PageURLs, ","))
+		parts = append(parts, "url="+normalize.Redact(strings.Join(options.PageURLs, ",")))
 	}
 	return strings.Join(parts, " ")
 }
