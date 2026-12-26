@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -51,12 +52,12 @@ var explanations = map[string]explanation{
 	"noindex_robots_meta":               {"The page asks to stay out of search.", "People searching may miss it. This may be intentional."},
 	"x_robots_noindex":                  {"The site asks search engines to leave this page out.", "People searching may miss it. This may be intentional."},
 	"nosnippet":                         {"The site limits previews in search results.", "People searching may see less detail. This may be intentional."},
-	"canonical_missing":                 {"The page gives no preferred address.", "Search engines may show a different copy."},
+	"canonical_missing":                 {"The page gives no preferred address.", "This matters only when the same page opens at more than one address."},
 	"canonical_invalid":                 {"The preferred address is unclear or invalid.", "Search engines may pick the wrong page."},
 	"canonical_conflict":                {"The page gives several preferred addresses.", "Search engines may show the wrong version."},
 	"canonical_points_to_different_url": {"The page names another address as the preferred one.", "People searching may see that page instead."},
 	"canonical_host_differs":            {"The preferred page uses a different site address.", "People searching may land on another site."},
-	"thin_content":                      {"The page has little readable text.", "Visitors may need more detail to make a decision."},
+	"thin_content":                      {"The page has little text.", "A short page may be enough."},
 	"page_alias":                        {"The same page has two addresses.", "Search engines may choose the wrong address."},
 	"duplicate_title":                   {"Several pages share a title.", "Readers may confuse them in search results."},
 	"duplicate_meta_description":        {"Several pages share a description.", "People searching may struggle to choose the right page."},
@@ -99,7 +100,7 @@ func plainFindings(data ReportData) []PlainFinding {
 		switch code {
 		case "noindex_robots_meta", "x_robots_noindex":
 			harm = 2
-		case "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element":
+		case "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element", "missing_image_alt":
 			harm = 1
 		}
 		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count})
@@ -110,9 +111,13 @@ func plainFindings(data ReportData) []PlainFinding {
 		}
 	}
 	var previewURLs []string
+	missing := map[string]bool{}
 	previewPriority := ""
 	previewEligible := 0
 	for _, g := range data.IssueGroups {
+		if g.Code == "twitter_card_missing" {
+			continue
+		}
 		if g.Code == "internal_link_to_noncanonical_url" && ruleNumber(data.Provenance.RuleVersion) < 26 {
 			continue
 		}
@@ -145,6 +150,7 @@ func plainFindings(data ReportData) []PlainFinding {
 			priority = "P0"
 		}
 		if previewRule(g.Code) {
+			missing[g.Code] = true
 			if previewPriority == "" || priority < previewPriority {
 				previewPriority = priority
 			}
@@ -162,9 +168,13 @@ func plainFindings(data ReportData) []PlainFinding {
 		affected := g.Count
 		if g.InfoPages > 0 && priority == "P1" {
 			affected -= g.InfoPages
-			scope += fmt.Sprintf(" Check the content separately on %d more %s.", affected, map[bool]string{true: "page", false: "pages"}[affected == 1])
+			examples = examples[:min(len(examples), affected)]
+			scope += fmt.Sprintf(" %d need a fix. %d are for review.", affected, g.InfoPages)
 		}
 		add(g.Code, priority, scope, examples, affected)
+		if g.Code == "unlabelled_link_element" && g.InfoPages > 0 {
+			rows[len(rows)-1].Impact += fmt.Sprintf(" On %d of these pages, another link names each destination.", g.InfoPages)
+		}
 	}
 	if previewPriority != "" {
 		n := data.Coverage.IncompletePreviews
@@ -179,6 +189,20 @@ func plainFindings(data ReportData) []PlainFinding {
 			scope += " open to search"
 		}
 		add("previews", previewPriority, scope, previewURLs, n)
+		var parts []string
+		for _, name := range []string{"title", "description", "image"} {
+			if missing["og_"+name+"_missing"] {
+				if name == "image" {
+					name = "picture"
+				}
+				parts = append(parts, name)
+			}
+		}
+		request := parts[0]
+		if len(parts) > 1 {
+			request = strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
+		}
+		rows[len(rows)-1].Request = "Add a " + request + " for shared links"
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
@@ -247,12 +271,12 @@ var actions = map[string]string{
 	"noindex_robots_meta":               "Check whether this page should stay out of search",
 	"x_robots_noindex":                  "Check why the server hides this page from search",
 	"nosnippet":                         "Check whether search results should hide previews",
-	"canonical_missing":                 "Set the preferred page address",
+	"canonical_missing":                 "Check whether the page needs a preferred address",
 	"canonical_invalid":                 "Correct the preferred page address",
 	"canonical_conflict":                "Choose one preferred page address",
 	"canonical_points_to_different_url": "Check why another page is preferred",
 	"canonical_host_differs":            "Check why another site is preferred",
-	"thin_content":                      "Check whether the page needs more detail",
+	"thin_content":                      "Check that it answers what visitors come for",
 	"duplicate_title":                   "Give each page a distinct title",
 	"page_alias":                        "Redirect the extra address or set a preferred address",
 	"duplicate_meta_description":        "Give each page a distinct description",
@@ -270,7 +294,7 @@ var actions = map[string]string{
 
 func previewRule(code string) bool {
 	switch code {
-	case "og_title_missing", "og_description_missing", "og_image_missing", "twitter_card_missing":
+	case "og_title_missing", "og_description_missing", "og_image_missing":
 		return true
 	}
 	return false

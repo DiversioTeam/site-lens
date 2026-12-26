@@ -93,7 +93,8 @@ coverage is incomplete. Only `health` feeds comparisons and trends. A measured z
 The third score model starts each part at 100. For each penalty,
 including broken addresses, multiply by (1 − penalty / 100). Round
 only the final part. Five warnings on every page give 37. The report
-names up to two leading causes under each score. The overall list
+names up to two causes under each score. Errors and warnings come
+before hints. Within each group, the largest loss comes first. The overall list
 shares out the points each part lost among its findings. The comparison and
 trend builders rescore each saved run with this model.
 
@@ -221,8 +222,11 @@ Open `stakeholder.html` to see what visitors may experience and what to
 ask the site team. Each finding counts only pages that the check applies to.
 The terminal and first request use the same list. At equal priority,
 issues on fewer than one page in five come later, except for search
-exclusions. A repeated heading counts at its lighter priority when
-choosing which content problems to raise first. A single row covers all link preview problems.
+exclusions. Missing image descriptions rank alongside unnamed links and fields.
+For mixed findings, warning pages determine the order and appear first
+in examples. A single row names the missing parts of shared links.
+A missing title, description or picture counts toward one penalty with
+weight 7. The optional card setting alone has no effect.
 `coverage.incomplete_preview_pages` counts each affected page once.
 
 In `report.json`, `run.attempted` counts all finished attempts. Subtract
@@ -238,7 +242,7 @@ For audits, `coverage.outside_seed_path` counts saved pages outside the
 starting path. When present, `ai_geo.paused_access` describes access
 at the pause. It does not replace the final site checks.
 `issue_groups[].template_element` and `template_pages` describe a shared
-element. `info_pages` counts lighter heading findings in the group.
+element. `info_pages` counts hints about headings, link names or short text in the group.
 `health.causes` and `sample_health.causes` list the main reasons for
 each score. Comparisons record `score_model`.
 
