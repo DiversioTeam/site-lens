@@ -211,6 +211,11 @@ func (db *DB) TransitionRun(id int64, from, to string) (*Run, error) {
 		return nil, fmt.Errorf("run %d: cannot transition from %s to %s (state mismatch or already transitioned)", id, from, to)
 	}
 
+	if to == "completed" || to == "stopped" {
+		if _, err = tx.Exec("DELETE FROM crawl_recovery WHERE run_id=?", id); err != nil {
+			return nil, err
+		}
+	}
 	if to == "running" {
 		if err := recordOwner(tx, id); err != nil {
 			return nil, err

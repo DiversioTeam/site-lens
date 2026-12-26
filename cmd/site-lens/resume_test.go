@@ -246,7 +246,7 @@ func TestResumeDoesNotResetRequestBudget(t *testing.T) {
 	}
 }
 
-func TestResumeFinalizationErrorLeavesFailedEvidence(t *testing.T) {
+func TestResumeFinalizationErrorKeepsCompletedPages(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/robots.txt":
@@ -278,15 +278,21 @@ func TestResumeFinalizationErrorLeavesFailedEvidence(t *testing.T) {
 		t.Fatalf("lost finalization error %v", err)
 	}
 	r, err := db.GetRun(1)
-	if err != nil || r.State != "failed" || r.CompletedAt != nil || r.SavedPages != 2 {
+	if err != nil || r.State != "paused" || r.CompletedAt != nil || r.SavedPages != 2 {
 		t.Fatalf("run %+v %v", r, err)
 	}
 	snap, err := adapter.LoadRunSnapshot(db, 1, false)
-	if err != nil || snap.CompletionReason != "failed" {
+	if err != nil || snap.CompletionReason != "paused" {
 		t.Fatalf("completion reason: %v %v", snap.CompletionReason, err)
 	}
 	for _, i := range snap.Issues {
 		if i.URL == server.URL+"/second" && i.Code == "missing_title" {
+			if _, err := db.Conn().Exec("DROP TRIGGER fail_policy"); err != nil {
+				t.Fatal(err)
+			}
+			if err := run([]string{"--db", name, "crawl", "resume", "--run", "1"}); err != nil {
+				t.Fatal(err)
+			}
 			return
 		}
 	}

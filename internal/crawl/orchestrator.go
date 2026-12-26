@@ -393,6 +393,13 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 		reason = "failed"
 		err = errors.Join(err, saveErr)
 	}
+	if err == nil && o.finalize != nil && o.progress.RecoveryPoint != nil && !o.finalizing && o.savedPages > 0 {
+		o.finalizing = true
+		if e := o.saveProgress(finish, runID, nil); e != nil {
+			err = e
+			reason = "failed"
+		}
+	}
 	if err == nil && o.finalize != nil {
 		if finalErr := o.finalize(ctx); finalErr != nil {
 			if context.Cause(ctx) == ErrInterrupt {
@@ -498,6 +505,12 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 			return o.stats(), nil
 		}
 		if o.scheduler.queue.Len() > 0 {
+			// Only snapshot between batches. Keep large queues out of the per-page write path.
+			if o.progress.RecoveryPoint != nil && (o.attempted == 1 || o.attempted%50 == 0) && o.attempted > startedAt {
+				if err := o.saveProgress(ctx, runID, nil); err != nil {
+					return o.stats(), err
+				}
+			}
 			if err := o.waitForAdmission(ctx, o.attempted-startedAt); err != nil {
 				return o.stats(), err
 			}
@@ -520,7 +533,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 			return o.stats(), ErrInterrupt
 		}
 		if errors.Is(err, ErrQueueDrained) {
-			if o.config.Audit && !o.scheduler.ResumeAfter().IsZero() {
+			if o.config.Audit && o.savedPages > 0 && !o.scheduler.ResumeAfter().IsZero() {
 				return o.stats(), errPauseRequested
 			}
 			return o.stats(), nil

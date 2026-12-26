@@ -102,7 +102,7 @@ func TestNoPageDetails(t *testing.T) {
 func TestResumeMovedSite(t *testing.T) {
 	for _, robots := range []bool{true, false} {
 		cfg := seo.RuntimeConfig{SeedURL: "https://www.example.test/", OriginalSeedURL: "https://example.test/", RespectRobots: robots}
-		if !matchesSavedSeed("example.test", cfg) || matchesSavedSeed("other.test", cfg) {
+		if !matchesSavedSeed("example.test", cfg) || !matchesSavedSeed("www.example.test", cfg) || matchesSavedSeed("other.test", cfg) {
 			t.Error(cfg)
 		}
 		cfg.SeedURL = "https://other.test/"

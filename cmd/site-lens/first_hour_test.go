@@ -295,3 +295,48 @@ func TestResumeWithoutUnfinishedReport(t *testing.T) {
 		})
 	}
 }
+func TestWriteRecovery(t *testing.T) {
+	for _, resume := range []bool{false, true} {
+		t.Run(fmt.Sprint(resume), func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/":
+					fmt.Fprint(w, `<html><a href="/a">A</a><a href="/b">B</a></html>`)
+				case "/a", "/b":
+					fmt.Fprint(w, `<html><a href="/">Home</a></html>`)
+				default:
+					http.NotFound(w, r)
+				}
+			})
+			args := []string{"crawl", "run", "https://site.test/", "--delay", "0"}
+			if resume {
+				ordinaryCLI(t, append(args, "--pause-after", "1")...)
+				args = []string{"crawl", "resume", "--run", "1"}
+			}
+			db, err := storage.Open("run.db")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			if _, err = db.Conn().Exec("CREATE TRIGGER refuse BEFORE INSERT ON saved_pages WHEN NEW.normalized_url LIKE '%/b' BEGIN SELECT RAISE(ABORT,'full'); END"); err != nil {
+				t.Fatal(err)
+			}
+			if err = run(append([]string{"--db", "run.db"}, args...)); err == nil {
+				t.Fatal("write succeeded")
+			}
+			db.Conn().Exec("DROP TRIGGER refuse")
+			row, _ := db.GetRun(1)
+			if row.State != "paused" || row.SavedPages != row.Attempted {
+				t.Fatal(row.State, row.SavedPages, row.Attempted)
+			}
+			ordinaryCLI(t, "crawl", "resume", "--run", "1")
+			row, _ = db.GetRun(1)
+			a, _ := db.ListAttempts(1)
+			l, _ := db.ListLinks(1)
+			if len(a) != 3 || len(l) != 4 || row.SavedPages != 3 || row.Attempted != 3 {
+				t.Error(len(a), len(l), row)
+			}
+		})
+	}
+}

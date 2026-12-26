@@ -18,6 +18,7 @@ import (
 // run-wide page and network limits. Only the composition root supplies the
 // fingerprint of the run and external inputs (filters, policy, worker).
 type ProgressOptions struct {
+	RecoveryPoint  func(int64, seo.CrawlCheckpoint, seo.RunMetrics, seo.CrawlCoverage) error
 	ResumeCommand  string
 	SetupPending   bool
 	RetrySetup     func(context.Context) error
@@ -82,6 +83,9 @@ func (o *Orchestrator) waitForAdmission(ctx context.Context, completed int) erro
 func (o *Orchestrator) saveProgress(ctx context.Context, id int64, stats *OrchestratorStats) error {
 	frontier, err := o.scheduler.Snapshot()
 	if err != nil {
+		if stats == nil {
+			return nil
+		} // Some queues contain private addresses. Never persist them.
 		return err
 	}
 	state := progressState{
@@ -119,6 +123,9 @@ func (o *Orchestrator) saveProgress(ctx context.Context, id int64, stats *Orches
 		if _, ok := out[u]; !ok {
 			out[u] = v
 		}
+	}
+	if stats == nil {
+		return o.progress.RecoveryPoint(id, cp, metrics, seo.CrawlCoverage{CompletionReason: "paused", NormalizationVersion: normalize.Version, Dispositions: out})
 	}
 	stats.Notices = seo.SummarizeCrawl(m.Scheduled, o.attempted, o.savedPages, "paused", out).Notices
 	return o.store.PauseRun(ctx, id, cp, metrics, seo.CrawlCoverage{

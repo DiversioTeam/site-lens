@@ -1245,6 +1245,9 @@ func crawlPipeline(db *storage.DB, cfg *config.Config, run *storage.Run, runtime
 }
 
 func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *storage.Run, runtimeCfg seo.RuntimeConfig, sched *crawl.Scheduler, renderer crawl.PageRenderer, priorities []string, progress crawl.ProgressOptions, audit *auditOptions) error {
+	if progress.ConfigHash != "" {
+		progress.RecoveryPoint = db.RecoveryPoint
+	}
 	pipeline, issueResult := crawlPipeline(db, cfg, run, runtimeCfg, sched, renderer, priorities, progress)
 	if audit != nil {
 		pipeline.Logger = log.New(io.Discard, "", 0)
@@ -1264,6 +1267,13 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 		return err
 	}
 	if err != nil && err != context.Canceled {
+		if stats != nil {
+			if ok, recoveryErr := db.RecoverRun(run.ID, true); recoveryErr != nil {
+				return fmt.Errorf("crawl run %d failed: %w. Fix the write error and try %s (recovery: %v)", run.ID, err, progress.ResumeCommand, recoveryErr)
+			} else if ok {
+				return fmt.Errorf("crawl run %d paused: %w. Fix the write error and try %s", run.ID, err, progress.ResumeCommand)
+			}
+		}
 		return fmt.Errorf("crawl run %d failed: %w", run.ID, err)
 	}
 	if err == context.Canceled {

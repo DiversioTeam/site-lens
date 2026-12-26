@@ -106,6 +106,13 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	if err != nil {
 		return err
 	}
+	if run != nil && (run.State == "failed" || run.State == "stopped") {
+		if ok, err := db.RecoverRun(id, false); err != nil {
+			return err
+		} else if ok {
+			run.State = "paused"
+		}
+	}
 	if run == nil || run.State != string(seo.RunPaused) {
 		return fmt.Errorf("crawl resume: run %d must be paused", id)
 	}
@@ -221,7 +228,7 @@ func matchesSavedSeed(domain string, cfg seo.RuntimeConfig) bool {
 		return u.Host == domain
 	}
 	_, original, err := ensureHTTPURL(cfg.OriginalSeedURL)
-	return err == nil && original.Host == domain && crawl.SeedPartner(original, u)
+	return err == nil && (original.Host == domain || u.Host == domain) && crawl.SeedPartner(original, u)
 }
 
 func shellQuote(s string) string {
