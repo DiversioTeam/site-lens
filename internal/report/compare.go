@@ -168,7 +168,7 @@ func (d *RunDiff) compareURLs(base, target evidence, oldBroken, newBroken []Brok
 		newFailures[u] = true
 		switch {
 		case oldFailures[u]:
-			// Count once in the baseline loop below.
+			d.StillBrokenURLs = append(d.StillBrokenURLs, u)
 		case base.observedSuccess(u):
 			d.NewlyBrokenURLs = append(d.NewlyBrokenURLs, u)
 		default:
@@ -197,9 +197,7 @@ func (d *RunDiff) compareURLs(base, target evidence, oldBroken, newBroken []Brok
 				d.MovedURLs = append(d.MovedURLs, URLMove{From: u, To: a.FinalURL})
 			}
 		case newFailures[u]:
-			if oldFailures[u] {
-				d.StillBrokenURLs = append(d.StillBrokenURLs, u)
-			}
+
 			if wasPage && a.StatusCode != nil && *a.StatusCode == 404 {
 				d.RemovedURLs = append(d.RemovedURLs, u)
 			}
