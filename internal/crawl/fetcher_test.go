@@ -1308,3 +1308,16 @@ func TestRedirectCookiesNeverCrossPorts(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestCorruptGzipIsNotRetried(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Content-Encoding", "gzip")
+		fmt.Fprint(w, "\x1f\x8b\x08\x00not_valid_gzip_stream_at_all")
+	}))
+	defer srv.Close()
+	got := NewFetcher(FetcherConfig{Retries: 1}).Fetch(t.Context(), srv.URL)
+	if got.StatusCode != 200 || got.ErrorType != "decoding_error" || len(got.Hops) != 1 || !got.BodyTruncated {
+		t.Fatal(got)
+	}
+}

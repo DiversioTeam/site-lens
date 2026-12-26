@@ -226,3 +226,6 @@ Version 5 matches whole credential names such as `key`, `sid` and
 `access_token`. Ordinary fields such as `country_code`, `policy` and
 `sort_key` keep their values. Check URLs for private fields before sharing.
 Use a fresh baseline for comparisons. Existing saved keys stay as recorded.
+
+A damaged gzip stream records `decoding_error` and the HTTP status.
+The crawler skips retries for this response. Check the server’s compression settings.

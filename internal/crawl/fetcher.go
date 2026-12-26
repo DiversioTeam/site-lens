@@ -1,6 +1,8 @@
 package crawl
 
 import (
+	"compress/flate"
+	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -399,7 +401,7 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 				follow = true
 			}
 		} else if (isHTMLContent(result.ContentType) || result.DocumentType == "") && result.Status == seo.AttemptSuccess {
-			f.readHTML(result, resp.Body)
+			f.readHTML(result, resp.Body, resp.Uncompressed)
 			if result.DocumentType == "" && result.Status == seo.AttemptSuccess {
 				result.ContentType = cleanContentType(http.DetectContentType(result.Body))
 			}
@@ -429,13 +431,19 @@ func redirectStatus(code int) bool {
 	return code == 301 || code == 302 || code == 303 || code == 307 || code == 308
 }
 
-func (f *Fetcher) readHTML(result *FetchResult, body io.Reader) {
+func (f *Fetcher) readHTML(result *FetchResult, body io.Reader, compressed bool) {
 	if f.maxSize > 0 {
 		body = io.LimitReader(body, f.maxSize+1)
 	}
 	data, err := io.ReadAll(body)
 	if err != nil {
-		result.setError(err)
+		var corrupt flate.CorruptInputError
+		if errors.As(err, &corrupt) || errors.Is(err, gzip.ErrHeader) || errors.Is(err, gzip.ErrChecksum) || compressed && errors.Is(err, io.ErrUnexpectedEOF) {
+			result.Status = seo.AttemptDecodingError
+			result.ErrorMessage = "The compressed response is damaged. Check the server’s gzip settings."
+		} else {
+			result.setError(err)
+		}
 		result.BodyTruncated = true
 		return
 	}
