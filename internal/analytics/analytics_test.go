@@ -1,6 +1,8 @@
 package analytics
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -117,7 +119,7 @@ func TestRejectInvalidSnapshotValues(t *testing.T) {
 func TestImpossibleNumbers(t *testing.T) {
 	for metrics, ok := range map[string]bool{
 		`"clicks":5,"impressions":5`: true, `"clicks":5`: true, `"average_ctr":0.03,"average_position":4.5`: true, `"key_events":9,"sessions":2`: true,
-		`"clicks":6,"impressions":5`: false, `"clicks":6,"impressions":0`: false, `"average_ctr":3`: false, `"average_ctr":-0.1`: false, `"average_position":-1`: false, `"organic_conversion_rate":-1`: false,
+		`"clicks":6,"impressions":5`: false, `"clicks":6,"impressions":0`: false, `"average_ctr":3`: false, `"average_ctr":-0.1`: false, `"average_position":-1`: false, `"average_position":0.5`: false, `"average_position":1`: true, `"organic_conversion_rate":-1`: false,
 	} {
 		if _, err := ParseSnapshotJSON([]byte(`{"source":"gsc","period_start":"2026-08-01","period_end":"2026-08-31","metrics":{`+metrics+`}}`), ""); (err == nil) != ok {
 			t.Error(metrics, err)
@@ -140,5 +142,19 @@ func TestTrendStaysWithinOneProperty(t *testing.T) {
 	}
 	if s := SummarizeLongitudinal([]seo.AnalyticsSnapshot{a, other, b}); s.Previous == nil || s.Previous.PropertyID != "one" {
 		t.Error("lost the trend of the property")
+	}
+}
+
+func TestMeasuredZeroIsWritten(t *testing.T) {
+	s, err := ParseSnapshotJSON([]byte(`{"source":"gsc","period_start":"2026-03-01","period_end":"2026-03-31","metrics":{"clicks":0,"impressions":7}}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(s)
+	if err != nil || !strings.Contains(string(raw), `"impressions":7,"clicks":0}`) || strings.Contains(string(raw), "views") {
+		t.Fatal(string(raw), err)
+	}
+	if again, err := ParseSnapshotJSON(raw, ""); err != nil || !again.Metrics.Has("clicks") || again.Metrics.Has("views") {
+		t.Fatal(again, err)
 	}
 }

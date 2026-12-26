@@ -1099,3 +1099,15 @@ func TestKeyBeforeASpace(t *testing.T) {
 		t.Fatal(err, string(raw))
 	}
 }
+
+// Editors wrap long lines, also inside an address. Browsers join it again.
+func TestLineBreakInAnAddress(t *testing.T) {
+	page, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte("<main><a href=\"/guide/\n\tstart\">Guide</a><a href=\"/x?to\tken=secret\"></a><img src=\"/a\nb.png\"></main>"))
+	if err != nil || len(page.Links) != 2 || page.Links[0].URL != "https://site.test/guide/start" || len(page.Images) != 1 || page.Images[0].URL != "https://site.test/ab.png" {
+		t.Fatal(err, page.Links, page.Images)
+	}
+	page.Links, page.Images = nil, nil
+	if raw, _ := json.Marshal(page); strings.Contains(string(raw), "secret") {
+		t.Fatal(string(raw))
+	}
+}

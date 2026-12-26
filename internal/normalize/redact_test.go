@@ -76,6 +76,24 @@ func TestAddressBesideAnEmail(t *testing.T) {
 	}
 }
 
+// Nothing stands beside an address in a field of its own.
+func TestOneAddress(t *testing.T) {
+	for _, s := range []string{
+		"https://user:pa secret@site.test/x", `https://user:pa"secret@site.test/x`, "https://john.doe:12,secret@site.test/x", "https://john.doe:12[secret@site.test/x", `https:\\user:secret@site.test/x`, "https:/user:secret@site.test/x",
+		`/cb?data={"token":"secret"}`, `/cb?data={"token": 77secret}`, `/cb?data={"token":["secret"]}`, `/cb?data={\"token\":\"secret\"}`, "/z?data=%7B%22token%22%3A77secret%7D", "/cb?next=https://user:pa secret@site.test/", "/cb?next=https://john.doe:12,secret@site.test/",
+		"/cb?tokenId=secret", "/cb?SAMLResponse=secret", "/cb?oauth_verifier=secret",
+	} {
+		if got := RedactURL(s); strings.Contains(got, "secret") || RedactURL(got) != got {
+			t.Error(s, got)
+		}
+	}
+	for _, s := range []string{"/a?session_type=workshop&token_type=bearer&auth_method=email", `/a?filter={"color":"red","token":null}`, "/a?text=Look: https://site.test, mail info@mail.test", "/@name/x?u=info@mail.test", "mailto:info@mail.test"} {
+		if got := RedactURL(s); got != s {
+			t.Error(s, got)
+		}
+	}
+}
+
 // Go accepts a space in the query of an address.
 func TestSpaceInAnAddress(t *testing.T) {
 	for _, query := range []string{"token=part1 secret", "next=%2Fcb%3Ftoken%3Dpart1 secret", "Policy=redacted-and-then-forty-characters-of-the-secret", "Policy=redacted-0123456789abcdef0123456789abcdef'secret"} {

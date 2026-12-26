@@ -145,7 +145,7 @@ using read-only, deterministic commands:
 | Compare two runs | `site-lens --db <db> compare --base <id1> --target <id2> --format json --read-only` | `report.RunDiff` JSON |
 | Query specific issue code | `site-lens --db <db> query --run <id> --issue missing_h1 --limit 25 --format json --read-only` | `adapter.QueryResult` JSON |
 | Query by category | `site-lens --db <db> query --run <id> --category AI/GEO --format markdown --read-only` | Filtered Markdown table |
-| Query broken URLs | `site-lens --db <db> query --run <id> --status broken --format json --read-only` | 4xx, 5xx, network or redirect failures |
+| Query broken URLs | `site-lens --db <db> query --run <id> --status broken --format json --read-only` | 4xx, 5xx, network or redirect failures, and pages that could not be read |
 | Query redirects including followed hops | `site-lens --db <db> query --run <id> --status 3xx --format json --read-only` | Logical attempts with redacted hop history |
 | Query access restrictions | `site-lens --db <db> query --run <id> --status blocked --format json --read-only` | Denials, deferrals and scope or budget stops |
 | Query all attempts | `site-lens --db <db> query --run <id> --status all --format json --read-only` | Latest attempt per URL, default limit 50 |

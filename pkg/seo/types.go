@@ -2,6 +2,8 @@
 package seo
 
 import (
+	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -491,6 +493,24 @@ type AnalyticsSnapshotMetrics struct {
 	AIReferralKeyEvents int64   `json:"ai_referral_key_events,omitempty"`
 	AIReferralConvRate  float64 `json:"ai_referral_conversion_rate,omitempty"`
 	AIUniqueLandingURLs int64   `json:"ai_unique_landing_urls,omitempty"`
+}
+
+// MarshalJSON writes a measured zero. Without it, a reader cannot tell the
+// zero from a number that nobody measured.
+func (m AnalyticsSnapshotMetrics) MarshalJSON() ([]byte, error) {
+	type plain AnalyticsSnapshotMetrics
+	data, err := json.Marshal(plain(m))
+	if err != nil {
+		return nil, err
+	}
+	v := reflect.ValueOf(m)
+	for i := range v.NumField() {
+		key, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("json"), ",")
+		if slices.Contains(m.Measured, key) && v.Field(i).IsZero() {
+			data = append(data[:len(data)-1], fmt.Sprintf(",%q:0}", key)...)
+		}
+	}
+	return data, nil
 }
 
 // Has reports whether the field with this JSON name holds a measurement.

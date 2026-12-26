@@ -14,7 +14,7 @@
 
 ### Changes
 
-- Reports hide more keys in addresses, such as `reset_code`, `client_key`, `auth[token]` and `AWSAccessKeyId`, also inside an encoded address like `next=%2Fcb%3Ftoken%3D…`. An email address after a link no longer makes the link disappear from a title or a `Link` header.
+- Reports hide more keys in addresses, such as `reset_code`, `client_key`, `auth[token]` and `AWSAccessKeyId`, also inside an encoded address like `next=%2Fcb%3Ftoken%3D…`, in JSON inside an address, and passwords with a space or a quote. An email address after a link no longer makes the link disappear from a title or a `Link` header.
 - An audit asks for the starting page once and saves that answer, also when it is an error. `retries: 0` counts for it as well. `--revalidate` no longer downloads the page before it asks whether the page changed.
 - The report names a blocked search robot when the starting page forwards more than once before it reaches a closed address.
 - `audit`, `crawl status` and `crawl list` count failed addresses in the same way. An address on another site, one that a limit of the crawl cut short and one that the site asked to read later are no failures.
@@ -29,6 +29,8 @@
 - `check` fails when the delivered title is empty or a template, also on a page that needs scripts and when a second title follows.
 - A comparison calls a title or a preferred address repaired only when the new one works. If nobody read the other address again, the finding stays open. The owner report shows what changed even when one score cannot be compared.
 - The check of prices and stock against the page skips hidden text, reads `8<span>.99</span>` as one number and leaves "not in stock" for a person to decide.
+- A link or image address with a line break inside is followed, as browsers do.
+- `query --status broken` also lists pages that could not be read, which `audit` counts as failed.
 - A name that a style rule of the page hides is no name, and a hidden main area is not a second one. Such a finding is a note.
 - Pages that differ only in a video, a frame, a drawing or an embedded picture are no longer copies.
 - The technical report says which numbers count pages and which count buttons and fields.

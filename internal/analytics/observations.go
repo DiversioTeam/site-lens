@@ -286,8 +286,8 @@ func searchRange(clicks, impressions *int64, ctr, position *float64) error {
 		return fmt.Errorf("clicks exceed impressions")
 	case ctr != nil && (*ctr < 0 || *ctr > 1):
 		return fmt.Errorf("rates must be fractions, such as 0.03 for 3%%")
-	case position != nil && *position < 0:
-		return fmt.Errorf("a position cannot be negative")
+	case position != nil && (*position < 0 || *position > 0 && *position < 1):
+		return fmt.Errorf("the first position is 1")
 	}
 	return nil
 }

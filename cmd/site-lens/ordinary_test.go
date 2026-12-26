@@ -36,16 +36,19 @@ func TestOrdinaryQueries(t *testing.T) {
 				http.NotFound(w, r)
 				return
 			}
+			if r.URL.Query().Get("id") == "14" { // Too deep to read.
+				fmt.Fprint(w, strings.Repeat("<div>", 3000))
+			}
 			fmt.Fprint(w, "<html>Page</html>")
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	defer srv.Close()
-	if out := ordinaryCLI(t, "crawl", "run", srv.URL+"/", "--delay", "0"); !strings.Contains(out, "31 of 5000 read, 31 saved, 1 failed") {
+	if out := ordinaryCLI(t, "crawl", "run", srv.URL+"/", "--delay", "0"); !strings.Contains(out, "30 of 5000 read, 30 saved, 2 failed") {
 		t.Error("missing ordinary pages")
 	}
-	if out := ordinaryCLI(t, "query", "--run", "1", "--status", "broken"); !strings.Contains(out, "article.php?id=13") {
+	if out := ordinaryCLI(t, "query", "--run", "1", "--status", "broken"); !strings.Contains(out, "article.php?id=13") || !strings.Contains(out, "article.php?id=14") {
 		t.Error("missing broken article")
 	}
 	if err := os.WriteFile("limits.json", []byte(`{"crawl":{"growth":{"max_query_variants":5}}}`), 0600); err != nil {

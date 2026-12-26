@@ -1264,9 +1264,15 @@ func firstAttr(n *html.Node, names ...string) string {
 	return ""
 }
 
+// Browsers remove these from an address, wherever they stand.
+var lineBreaks = strings.NewReplacer("\t", "", "\n", "", "\r", "")
+
 func attr(n *html.Node, name string) string {
 	for _, a := range n.Attr {
 		if strings.EqualFold(a.Key, name) {
+			if name == "href" || strings.HasSuffix(name, "src") {
+				return lineBreaks.Replace(a.Val)
+			}
 			return a.Val
 		}
 	}
