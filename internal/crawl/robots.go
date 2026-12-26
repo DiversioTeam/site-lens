@@ -151,6 +151,7 @@ type selectedRobotsRules struct {
 	rules         []robotsRule
 	crawlDelay    time.Duration
 	hasCrawlDelay bool
+	named         bool // a group names this agent, not only the wildcard
 }
 
 // newRobotsCache creates a cache for one scheduler.
@@ -761,7 +762,7 @@ func (r *robotsRules) selectRules(userAgent string) selectedRobotsRules {
 		}
 		if groupScore > bestScore {
 			bestScore = groupScore
-			selected = selectedRobotsRules{}
+			selected = selectedRobotsRules{named: groupScore > 0}
 		}
 		if groupScore == bestScore {
 			selected.rules = append(selected.rules, group.rules...)

@@ -63,6 +63,7 @@ type PageFact struct {
 	AlternateCount      int
 	EmptyBody           bool
 	ScriptOnly          bool
+	ContentWords        *int
 	CanonicalCount      int
 	Lang                string
 	NoIndex             bool
@@ -213,6 +214,7 @@ type RunSummary struct {
 	Refused        int `json:"refused_attempts,omitempty"`
 	ReadLater      int `json:"read_later,omitempty"`
 	Failed         int `json:"failed"`
+	Elsewhere      int `json:"elsewhere,omitempty"` // forwards to another site, which the crawl did not open
 	FailedAttempts int `json:"failed_attempts"`
 	DepthReached   int `json:"depth_reached"`
 }

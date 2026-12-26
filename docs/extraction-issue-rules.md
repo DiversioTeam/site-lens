@@ -347,6 +347,15 @@ The table gives the default severity. The following checks use page evidence.
   no text description. A missing main area is information when one of the
   first five links skips to the content or no more than five links form a menu.
 - `meta_refresh_loop` is an error for pages that forward in a circle.
+- `ai_search_crawler_blocked` is information when robots.txt has a group for
+  each blocked service. A block that comes from the wildcard group is a warning.
+- `multiple_titles` replaces `missing_title` and the length checks when a page
+  head holds different titles.
+- `answer_readiness_weak` counts words outside menus, site headers and footers.
+- An unnamed checkbox that only opens a menu is not a form field. An empty link
+  that a sharing service fills in needs no name.
+- `template_variable_leak` also reads image descriptions that hold nothing else.
+- `missing_image_alt` covers images that load late, such as `data-lazy-src`.
 
 Version 23 reads names from text, image descriptions and ARIA labels.
 The first named main heading supplies the saved H1. Hidden headings do
@@ -423,6 +432,7 @@ Rule version `extraction-issues-v26`
 | `main_landmark_missing` | Accessibility | warning | Main landmark is missing |
 | `multiple_main_landmarks` | Accessibility | warning | Multiple main landmarks |
 | `heading_level_skip` | Accessibility | warning | Heading hierarchy skips a level |
+| `multiple_titles` | SEO | warning | The page has more than one title |
 | `script_only_content` | SEO | warning | The page shows no content without scripts |
 | `unnamed_button` | Accessibility | warning | Button has no accessible name |
 | `placeholder_only_field` | Accessibility | info | A field has only a hint |

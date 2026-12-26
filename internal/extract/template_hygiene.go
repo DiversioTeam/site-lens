@@ -185,6 +185,14 @@ func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
 		candidates = append(candidates, candidate{k, collectMetaValuesIgnoreCase(page.OGTags, k)})
 	}
 	client := page.Accessibility.ClientTemplate
+	// Only a description that is all template is a leak. Others can teach syntax.
+	alts := candidate{field: "image_alt"}
+	for _, img := range page.Images {
+		if (client == nil || !*client) && strings.TrimSpace(img.Alt) != "" && isPlaceholderOnlyText(img.Alt) {
+			alts.values = append(alts.values, img.Alt)
+		}
+	}
+	candidates = append(candidates, alts)
 	var fields []string
 	var tokens []string
 	seenToken := make(map[string]struct{})

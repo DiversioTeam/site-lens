@@ -254,6 +254,8 @@ type ContentSignals struct {
 	RefreshURL          string             `json:"refresh_url,omitempty"`
 	EmptyBody           bool               `json:"empty_body,omitempty"`
 	ScriptOnly          bool               `json:"script_only,omitempty"`
+	ContentWords        *int               `json:"content_words,omitempty"` // words outside menus, site header and footer
+	Titles              []string           `json:"titles,omitempty"`        // head titles, only when they differ
 	NormalizedTokenHash string             `json:"normalized_token_hash,omitempty"`
 	TopTerms            []ContentFrequency `json:"top_terms,omitempty"`
 	TopBigrams          []ContentFrequency `json:"top_bigrams,omitempty"`
@@ -395,6 +397,7 @@ type AICrawlerPolicy struct {
 	Target       string        `json:"target,omitempty"`
 	Reason       string        `json:"reason,omitempty"`
 	MatchedRule  string        `json:"matched_rule,omitempty"`
+	Named        bool          `json:"named,omitempty"` // robots.txt has a group for this agent
 }
 
 // SiteAIReadiness captures site-level AI/GEO discovery facts from robots.txt

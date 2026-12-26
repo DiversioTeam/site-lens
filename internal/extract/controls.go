@@ -10,11 +10,35 @@ import (
 )
 
 // Keep one address per image. A browser may choose a different candidate.
+// Lazy loading keeps the real address beside a tiny placeholder.
+var lazySources = []string{"data-src", "data-lazy-src", "data-original", "data-srcset", "data-lazy-srcset"}
+
 func imageSource(base string, n *html.Node) string {
 	if u, _, ok := resolveHTTPLinkMustParse(base, attr(n, "src")); ok {
 		return u
 	}
-	set := attr(n, "srcset")
+	if u := srcsetSource(base, attr(n, "srcset")); u != "" {
+		return u
+	}
+	for _, key := range lazySources {
+		if strings.HasSuffix(key, "srcset") {
+			if u := srcsetSource(base, attr(n, key)); u != "" {
+				return u
+			}
+		} else if u, _, ok := resolveHTTPLinkMustParse(base, attr(n, key)); ok {
+			return u
+		}
+	}
+	// An embedded picture has no address. A one-pixel GIF is a placeholder.
+	if src := strings.TrimSpace(attr(n, "src")); strings.HasPrefix(strings.ToLower(src), "data:image/") && !strings.Contains(src, "R0lGODlhAQAB") {
+		return "data:image"
+	}
+	return ""
+}
+
+// srcsetSource returns the first usable candidate. A comma inside an address
+// belongs to it, as in the HTML standard.
+func srcsetSource(base, set string) string {
 	for set != "" {
 		set = strings.TrimLeft(set, ", \t\n\r\f")
 		end := strings.IndexAny(set, " \t\n\r\f")

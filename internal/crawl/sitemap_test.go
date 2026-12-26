@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -290,8 +291,43 @@ func TestRobotsSitemapScheme(t *testing.T) {
 			tc.origin + "/robots.txt": "200 Sitemap: " + tc.declared + "/pages.xml\nSitemap: https://other.test/map.xml\nSitemap: https://site.test:8443/map.xml",
 			tc.origin + "/pages.xml":  "200 <urlset><url><loc>" + tc.origin + "/shop</loc></url></urlset>",
 		}, hits))
-		if err := s.DiscoverSitemaps(t.Context(), tc.origin+"/"); err != nil || len(s.discovery.Memberships) != 1 || len(hits) != 2 || s.discovery.Manifests[1].PartialReason != "scope" || s.discovery.Manifests[2].PartialReason != "scope" {
+		if err := s.DiscoverSitemaps(t.Context(), tc.origin+"/"); err != nil || len(s.discovery.Memberships) != 1 || len(hits) != 2 || s.discovery.Manifests[1].PartialReason != "scope" || s.discovery.Manifests[2].PartialReason != "other_site" {
 			t.Error(err, hits, s.discovery)
+		}
+	}
+}
+
+// A copied robots.txt can name other companies. That leaves a gap only if the
+// site has no list of its own.
+func TestSitemapsOfOtherSites(t *testing.T) {
+	for own, want := range map[string]struct {
+		partial bool
+		reason  string
+	}{
+		"200 <urlset><url><loc>https://site.test/shop</loc></url></urlset>": {false, "other_site"},
+		"200 <urlset></urlset>": {true, "scope"},
+		"404 gone":              {true, "scope"},
+	} {
+		s := NewScheduler(seo.RuntimeConfig{SeedURL: "https://site.test/"}, nil)
+		hits := map[string]int{}
+		s.setAuxTransport(syntheticSite(t, map[string]string{
+			"https://site.test/robots.txt": "200 Sitemap: https://other.test/a.xml\nSitemap: https://site.test/pages.xml\nSitemap: https://another.test/b.xml\nSitemap: https://OTHER.test:443/a.xml",
+			"https://site.test/pages.xml":  own,
+		}, hits))
+		if err := s.DiscoverSitemaps(t.Context(), "https://site.test/"); err != nil {
+			t.Fatal(err)
+		}
+		d := s.discovery
+		if d.Partial != want.partial || len(d.Manifests) != 3 || d.Manifests[1].PartialReason != want.reason || d.Manifests[2].PartialReason != want.reason || len(hits) != 2 {
+			t.Error(own, hits, d)
+		}
+	}
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{{"www.shop.co.uk", "cdn.shop.co.uk", false}, {"shop.co.uk", "cake.co.uk", true}, {"127.0.0.1", "shop.co.uk", false}, {"a.github.io", "b.github.io", true}} {
+		if otherOwner(&url.URL{Host: tc.a}, &url.URL{Host: tc.b}) != tc.want {
+			t.Error(tc)
 		}
 	}
 }

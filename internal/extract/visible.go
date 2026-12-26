@@ -93,7 +93,7 @@ func trackingPixel(n *html.Node) bool {
 		style[strings.TrimSpace(k)] = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(v), "!important"))
 	}
 	// Some pages start with a tiny copy or give the real size as a minimum.
-	if hasAttr(n, "srcset") || hasAttr(n, "data-src") || hasAttr(n, "data-srcset") || style["min-width"] != "" || style["min-height"] != "" {
+	if hasAttr(n, "srcset") || slices.ContainsFunc(lazySources, func(key string) bool { return hasAttr(n, key) }) || style["min-width"] != "" || style["min-height"] != "" {
 		return false
 	}
 	tiny := func(v string) bool {
@@ -150,14 +150,51 @@ func nameUnsure(n *html.Node) bool {
 		}) {
 		return true
 	}
+	if n.Data == "input" {
+		return menuSwitch(n)
+	}
 	if n.Data != "button" && n.Data != "a" {
 		return false
+	}
+	// A script of a sharing service draws the icon and the name.
+	if n.Data == "a" && n.FirstChild == nil && slices.ContainsFunc(classes, func(c string) bool {
+		return strings.HasPrefix(c, "a2a_") || strings.HasPrefix(c, "addthis_button")
+	}) {
+		return true
 	}
 	for d := range n.Descendants() {
 		if d.Type == html.TextNode && strings.TrimSpace(d.Data) != "" && !hiddenUpTo(d, n, false) {
 			continue
 		}
 		if d.Type == html.ElementNode && hasAttr(d, "hidden") && cleanText(rawTextContent(d)) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// menuSwitch finds the checkbox that opens a menu without a script. Styles hide
+// it and draw its label, so nobody fills it in.
+func menuSwitch(n *html.Node) bool {
+	id := attr(n, "id")
+	if !strings.EqualFold(strings.TrimSpace(attr(n, "type")), "checkbox") || id == "" {
+		return false
+	}
+	name := strings.ToLower(id + " " + attr(n, "class"))
+	menu := slices.ContainsFunc([]string{"menu", "nav", "burger", "drawer"}, func(s string) bool { return strings.Contains(name, s) })
+	root := n
+	for p := n.Parent; p != nil; p = p.Parent {
+		if p.Data == "form" {
+			return false
+		}
+		menu = menu || siteFrame(p) && p.Data != "footer"
+		root = p
+	}
+	if !menu {
+		return false
+	}
+	for d := range root.Descendants() {
+		if d.Data == "label" && attr(d, "for") == id {
 			return true
 		}
 	}

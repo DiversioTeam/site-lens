@@ -299,3 +299,65 @@ func TestCampaignAddressesComeLast(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestNamedCrawlerGroups(t *testing.T) {
+	for body, want := range map[string]bool{
+		"User-agent: OAI-SearchBot\nDisallow: /": true,
+		"User-agent: *\nDisallow: /":             false,
+	} {
+		for _, p := range crawlerPolicies(parseRobotsTxt([]byte(body), time.Now()), "/", false) {
+			if p.UserAgent == "OAI-SearchBot" && (p.Allowed || p.Named != want) {
+				t.Error(body, p)
+			}
+		}
+	}
+}
+
+// A rule for part of the site is as deliberate as a rule for all of it.
+func TestNamedBlockOfOneSection(t *testing.T) {
+	for robots, want := range map[string]bool{
+		"User-agent: OAI-SearchBot\nDisallow: /private/": true,
+		"User-agent: *\nDisallow: /private/":             false,
+	} {
+		s := NewScheduler(seo.RuntimeConfig{SeedURL: "https://site.test/"}, nil)
+		s.setAuxTransport(syntheticSite(t, map[string]string{"https://site.test/robots.txt": "200 " + robots}, map[string]int{}))
+		if _, err := s.RobotsSitemaps(t.Context(), "https://site.test/"); err != nil {
+			t.Fatal(err)
+		}
+		var check seo.SiteAIReadiness
+		s.CountPageAccess(&check, "https://site.test/", [][]string{{"https://site.test/"}, {"https://site.test/private/a"}})
+		for _, p := range check.Crawlers {
+			if p.UserAgent == "OAI-SearchBot" && (p.StartBlocked || p.BlockedPages != 1 || p.Named != want) {
+				t.Error(robots, p)
+			}
+		}
+	}
+}
+
+// The order of the pages must not decide whether a block looks deliberate.
+func TestWildcardBlockIsNotHiddenByNamedBlock(t *testing.T) {
+	const wild, named = "https://site.test/closed", "https://blog.site.test/closed"
+	for _, tc := range []struct {
+		start string
+		pages [][]string
+		want  bool
+	}{
+		{"https://site.test/", [][]string{{wild}, {named}}, false},
+		{"https://site.test/", [][]string{{named}, {wild}}, false},
+		{"https://site.test/", [][]string{{named, wild}}, false},
+		{"https://site.test/", [][]string{{wild, named}}, false},
+		{wild, [][]string{{named}}, false},
+		{"https://site.test/", [][]string{{named}, {named + "/a"}}, true},
+	} {
+		s := NewScheduler(seo.RuntimeConfig{}, nil)
+		s.robots.rules["https://site.test"] = parseRobotsTxt([]byte("User-agent: *\nDisallow: /closed"), time.Time{})
+		s.robots.rules["https://blog.site.test"] = parseRobotsTxt([]byte("User-agent: OAI-SearchBot\nDisallow: /closed"), time.Time{})
+		var check seo.SiteAIReadiness
+		s.CountPageAccess(&check, tc.start, tc.pages)
+		for _, p := range check.Crawlers {
+			if p.UserAgent == "OAI-SearchBot" && p.Named != tc.want {
+				t.Error(tc, p)
+			}
+		}
+	}
+}

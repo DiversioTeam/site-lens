@@ -165,7 +165,8 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			NotAllowed:       coverage.StatusBuckets["robots_denied"],
 			Refused:          refused,
 			ReadLater:        later,
-			Failed:           max(0, current.FailedAttempts-coverage.StatusBuckets["robots_denied"]),
+			Failed:           max(0, current.FailedAttempts-coverage.StatusBuckets["robots_denied"]-coverage.StatusBuckets["elsewhere"]),
+			Elsewhere:        coverage.StatusBuckets["elsewhere"],
 			DepthReached:     current.DepthReached,
 		},
 		Health:         health,
@@ -324,6 +325,9 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 				buckets["robots_denied"]++
 			} else {
 				buckets["deferred"]++
+			}
+			if a.leavesSite() {
+				buckets["elsewhere"]++
 			}
 			continue
 		}
@@ -599,7 +603,8 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		g.describeExamples(&row, nil)
 		problems[g.Code] = row.Problem // Use the words of the table.
 		urgent[g.Code] = g.Severity != seo.IssueInfo
-		if g.Code == extract.IssueCodeAITrainingCrawlerBlocked || g.Code == extract.IssueCodeLLMSTxtMissing || g.Code == extract.IssueCodeNoSnippet {
+		if g.Code == extract.IssueCodeAITrainingCrawlerBlocked || g.Code == extract.IssueCodeLLMSTxtMissing || g.Code == extract.IssueCodeNoSnippet ||
+			g.Code == extract.IssueCodeAISearchCrawlerBlocked && g.Severity == seo.IssueInfo {
 			continue // Publisher choices and optional guides do not reduce health.
 		}
 		// A fault in a part that few pages have must not count as a fault of the site.

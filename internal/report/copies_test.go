@@ -493,3 +493,68 @@ func TestSampleLimitHidesNoFault(t *testing.T) {
 		}
 	}
 }
+
+func TestChoicesAndForwardsAreNoFaults(t *testing.T) {
+	const home, file = "https://site.test/", "https://site.test/plan.pdf"
+	r := sampledRun(1, home, file, "https://site.test/gone")
+	r.Pages = r.Pages[:1]
+	r.Attempts[1].StatusCode, r.Attempts[1].ErrorType = nil, "out_of_scope"
+	r.Attempts[1].Hops = []seo.ResponseHop{{StatusCode: 302, ResolvedURL: "https://files.test/plan.pdf"}}
+	r.Attempts[2].StatusCode = new(404)
+	r.FailedAttempts = 2
+	clean := Build(r, BuildOptions{})
+	if clean.Run.Failed != 1 || clean.Run.Elsewhere != 1 {
+		t.Error(clean.Run)
+	}
+	html, err := RenderStakeholderHTML(clean)
+	if err != nil || !strings.Contains(html, "Addresses that lead to another site</span><strong>1<") {
+		t.Error("forward to another site is missing", err)
+	}
+
+	block := finding(home, "ai_search_crawler_blocked")
+	block.Severity, block.Details = seo.IssueInfo, "robots_url=https://site.test/robots.txt blocked=OAI-SearchBot (/), PerplexityBot (/)"
+	r.Issues = []seo.DetectedIssue{block}
+	d := Build(r, BuildOptions{})
+	if *d.Health.AIGEO != *clean.Health.AIGEO {
+		t.Error("a choice costs points", *d.Health.AIGEO, *clean.Health.AIGEO)
+	}
+	for _, row := range plainFindings(d) {
+		if strings.Contains(row.Problem, "AI search") && (row.Scope != "In robots.txt: OAI-SearchBot, PerplexityBot" || row.Priority != "P2") {
+			t.Error(row)
+		}
+	}
+}
+
+func TestOwnerReportNamesOtherSitesAndSkipsOptionalFiles(t *testing.T) {
+	const home = "https://site.test/"
+	r := sampledRun(1, home)
+	r.Discovery = &seo.Discovery{Declared: true, Manifests: []seo.Manifest{{URL: home + "map.xml", Kind: "urlset", HTTPStatus: 200, Count: 1}, {URL: "https://other.test/map.xml", PartialReason: "other_site"}}}
+	r.Issues = []seo.DetectedIssue{finding(home, "llms_txt_missing"), finding(home, "multiple_titles")}
+	d := Build(r, BuildOptions{})
+	html, err := RenderStakeholderHTML(d)
+	if err != nil || !strings.Contains(html, "also lists 1 sitemap of other websites.") || strings.Contains(html, "full list of pages") || strings.Contains(html, "llms.txt") {
+		t.Error("wrong owner report", err)
+	}
+	if rows := plainFindings(d); len(rows) != 1 || rows[0].Problem != "The page has more than one title." {
+		t.Error(rows)
+	}
+	// The menu makes the second page long. It is no candidate for the finding.
+	r = sampledRun(1, home, home+"menu")
+	r.Pages[0].WordCount, r.Pages[0].ContentWords = 900, new(800)
+	r.Pages[1].WordCount, r.Pages[1].ContentWords = 900, new(100)
+	r.Issues = []seo.DetectedIssue{finding(home, "answer_readiness_weak")}
+	if g := Build(r, BuildOptions{}).IssueGroups; len(g) != 1 || g[0].EligibleCount != 1 {
+		t.Error(g)
+	}
+}
+
+func TestMoveToPlainHTTPIsAFault(t *testing.T) {
+	for next, want := range map[string]bool{"http://blog.site.test/step": false, "https://other.test/step": true} {
+		a := AttemptFact{URL: "https://site.test/go", ErrorType: "out_of_scope", Hops: []seo.ResponseHop{
+			{RequestURL: "https://site.test/go", StatusCode: 302, ResolvedURL: "https://blog.site.test/step"},
+			{RequestURL: "https://blog.site.test/step", StatusCode: 302, ResolvedURL: next}}}
+		if a.leavesSite() != want {
+			t.Error(next)
+		}
+	}
+}

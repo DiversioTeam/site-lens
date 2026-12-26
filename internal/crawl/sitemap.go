@@ -10,9 +10,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"golang.org/x/net/publicsuffix"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -193,6 +196,8 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 	}
 	site, _ := url.Parse(seed)
 	siteHost, _ := normalize.HTTPHost(site)
+	var foreign []string
+	defer func() { s.otherSitemaps(foreign, robotsURL) }()
 	for _, ref := range refs {
 		if s.discovery.SampleLimit > 0 {
 			break
@@ -219,6 +224,16 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 			declared.Scheme, declared.Host = site.Scheme, site.Host
 			abs = declared.String()
 		}
+		if otherOwner(site, declared) && s.policy.checkURL(abs, false) != nil {
+			if u, err := normalize.Normalize(abs); err == nil {
+				abs = u
+			}
+			if key := sitemapVisitKey(abs); !s.manifestsSeen[key] {
+				s.manifestsSeen[key] = true
+				foreign = append(foreign, abs)
+			}
+			continue
+		}
 		if err = s.loadManifest(ctx, manifestRef{url: abs, parent: robotsURL}, s.manifestsSeen, 0, true); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -229,6 +244,34 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 		}
 	}
 	return nil
+}
+
+// otherSitemaps records declarations that belong to somebody else. They leave a
+// gap only if the site has no readable list of its own. Copied robots.txt files
+// often name the sites of other clients.
+func (s *Scheduler) otherSitemaps(foreign []string, robotsURL string) {
+	own := slices.ContainsFunc(s.discovery.Manifests, func(m seo.Manifest) bool {
+		return m.Parent == robotsURL && m.PartialReason != "scope" && m.HTTPStatus == http.StatusOK && m.Count > 0
+	})
+	for _, u := range foreign {
+		reason := "other_site"
+		if !own {
+			reason, s.discovery.Partial = "scope", true
+		}
+		if len(s.discovery.Manifests) >= maxRunManifests {
+			return
+		}
+		s.discovery.Manifests = append(s.discovery.Manifests, seo.Manifest{URL: normalize.Redact(u), Parent: robotsURL, PartialReason: reason})
+	}
+}
+
+func otherOwner(site, other *url.URL) bool {
+	a, err := publicsuffix.EffectiveTLDPlusOne(strings.ToLower(site.Hostname()))
+	if err != nil {
+		return false
+	}
+	b, err := publicsuffix.EffectiveTLDPlusOne(strings.ToLower(other.Hostname()))
+	return err == nil && a != b
 }
 
 type manifestRef struct {

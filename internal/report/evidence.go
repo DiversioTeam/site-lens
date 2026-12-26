@@ -2,6 +2,8 @@ package report
 
 import (
 	"encoding/hex"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -213,6 +215,28 @@ func redirected(a AttemptFact) bool {
 		(a.StatusCode != nil && *a.StatusCode >= 300 && *a.StatusCode < 400 && *a.StatusCode != 304)
 }
 
+// leavesSite reports a redirect to another host that the crawl did not open.
+// A move from HTTPS to HTTP has the same error, but stays on its host.
+func (a AttemptFact) leavesSite() bool {
+	if a.ErrorType != string(seo.AttemptOutOfScope) {
+		return false
+	}
+	start, err := url.Parse(a.URL)
+	if err != nil {
+		return false
+	}
+	for _, h := range slices.Backward(a.Hops) {
+		if h.StatusCode/100 == 3 && h.StatusCode != 304 {
+			if from, err := url.Parse(h.RequestURL); err == nil && from.Hostname() != "" {
+				start = from
+			}
+			next, err := url.Parse(h.ResolvedURL)
+			return err == nil && next.Hostname() != "" && !strings.EqualFold(next.Hostname(), start.Hostname())
+		}
+	}
+	return false
+}
+
 // refused reports whether the site asked for the request to come later.
 func (a AttemptFact) refused() bool {
 	status := 0
@@ -311,7 +335,11 @@ func (e evidence) eligible(p PageFact, code string) bool {
 	case extract.IssueCodeXRobotsNoindex:
 		return p.DirectivesObserved
 	case extract.IssueCodeAnswerReadinessWeak:
-		return p.WordCount >= extract.DefaultThinContentWordThreshold && !p.NoIndex && !p.NoSnippet
+		words := p.WordCount
+		if p.ContentWords != nil {
+			words = *p.ContentWords
+		}
+		return words >= extract.DefaultThinContentWordThreshold && !p.NoIndex && !p.NoSnippet
 	case extract.IssueCodeMainLandmarkMissing, extract.IssueCodeMultipleMainLandmarks:
 		return p.Accessible.HasMainLandmark != nil
 	case extract.IssueCodeHeadingLevelSkip:

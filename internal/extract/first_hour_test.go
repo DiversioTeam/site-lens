@@ -786,3 +786,149 @@ func TestLowSubheadingsCount(t *testing.T) {
 		}
 	}
 }
+
+func TestLazyImagesNeedDescriptions(t *testing.T) {
+	for body, want := range map[string]string{
+		`<img src="data:image/svg+xml,x" data-lazy-src="/pic.jpg">`:                                      "https://site.test/pic.jpg",
+		`<img data-src="/a.jpg">`:                                                                        "https://site.test/a.jpg",
+		`<img width="1" height="1" src="data:image/gif;base64,R0lGODlhAQABAAAA" data-lazy-src="/b.jpg">`: "https://site.test/b.jpg",
+		`<img src="data:image/png;base64,abcd">`:                                                         "data:image",
+		`<img src="data:image/gif;base64,R0lGODlhAQABAAAA">`:                                             "",
+		`<img data-srcset="/c.jpg, /c-2x.jpg 2x">`:                                                       "https://site.test/c.jpg",
+		`<img data-srcset="/d.jpg,/e.jpg">`:                                                              "https://site.test/d.jpg,/e.jpg",
+		"<img data-lazy-srcset='\n\t/f.jpg\t1x,\n /g.jpg 2x'>":                                           "https://site.test/f.jpg",
+		`<img data-srcset="data:image/gif;base64,R0lGODlhAQAB 1x, /h.jpg 2x">`:                           "https://site.test/h.jpg",
+		`<img data-src="/with space.jpg">`:                                                               "https://site.test/with%20space.jpg",
+		`<noscript><img src="/twin.jpg"></noscript>`:                                                     "",
+	} {
+		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, img := range imagesMissingAlt(p.Images) {
+			got += img.URL
+		}
+		if got != want {
+			t.Error(body, got)
+		}
+	}
+}
+
+func TestTemplateTextInDescriptions(t *testing.T) {
+	yes, no := true, false
+	for _, tc := range []struct {
+		alt    string
+		client *bool
+		want   bool
+	}{{"{{ block.value.title }}", &no, true}, {"{{ block.value.title }}", &yes, false}, {"How to write {{ title }} in a page", &no, false}, {"A bridge", &no, false}} {
+		page := contentSignalIssuePage(1, "https://site.test/", "Title", "", "", 50, "")
+		page.Images = []seo.ImageReference{{URL: "https://site.test/a.jpg", Alt: tc.alt, HasAlt: &yes}}
+		page.Accessibility.ClientTemplate = tc.client
+		if fields, _ := detectTemplateVariableLeaks(page); (len(fields) == 1) != tc.want {
+			t.Error(tc.alt, fields)
+		}
+	}
+}
+
+func TestLogoHeadingIsNoContent(t *testing.T) {
+	links := func(n int) string { return "<ul>" + strings.Repeat(`<li><a href="/a">A</a>`, n) + "</ul>" }
+	menu := `<div class="menu">` + links(5) + links(5) + links(4) + `</div>`
+	for html, want := range map[string]seo.IssueSeverity{
+		`<header><h1>Logo</h1></header>` + menu + `<p>Text</p>`: seo.IssueWarning,
+		`<h1>Title</h1>` + menu + `<p>Text</p>`:                 seo.IssueInfo,
+		`<header><h1>Logo</h1></header>` + links(4) + `<p>Text`: seo.IssueInfo,
+	} {
+		checkVisitorRule(t, html, IssueCodeMainLandmarkMissing, string(want))
+	}
+}
+
+// A rule for each service is a decision. A wildcard may be an accident.
+func TestNamedServicesAreAChoice(t *testing.T) {
+	for named, want := range map[bool]seo.IssueSeverity{true: seo.IssueInfo, false: seo.IssueWarning} {
+		check := seo.SiteAIReadiness{BaseURL: "https://site.test/", LLMSTxtStatus: 200, LLMSTxtKind: "text", LLMSTxtBytes: 9, Crawlers: []seo.AICrawlerPolicy{
+			{UserAgent: "PerplexityBot", Role: seo.AICrawlerRoleSearch, Named: true}, {UserAgent: "OAI-SearchBot", Role: seo.AICrawlerRoleSearch, Named: named}}}
+		issues := NewIssueRuleEngine().EvaluateSiteAIReadiness(1, check)
+		if len(issues) != 1 || issues[0].Severity != want {
+			t.Error(named, issues)
+		}
+	}
+}
+
+func TestSeveralTitles(t *testing.T) {
+	const good = "<title>Good title for people | Site</title>"
+	for head, want := range map[string]string{
+		"<title></title>" + good:                "multiple_titles warning",
+		"<title>» About</title>" + good:         "multiple_titles warning",
+		good + good:                             "",
+		"<!--title-->" + good:                   "",
+		good:                                    "",
+		"<title></title><title> </title>":       "missing_title warning",
+		good + "<svg><title>Icon</title></svg>": "",
+	} {
+		page := localIssues(t, "<head>"+head+"</head><body><svg><title>Logo</title></svg><p>Text</p>")
+		got := ""
+		for _, i := range page {
+			if strings.Contains(i.Code, "title") && !strings.HasPrefix(i.Code, "og_") {
+				got += i.Code + " " + string(i.Severity)
+			}
+		}
+		if got != want {
+			t.Errorf("%s: %q", head, got)
+		}
+	}
+}
+
+func localIssues(t *testing.T, body string) []seo.DetectedIssue {
+	t.Helper()
+	p := visitorPage(t, body)
+	p.JSONLD, p.SchemaOrgCount, p.WordCount = nil, 0, len(strings.Fields(p.MainText))
+	return NewIssueRuleEngine().AnalyzePages([]IssuePage{p})
+}
+
+func TestMenuWordsMakeNoLongPage(t *testing.T) {
+	words := func(n int) string { return strings.Repeat("word ", n) }
+	for body, want := range map[string]bool{
+		"<nav>" + words(300) + "</nav><p>" + words(100):                         false,
+		"<header>" + words(300) + "</header><main><p>" + words(100) + "</main>": false,
+		"<nav>" + words(300) + "</nav><main><p>" + words(310) + "</main>":       true,
+		"<main><article><header>" + words(310) + "</header></article></main>":   true,
+		"<div role=navigation>" + words(400) + "</div><p>Text":                  false,
+	} {
+		got := slices.ContainsFunc(localIssues(t, "<title>A good title here</title>"+body), func(i seo.DetectedIssue) bool { return i.Code == IssueCodeAnswerReadinessWeak })
+		if got != want {
+			t.Error(body[:30], got)
+		}
+	}
+}
+
+func TestMenuSwitchAndShareLinkNeedNoName(t *testing.T) {
+	for html, want := range map[string][2]int{
+		`<nav><label for="p"><span></span></label><input type="checkbox" id="p"></nav>`: {0, 0},
+		`<input type="checkbox" id="menu-toggle"><label for="menu-toggle"></label>`:     {0, 0},
+		`<input type="checkbox" id="done"><label for="done"></label>`:                   {1, 0},
+		`<nav><input type="checkbox" id="p"></nav>`:                                     {1, 0},
+		`<nav><form><input type="checkbox" id="p"><label for="p"></label></form></nav>`: {1, 0},
+		`<nav><input type="text" id="p"><label for="p"></label></nav>`:                  {1, 0},
+		`<a class="a2a_dd addtoany_share" href="https://share.test/share"></a>`:         {0, 0},
+		`<a class="a2a_dd" href="https://share.test/share"><img src="/a.png"></a>`:      {0, 1},
+		`<a class="card" href="https://share.test/share"></a>`:                          {0, 1},
+	} {
+		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(html))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := [2]int{p.Accessibility.Controls.UnlabelledFields, p.Accessibility.UnlabelledLinksCount}; got != want {
+			t.Error(html, got)
+		}
+	}
+}
+
+func TestShortTitlesInWideScripts(t *testing.T) {
+	for title, want := range map[string]bool{"山田花書店": false, "書店": true, "Shop": true, "Shop 書店": true, "A good title here": false} {
+		got := slices.ContainsFunc(localIssues(t, "<title>"+title+"</title><p>Text"), func(i seo.DetectedIssue) bool { return i.Code == IssueCodeTitleTooShort })
+		if got != want {
+			t.Error(title, got)
+		}
+	}
+}

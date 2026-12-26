@@ -138,6 +138,7 @@ func crawlerPolicies(rules *robotsRules, target string, web bool) []seo.AICrawle
 		}
 		allowed, matched := rules.decision(target, p.UserAgent)
 		p.Allowed, p.MatchedRule = allowed, redactedRule(matched, target)
+		p.Named = rules.selectRules(p.UserAgent).named
 		switch {
 		case rules.allowAll:
 			p.Reason = "missing"
@@ -201,6 +202,8 @@ func (s *Scheduler) CountPageAccess(check *seo.SiteAIReadiness, start string, pa
 			for i, d := range s.pageAccess(page) {
 				if d.Allowed || d.Unknown && !best[i].Allowed {
 					best[i] = d
+				} else if best[i].Blocked() {
+					best[i].Named = best[i].Named && d.Named
 				}
 			}
 		}
@@ -209,7 +212,10 @@ func (s *Scheduler) CountPageAccess(check *seo.SiteAIReadiness, start string, pa
 			case decision.Unknown:
 				check.Crawlers[i].UnknownPages++
 			case !decision.Allowed:
-				check.Crawlers[i].BlockedPages++
+				// Every block must be named. One wildcard block may be an accident.
+				p := &check.Crawlers[i]
+				p.Named = decision.Named && (p.Named || p.BlockedPages == 0 && !p.StartBlocked)
+				p.BlockedPages++
 			}
 		}
 	}

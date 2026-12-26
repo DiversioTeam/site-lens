@@ -30,11 +30,22 @@ func (d DiscoveryAudit) SampleOnly() bool {
 	stopped := false
 	for _, m := range d.Manifests {
 		stopped = stopped || m.PartialReason == "sample_limit"
-		if m.PartialReason != "" && m.PartialReason != "sample_limit" {
+		if m.PartialReason != "" && m.PartialReason != "sample_limit" && m.PartialReason != "other_site" {
 			return false
 		}
 	}
 	return stopped
+}
+
+// OtherSites counts sitemaps in robots.txt that belong to other websites.
+func (d DiscoveryAudit) OtherSites() int {
+	n := 0
+	for _, m := range d.Manifests {
+		if m.PartialReason == "other_site" {
+			n++
+		}
+	}
+	return n
 }
 
 type RouteCheck struct {
