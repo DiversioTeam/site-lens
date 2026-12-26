@@ -5,6 +5,7 @@
 ### Crawl and report corrections
 
 - Rule version 18 warns about indexable pages with no visible source text.
+- Version 19 checks JSON-LD context and shape. It adds warnings for canonical loops, broken preferred addresses and invalid alternate language tags.
 
 - With `--revision`, an HTTP response counts as evidence for `check`, even
   if the crawl saved no HTML. Other empty crawls still exit 1.

@@ -424,7 +424,7 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 			locale = page.Indexing.Locale
 		}
 		inputs = append(inputs, extract.IssuePage{
-			Locale:          locale,
+			Alternates: append(payloads.Hreflang, control.alternates...), Locale: locale,
 			ID:              page.ID,
 			RunID:           page.RunID,
 			URL:             page.NormalizedURL,
@@ -460,6 +460,13 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 	}
 
 	attemptStateByURL := latestAttemptByURL(attempts)
+	for i, p := range inputs {
+		if key, err := normalize.Normalize(p.CanonicalURL); err == nil && key != "" {
+			a := attemptStateByURL[key]
+			inputs[i].CanonicalStatus = a.statusCode
+			inputs[i].CanonicalError = a.errorType
+		}
+	}
 
 	for _, link := range links {
 		sourceIdx, ok := inputIndexByURL[link.SourceURL]

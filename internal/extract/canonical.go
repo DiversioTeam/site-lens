@@ -131,3 +131,29 @@ func UniqueCanonical(declarations []seo.CanonicalDeclaration) (url string, confl
 	}
 	return url, false
 }
+
+// CanonicalCycles finds members of multi-page loops, excluding paths into them.
+func CanonicalCycles(edges map[string]string) map[string]bool {
+	done, cycles := map[string]bool{}, map[string]bool{}
+	for start := range edges {
+		if done[start] {
+			continue
+		}
+		pos := map[string]int{}
+		var path []string
+		for u := start; u != "" && u != edges[u] && !done[u]; u = edges[u] {
+			if i, seen := pos[u]; seen {
+				for _, v := range path[i:] {
+					cycles[v] = true
+				}
+				break
+			}
+			pos[u] = len(path)
+			path = append(path, u)
+		}
+		for _, v := range path {
+			done[v] = true
+		}
+	}
+	return cycles
+}

@@ -1125,3 +1125,16 @@ Version 18 includes an observed empty body in `thin_content` on indexable
 HTML pages. Check the source before scripts run. A page can still show
 text in a browser. Older captures without the `empty_body` flag keep
 their previous treatment.
+
+Version 19 adds three SEO warnings. Each counts once per saved HTML page.
+Check the preferred URL on every page in a `canonical_cycle`. For
+`canonical_target_broken`, check the actual response. Redirect failures
+and HTTP errors other than 429 count. Unvisited addresses stay unknown.
+`invalid_hreflang` checks language tags on alternate links in HTML and
+response headers. Sitemap declarations stay in the locale report.
+
+A scalar JSON-LD block such as `null` now triggers `jsonld_invalid`.
+The stored `valid` field still describes JSON syntax. A short type name
+needs a recognized context. An explicit vocabulary URL also works.
+This checks the declaration only. Reports on earlier rule versions retain
+their old structured data counts. Recheck a new baseline before comparing.

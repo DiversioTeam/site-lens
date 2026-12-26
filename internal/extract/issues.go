@@ -23,7 +23,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v18"
+	DefaultIssueRuleVersion = "extraction-issues-v19"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little
@@ -69,6 +69,9 @@ const (
 	IssueCodeNoindexRobotsMeta          = "noindex_robots_meta"
 	IssueCodeXRobotsNoindex             = "x_robots_noindex"
 	IssueCodeNoSnippet                  = "nosnippet"
+	IssueCodeCanonicalCycle             = "canonical_cycle"
+	IssueCodeCanonicalTargetBroken      = "canonical_target_broken"
+	IssueCodeInvalidHreflang            = "invalid_hreflang"
 	IssueCodeCanonicalMissing           = "canonical_missing"
 	IssueCodeCanonicalInvalid           = "canonical_invalid"
 	IssueCodeCanonicalConflict          = "canonical_conflict"
@@ -431,6 +434,36 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.robots_meta", "saved_pages.meta_tags_json", "attempt_history.hops_json"},
 	},
 	{
+		Code:           IssueCodeCanonicalCycle,
+		Title:          "Canonical loop",
+		Summary:        "The preferred addresses point back to one another.",
+		WhyItMatters:   "A loop leaves no single preferred page.",
+		Severity:       seo.IssueWarning,
+		Category:       seo.IssueCategorySEO,
+		HowToFix:       []string{"Choose one working page. Point every page in the loop to it."},
+		EvidenceFields: []string{"saved_pages.indexing_json", "attempt_history.hops_json"},
+	},
+	{
+		Code:           IssueCodeCanonicalTargetBroken,
+		Title:          "Broken canonical destination",
+		Summary:        "The preferred address returned an error or failed to redirect.",
+		WhyItMatters:   "The preferred page may be unreachable.",
+		Severity:       seo.IssueWarning,
+		Category:       seo.IssueCategorySEO,
+		HowToFix:       []string{"Open the preferred address. Repair it or choose a working page."},
+		EvidenceFields: []string{"saved_pages.indexing_json", "url_attempts.status_code", "url_attempts.error_type"},
+	},
+	{
+		Code:           IssueCodeInvalidHreflang,
+		Title:          "Invalid language tag",
+		Summary:        "An alternate link has an invalid hreflang value.",
+		WhyItMatters:   "Readers may reach the wrong language version.",
+		Severity:       seo.IssueWarning,
+		Category:       seo.IssueCategorySEO,
+		HowToFix:       []string{"Use a valid language tag such as fr-CA or x-default."},
+		EvidenceFields: []string{"saved_pages.hreflang_json", "attempt_history.hops_json"},
+	},
+	{
 		Code:         IssueCodeCanonicalMissing,
 		Title:        "Missing canonical URL",
 		Severity:     seo.IssueWarning,
@@ -565,10 +598,10 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Title:        "Invalid JSON-LD structured data",
 		Severity:     seo.IssueWarning,
 		Category:     seo.IssueCategoryAIGEO,
-		Summary:      "One or more <script type=\"application/ld+json\"> blocks failed JSON parsing.",
+		Summary:      "One or more <script type=\"application/ld+json\"> blocks contain invalid JSON or a single value instead of an object or array.",
 		WhyItMatters: "Malformed JSON-LD is ignored by search and AI crawlers, silently breaking entity and rich-result extraction.",
 		HowToFix: []string{
-			"Validate every JSON-LD script block for valid JSON syntax (escaped quotes, trailing commas, encoding).",
+			"Use a JSON object or an array of objects. Check quotes and commas.",
 			"Re-crawl the page and verify all JSON-LD blocks parse cleanly.",
 		},
 		EvidenceFields: []string{"saved_pages.json_ld_json"},
@@ -737,6 +770,9 @@ func cloneIssueRuleDefinition(definition seo.IssueRuleDefinition) seo.IssueRuleD
 // It deliberately mirrors stored/extracted facts instead of accepting raw HTML:
 // issue analysis should not re-fetch or re-parse pages.
 type IssuePage struct {
+	CanonicalStatus *int
+	CanonicalError  string
+	Alternates      []seo.HreflangReference
 	Locale          *seo.LocaleEvidence
 	ReviewThreshold *seo.LocaleThreshold
 	ID              int64
@@ -931,8 +967,37 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		return page.normalizedContentDuplicateKey(e.DuplicateContentMinWordCount)
 	})
 
+	edges := map[string]string{}
+	for _, p := range eligible {
+		target := p.CanonicalURL
+		if len(p.Canonicals) > 0 {
+			target, _ = UniqueCanonical(p.Canonicals)
+		}
+		if validHTTPCanonicalURL(target) {
+			edges[p.URL], _ = normalize.Normalize(target)
+		}
+	}
+	cycles := CanonicalCycles(edges)
 	issues := make([]seo.DetectedIssue, 0)
 	for _, page := range eligible {
+		if cycles[page.URL] {
+			issues = append(issues, e.issue(page, IssueCodeCanonicalCycle, "canonical_url="+edges[page.URL]))
+		}
+		if target := edges[page.URL]; target != "" && target != page.URL {
+			status := 0
+			if page.CanonicalStatus != nil {
+				status = *page.CanonicalStatus
+			}
+			if status >= 400 && status != 429 || seo.AttemptStatus(page.CanonicalError).IsRedirectFailure() {
+				issues = append(issues, e.issue(page, IssueCodeCanonicalTargetBroken, fmt.Sprintf("canonical_url=%s status=%d error=%s", target, status, page.CanonicalError)))
+			}
+		}
+		for _, a := range page.Alternates {
+			if _, valid, _ := LanguageTag(a.Lang); !valid {
+				issues = append(issues, e.issue(page, IssueCodeInvalidHreflang, fmt.Sprintf("hreflang=%q", a.Lang)))
+				break
+			}
+		}
 		issues = append(issues, e.pageLocalIssues(page)...)
 
 		if key := comparableText(page.Title); key != "" && len(titleGroups[key]) > 1 {
@@ -1150,8 +1215,9 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	}
 
 	// Deterministic AI/GEO readiness controls.
-	typed := page.SchemaOrgCount > 0 || HasTypedJSONLD(page.JSONLD)
-	if invalidCount := invalidJSONLDCount(page.JSONLD); invalidCount > 0 {
+	typed, invalidCount := JSONLDStats(page.JSONLD, false)
+	typed = typed || page.SchemaOrgCount > 0
+	if invalidCount > 0 {
 		issues = append(issues, e.issue(page, IssueCodeJSONLDInvalid,
 			fmt.Sprintf("invalid_jsonld_blocks=%d total=%d", invalidCount, len(page.JSONLD))))
 	} else if !typed {
@@ -1660,16 +1726,6 @@ var (
 	rawShortcodePattern   = regexp.MustCompile(`(?i)\[(?:/)?(?:vc_[a-z0-9_]+|et_pb_[a-z0-9_]+|fusion_[a-z0-9_]+|elementor-[a-z0-9_-]+)\b`)
 	encodedHTMLTokenRegex = regexp.MustCompile(`\b(?:JTND[A-Za-z0-9+/=]{6,}|(?:PGRpdi|PHNjcmlwd|PGZvcm0|PHN0eWxl)[A-Za-z0-9+/=]{4,})`)
 )
-
-func invalidJSONLDCount(records []seo.JSONLDRecord) int {
-	invalid := 0
-	for _, rec := range records {
-		if !rec.Valid {
-			invalid++
-		}
-	}
-	return invalid
-}
 
 // detectRawMarkupPollution scans extracted visible text and top content terms
 // for common CMS/page-builder shortcode leaks and base64-encoded HTML payloads

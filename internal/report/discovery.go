@@ -3,6 +3,7 @@ package report
 import (
 	"cmp"
 	"fmt"
+	"github.com/DiversioTeam/site-lens/internal/extract"
 	"slices"
 	"strings"
 
@@ -404,30 +405,7 @@ func (row *RouteCheck) checkIntent(listed, hasSitemap, partial, observed, moved,
 
 // The graph has at most one unambiguous outgoing edge per document.
 // Walk iteratively with memoized finished paths, including long chains.
-func canonicalCycles(edges map[string]string) map[string]bool {
-	done, cycles := map[string]bool{}, map[string]bool{}
-	for start := range edges {
-		if done[start] {
-			continue
-		}
-		pos := map[string]int{}
-		var path []string
-		for u := start; u != "" && u != edges[u] && !done[u]; u = edges[u] {
-			if i, seen := pos[u]; seen {
-				for _, v := range path[i:] {
-					cycles[v] = true
-				}
-				break
-			}
-			pos[u] = len(path)
-			path = append(path, u)
-		}
-		for _, v := range path {
-			done[v] = true
-		}
-	}
-	return cycles
-}
+func canonicalCycles(edges map[string]string) map[string]bool { return extract.CanonicalCycles(edges) }
 
 // DiscoveryMarkdown is a bounded digest. The full machine-readable report
 // includes every source and every row, including unobserved inventory URLs.

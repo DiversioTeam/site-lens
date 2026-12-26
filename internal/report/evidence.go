@@ -208,6 +208,14 @@ func (e evidence) eligible(p PageFact, code string) bool {
 		return strings.TrimSpace(p.MetaDescription) != ""
 	case extract.IssueCodeMultipleH1:
 		return p.H1Count > 0
+	case extract.IssueCodeInvalidHreflang:
+		return p.AlternateCount > 0
+	case extract.IssueCodeCanonicalTargetBroken:
+		a := e.attempts[p.CanonicalURL]
+		return p.CanonicalURL != "" && p.CanonicalURL != p.URL && (e.observedSuccess(p.CanonicalURL) || a.StatusCode != nil && *a.StatusCode >= 400 && *a.StatusCode != 429 || seo.AttemptStatus(a.ErrorType).IsRedirectFailure())
+	case extract.IssueCodeCanonicalCycle:
+		_, ok := e.pages[p.CanonicalURL]
+		return ok
 	case extract.IssueCodeCanonicalInvalid, extract.IssueCodeCanonicalConflict:
 		return p.CanonicalCount > 0 || p.CanonicalURL != ""
 	case extract.IssueCodeCanonicalDiffers, extract.IssueCodeCanonicalHostDiffers:

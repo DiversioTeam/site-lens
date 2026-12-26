@@ -12,10 +12,11 @@ func TestTypedNodeCoverage(t *testing.T) {
 		typed bool
 	}{
 		{`{}`, false}, {`null`, false}, {`"text"`, false}, {`[]`, false},
+		{`{"@type":"Unknown"}`, false},
 		{`{"@type":["  ",4]}`, false}, {`{"@context":{"value":{"@type":"@id"}}}`, false},
 		{`{"@context":"https://schema.org","@graph":[]}`, false},
-		{`{"@graph":[{},{"@type":["Article","NewsArticle"]}]}`, true},
-		{`[{},{"@type":"Product"}]`, true},
+		{`{"@context":"https://schema.org","@graph":[{},{"@type":["Article","NewsArticle"]}]}`, true},
+		{`[{},{"@context":"https://schema.org","@type":"Product"}]`, true},
 	} {
 		t.Run(tc.raw, func(t *testing.T) {
 			p := completeIssuePage(1, "https://example.org/", "Example page title", "Example page description for a test.")
@@ -30,9 +31,20 @@ func TestTypedNodeCoverage(t *testing.T) {
 			for _, i := range issues {
 				found[i.Code] = true
 			}
-			if found[IssueCodeStructuredDataMissing] == tc.typed || found[IssueCodeAnswerReadinessWeak] == tc.typed || found[IssueCodeJSONLDInvalid] {
+			invalid := tc.raw == "null" || tc.raw == `"text"`
+			if found[IssueCodeStructuredDataMissing] == (tc.typed || invalid) || found[IssueCodeAnswerReadinessWeak] == tc.typed || found[IssueCodeJSONLDInvalid] != invalid {
 				t.Fatalf("wrong coverage %v", found)
 			}
 		})
+	}
+}
+
+func TestHistoricalJSONLDStats(t *testing.T) {
+	records := []seo.JSONLDRecord{{Valid: true, Raw: "null"}, {Valid: true, Raw: `{"@type":"Unknown"}`}}
+	if typed, bad := JSONLDStats(records, true); !typed || bad != 0 {
+		t.Fatal(typed, bad)
+	}
+	if typed, bad := JSONLDStats(records, false); typed || bad != 1 {
+		t.Fatal(typed, bad)
 	}
 }

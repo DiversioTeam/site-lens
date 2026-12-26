@@ -82,3 +82,47 @@ func TestStoredHTMLFailures(t *testing.T) {
 		}
 	}
 }
+
+func TestObservedCanonicalAndLanguageIssues(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprint(w, `<link rel="canonical" href="/b"><link rel="alternate" hreflang="bad!!!" href="/b"><script type="application/ld+json">null</script><a href="/b">B</a><a href="/c">C</a><a href="/bad">Bad</a><a href="/d">D</a>`)
+		case "/b":
+			fmt.Fprint(w, `<link rel="canonical" href="/"><script type="application/ld+json">{"@type":"Unknown"}</script>`)
+		case "/c":
+			fmt.Fprint(w, `<link rel="canonical" href="/bad">`)
+		case "/d":
+			fmt.Fprint(w, `<link rel="canonical" href="/unobserved"><link rel="alternate" hreflang="en" href="/d">`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	db, id := setupIssueRunnerRun(t, "canonical")
+	defer db.Close()
+	cfg := seo.RuntimeConfig{MaxURLs: 5, MaxDepth: 1, SeedURL: srv.URL + "/"}
+	s := crawl.NewScheduler(cfg, nil)
+	if err := s.AddSeed(cfg.SeedURL, 0); err != nil {
+		t.Fatal(err)
+	}
+	o := crawl.NewOrchestrator(crawl.OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: crawl.NewFetcher(crawl.FetcherConfig{}), Extractor: extract.NewHTMLExtractor(), Store: NewCrawlStore(db)})
+	if _, err := o.Run(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewIssueRunner(db).Run(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewIssueRunner(db).RunWithOptions(t.Context(), id, IssueRunOptions{RuleCodes: []string{"canonical_cycle"}}); err != nil {
+		t.Fatal(err)
+	}
+	for code, want := range map[string]int{"canonical_cycle": 2, "canonical_target_broken": 1, "invalid_hreflang": 1, "jsonld_invalid": 1, "structured_data_missing": 3, "thin_content": 4} {
+		for _, memory := range []bool{false, true} {
+			got, err := QueryRun(db, QueryFilter{RunID: id, IssueCode: code, EvaluateInMemory: memory})
+			if err != nil || got.TotalMatched != want {
+				t.Errorf("%s memory=%t matched %d want %d: %v", code, memory, got.TotalMatched, want, err)
+			}
+		}
+	}
+}

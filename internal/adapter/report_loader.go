@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
@@ -241,19 +242,15 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		issues[i].URL = normalize.Redact(issues[i].URL)
 		issues[i].Details = normalize.Redact(issues[i].Details)
 	}
+	version, _ := strconv.Atoi(strings.TrimPrefix(ruleVersion, extractionIssueRuleVersionPrefix))
+	legacyJSONLD := version > 0 && version < 19
 	pageFacts := make([]report.PageFact, 0, len(pages))
 	for _, p := range pages {
 		payloads, err := p.ExtractionPayloads()
 		if err != nil {
 			return report.RunSnapshot{}, fmt.Errorf("decode payloads for %q: %w", p.NormalizedURL, err)
 		}
-		hasValidJSONLD := extract.HasTypedJSONLD(payloads.JSONLD)
-		invalidJSONLD := 0
-		for _, rec := range payloads.JSONLD {
-			if !rec.Valid {
-				invalidJSONLD++
-			}
-		}
+		hasValidJSONLD, invalidJSONLD := extract.JSONLDStats(payloads.JSONLD, legacyJSONLD)
 		meta := extract.RobotsMetaDirectives(p.RobotsMeta, payloads.MetaTags)
 		control := controls[normalize.Redact(p.NormalizedURL)]
 		header, observed := control.header, control.observed
@@ -261,7 +258,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 			payloads.Images[i].URL = normalize.Redact(payloads.Images[i].URL)
 		}
 		pageFacts = append(pageFacts, report.PageFact{
-			JSONLDCount:         len(payloads.JSONLD),
+			AlternateCount: len(payloads.Hreflang) + len(control.alternates), JSONLDCount: len(payloads.JSONLD),
 			ID:                  p.ID,
 			URL:                 normalize.Redact(p.NormalizedURL),
 			MetaDescription:     normalize.Redact(p.MetaDescription),

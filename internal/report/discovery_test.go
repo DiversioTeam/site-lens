@@ -76,3 +76,22 @@ func TestCanonicalAuditTargetStatesAndOrder(t *testing.T) {
 		t.Fatal("a path leading to a cycle must not itself count as the cycle")
 	}
 }
+
+func TestCanonicalRetestNeedsEvidence(t *testing.T) {
+	const page = "https://example.test/"
+	target := page + "other"
+	e := indexRun(RunSnapshot{Pages: []PageFact{{URL: page, ContentType: "text/html", StatusCode: 200, CanonicalURL: target}}})
+	k := FindingChange{URL: page, Code: "canonical_target_broken"}
+	if got := e.missingFinding(k, false); got != "unobserved" {
+		t.Fatal(got)
+	}
+	e.attempts[target] = AttemptFact{URL: target, StatusCode: new(200)}
+	if got := e.missingFinding(k, true); got != "fixed" {
+		t.Fatal(got)
+	}
+	k.Code = "canonical_cycle"
+	e.pages[target] = PageFact{URL: target}
+	if got := e.missingFinding(k, false); got != "unobserved" {
+		t.Fatal(got)
+	}
+}
