@@ -64,7 +64,7 @@ func TestAddressBesideAnEmail(t *testing.T) {
 		}
 	}
 	for _, s := range []string{
-		"https://user:pw-secret@site.test/", "//user:pw-secret@site.test/", "5;url=//user:pw-secret@site.test/", "https://user:p!$&'()*+,;=pw-secret@site.test/", "https://üser:pw-secret@site.test/",
+		"https://user:pw-secret@site.test/", "https://user:pre@pw-secret@site.test/", "https://me@mail.test:pw-secret@site.test/", "//user:pw-secret@site.test/", "5;url=//user:pw-secret@site.test/", "https://user:p!$&'()*+,;=pw-secret@site.test/", "https://üser:pw-secret@site.test/",
 		"/?next=https%3A%2F%2Fuser%3Apw-secret%40site.test%2F",
 	} {
 		if got := Redact(s); strings.Contains(got, "pw-secret") || Redact(got) != got {

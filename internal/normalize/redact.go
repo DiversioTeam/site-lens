@@ -11,7 +11,7 @@ import (
 var (
 	// A name and password end before a bracket, a quote or a sign such as a long
 	// dash. Text can hold an address and an email address side by side.
-	userInfo   = regexp.MustCompile(`(?i)((?:https?:|^|[\s"'(<=,;])//)(?:[!$-.0-;=A-Z\[-~]|\p{L}|\p{M}|\p{N})+@`)
+	userInfo   = regexp.MustCompile(`(?i)((?:https?:|^|[\s"'(<=,;])//)(?:[!$-.0-;=@A-Z\[-~]|\p{L}|\p{M}|\p{N})+@`)
 	queryField = regexp.MustCompile(`[?&#;][^/?&;#=\s"<>]+=[^?&;#\s"'<>]*`)
 	// Words that name a secret wherever they stand in a parameter name. "code" and
 	// "key" do so only alone or beside a word such as api: country_code and
