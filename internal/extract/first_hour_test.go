@@ -122,3 +122,25 @@ func TestCycleViaExcludedPage(t *testing.T) {
 	}
 	t.Error("missed loop")
 }
+func TestReportedHeadings(t *testing.T) {
+	for body, skip := range map[string]bool{
+		`<div role="heading" aria-level="2">Setup</div><h3>Install</h3>`: false,
+		`<h4 aria-level="2">Setup</h4>`:                                  false,
+		`<h3 role="presentation">Ignored</h3>`:                           false,
+		`<h3 role="none">Ignored</h3>`:                                   false,
+		`<h3 role="none" tabindex="-1">Focusable</h3>`:                   true,
+		`<h3 role="presentation" aria-label="Named">Visible</h3>`:        true,
+	} {
+		p, _ := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte("<h1>Guide</h1>"+body))
+		if (len(p.Accessibility.HeadingLevelSkips) > 0) != skip {
+			t.Error(body, p.Accessibility.HeadingLevelSkips)
+		}
+	}
+	p, _ := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<head><img src="/pixel"><svg><title>Icon</title></svg><title>Page</title><dialog><h1>Cookies</h1></dialog><main><h1>Pricing</h1></main>`))
+	if p.Title != "Page" {
+		t.Error(p.Title)
+	}
+	if p.H1Count != 1 || p.H1 != "Pricing" || strings.Contains(p.MainText, "Cookies") {
+		t.Error(p.H1, p.MainText)
+	}
+}
