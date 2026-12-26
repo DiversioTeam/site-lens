@@ -44,6 +44,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -1270,6 +1271,8 @@ func crawlPipeline(db *storage.DB, cfg *config.Config, run *storage.Run, runtime
 	}, &issueResult
 }
 
+var errPagesAtStake = errors.New("going back would remove saved pages")
+
 func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *storage.Run, runtimeCfg seo.RuntimeConfig, sched *crawl.Scheduler, renderer crawl.PageRenderer, priorities []string, progress crawl.ProgressOptions, audit *auditOptions) error {
 	if progress.ConfigHash != "" {
 		progress.RecoveryPoint = db.RecoveryPoint
@@ -1295,10 +1298,19 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	}
 	if err != nil && err != context.Canceled {
 		if stats != nil {
-			if ok, recoveryErr := db.RecoverRun(run.ID, true); recoveryErr != nil {
-				return fmt.Errorf("crawl run %d failed: %w. Fix the write error and try %s (recovery: %v)", run.ID, err, progress.ResumeCommand, recoveryErr)
-			} else if ok {
+			// Pause if that costs no page. Otherwise keep everything as it is,
+			// because only a resume that passed its checks may read pages again.
+			got, recoveryErr := db.RecoverRun(run.ID, func(_ seo.CrawlCheckpoint, r storage.Recovery) error {
+				if r.Pages > 0 {
+					return errPagesAtStake
+				}
+				return nil
+			})
+			if recoveryErr == nil && got != nil {
 				return fmt.Errorf("crawl run %d paused: %w. Fix the write error and try %s", run.ID, err, progress.ResumeCommand)
+			}
+			if ok, checkErr := db.Recoverable(run.ID); checkErr != nil || ok {
+				return fmt.Errorf("crawl run %d stopped early: %w. The pages already read are saved. Fix the write error and try %s", run.ID, err, progress.ResumeCommand)
 			}
 		}
 		return fmt.Errorf("crawl run %d failed: %w", run.ID, err)
@@ -1445,6 +1457,10 @@ func cmdCrawlIssues(flags map[string]string, globalFlags map[string]string) erro
 		return err
 	}
 
+	if err := savedAddresses(db, runID, flags["url"], &options); err != nil {
+		return err
+	}
+
 	result, err := adapter.NewIssueRunner(db).RunWithOptions(context.Background(), runID, options)
 	if err != nil {
 		return fmt.Errorf("analyze issues for run %d: %w", runID, err)
@@ -1498,6 +1514,34 @@ func issueRunOptionsFromFlags(flags map[string]string) (adapter.IssueRunOptions,
 		options.PageURLs = append(options.PageURLs, normalizedURL)
 	}
 	return options, nil
+}
+
+// An older version may have saved an address under another key. Never let
+// today's rules pick a different page of that run.
+func savedAddresses(db *storage.DB, runID int64, typed string, options *adapter.IssueRunOptions) error {
+	typed = strings.TrimSpace(typed)
+	if len(options.PageURLs) == 0 {
+		return nil
+	}
+	version, err := db.RunNormalization(runID)
+	if err != nil {
+		return err
+	}
+	if version == normalize.Version {
+		return nil
+	}
+	key, err := db.SavedAddress(runID, typed)
+	if full, _, urlErr := ensureHTTPURL(typed); err == nil && key == "" && urlErr == nil {
+		key, err = db.SavedAddress(runID, full)
+	}
+	if err != nil {
+		return err
+	}
+	if key == "" {
+		return fmt.Errorf("crawl issues: run %d was saved by another version, and it has no page with exactly this address. Copy the address from site-lens query --run %d --status all", runID, runID)
+	}
+	options.PageURLs = []string{key}
+	return nil
 }
 
 func issueScopeLabel(options adapter.IssueRunOptions) string {

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A resume checks everything before it goes back to a recovery point, so a rejected resume keeps every saved page. It says how many pages it reads again, and those requests count towards the limits.
+- A crawl with a very long waiting list can pause. If the list is too long even then, the crawl keeps its pages and says so. A key in a sitemap address no longer prevents a pause.
+- Reports without `--out` never replace files of another run or your own files. Two reports cannot share one folder, and a full disk leaves the earlier report whole. `audit --out` finds out before the crawl whether it can create the folder.
+- A report or query that cannot be written completely to the output is an error. A report cannot replace the `-journal` file of the database.
+- `crawl issues --url` picks exactly the page you name in a run that an older version saved.
 - Images that load late count when they lack a description. A description that is only template text, such as `{{ title }}`, is a finding.
 - A block in robots.txt that names each AI search service is a choice. It becomes a note, names the services and costs no points. A block for every robot is still a warning.
 - An address that forwards to another site no longer counts as failed. The report has a line for it.

@@ -122,7 +122,7 @@ func sitemapVisitKey(rawURL string) string {
 	u.Scheme = strings.ToLower(u.Scheme)
 	u.Host = strings.ToLower(u.Host)
 	u.Fragment = ""
-	return u.String()
+	return discoveryIdentity(u.String()) // A checkpoint keeps these keys.
 }
 
 const (

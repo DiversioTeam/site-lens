@@ -87,8 +87,7 @@ func cmdCrawlAIReadiness(flags map[string]string, positional []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Println(string(encoded))
-		return nil
+		return printAll(string(encoded) + "\n")
 	}
 
 	fmt.Printf("Site AI/GEO Readiness: %s\n", check.BaseURL)
@@ -211,25 +210,21 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 			if err != nil {
 				return err
 			}
-			fmt.Println(string(b))
-			return nil
+			return printAll(string(b) + "\n")
 		case "markdown", "md":
-			fmt.Print(report.RenderMarkdown(data))
-			return nil
+			return printAll(report.RenderMarkdown(data))
 		case "stakeholder", "stakeholder-html":
 			htmlStr, err := report.RenderStakeholderHTML(data)
 			if err != nil {
 				return err
 			}
-			fmt.Print(htmlStr)
-			return nil
+			return printAll(htmlStr)
 		case "technical", "technical-html":
 			htmlStr, err := report.RenderTechnicalHTML(data)
 			if err != nil {
 				return err
 			}
-			fmt.Print(htmlStr)
-			return nil
+			return printAll(htmlStr)
 		default:
 			return fmt.Errorf("report generate: unsupported --format %q (use all, json, markdown, stakeholder, technical)", format)
 		}
@@ -248,17 +243,26 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 	} else {
 		updateCurrent = boolFlag(flags, "update-current")
 		outDir = filepath.Clean(outDir)
-		data.RunKey, err = reportRunKey(db.Path(), data)
-		if err != nil {
-			return err
-		}
-		if err := checkReportFolder(outDir, data); err != nil {
-			return err
-		}
+	}
+	data.RunKey, err = reportRunKey(db.Path(), data)
+	if err != nil {
+		return err
+	}
+	undo, err := claimReportFolder(outDir, data)
+	for i := 2; err != nil && flags["out"] == "" && checkReportFolder(outDir, data) != nil && i <= 1000; i++ {
+		// Another run or somebody's own files are in today's folder.
+		outDir = strings.TrimSuffix(outDir, fmt.Sprintf("-%d", i-1)) + fmt.Sprintf("-%d", i)
+		undo, err = claimReportFolder(outDir, data)
+	}
+	if err != nil {
+		return err
 	}
 
 	manifest, err := saveBundle(db, data, outDir, updateCurrent, readOnly, "")
 	if err != nil {
+		if manifest == nil {
+			undo()
+		}
 		return err
 	}
 	fmt.Printf("Report package generated for %s (run #%d)\n", data.Site.BaseDomain, data.Run.ID)
@@ -399,11 +403,9 @@ func cmdCompare(args []string, globalFlags map[string]string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Println(string(b))
-		return nil
+		return printAll(string(b) + "\n")
 	case "markdown", "md", "text":
-		fmt.Print(report.RenderDiffMarkdown(diff))
-		return nil
+		return printAll(report.RenderDiffMarkdown(diff))
 	default:
 		return fmt.Errorf("compare: unsupported --format %q (use markdown or json)", format)
 	}
@@ -524,8 +526,7 @@ func cmdQuery(args []string, globalFlags map[string]string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Println(string(b))
-		return nil
+		return printAll(string(b) + "\n")
 	case "markdown", "md":
 		printQueryMarkdown(result)
 		return nil
@@ -816,8 +817,7 @@ func cmdAnalyticsSummary(flags map[string]string, globalFlags map[string]string)
 		if err != nil {
 			return err
 		}
-		fmt.Println(string(b))
-		return nil
+		return printAll(string(b) + "\n")
 	}
 
 	if summary == nil || summary.Latest == nil {
