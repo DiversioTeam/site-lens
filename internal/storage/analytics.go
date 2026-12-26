@@ -305,11 +305,11 @@ func isMissingTableError(err error, tableName string) bool {
 }
 
 // PausedAuditPath excludes manually generated reports for the same run.
-func (db *DB) PausedAuditPath(id int64) (string, error) {
-	var path string
-	err := db.conn.QueryRow("SELECT package_path FROM report_packages WHERE run_id=? AND report_type='paused_audit' ORDER BY id DESC LIMIT 1", id).Scan(&path)
+func (db *DB) PausedAuditPath(id int64) (string, string, error) {
+	var path, digest string
+	err := db.conn.QueryRow("SELECT package_path,config_json FROM report_packages WHERE run_id=? AND report_type='paused_audit' ORDER BY id DESC LIMIT 1", id).Scan(&path, &digest)
 	if err == sql.ErrNoRows {
-		return "", nil
+		return "", "", nil
 	}
-	return path, err
+	return path, digest, err
 }

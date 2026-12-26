@@ -264,6 +264,17 @@ func TestResumeWithoutUnfinishedReport(t *testing.T) {
 	}))
 	defer server.Close()
 	for name, change := range map[string]func() error{
+		"shared": func() error { return os.WriteFile("first/summary.json", []byte("{}"), 0600) },
+		"edited": func() error { return os.WriteFile("first/summary.md", []byte("mine"), 0600) },
+		"unrecorded": func() error {
+			db, err := storage.Open("test.db")
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+			_, err = db.Conn().Exec("DELETE FROM report_packages")
+			return err
+		},
 		"deleted": func() error { return os.RemoveAll("first") },
 		"changed": func() error { return os.WriteFile("first/manifest.json", []byte("mine"), 0600) },
 		"emptied": func() error { return errors.Join(os.RemoveAll("first"), os.Mkdir("first", 0700)) },

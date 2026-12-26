@@ -44,7 +44,7 @@ func TestFirstAudit(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if err := run(args); err == nil {
+	if other, err := captureStdout(t, func() error { return run(args) }); err != nil || !strings.Contains(other, "site-lens-report-") {
 		t.Fatal("reused folder")
 	}
 	out, err = captureStdout(t, func() error { return run(args[:4]) })

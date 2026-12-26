@@ -1,8 +1,9 @@
 package main
 
 import (
-	"encoding/json"
+	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,11 +33,7 @@ func cmdAudit(args []string, global map[string]string) error {
 			return fmt.Errorf("choose a folder name without line breaks")
 		}
 		opts.out = filepath.Clean(opts.out)
-		if _, err := os.Lstat(opts.out); err == nil {
-			return fmt.Errorf("%s already exists. Choose a new folder with --out", opts.out)
-		} else if !os.IsNotExist(err) {
-			return err
-		}
+
 	}
 	if !boolFlag(flags, "no-sitemaps") {
 		flags["discover-sitemaps"] = flagValueTrue
@@ -64,10 +61,31 @@ func (a auditOptions) directory() (string, error) {
 	}
 }
 
-func ownReport(dir string, id int64, domain string) bool {
-	raw, err := os.ReadFile(filepath.Join(dir, report.FileManifestJSON))
-	var saved report.PackageManifest
-	return err == nil && json.Unmarshal(raw, &saved) == nil && saved.RunID == id && saved.SiteDomain == domain && saved.PackageDir == dir
+// Compare all five files with the copy recorded when the audit paused.
+func auditDigest(dir string) string {
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() {
+		return ""
+	}
+	h := sha256.New()
+	for _, name := range []string{report.FileReportJSON, report.FileSummaryMarkdown, report.FileStakeholderHTML, report.FileTechnicalHTML, report.FileManifestJSON} {
+		path := filepath.Join(dir, name)
+		st, err := os.Lstat(path)
+		if err != nil || !st.Mode().IsRegular() {
+			return ""
+		}
+		fmt.Fprintln(h, st.Size())
+		f, err := os.Open(path)
+		if err != nil {
+			return ""
+		}
+		_, err = io.Copy(h, f)
+		f.Close()
+		if err != nil {
+			return ""
+		}
+	}
+	return fmt.Sprintf(`{"sha256":"%x"}`, h.Sum(nil))
 }
 
 func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorStats, settings seo.RuntimeConfig, remaining int) error {
@@ -76,34 +94,33 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 	if err != nil {
 		return fmt.Errorf("load run %d: %w", id, err)
 	}
-	dir, err := db.PausedAuditPath(id)
+	dir, digest, err := db.PausedAuditPath(id)
 	if err != nil {
 		return err
-	}
-	// Replace only our own unfinished report. If somebody moved or changed it,
-	// the pages read are still worth a report: write it to a folder of its own.
-	fresh := dir == "" || !ownReport(dir, id, data.Site.BaseDomain)
-	if fresh {
-		if _, err := os.Lstat(a.out); dir != "" && !os.IsNotExist(err) {
-			a.out = ""
-		}
-		dir, err = a.directory()
-		if err != nil {
-			return fmt.Errorf("create report folder for run %d: %w", id, err)
-		}
 	}
 	kind := ""
 	if paused {
 		kind = "paused_audit"
 	}
-	manifest, err := saveBundle(db, data, dir, false, false, kind)
-	if err != nil {
-		if fresh {
-			if cleanup := os.RemoveAll(dir); cleanup != nil {
-				return fmt.Errorf("run %d: %w (could not remove failed report: %v)", id, err, cleanup)
-			}
+	var manifest *report.PackageManifest
+	if digest != "" && auditDigest(dir) == digest {
+		manifest, err = saveBundle(db, data, dir, false, false, kind)
+	} else if a.out != "" {
+		if dir, err = a.directory(); err == nil {
+			manifest, err = saveBundle(db, data, dir, false, false, kind)
 		}
-		return fmt.Errorf("save report for run %d: %w", id, err)
+	}
+	if manifest == nil {
+		a.out = ""
+		if dir, err = a.directory(); err == nil {
+			manifest, err = saveBundle(db, data, dir, false, false, kind)
+		}
+	}
+	if err != nil {
+		if manifest != nil {
+			fmt.Println(filepath.Join(dir, manifest.StakeholderFile))
+		}
+		return fmt.Errorf("save report for run %d: %w. Choose a writable folder and run site-lens --db=%s report generate --run %d --out review", id, err, shellQuote(db.Path()), id)
 	}
 	if paused {
 		fmt.Println("Unfinished report")

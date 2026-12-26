@@ -288,6 +288,13 @@ func saveBundle(db *storage.DB, data report.ReportData, outDir string, updateCur
 				reportType = "comparison"
 			}
 		}
+		configJSON := "{}"
+		if reportType == "paused_audit" {
+			configJSON = auditDigest(manifest.PackageDir)
+			if configJSON == "" {
+				return nil, fmt.Errorf("could not check the unfinished report files")
+			}
+		}
 		_, saveErr := db.SaveReportPackage(storage.ReportPackageRecord{
 			ProjectID:       proj.ID,
 			RunID:           data.Run.ID,
@@ -296,14 +303,14 @@ func saveBundle(db *storage.DB, data report.ReportData, outDir string, updateCur
 			ReportType:      reportType,
 			SchemaVersion:   data.Provenance.SchemaVersion,
 			RuleVersion:     data.Provenance.RuleVersion,
-			ConfigJSON:      "{}",
+			ConfigJSON:      configJSON,
 			PackagePath:     manifest.PackageDir,
 			StakeholderHTML: manifest.StakeholderFile,
 			TechnicalHTML:   manifest.TechnicalFile,
 			RawDataJSON:     manifest.RawDataFile,
 		})
 		if saveErr != nil {
-			return nil, fmt.Errorf("record report package: %w", saveErr)
+			return manifest, fmt.Errorf("record report package: %w", saveErr)
 		}
 	}
 

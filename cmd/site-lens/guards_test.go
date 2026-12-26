@@ -48,6 +48,7 @@ func TestGuardMoveInputs(t *testing.T) {
 }
 
 func TestGuardAuditCleanup(t *testing.T) {
+	t.Chdir(t.TempDir())
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "<html>ok</html>") }))
 	defer srv.Close()
 	dir := t.TempDir()
@@ -62,11 +63,11 @@ func TestGuardAuditCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := run([]string{"--db", name, "audit", srv.URL, "--out", dest}); err == nil || !strings.Contains(err.Error(), "fixture failure") {
+	if err := run([]string{"--db", name, "audit", srv.URL, "--out", dest}); err == nil || !strings.Contains(err.Error(), "fixture failure") || !strings.Contains(err.Error(), "report generate") {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(dest); !os.IsNotExist(err) {
-		t.Error("failed audit left its directory", err)
+	if _, err := os.Stat(filepath.Join(dest, "stakeholder.html")); err != nil {
+		t.Error("lost completed files after database error", err)
 	}
 }
 
