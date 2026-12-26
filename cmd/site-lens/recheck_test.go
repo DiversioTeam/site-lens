@@ -155,3 +155,30 @@ func TestHalfRepairedCopiesAreNotResolved(t *testing.T) {
 		t.Errorf("Neither copy has two verified descriptions: %s", claim)
 	}
 }
+
+// Naming one link and removing the other solves the problem.
+func TestRemovedLinkLeavesNothingOpen(t *testing.T) {
+	t.Chdir(t.TempDir())
+	links := `<a href="/a"></a><a href="/b"></a>`
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			html(w, 200, "<main><h1>Boats</h1>"+links+"</main>")
+		case "/a", "/b":
+			html(w, 200, "<h1>Tour "+r.URL.Path+"</h1>")
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	mustRun(t, "crawl run https://bay.example/ --delay 0")
+	links = `<a href="/a">East tour</a>`
+	mustRun(t, "crawl run https://bay.example/ --delay 0")
+	mustRun(t, "report generate --run 2 --compare 1 --out evidence")
+	data, err := os.ReadFile("evidence/stakeholder.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "Resolved since the last review") {
+		t.Error("the repair is missing")
+	}
+}

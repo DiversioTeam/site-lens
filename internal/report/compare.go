@@ -627,7 +627,8 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 		}
 		for _, u := range before.pages[page] {
 			k.URL = u
-			if after.rows[k] || judge(u) != "fixed" {
+			// A link that was removed leaves nothing open.
+			if state := judge(u); after.rows[k] || state == "still_failing" || state == "unobserved" {
 				d.open[k.Code+" "+u] = true
 			}
 		}
