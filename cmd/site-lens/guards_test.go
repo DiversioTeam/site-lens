@@ -219,6 +219,16 @@ func TestRevalidateMovedSeed(t *testing.T) {
 	if downloads != 1 {
 		t.Error("a validation downloaded the page", downloads)
 	}
+	// Without redirects, the earlier destination is no answer.
+	if err := os.WriteFile("still.json", []byte(`{"crawl":{"follow_redirects":false}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := captureStdout(t, func() error {
+		return run([]string{"--db", "run.db", "--config", "still.json", "crawl", "run", "http://example.test", "--revalidate", "1", "--delay", "0"})
+	})
+	if strings.Contains(out, "forwards to") || conditional != 2 {
+		t.Error("followed a redirect against the settings", out, err)
+	}
 }
 
 func TestLateWWWRedirect(t *testing.T) {
