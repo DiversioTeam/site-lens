@@ -234,3 +234,40 @@ func TestSettledHistory(t *testing.T) {
 		t.Error(d.IncompatibleReason)
 	}
 }
+
+func TestMixedCrawlerAccess(t *testing.T) {
+	r := sampledRun(1, "/")
+	r.SiteAIReadiness = &seo.SiteAIReadiness{BaseURL: "https://site.test", Crawlers: []seo.AICrawlerPolicy{{UserAgent: "bot", Role: seo.CrawlerRoleWeb, Pages: 3, BlockedPages: 2, UnknownPages: 1}}}
+	d := Build(r, BuildOptions{})
+	tech, err := RenderTechnicalHTML(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stake, err := RenderStakeholderHTML(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"Markdown": RenderMarkdown(d), "technical": tech, "stakeholder": stake} {
+		if !strings.Contains(body, "blocked on 2 of 3 pages (1 unknown)") {
+			t.Error(name, "hid confirmed blocks")
+		}
+	}
+	issues := extract.NewIssueRuleEngine().EvaluateSiteAIReadiness(1, *r.SiteAIReadiness)
+	if len(issues) != 1 || issues[0].Details != "bot blocked on 2 of 3 pages (1 unknown)" {
+		t.Error(issues)
+	}
+}
+
+func TestSearchFixUsesObservedPages(t *testing.T) {
+	p := seo.AICrawlerPolicy{Role: seo.CrawlerRoleWeb, UserAgent: "bot", Unknown: true, Pages: 2}
+	sc := &seo.SiteAIReadiness{BaseURL: "https://site.test", Crawlers: []seo.AICrawlerPolicy{p}}
+	e := evidence{run: RunSnapshot{SiteAIReadiness: sc}}
+	k := FindingChange{Scope: "site", Code: "search_crawler_blocked", URL: sc.BaseURL, Target: "bot "}
+	if got := e.missingFinding(k, false); got != "fixed" {
+		t.Error(got)
+	}
+	sc.Crawlers[0].UnknownPages = 1
+	if got := e.missingFinding(k, false); got != "unobserved" {
+		t.Error(got)
+	}
+}

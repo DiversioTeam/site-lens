@@ -373,13 +373,6 @@ const (
 
 // AICrawlerPolicy records simulated robots access for the requested target.
 // Unknown distinguishes failed policy retrieval from an explicit denial.
-func (p AICrawlerPolicy) Blocked() bool {
-	if p.Pages > 0 {
-		return p.BlockedPages > 0
-	}
-	return !p.Unknown && !p.Allowed
-}
-
 type AICrawlerPolicy struct {
 	Pages        int           `json:"pages,omitempty"`
 	BlockedPages int           `json:"blocked_pages,omitempty"`

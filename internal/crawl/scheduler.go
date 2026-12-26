@@ -118,6 +118,7 @@ type Scheduler struct {
 	sampleEntries int
 	budgetSkipped int
 	seedResult    *FetchResult
+	privateAccess map[string][]seo.AICrawlerPolicy // guarded by robots.mu
 	// Discovery producers may perform network work. Never hold mu while reading a manifest.
 	discoveryMu   sync.Mutex
 	discovery     seo.Discovery

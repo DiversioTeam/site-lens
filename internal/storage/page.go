@@ -534,3 +534,30 @@ func storedWords(p *SavedPage) any {
 	}
 	return p.WordCount
 }
+
+// PageAccessURLs returns the response to the starting request and the saved
+// request spellings. Comparison keys can change the path or query.
+func (db *DB) PageAccessURLs(runID int64, seedKey string) (string, []string, error) {
+	var start string
+	err := db.conn.QueryRow(`SELECT COALESCE((SELECT h.final_url FROM url_attempts a
+		JOIN attempt_history h ON h.attempt_id=a.id
+		WHERE a.run_id=? AND a.normalized_url=? AND a.status_code IS NOT NULL
+		ORDER BY a.id DESC LIMIT 1),'')`, runID, seedKey).Scan(&start)
+	if err != nil {
+		return "", nil, err
+	}
+	rows, err := db.conn.Query("SELECT raw_url FROM saved_pages WHERE run_id=? ORDER BY id", runID)
+	if err != nil {
+		return "", nil, err
+	}
+	defer rows.Close()
+	var pages []string
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return "", nil, err
+		}
+		pages = append(pages, raw)
+	}
+	return start, pages, rows.Err()
+}

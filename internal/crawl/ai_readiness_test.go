@@ -6,7 +6,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -133,5 +135,56 @@ func TestCheckSiteAIReadinessHandlesMissingFilesFailOpen(t *testing.T) {
 		if !c.Allowed {
 			t.Fatalf("expected %s allowed when robots.txt is 404", c.UserAgent)
 		}
+	}
+}
+
+func TestUnsavedStartAccess(t *testing.T) {
+	s := NewScheduler(seo.RuntimeConfig{}, nil)
+	s.robots.rules["https://a.test"] = parseRobotsTxt([]byte("User-agent: Googlebot\nDisallow: /start\n"), time.Time{})
+	s.robots.rules["https://b.test"] = parseRobotsTxt([]byte("User-agent: *\nAllow: /\n"), time.Time{})
+	for _, pages := range [][]string{nil, {"https://b.test/start"}} {
+		var check seo.SiteAIReadiness
+		s.CountPageAccess(&check, "https://a.test/start", pages)
+		if len(check.Crawlers) != len(DefaultAICrawlers)+2 {
+			t.Errorf("web crawlers: %v", check.Crawlers)
+			continue
+		}
+		for _, p := range check.Crawlers {
+			blocked := p.UserAgent == "Googlebot"
+			if p.Unknown || p.StartBlocked != blocked || p.Blocked() != blocked || p.Allowed == blocked || p.Target != "/start" || p.Pages != len(pages) || p.BlockedPages != 0 || p.UnknownPages != 0 {
+				t.Error(p)
+			}
+		}
+	}
+}
+
+func TestPrivatePageAccess(t *testing.T) {
+	s := NewScheduler(seo.RuntimeConfig{}, nil)
+	const site = "https://a.test"
+	s.robots.rules[site] = parseRobotsTxt([]byte("User-agent: Googlebot\nDisallow: /guide?token=private-answer$\nDisallow: /guide;sid=private-answer$\n"), time.Time{})
+	for _, path := range []string{"/guide?token=private-answer", "/guide;sid=private-answer"} {
+		raw := site + path
+		s.rememberPrivateAccess(raw)
+		var check seo.SiteAIReadiness
+		s.CountPageAccess(&check, site+"/", []string{site + "/", normalize.Redact(raw)})
+		for _, p := range check.Crawlers {
+			if p.UserAgent == "Googlebot" && (p.BlockedPages != 1 || p.UnknownPages != 0 || p.StartBlocked) {
+				t.Error(p)
+			}
+		}
+		s.CountPageAccess(&check, normalize.Redact(raw), nil)
+		for _, p := range check.Crawlers {
+			if strings.Contains(p.Target+p.MatchedRule, "private-answer") {
+				t.Error("saved a private value in crawler evidence")
+				break
+			}
+		}
+	}
+	// A redacted, unsaved start cannot be cleared by observing a different page.
+	var resumed seo.SiteAIReadiness
+	s.privateAccess = nil
+	s.CountPageAccess(&resumed, normalize.Redact(site+"/guide?token=private-answer"), []string{site + "/other"})
+	if got := resumed.Crawlers[0].AccessSummary(); got != "unknown" {
+		t.Error("lost start reported as", got)
 	}
 }

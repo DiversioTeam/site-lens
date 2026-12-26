@@ -832,6 +832,18 @@ func (s *Scheduler) RobotsSitemaps(ctx context.Context, rawURL string) ([]string
 	return slices.Clone(rules.sitemaps), nil
 }
 
+// A saved digest identifies a request but cannot stand in for its target.
+// Preserve the retrieval facts without matching any rule against the digest.
+func simulationRules(r *robotsRules, target string) *robotsRules {
+	if r == nil {
+		return &robotsRules{failure: "no_robots_observation"}
+	}
+	if redactedToken.MatchString(target) {
+		return &robotsRules{failure: "redacted_target", status: r.status, fetchedAt: r.fetchedAt}
+	}
+	return r
+}
+
 func (r *robotsRules) simulationFailure() string {
 	if r.hasHTML && r.allowAll {
 		return "html_fallback"

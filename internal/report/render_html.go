@@ -27,7 +27,6 @@ var htmlFuncs = template.FuncMap{
 	"signedDelta":     signedDelta,
 	"scoreDelta":      scoreDelta,
 	"score":           FormatScore,
-	"crawlerState":    crawlerState,
 	"crawlerPath":     crawlerPath,
 	"scoreColor": func(score *int) string {
 		if score == nil {
@@ -236,7 +235,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       {{with .AIGEO.SiteCheck}}
       {{range groupCrawlers .Crawlers}}
       <div class="kv"><span>{{.Name}}</span>{{if .State}}<strong>{{.State}}</strong>{{end}}</div>
-      {{if not .State}}{{range .Members}}<div class="kv"><span>{{.UserAgent}}</span><strong>{{crawlerState .}}</strong></div>{{end}}{{end}}
+      {{if not .State}}{{range .Members}}<div class="kv"><span>{{.UserAgent}}</span><strong>{{.AccessSummary}}</strong></div>{{end}}{{end}}
       {{end}}
       {{if .DocumentNotes}}<p>Ask the site team to check the instructions for automated services.</p>{{end}}
       {{else}}{{if eq .Run.State "paused"}}<p>We have not checked access yet. Resume the crawl to check it.</p>{{else}}<p>We could not check access for these services.</p>{{end}}{{end}}
@@ -452,7 +451,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
       <div class="kv"><span>Weak Answer Structure</span><strong>{{.AIGEO.WeakAnswerReadiness}}</strong></div>
       {{if .AIGEO.SiteCheck}}
       {{range .AIGEO.SiteCheck.DocumentNotes}}<p class="notice">{{.}}</p>{{end}}
-      {{range .AIGEO.SiteCheck.Crawlers}}<div class="kv"><span>{{.UserAgent}}{{if not .Pages}} on {{crawlerPath .}}{{end}}</span><strong>{{crawlerState .}}</strong></div>{{end}}
+      {{range .AIGEO.SiteCheck.Crawlers}}<div class="kv"><span>{{.UserAgent}}{{if not .Pages}} on {{crawlerPath .}}{{end}}</span><strong>{{.AccessSummary}}</strong></div>{{end}}
       <div class="kv"><span>/llms.txt Status</span><strong>{{if .AIGEO.SiteCheck.LLMSTxtStatus}}HTTP {{.AIGEO.SiteCheck.LLMSTxtStatus}}{{if .AIGEO.SiteCheck.LLMSTxtBytes}} ({{.AIGEO.SiteCheck.LLMSTxtBytes}} B){{end}}{{else}}unknown{{end}}</strong></div>
       {{end}}
     </div>

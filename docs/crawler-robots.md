@@ -185,11 +185,20 @@ Page requests and the seed lookup keep cookies only during one redirect
 chain on the same origin. A change of host, port or scheme drops them.
 Retries and new pages start without cookies. Cookie headers are never saved.
 
-For each crawler, new audits count the saved pages allowed or blocked
-by the last recorded rules for their host. No simulated crawler sends a
-request. See `pages`, `blocked_pages`, `unknown_pages` and `start_blocked`
-in the crawler records. The older `allowed` field refers to the tested
-path. Missing rules remain unknown when retrieval failed.
+Search access uses the rules for each address's own origin. After a redirect,
+the address that answered is the starting page. The audit checks it even
+when it saves no pages. Only saved pages count toward `pages`,
+`blocked_pages` and `unknown_pages`. The fields `target`, `allowed`,
+`unknown` and `start_blocked` describe the starting address.
+
+The audit checks the actual request, including query values. It keeps the
+decision for a private address in memory until the run finishes. A pause
+does not save the private value. If only a hidden value remains after
+resume, access is unknown. Crawl again to check that address. No simulated
+crawler sends a request.
+
+Reports show confirmed blocks first. For example, `blocked on 2 of 3
+pages (1 unknown)` means the rules for the third page could not be checked.
 
 HTTP 503 with a valid Retry-After uses the same timing as HTTP 429 for
 pages, robots.txt and sitemaps. A short robots.txt refusal gets a retry.

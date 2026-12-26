@@ -66,9 +66,7 @@ func (s *Scheduler) ProviderPolicy(urls []string, indexing []seo.IndexingDecisio
 		s.robots.mu.Lock()
 		rules := s.robots.rules[origin]
 		s.robots.mu.Unlock()
-		if rules == nil {
-			rules = &robotsRules{failure: "no_robots_observation"}
-		}
+		rules = simulationRules(rules, target)
 		path, query, hasQuery := strings.Cut(target, "?")
 		url := origin + path
 		if hasQuery {

@@ -675,6 +675,7 @@ func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string
 	if warning := extraction.Indexing.EncodingWarning; warning != "" {
 		o.logger.Printf("%s: %s", key, warning)
 	}
+	o.scheduler.rememberPrivateAccess(result.FinalURL)
 	if err := o.recordAttempt(ctx, runID, key, result); err != nil {
 		return err
 	}

@@ -154,10 +154,10 @@ func RenderMarkdown(data ReportData) string {
 		}
 		for _, c := range sc.Crawlers {
 			if c.Pages > 0 {
-				fmt.Fprintf(&b, "- **%s** (%s) %s\n", c.UserAgent, c.Role, crawlerState(c))
+				fmt.Fprintf(&b, "- **%s** (%s) %s\n", c.UserAgent, c.Role, c.AccessSummary())
 				continue
 			}
-			fmt.Fprintf(&b, "- **%s** (%s) %s on `%s`\n", c.UserAgent, c.Role, crawlerState(c), crawlerPath(c))
+			fmt.Fprintf(&b, "- **%s** (%s) %s on `%s`\n", c.UserAgent, c.Role, c.AccessSummary(), crawlerPath(c))
 		}
 	}
 	b.WriteString("\n")
@@ -350,28 +350,6 @@ func writeScoreRow(b *strings.Builder, label string, score *int, showDelta bool,
 		fmt.Fprintf(b, " %s |", scoreDelta(deltaFn()))
 	}
 	b.WriteString("\n")
-}
-
-func crawlerState(c seo.AICrawlerPolicy) string {
-	if c.Pages > 0 {
-		if c.UnknownPages > 0 {
-			return "unknown"
-		}
-		if c.BlockedPages == 0 {
-			return "allowed"
-		}
-		if c.BlockedPages == c.Pages {
-			return "blocked"
-		}
-		return fmt.Sprintf("blocked on %d of %d pages", c.BlockedPages, c.Pages)
-	}
-	if c.Unknown {
-		return "unknown"
-	}
-	if c.Allowed {
-		return "allowed"
-	}
-	return "blocked"
 }
 
 func crawlerPath(c seo.AICrawlerPolicy) string {
