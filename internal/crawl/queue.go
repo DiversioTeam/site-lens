@@ -13,6 +13,7 @@ import (
 
 // queueItem is a single entry in the crawl queue.
 type queueItem struct {
+	Forward    bool   `json:"forward,omitempty"`
 	Discovered bool   `json:"discovered,omitempty"`
 	Parent     string `json:"parent,omitempty"`
 	RawURL     string `json:"raw_url"`  // original URL for HTTP fetch
@@ -197,6 +198,9 @@ func (q *urlQueue) promote(key, parent string, depth int) bool {
 }
 
 func (item queueItem) rank() int {
+	if item.Forward {
+		return -2
+	}
 	if item.Priority == math.MaxInt {
 		return -1
 	}
@@ -230,6 +234,10 @@ func (q *urlQueue) popSample(blocked map[string]string) queueItem {
 				last = i
 			}
 			continue
+		}
+		if item.Forward {
+			best = i
+			break
 		}
 		rank := 0
 		if normalize.OutsideSeedPath(q.seed, item.NormURL) {

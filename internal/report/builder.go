@@ -61,6 +61,16 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	if u, err := normalize.Normalize(seed); err == nil {
 		seed = u
 	}
+	for range currentEvidence.forward {
+		target := currentEvidence.forward[seed]
+		if target == "" {
+			break
+		}
+		if _, saved := currentEvidence.pages[target]; !saved && currentEvidence.forward[target] == "" {
+			break
+		}
+		seed = target
+	}
 	if runtime.Audit {
 		coverage.OutsideSeedPath = new(int)
 		for address := range currentEvidence.pages {
@@ -358,7 +368,7 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 	if len(wordCounts) > 0 {
 		sort.Ints(wordCounts)
 		medianWords = &wordCounts[len(wordCounts)/2]
-	} else if uncounted > 0 {
+	} else if uncounted > 0 || htmlCount == 0 && len(e.forward) > 0 {
 		medianWords = nil
 	}
 	avgRespMs := 0
@@ -376,7 +386,7 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		Dispositions:              e.run.Dispositions,
 		DispositionCounts:         counts,
 		ObservedURLs:              observed,
-		SavedHTMLPages:            htmlCount,
+		SavedHTMLPages:            htmlCount + len(e.forward),
 		StatusBuckets:             buckets,
 		BrokenURLCount:            len(broken),
 		RedirectURLCount:          redirectCount,
@@ -484,6 +494,10 @@ func buildIssueGroups(e evidence) (
 		g.TemplateElement, g.TemplatePages = extract.RepeatedElement(locators[g.Code])
 		// Stored findings can outlive the optional input fields used today.
 		// A positive result itself establishes that its subject was evaluated.
+		if g.Code == "meta_refresh_redirect" {
+			out = append(out, *g)
+			continue
+		}
 		g.EligibleCount = max(g.Count, e.denominator(g.Code))
 		g.AffectedPct = round1(float64(g.Count) * 100.0 / float64(g.EligibleCount))
 		out = append(out, *g)

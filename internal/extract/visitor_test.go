@@ -67,3 +67,29 @@ func TestTypedFeed(t *testing.T) {
 		t.Error(err, d.Links)
 	}
 }
+
+func TestRefreshPages(t *testing.T) {
+	const tag = "<meta http-equiv=ReFrEsH content="
+	for html, want := range map[string]string{
+		"<base href='/folder/'>" + tag + `"10; URL = 'new'">`: "/folder/new",
+		tag + "0;/new>": "/new", tag + "\"0.5; url=/next\">": "/next",
+		tag + "\"11;url=/slow\">": "", tag + "2>": "", tag + "0;url=#here>": "",
+		"<noscript>" + tag + "0;/skip></noscript><template>" + tag + "0;/skip></template>" + tag + "0;/new>": "/new",
+		tag + "abc>" + tag + "0;/one>" + tag + "0;/two>":                                                     "/one",
+		tag + "0;/start#new>" + tag + "0;/two>":                                                              "",
+	} {
+		p := visitorPage(t, html)
+		issues := NewIssueRuleEngine().AnalyzePages([]IssuePage{p})
+		if want != "" {
+			if len(issues) != 1 || issues[0].Code != "meta_refresh_redirect" || issues[0].Severity != "warning" || !strings.Contains(issues[0].Details, "https://site.test"+want) {
+				t.Errorf("%s got %d issues starting %v", html, len(issues), issues[0])
+			}
+		} else {
+			for _, i := range issues {
+				if i.Code == "meta_refresh_redirect" {
+					t.Error(html, i)
+				}
+			}
+		}
+	}
+}

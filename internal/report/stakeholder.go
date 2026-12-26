@@ -14,6 +14,7 @@ type explanation struct{ Problem, Impact string }
 // Each entry describes what was actually observed and who may be affected.
 // Keep the repair request in the same vocabulary as the command line.
 var explanations = map[string]explanation{
+	"meta_refresh_redirect":             {"The page forwards with an old method.", "Visitors wait and search engines may keep the wrong address."},
 	"search_crawler_blocked":            {"The site blocks a search crawler.", "People may miss these pages in search results."},
 	"previews":                          {"Link previews are incomplete.", "People sharing a link may see the wrong picture or an unclear description."},
 	"canonical_cycle":                   {"Preferred addresses point in a circle.", "Search engines cannot tell which page to show."},
@@ -127,6 +128,12 @@ func plainFindings(data ReportData) []PlainFinding {
 		}
 		if g.Scope != "site" && g.EligibleCount != data.Coverage.SavedHTMLPages {
 			scope += eligiblePages(g.Code)
+			if g.Code == "meta_refresh_redirect" {
+				scope = fmt.Sprintf("%d forwarding addresses", g.Count)
+				if g.Count == 1 {
+					scope = "1 forwarding address"
+				}
+			}
 		}
 		var examples []string
 		for _, ex := range g.Examples {
@@ -207,6 +214,7 @@ func FirstRequests(data ReportData, n int) []PlainFinding {
 }
 
 var actions = map[string]string{
+	"meta_refresh_redirect":             "Redirect on the server with status 301 or 308",
 	"search_crawler_blocked":            "Allow search crawlers to read public pages in robots.txt",
 	"previews":                          "Set the title, description and picture for shared links",
 	"ai_search_crawler_blocked":         "Confirm which search services should have access",

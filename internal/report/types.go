@@ -60,6 +60,7 @@ type RunSnapshot struct {
 
 // PageFact is the minimal saved-page projection needed for reporting and diffs.
 type PageFact struct {
+	RefreshURL          string
 	AlternateCount      int
 	EmptyBody           bool
 	CanonicalCount      int

@@ -732,6 +732,8 @@ func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, de
 		return fmt.Errorf("final URL: %w", err)
 	}
 	internalLinksCount, externalLinksCount := recomputeExtractedLinkCounts(pageKey, extraction.Links)
+	refresh := extraction.ContentSignals.RefreshURL
+	extraction.ContentSignals.RefreshURL = normalize.Redact(refresh)
 	inserted, err := o.store.SavePage(ctx, PageRecord{
 		Passages:           extraction.Passages,
 		Indexing:           extraction.Indexing,
@@ -786,7 +788,9 @@ func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, de
 		}); ok && len(result.Hops) > 0 {
 			preferred = parser.PreferredAddress(pageURL, extraction, result.Hops[len(result.Hops)-1].Links)
 		}
-		if dest, err := normalize.Normalize(preferred); err == nil && dest != "" && dest != pageKey {
+		if refresh != "" {
+			o.scheduler.forward(key, pageURL, refresh, depth)
+		} else if dest, err := normalize.Normalize(preferred); err == nil && dest != "" && dest != pageKey {
 			if err := o.scheduler.AddDiscovered(preferred, pageURL, depth, pageOrigin(preferred) == pageOrigin(pageURL)); err == nil {
 				o.scheduler.queue.prefer(dest)
 			}

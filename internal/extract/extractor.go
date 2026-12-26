@@ -176,6 +176,7 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 	extractDocumentLinks(root, pageURL, baseURL, &out, labels)
 	extractDocumentAccessibility(root, baseURL, &out, labels)
 	extractDocumentText(root, limit, &out)
+	out.ContentSignals.RefreshURL = refreshTarget(root, pageURL, baseURL)
 	out.Passages = extractPassages(root, baseURL, out.Lang, out.MetaTags, limit)
 	return out, nil
 }
@@ -1235,4 +1236,37 @@ func clientBinding(n *html.Node) bool {
 		}
 	}
 	return false
+}
+
+// The first valid refresh wins, including a slow refresh or a reload.
+var refreshContent = regexp.MustCompile(`(?i)^\s*([0-9]+(?:\.[0-9]+)?)\s*(?:[;,]\s*(?:url\s*=\s*)?(.+))?$`)
+
+func refreshTarget(root *html.Node, pageURL, base string) string {
+	for n := range root.Descendants() {
+		if n.Type != html.ElementNode || n.Namespace != "" || n.Data != "meta" || !strings.EqualFold(strings.TrimSpace(attr(n, "http-equiv")), "refresh") {
+			continue
+		}
+		m := refreshContent.FindStringSubmatch(strings.TrimSpace(attr(n, "content")))
+		if m == nil {
+			continue
+		}
+		if m[2] == "" {
+			return ""
+		}
+		target, _, ok := resolveHTTPLinkMustParse(base, strings.Trim(m[2], `"'`))
+		if !ok {
+			continue
+		}
+		key, err := normalize.Normalize(target)
+		if err != nil {
+			continue
+		}
+		self, _ := normalize.Normalize(pageURL)
+		delay, _ := strconv.ParseFloat(m[1], 64)
+		if delay > 10 || key == self {
+			return ""
+		}
+		return target
+	}
+	return ""
 }

@@ -13,6 +13,7 @@ import (
 // Evidence indexes are built from observations, never from the absence of a
 // finding. In particular, the destination of a link may be outside the sample.
 type evidence struct {
+	forward      map[string]string
 	noWordReview map[string]bool
 	run          RunSnapshot
 	pages        map[string]PageFact
@@ -30,7 +31,7 @@ type linkTarget struct {
 
 func indexRun(run RunSnapshot) evidence {
 	e := evidence{
-		run:      run,
+		forward: map[string]string{}, run: run,
 		pages:    make(map[string]PageFact, len(run.Pages)),
 		attempts: make(map[string]AttemptFact, len(run.Attempts)),
 		links:    make(map[string]map[string]linkTarget),
@@ -77,6 +78,11 @@ func indexRun(run RunSnapshot) evidence {
 					p.CanonicalURL = u
 				}
 			}
+			if p.RefreshURL != "" {
+				target, _ := normalize.Normalize(p.RefreshURL)
+				e.forward[p.URL] = target
+				continue
+			}
 			e.pages[p.URL] = p
 			for _, img := range p.Images {
 				if img.URL == "" || img.HasAlt == nil {
@@ -118,6 +124,9 @@ func (e evidence) ruleVersion() string {
 func (e evidence) unavailableReason() string {
 	switch {
 	case len(e.pages) == 0:
+		if len(e.forward) > 0 {
+			return "All saved pages forward to other addresses. Check the destinations."
+		}
 		return "No eligible HTML pages"
 	case e.run.State != "" && e.run.State != string(seo.RunCompleted):
 		return "Crawl did not complete"
@@ -306,6 +315,9 @@ func (e evidence) linkObserved(code, url string, l linkTarget) bool {
 }
 
 func (e evidence) denominator(code string) int {
+	if code == "meta_refresh_redirect" {
+		return 0
+	}
 	if subjectScope(code) == "site" {
 		return 1
 	}

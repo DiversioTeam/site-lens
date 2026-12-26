@@ -532,6 +532,9 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.word_count", "saved_pages.text_hash"},
 	},
 	{
+		Code: "meta_refresh_redirect", Title: "The page forwards with an old method", Severity: seo.IssueWarning, Category: seo.IssueCategoryTechnical,
+		Summary: "The page forwards with an old method.", WhyItMatters: "Visitors wait and search engines may keep the wrong address.", HowToFix: []string{"Redirect on the server with status 301 or 308."}, EvidenceFields: []string{"saved_pages.content_signals_json"},
+	}, {
 		Code: "page_alias", Title: "The same page has two addresses", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
 		Summary: "The same page opens at more than one address.", WhyItMatters: "Search engines may choose the wrong address.", HowToFix: []string{"Redirect the extra address or set a preferred address."}, EvidenceFields: []string{"saved_pages.text_hash", "saved_pages.canonical_url"},
 	}, {
@@ -957,9 +960,14 @@ func (e IssueRuleEngine) AnalyzePages(pages []IssuePage) []seo.DetectedIssue {
 func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options IssueAnalysisOptions) []seo.DetectedIssue {
 	e = e.withDefaults()
 
+	issues := make([]seo.DetectedIssue, 0)
 	eligible := make([]IssuePage, 0, len(pages))
 	for _, page := range pages {
 		if page.eligibleForHTMLRules() {
+			if dest := page.ContentSignals.RefreshURL; dest != "" {
+				issues = append(issues, e.issue(page, "meta_refresh_redirect", normalize.Redact(dest)))
+				continue
+			}
 			eligible = append(eligible, page)
 		}
 	}
@@ -1005,7 +1013,6 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		}
 	}
 	common, _ := RepeatedElement(skips)
-	issues := make([]seo.DetectedIssue, 0)
 	for _, page := range eligible {
 		if excluded[page.URL] {
 			local := slices.DeleteFunc(e.pageLocalIssues(page), func(i seo.DetectedIssue) bool { return SearchOnly(i.Code) })

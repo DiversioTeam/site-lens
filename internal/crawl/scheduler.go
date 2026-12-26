@@ -62,6 +62,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"path"
@@ -214,6 +215,10 @@ func (s *Scheduler) AddSeed(rawURL string, depth int) error {
 
 // AddDiscovered never expands the set of operator-approved origins.
 func (s *Scheduler) AddDiscovered(rawURL, sourceURL string, depth int, isInternal bool) error {
+	return s.scheduleFrom(rawURL, sourceURL, depth+1, discoveredCandidate, internalOrUpgrade(rawURL, sourceURL, isInternal))
+}
+
+func internalOrUpgrade(rawURL, sourceURL string, isInternal bool) bool {
 	// HTTP and HTTPS are different origins for link counts. An upgrade
 	// can still be queued, subject to the seed policy and the new site's rules.
 	eligible := isInternal
@@ -222,7 +227,43 @@ func (s *Scheduler) AddDiscovered(rawURL, sourceURL string, depth int, isInterna
 			eligible = defaultUpgrade(pageOrigin(sourceURL), to, normalize.Origin(to))
 		}
 	}
-	return s.scheduleFrom(rawURL, sourceURL, depth+1, discoveredCandidate, eligible)
+	return eligible
+}
+
+// A refresh has its own request budget entry but does not add a link hop.
+func (s *Scheduler) forward(key, source, target string, depth int) {
+	dest, err := normalize.Normalize(target)
+	if err != nil || dest == key {
+		return
+	}
+	internal := internalOrUpgrade(target, source, pageOrigin(source) == pageOrigin(target))
+	if s.scheduleFrom(target, "", depth, discoveredCandidate, internal) != nil {
+		return
+	}
+	q := s.queue
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !q.index[dest] {
+		return
+	}
+	for i, item := range q.items {
+		if item.NormURL != dest {
+			continue
+		}
+		if item.Priority == 0 {
+			q.nonzero++
+		}
+		item.Priority = math.MaxInt
+		item.Depth = min(depth, item.Depth)
+		item.Parent = ""
+		item.Forward = true
+		copy(q.items[1:i+1], q.items[:i])
+		q.items[0] = item
+		if seed, _ := normalize.Normalize(q.seed); seed == key {
+			q.seed = dest
+		}
+		break
+	}
 }
 
 type candidateSource uint8
