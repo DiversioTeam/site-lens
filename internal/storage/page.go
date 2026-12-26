@@ -535,14 +535,14 @@ func storedWords(p *SavedPage) any {
 	return p.WordCount
 }
 
-// PageAccessURLs returns the response to the starting request and the saved
-// request spellings. Comparison keys can change the path or query.
+// PageAccessURLs keeps request spellings. For a denied redirect the last
+// request is the destination, while final_url still names the redirecting page.
 func (db *DB) PageAccessURLs(runID int64, seedKey string) (string, []string, error) {
 	var start string
 	err := db.conn.QueryRow(`SELECT COALESCE((SELECT
-        COALESCE(CASE WHEN a.error_type=? THEN json_extract(h.hops_json, '$[#-1].request_url') END, h.final_url)
-        FROM url_attempts a LEFT JOIN attempt_history h ON h.attempt_id=a.id
-        WHERE a.run_id=? AND a.normalized_url=?
+		COALESCE(CASE WHEN a.error_type=? THEN json_extract(h.hops_json, '$[#-1].request_url') END, h.final_url)
+		FROM url_attempts a LEFT JOIN attempt_history h ON h.attempt_id=a.id
+		WHERE a.run_id=? AND a.normalized_url=?
 		ORDER BY a.id DESC LIMIT 1),'')`, seo.AttemptRobotsDenied, runID, seedKey).Scan(&start)
 	if err != nil {
 		return "", nil, err
