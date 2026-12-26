@@ -345,6 +345,8 @@ type ControlNames struct {
 // Pointer/evaluated flags preserve fail-closed semantics for older SQLite rows
 // created before these fields existed.
 type AccessibilitySignals struct {
+	ClientTemplate           *bool               `json:"client_template,omitempty"`
+	HasNavigation            *bool               `json:"has_navigation,omitempty"`
 	LinkLocators             map[string]string   `json:"link_locators,omitempty"`
 	Locators                 map[string][]string `json:"locators,omitempty"`
 	Elements                 map[string][]string `json:"elements,omitempty"`

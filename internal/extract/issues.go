@@ -1153,8 +1153,14 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 			fmt.Sprintf("title_length=%d max=%d", titleLength, DefaultTitleTooLongMax)))
 	}
 	if fields, tokens := detectTemplateVariableLeaks(page); len(tokens) > 0 {
-		issues = append(issues, e.issue(page, IssueCodeTemplateVariableLeak,
-			fmt.Sprintf("fields=%s tokens=%s", strings.Join(fields, ","), strings.Join(tokens, ","))))
+		i := e.issue(page, IssueCodeTemplateVariableLeak,
+			fmt.Sprintf("fields=%s tokens=%s", strings.Join(fields, ","), strings.Join(tokens, ",")))
+		if !slices.ContainsFunc(fields, func(f string) bool {
+			return f == "title" || f == "meta_description" || f == "og:title" || f == "og:description"
+		}) {
+			i.Severity = seo.IssueWarning
+		}
+		issues = append(issues, i)
 	}
 	if staleYear, matchedSuffix, ok := detectStaleGuideYearInTitle(page.Title, e.ReferenceYear); ok {
 		issues = append(issues, e.issue(page, IssueCodeStaleYearInTitle,
@@ -1325,7 +1331,11 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	// Deterministic HTML accessibility controls (fail-closed for legacy rows).
 	if page.Accessibility.HasMainLandmark != nil {
 		if !*page.Accessibility.HasMainLandmark {
-			issues = append(issues, e.issue(page, IssueCodeMainLandmarkMissing, "main_landmark_count=0"))
+			i := e.issue(page, IssueCodeMainLandmarkMissing, "main_landmark_count=0")
+			if nav := page.Accessibility.HasNavigation; nav != nil && !*nav {
+				i.Severity = seo.IssueInfo
+			}
+			issues = append(issues, i)
 		} else if page.Accessibility.MainLandmarkCount > 1 {
 			issues = append(issues, e.issue(page, IssueCodeMultipleMainLandmarks,
 				fmt.Sprintf("main_landmark_count=%d", page.Accessibility.MainLandmarkCount)))

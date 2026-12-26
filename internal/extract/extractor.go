@@ -166,6 +166,7 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 
 	indexing.Locale = &seo.LocaleEvidence{}
 	out := seo.PageExtraction{Indexing: indexing}
+	out.Accessibility.ClientTemplate = boolPtr(false)
 	out.Accessibility.Elements = make(map[string][]string)
 	out.Accessibility.LinkElements = make(map[string]string)
 	out.Accessibility.LinkLocators = make(map[string]string)
@@ -222,6 +223,9 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 	walk = func(n *html.Node) {
 		if n.Type == html.ElementNode {
 			observeEntityMarkup(n, out.Indexing.Markup)
+			if clientBinding(n) {
+				out.Accessibility.ClientTemplate = boolPtr(true)
+			}
 			switch strings.ToLower(n.Data) {
 			case "html":
 				if out.Indexing.Locale == nil {
@@ -606,6 +610,8 @@ func documentIDs(root *html.Node) map[string]*html.Node {
 //     aria-label, aria-labelledby, title, or nested svg title/aria-label)
 func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.PageExtraction, labels map[string]*html.Node) {
 	mainCount := 0
+	navigation, content := false, false
+	listLinks := map[*html.Node]int{}
 	prevHeadingLevel := 0
 	var previous, lastSkip *html.Node
 	headingSkips := make([]string, 0)
@@ -643,6 +649,29 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 				}
 				return
 			}
+			switch tag {
+			case "nav":
+				navigation = true
+			case "article", "main", "p", "h1":
+				content = true
+			case "a":
+				if attr(n, "href") != "" && !navigation {
+					for parent := n.Parent; parent != nil; parent = parent.Parent {
+						if parent.Data == "header" {
+							navigation = true
+							break
+						}
+						if !content && (parent.Data == "ul" || parent.Data == "ol") {
+							listLinks[parent]++
+							if listLinks[parent] > 5 {
+								navigation = true
+								break
+							}
+						}
+					}
+				}
+			}
+			navigation = navigation || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "navigation")
 			if tag == "main" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "main") {
 				mainCount++
 				rememberElement(out, IssueCodeMultipleMainLandmarks, n, labels)
@@ -718,9 +747,9 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	hasMain := mainCount > 0
 	out.Accessibility = seo.AccessibilitySignals{
 		LinkLocators: out.Accessibility.LinkLocators, Locators: out.Accessibility.Locators, Elements: out.Accessibility.Elements, LinkElements: out.Accessibility.LinkElements,
-		EmailLinks:              out.Accessibility.EmailLinks,
-		Controls:                controls,
-		HasMainLandmark:         boolPtr(hasMain),
+		EmailLinks:     out.Accessibility.EmailLinks,
+		Controls:       controls,
+		ClientTemplate: out.Accessibility.ClientTemplate, HasNavigation: boolPtr(navigation), HasMainLandmark: boolPtr(hasMain),
 		MainLandmarkCount:       mainCount,
 		HeadingOutlineEvaluated: true,
 		HeadingLevelSkips:       headingSkips,
@@ -1179,4 +1208,28 @@ func truncateUTF8(s string, maxBytes int) string {
 
 func utf8Valid(s string) bool {
 	return utf8.ValidString(s)
+}
+
+func clientBinding(n *html.Node) bool {
+	if n.Data == "app-root" {
+		return true
+	}
+	for _, a := range n.Attr {
+		switch a.Key {
+		case "id":
+			switch strings.ToLower(a.Val) {
+			case "app", "root", "app-root", "__next", "__nuxt", "__gatsby":
+				return true
+			}
+		case "data-bind", "[v-cloak]", "data-reactroot":
+			return true
+		default:
+			for _, prefix := range []string{"v-", ":", "@", "ng-", "x-", "data-ng-"} {
+				if len(a.Key) > len(prefix) && strings.HasPrefix(a.Key, prefix) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
