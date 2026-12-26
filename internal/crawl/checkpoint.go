@@ -66,39 +66,17 @@ var (
 	errQueueTooLong    = errors.New("too many addresses are waiting to save the place")
 	errInvalidFrontier = errors.New("invalid or incompatible scheduler checkpoint")
 	redactedToken      = regexp.MustCompile(`(?i)redacted-[0-9a-f]{32}`)
+	// An identifier must fill its field, because the rest may belong to the secret.
+	partlyRedacted = regexp.MustCompile(`(?i)[?&#].*redacted-[0-9a-f]{32}(?:[^&;#']|'[^&;#),.\]}])`)
 )
 
 // A digest in a query parameter is an evidence identifier, never a request
 // credential. Check the raw spelling and decoded parameter names.
 func unsafeCheckpointValue(raw string) bool {
-	if !utf8.ValidString(raw) || normalize.Redact(raw) != raw || redactedToken.MatchString(raw) {
+	if !utf8.ValidString(raw) || normalize.RedactURL(raw) != raw || redactedToken.MatchString(raw) {
 		return true
 	}
-	i := strings.IndexAny(raw, "?#")
-	return i >= 0 && (secretField(raw[:i], true) || secretField(raw[i+1:], true))
-}
-
-// secretField finds what Redact had to leave alone. It works on addresses in
-// text, where a quote or a second question mark can end a match. An identifier
-// must fill its field, because the rest may belong to the secret. With empty,
-// the name of a secret is enough.
-func secretField(query string, empty bool) bool {
-	for _, field := range strings.FieldsFunc(query, func(r rune) bool { return strings.ContainsRune("&#;", r) }) {
-		// The value can be an address with a query of its own.
-		if name, value, ok := strings.Cut(field, "="); ok && strings.Contains(value, "?") && normalize.SecretField(name, value) {
-			return true
-		}
-		for part := range strings.SplitSeq(field, "?") {
-			name, value, ok := strings.Cut(part, "=")
-			if len(value) == len("redacted-")+32 && redactedToken.MatchString(value) && strings.HasSuffix(field, value) {
-				continue
-			}
-			if ok && (empty || value != "") && (redactedToken.MatchString(value) || normalize.SecretField(name, value)) {
-				return true
-			}
-		}
-	}
-	return false
+	return normalize.SecretName(raw)
 }
 
 // The discovered set is used only for counting distinct input spellings.
@@ -117,11 +95,7 @@ func discoveryIdentity(raw string) string {
 // Comparison keys and provenance pointers are never used as requests. They
 // may contain stable redaction identifiers but never raw URL credentials.
 func unsafeCheckpointReference(key string) bool {
-	if !utf8.ValidString(key) || normalize.Redact(key) != key {
-		return true
-	}
-	i := strings.IndexAny(key, "?#")
-	return i >= 0 && secretField(key[i+1:], false)
+	return !utf8.ValidString(key) || normalize.RedactURL(key) != key || partlyRedacted.MatchString(key)
 }
 
 func (s *Scheduler) snapshotPolicies() map[string]checkpointPolicy {
