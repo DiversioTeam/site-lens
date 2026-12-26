@@ -37,3 +37,25 @@ func TestScoreForSample(t *testing.T) {
 		t.Fatal(err, d.Health)
 	}
 }
+
+func TestTruthfulChecks(t *testing.T) {
+	r := sampledRun(1, "/")
+	r.SiteAIReadiness = &seo.SiteAIReadiness{LLMSTxtStatus: 403}
+	r.Issues = []seo.DetectedIssue{finding("/", "ai_training_crawler_blocked")}
+	d := Build(r, BuildOptions{BaselineRun: &r})
+	d.Entities = &seo.EntityAudit{Coverage: seo.EntityCoverage{Pages: 1, MarkupObserved: 1}}
+	html, _ := RenderStakeholderHTML(d)
+	md := RenderMarkdown(d)
+	if strings.Contains(html, "403 (0 B)") || strings.Contains(md, "403 (0 bytes)") || !strings.Contains(md, "Alternate markup checked") || d.Diff.FindingCounts["still_failing"] != 0 {
+		t.Error("misleading evidence")
+	}
+	one := RunDiff{IssueCodeDeltas: make([]IssueCodeDelta, 11)}
+	if !strings.Contains(RenderDiffMarkdown(one), "and 1 more check |") {
+		t.Error("one hidden change")
+	}
+	diff := RunDiff{IssueCodeDeltas: make([]IssueCodeDelta, 12)}
+	diff.IssueCodeDeltas[11] = IssueCodeDelta{BaseCount: 1, TargetCount: 3, Delta: 2}
+	if !strings.Contains(RenderDiffMarkdown(diff), "and 2 more checks | 1 | 3 | +2") {
+		t.Error("hidden changes")
+	}
+}

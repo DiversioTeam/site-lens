@@ -17,6 +17,7 @@ type EntityProfile struct {
 // EntityMarkup records the presence of alternate markup formats. A nil
 // observation in a historical snapshot is distinct from two false flags.
 type EntityMarkup struct {
+	SchemaOrg bool `json:"schema_org,omitempty"`
 	Microdata bool `json:"microdata"`
 	RDFa      bool `json:"rdfa"`
 }

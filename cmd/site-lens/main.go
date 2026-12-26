@@ -1072,7 +1072,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	if discovery != nil && discovery.SampleLimit > 0 {
 		fmt.Fprintf(os.Stderr, "Stopped after %d sitemap entries. The site may have more.\n", discovery.SampleLimit)
 	} else if discovery != nil && discovery.Partial {
-		fmt.Fprintln(os.Stderr, "Some addresses may be missing. Check the sitemap details in the report.")
+		fmt.Fprintln(os.Stderr, "Some addresses may be missing. Check the sitemap addresses in robots.txt.")
 	}
 	if discovery != nil && audit == nil {
 		fmt.Printf("Discovery: %d expected routes, %d manifests, %d entries, partial=%t\n", len(discovery.Inventory), len(discovery.Manifests), len(discovery.Memberships), discovery.Partial)
@@ -1216,9 +1216,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 		return fmt.Errorf("crawl stopped: %w", err)
 	}
 	for _, note := range stats.Notices {
-		if audit != nil {
-			fmt.Fprintln(os.Stderr, note)
-		} else {
+		if audit == nil {
 			fmt.Println(note)
 		}
 	}
@@ -1245,7 +1243,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 		return nil
 	}
 	if audit != nil {
-		return audit.write(db, run.ID, stats, runtimeCfg.MaxURLs)
+		return audit.write(db, run.ID, stats, runtimeCfg, sched.RemainingPageRequests())
 	}
 	fmt.Printf("Crawl completed (%s)\n", stats.CompletionReason)
 

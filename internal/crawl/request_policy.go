@@ -556,3 +556,12 @@ func (s *Scheduler) DeferredOrigins() map[string]string {
 	defer s.policy.mu.Unlock()
 	return maps.Clone(s.policy.deferred)
 }
+
+// RemainingPageRequests accounts for the requests already spent on redirects,
+// retries, robots and discovery. It is an upper bound for the starting site.
+func (s *Scheduler) RemainingPageRequests() int {
+	p := s.policy
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return min(p.remaining, p.perOrigin-p.requests[p.origin])
+}

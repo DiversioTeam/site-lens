@@ -83,8 +83,15 @@ func RenderMarkdown(data ReportData) string {
 		b.WriteString("| Priority | Control | Category | Affected | Share |\n")
 		b.WriteString("|---|---|---|---:|---:|\n")
 		for _, fix := range data.PriorityFixes {
-			fmt.Fprintf(&b, "| **%s** | %s (`%s`) | %s | %d | %.1f%% |\n",
-				fix.Priority, fix.Title, fix.Code, fix.Category, fix.Affected, fix.AffectedPct)
+			denominator := data.Coverage.ObservedURLs
+			for _, group := range data.IssueGroups {
+				if group.Code == fix.Code {
+					denominator = group.EligibleCount
+					break
+				}
+			}
+			fmt.Fprintf(&b, "| **%s** | %s (`%s`) | %s | %d of %d | %.1f%% |\n",
+				fix.Priority, fix.Title, fix.Code, fix.Category, fix.Affected, denominator, fix.AffectedPct)
 		}
 		b.WriteString("\n")
 	}
@@ -133,6 +140,8 @@ func RenderMarkdown(data ReportData) string {
 		}
 		if sc.LLMSTxtStatus == 0 {
 			b.WriteString("- /llms.txt status unavailable.\n")
+		} else if sc.LLMSTxtBytes == 0 {
+			fmt.Fprintf(&b, "- **/llms.txt:** HTTP %d at `%s`\n", sc.LLMSTxtStatus, sc.LLMSTxtURL)
 		} else {
 			fmt.Fprintf(&b, "- **/llms.txt:** HTTP %d (%d bytes) at `%s`\n", sc.LLMSTxtStatus, sc.LLMSTxtBytes, sc.LLMSTxtURL)
 		}
@@ -292,6 +301,18 @@ func RenderDiffMarkdown(diff RunDiff) string {
 		}
 		for _, d := range diff.IssueCodeDeltas[:limit] {
 			fmt.Fprintf(&b, "| %s (`%s`) | %d | %d | %s |\n", d.Title, d.Code, d.BaseCount, d.TargetCount, signedDelta(d.Delta))
+		}
+		if rest := diff.IssueCodeDeltas[limit:]; len(rest) > 0 {
+			before, after := 0, 0
+			for _, d := range rest {
+				before += d.BaseCount
+				after += d.TargetCount
+			}
+			noun := "checks"
+			if len(rest) == 1 {
+				noun = "check"
+			}
+			fmt.Fprintf(&b, "| and %d more %s | %d | %d | %s |\n", len(rest), noun, before, after, signedDelta(after-before))
 		}
 	}
 	return b.String()

@@ -16,6 +16,15 @@ measurements solely to demonstrate the calculation. The
 a quarter with no observations. JSON is the default. Store private review
 files and results outside the repository.
 
+## Version 22
+
+One revision covers the structured data and text length corrections.
+New pages record Schema.org types in Microdata and RDFa. Older observations
+of markup alone do not prove a type. The JSON-LD count still measures
+JSON-LD alone. Title and description limits use display width.
+The catalog test checks the version, codes, categories, severities and titles.
+No rule changed severity or was retired.
+
 ## Collect evidence
 
 1. Choose an owner and freeze the quarter, rule version, eligible document
@@ -105,7 +114,7 @@ publisher's intent. A deliberate training exclusion can be correct.
 
 The [source registry](../internal/ruleaudit/catalog.go) freezes 42 codes
 from `fda8690` at `extraction-issues-v11`. All 42 are still present in
-`extraction-issues-v21`. Eight additional codes are active, giving 50
+`extraction-issues-v22`. Eight additional codes are active, giving 50
 total. **No code was removed or renamed in this comparison.** The retirement
 and alias lists are empty. This comparison covers identifiers. Eligibility,
 scoring or severity can change while an identifier survives.

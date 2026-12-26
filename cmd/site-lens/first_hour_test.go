@@ -113,3 +113,41 @@ func TestAuditSampleOrder(t *testing.T) {
 		mu.Unlock()
 	}
 }
+
+func TestAuditAdviceAndMarkup(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("settings.json", []byte(`{"crawl":{"max_requests":8,"max_requests_per_origin":5}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			fmt.Fprint(w, "User-agent: *\nSitemap: https://elsewhere.test/map.xml\n")
+			return
+		}
+		if r.URL.Path == "/llms.txt" {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, `<html><div itemscope itemtype="https://schema.org/Article"></div>`)
+		for i := range 10 {
+			fmt.Fprintf(w, "<a href='/p%d'>Next</a>", i)
+		}
+	}))
+	defer srv.Close()
+	out, err := captureStdout(t, func() error {
+		return run([]string{"--db", "test.db", "--config", "settings.json", "audit", srv.URL, "--out", "report", "--max-urls", "1"})
+	})
+	if err != nil || strings.Contains(out, "Try --max") || !strings.Contains(out, "another host") {
+		t.Error(err, out)
+	}
+	capped, err := captureStdout(t, func() error {
+		return run([]string{"--db", "test.db", "--config", "settings.json", "audit", srv.URL, "--no-sitemaps", "--max-urls", "1"})
+	})
+	if err != nil || strings.Contains(capped, "Try --max") || !strings.Contains(capped, "max_requests_per_origin 5") || !strings.Contains(capped, "max_requests 8") || !strings.Contains(capped, "No score for the whole site") {
+		t.Error(err, capped)
+	}
+	data, _ := os.ReadFile("report/report.json")
+	if strings.Contains(string(data), `"code": "structured_data_missing"`) {
+		t.Error("missed Schema.org")
+	}
+}

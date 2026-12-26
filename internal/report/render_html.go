@@ -215,7 +215,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       {{if .AIGEO.SiteCheck}}
       {{range .AIGEO.SiteCheck.DocumentNotes}}<p class="notice">{{.}}</p>{{end}}
       {{range .AIGEO.SiteCheck.Crawlers}}<div class="kv"><span>{{.UserAgent}} on {{crawlerPath .}}</span><strong>{{crawlerState .}}</strong></div>{{end}}
-      <div class="kv"><span>/llms.txt Status</span><strong>{{if .AIGEO.SiteCheck.LLMSTxtStatus}}HTTP {{.AIGEO.SiteCheck.LLMSTxtStatus}} ({{.AIGEO.SiteCheck.LLMSTxtBytes}} B){{else}}unknown{{end}}</strong></div>
+      <div class="kv"><span>/llms.txt Status</span><strong>{{if .AIGEO.SiteCheck.LLMSTxtStatus}}HTTP {{.AIGEO.SiteCheck.LLMSTxtStatus}}{{if .AIGEO.SiteCheck.LLMSTxtBytes}} ({{.AIGEO.SiteCheck.LLMSTxtBytes}} B){{end}}{{else}}unknown{{end}}</strong></div>
       {{end}}
     </div>
     <div class="card">

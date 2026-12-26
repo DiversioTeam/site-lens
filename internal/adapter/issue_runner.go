@@ -419,11 +419,13 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 			return nil, fmt.Errorf("decode extraction payloads for page %q: %w", page.NormalizedURL, err)
 		}
 		control := controls[normalize.Redact(page.NormalizedURL)]
+		var markup *seo.EntityMarkup
 		var locale *seo.LocaleEvidence
 		if page.Indexing != nil {
+			markup = page.Indexing.Markup
 			locale = page.Indexing.Locale
 		}
-		inputs = append(inputs, extract.IssuePage{
+		inputs = append(inputs, extract.IssuePage{Markup: markup,
 			Alternates: append(payloads.Hreflang, control.alternates...), Locale: locale,
 			ID:              page.ID,
 			RunID:           page.RunID,

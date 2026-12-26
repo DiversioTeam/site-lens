@@ -163,7 +163,7 @@ saved_pages already stored
 adapter.IssueRunner.Run(run_id)
       │
       ├─ load saved pages, links, attempts and any run-bound site check
-      ├─ run extraction-issues-v16
+      ├─ run extraction-issues-v22
       └─ replace stored deterministic findings
 ```
 
@@ -220,7 +220,7 @@ Example output shape:
 ```text
 Deterministic issue analysis for run 1
   State:          completed
-  Rule version:   extraction-issues-v16
+  Rule version:   extraction-issues-v22
   Pages scanned:  12
   Issues found:   7
   Rows inserted:  7
@@ -321,59 +321,60 @@ Rechecking saved counts cannot resolve old references or test visibility.
 For older pages without a name check, `empty_anchor_text` still flags
 internal text links with no stored text. Check those by hand.
 
-Rule version:
+Rule version `extraction-issues-v22`
 
-```text
-extraction-issues-v16
-```
-
-| Code | Category | Severity | Why it exists |
+| Code | Category | Severity | Check |
 |---|---|---|---|
-| `missing_title` | SEO | warning | Search snippets and browser tabs rely on titles. |
-| `title_too_short` | SEO | warning | Very short titles often under-describe the page topic. |
-| `title_too_long` | SEO | warning | Very long titles are harder to scan and may be truncated in search snippets. |
-| `template_variable_leak` | SEO | error | Unrendered CMS/SEO template placeholders (`%%title%%`, `{{title}}`, `%post_title%`) in `title`, `meta_description`, `h1`, `og:title`, `og:description`, `twitter:title`, or `twitter:description` appear verbatim in search snippets and depress click-through rates. |
-| `stale_year_in_title` | SEO | info | Titles ending with an outdated evergreen guide or freshness year suffix relative to the crawl run's `CreatedAt` year (for example `(2024 Guide)` or `Playbook in 2024`) look stale next to competing search results. |
-| `missing_meta_description` | SEO | warning | Descriptions help search/result summaries and reports. |
-| `meta_description_too_short` | SEO | warning | Very short descriptions often do not summarize the page well. |
-| `meta_description_too_long` | SEO | warning | Very long descriptions are harder to scan and may be truncated in search snippets. |
-| `missing_h1` | SEO | warning | H1 is a simple page-topic signal. |
-| `multiple_h1` | SEO | warning | Multiple primary headings can make the page topic harder to interpret. |
-| `html_lang_missing` | Accessibility | warning | Missing page language makes browser, accessibility, and localization behavior less reliable. |
-| `main_landmark_missing` | Accessibility | warning | Missing `<main>` or `role="main"` landmark hinders screen-reader navigation and primary-content isolation. |
-| `multiple_main_landmarks` | Accessibility | warning | Multiple main landmarks create ambiguity for assistive technologies. |
-| `heading_level_skip` | Accessibility | warning | Skipping heading levels (for example `h1 -> h3`) weakens document outline accessibility and semantic chunking. |
-| `unlabelled_link_element` | Accessibility | warning | Anchor elements without visible text, image alt, `aria-label`, `aria-labelledby`, `title`, or SVG title have no accessible name. |
-| `viewport_missing` | Mobile | warning | Missing viewport configuration can hurt mobile rendering. |
-| `charset_missing` | Technical | warning | Missing character encoding can create text-decoding ambiguity. |
-| `og_title_missing` | Social | info | Missing Open Graph title weakens social link previews. |
-| `og_description_missing` | Social | info | Missing Open Graph description weakens social link previews. |
-| `og_image_missing` | Social | info | Missing Open Graph image weakens social-card visibility. |
-| `twitter_card_missing` | Social | info | Missing Twitter card weakens social-card rendering on platforms that read it. |
-| `broken_internal_link` | SEO | warning | Known-broken internal targets should be fixed or removed so users and crawlers can reach intended pages. |
-| `internal_link_to_redirect` | SEO | info | Internal links should usually point directly to the final preferred URL, not an intermediate redirect. |
-| `empty_anchor_text` | Accessibility | warning | Non-image internal links without meaningful anchor text weaken navigation clarity and link context. |
-| `internal_link_to_noncanonical_url` | SEO | info | Internal links should usually reinforce the target page's preferred canonical URL. |
-| `missing_image_alt` | Accessibility | warning | Stored image references that are known to be missing an alt attribute should be reviewed for accessibility. |
-| `noindex_robots_meta` | SEO | warning | A crawlable page marked noindex may be intentionally or accidentally hidden from search. |
-| `x_robots_noindex` | SEO | warning | The terminal response supplies an indexing restriction absent from the page's generic robots meta tags. |
-| `nosnippet` | SEO | info | A generic response header or meta tag restricts text snippets. |
-| `canonical_missing` | SEO | warning | Canonical facts are needed for duplicate/variant analysis. |
-| `canonical_invalid` | SEO | warning | A declaration has a malformed target, unsupported scheme or invalid placement. |
-| `canonical_conflict` | SEO | warning | Multiple distinct valid destinations remain after normalizing all declarations. |
-| `canonical_points_to_different_url` | SEO | info | A same-host canonical that points to a different URL may be intentional, but it changes which URL is treated as preferred. |
-| `canonical_host_differs` | SEO | info | A canonical on a different host or subdomain is a bigger preference signal and should be reviewed explicitly. |
-| `thin_content` | Content | warning | Pages with very little extracted text may not answer a search intent. |
-| `duplicate_title` | Content | warning | Reused titles make pages harder to distinguish. |
-| `duplicate_meta_description` | Content | warning | Reused descriptions weaken page-specific summaries. |
-| `duplicate_content_normalized` | Content | warning | Matching normalized content fingerprints identify pages with the same token-level body content. |
-| `structured_data_missing` | AI/GEO | info | No typed JSON-LD node or Schema.org data was found. An empty JSON object cannot establish entity coverage. |
-| `jsonld_invalid` | AI/GEO | warning | Malformed `application/ld+json` blocks are ignored by search and AI crawlers. |
-| `raw_markup_pollution` | AI/GEO | warning | Unrendered CMS/page-builder shortcodes (`[vc_row]`, `[et_pb_*]`, etc.) or base64-encoded HTML payloads in visible text dilute topical relevance. |
-| `answer_readiness_weak` | AI/GEO | info | Review substantial unsectioned pages without a typed structured entity. Pages with observed indexing or snippet exclusions are skipped. |
-| `ai_search_crawler_blocked` | AI/GEO | warning | The observed policy disallows an automated search crawler on the tested path. Unknown policy is excluded. |
-| `ai_training_crawler_blocked` | AI/GEO | info | Site-level `robots.txt` blocks one or more AI model-training crawlers (`GPTBot`, `ClaudeBot`, `Google-Extended`, `Applebot-Extended`, `CCBot`). |
-| `llms_txt_missing` | AI/GEO | info | The optional guide returned 404, 410 or an empty successful response. A failed request leaves availability unknown. |
+| `missing_title` | SEO | warning | Missing title tag |
+| `title_too_short` | SEO | warning | Title tag is too short |
+| `title_too_long` | SEO | warning | Title tag is too long |
+| `template_variable_leak` | SEO | error | Unrendered CMS template variable in metadata or heading |
+| `stale_year_in_title` | SEO | info | Stale guide year in title tag |
+| `missing_meta_description` | SEO | warning | Missing meta description |
+| `meta_description_too_short` | SEO | warning | Meta description is too short |
+| `meta_description_too_long` | SEO | warning | Meta description is too long |
+| `missing_h1` | SEO | warning | Missing H1 |
+| `multiple_h1` | SEO | warning | Multiple H1 headings |
+| `html_lang_missing` | Accessibility | warning | HTML lang attribute is missing |
+| `viewport_missing` | Mobile | warning | Viewport meta tag is missing |
+| `charset_missing` | Technical | warning | Character encoding is missing |
+| `og_title_missing` | Social | info | Open Graph title is missing |
+| `og_description_missing` | Social | info | Open Graph description is missing |
+| `og_image_missing` | Social | info | Open Graph image is missing |
+| `twitter_card_missing` | Social | info | Twitter card is missing |
+| `broken_internal_link` | SEO | warning | Broken internal link |
+| `internal_link_to_redirect` | SEO | info | Internal link points to a redirecting URL |
+| `empty_anchor_text` | Accessibility | warning | Internal link has empty anchor text |
+| `internal_link_to_noncanonical_url` | SEO | info | Internal link points to a non-canonical URL |
+| `missing_image_alt` | Accessibility | warning | Image alt attribute is missing |
+| `noindex_robots_meta` | SEO | warning | Page is marked noindex |
+| `x_robots_noindex` | SEO | warning | HTTP response prevents indexing |
+| `nosnippet` | SEO | info | Search snippets are restricted |
+| `canonical_cycle` | SEO | warning | Canonical loop |
+| `canonical_target_broken` | SEO | warning | Broken canonical destination |
+| `invalid_hreflang` | SEO | warning | Invalid language tag |
+| `canonical_missing` | SEO | warning | Missing canonical URL |
+| `canonical_invalid` | SEO | warning | Invalid canonical URL |
+| `canonical_conflict` | SEO | warning | Conflicting canonical destinations |
+| `canonical_points_to_different_url` | SEO | info | Canonical URL points to a different page URL |
+| `canonical_host_differs` | SEO | info | Canonical URL uses a different host |
+| `thin_content` | Content | warning | Thin content |
+| `duplicate_title` | Content | warning | Duplicate title |
+| `duplicate_meta_description` | Content | warning | Duplicate meta description |
+| `duplicate_content_normalized` | Content | warning | Duplicate normalized content |
+| `structured_data_missing` | AI/GEO | info | Structured data is missing |
+| `jsonld_invalid` | AI/GEO | warning | Invalid JSON-LD structured data |
+| `raw_markup_pollution` | AI/GEO | warning | Unrendered shortcode or encoded markup in visible text |
+| `answer_readiness_weak` | AI/GEO | info | Weak answer-engine structure |
+| `main_landmark_missing` | Accessibility | warning | Main landmark is missing |
+| `multiple_main_landmarks` | Accessibility | warning | Multiple main landmarks |
+| `heading_level_skip` | Accessibility | warning | Heading hierarchy skips a level |
+| `unnamed_button` | Accessibility | warning | Button has no accessible name |
+| `unlabelled_form_field` | Accessibility | warning | Form field has no label |
+| `unlabelled_link_element` | Accessibility | warning | Link element has no accessible name |
+| `ai_search_crawler_blocked` | AI/GEO | warning | AI search crawler blocked by robots.txt |
+| `ai_training_crawler_blocked` | AI/GEO | info | AI training crawler blocked by robots.txt |
+| `llms_txt_missing` | AI/GEO | info | /llms.txt file is missing |
 
 ### Check a successful response for HTML fallbacks
 

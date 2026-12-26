@@ -61,7 +61,7 @@ func validateSource(db *storage.DB, current seo.RuntimeConfig, siteID int64) err
 		}
 		return value
 	}
-	if src := origin(previous.SeedURL); src == "" || src != origin(current.SeedURL) {
+	if src := origin(previous.SeedURL); src == "" || (src != origin(current.SeedURL) && !(siteID == 0 && previous.OriginalSeedURL == current.SeedURL)) {
 		return fmt.Errorf("source must have the same seed origin")
 	}
 	return nil

@@ -10,6 +10,7 @@ import (
 	"github.com/DiversioTeam/site-lens/internal/adapter"
 	"github.com/DiversioTeam/site-lens/internal/crawl"
 	"github.com/DiversioTeam/site-lens/internal/storage"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 type auditOptions struct{ out, host string }
@@ -61,7 +62,7 @@ func (a auditOptions) directory() (string, error) {
 	}
 }
 
-func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorStats, limit int) error {
+func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorStats, settings seo.RuntimeConfig, remaining int) error {
 	data, err := adapter.LoadReportData(db, id, adapter.ReportLoadOptions{IncludeSiteHistory: true, IncludeAnalytics: true})
 	if err != nil {
 		return fmt.Errorf("load run %d: %w", id, err)
@@ -78,12 +79,39 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 		return fmt.Errorf("save report for run %d: %w", id, err)
 	}
 	fmt.Printf("Run %d. ", id)
+	for _, notice := range stats.Notices {
+		fmt.Print(notice, " ")
+	}
 	fmt.Printf("%d checked, %s saved, %d waiting.", stats.Attempted, pageCount(stats.SavedPages), stats.QueueLen)
 	if data.Health.Overall == nil {
-		fmt.Printf(" No score. %s.", data.Health.UnavailableReason)
+		fmt.Print(" No score for the whole site.")
+		switch data.Health.UnavailableReason {
+		case "Discovery sources are incomplete":
+			fmt.Print(" The list of pages may be incomplete.")
+		case "Crawl ended with untested URLs":
+			fmt.Print(" Some addresses are still waiting.")
+		default:
+			fmt.Printf(" %s.", data.Health.UnavailableReason)
+		}
 	}
-	if stats.QueueLen > 0 && stats.Attempted == limit {
-		fmt.Printf(" Try --max-urls %d to check more pages.", stats.Attempted+stats.QueueLen)
+	if data.SampleHealth.Overall != nil && data.Health.Overall == nil {
+		fmt.Printf(" Sample score %d/100.", *data.SampleHealth.Overall)
+	}
+	partial := data.Discovery != nil && data.Discovery.Partial
+	if partial {
+		for _, m := range data.Discovery.Manifests {
+			if m.PartialReason == "scope" && m.URL != "" && !sameOrigin(m.URL, settings.SeedURL) {
+				fmt.Print(" A sitemap is on another host. Check its address in robots.txt.")
+				break
+			}
+		}
+	} else if stats.QueueLen > 0 && stats.Attempted == settings.MaxURLs && data.Health.UnavailableReason == "Crawl ended with untested URLs" {
+		n := stats.Attempted + stats.QueueLen
+		if n > min(settings.MaxRequests, settings.MaxRequestsPerOrigin) || stats.QueueLen > remaining {
+			fmt.Printf(" Check the request limits first (max_requests %d, max_requests_per_origin %d).", settings.MaxRequests, settings.MaxRequestsPerOrigin)
+		} else if len(stats.Notices) == 0 && data.Coverage.DispositionCounts["rate_limited"] == 0 && data.Coverage.DispositionCounts["robots_unavailable"] == 0 {
+			fmt.Printf(" Try --max-urls %d to check more pages.", n)
+		}
 	}
 	fmt.Println()
 	shown := 0

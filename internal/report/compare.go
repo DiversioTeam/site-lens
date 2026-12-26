@@ -117,7 +117,7 @@ func profile(raw string) (map[string]any, bool) {
 	if strings.TrimSpace(raw) != "" && (json.Unmarshal([]byte(raw), &cfg) != nil || cfg == nil) {
 		return nil, false
 	}
-	for _, k := range []string{"site_profile", "validator_version", "capture_validators", "revalidate_run_id", "max_urls", "max_depth", "max_requests", "max_requests_per_origin", "max_bytes", "max_duration_seconds", "source_revision", "delay", "timeout", "retries", "concurrency"} {
+	for _, k := range []string{"audit", "audit_out", "site_profile", "validator_version", "capture_validators", "revalidate_run_id", "max_urls", "max_depth", "max_requests", "max_requests_per_origin", "max_bytes", "max_duration_seconds", "source_revision", "delay", "timeout", "retries", "concurrency"} {
 		delete(cfg, k)
 	}
 	for _, key := range []string{"seed_url", "original_seed_url"} {
@@ -309,6 +309,10 @@ func (d *RunDiff) compareURLs(base, target evidence, oldBroken, newBroken []Brok
 func (e evidence) findingKeys() map[FindingChange]bool {
 	keys := make(map[FindingChange]bool)
 	for _, issue := range e.run.Issues {
+		// Training access is a publisher choice. Its count remains in issue deltas.
+		if issue.Code == extract.IssueCodeAITrainingCrawlerBlocked {
+			continue
+		}
 		k := FindingChange{Scope: subjectScope(issue.Code), URL: issue.URL, Code: issue.Code}
 		matched := false
 		record := func(target string) {

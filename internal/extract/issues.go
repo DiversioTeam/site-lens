@@ -23,7 +23,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v21"
+	DefaultIssueRuleVersion = "extraction-issues-v22"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little
@@ -582,16 +582,16 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 	},
 	{
 		Code:         IssueCodeStructuredDataMissing,
-		Title:        "Structured data (JSON-LD) is missing",
+		Title:        "Structured data is missing",
 		Severity:     seo.IssueInfo,
 		Category:     seo.IssueCategoryAIGEO,
-		Summary:      "No explicit typed JSON-LD node or extracted Schema.org entity was found.",
+		Summary:      "No typed JSON-LD or Schema.org type was found in the saved evidence.",
 		WhyItMatters: "Typed entities can clarify the subject of a page. The appropriate markup depends on its purpose.",
 		HowToFix: []string{
 			"Add valid JSON-LD (<script type=\"application/ld+json\">) matching the page template (e.g., Organization, Article, Product, FAQPage, BreadcrumbList).",
 			"Keep structured data synchronized with visible page facts.",
 		},
-		EvidenceFields: []string{"saved_pages.json_ld_json", "saved_pages.schema_org_json"},
+		EvidenceFields: []string{"saved_pages.json_ld_json", "saved_pages.schema_org_json", "saved_pages.indexing_json"},
 	},
 	{
 		Code:         IssueCodeJSONLDInvalid,
@@ -770,6 +770,7 @@ func cloneIssueRuleDefinition(definition seo.IssueRuleDefinition) seo.IssueRuleD
 // It deliberately mirrors stored/extracted facts instead of accepting raw HTML:
 // issue analysis should not re-fetch or re-parse pages.
 type IssuePage struct {
+	Markup          *seo.EntityMarkup
 	CanonicalStatus *int
 	CanonicalError  string
 	Alternates      []seo.HreflangReference
@@ -1216,7 +1217,7 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 
 	// Deterministic AI/GEO readiness controls.
 	typed, invalidCount := JSONLDStats(page.JSONLD, false)
-	typed = typed || page.SchemaOrgCount > 0
+	typed = typed || page.SchemaOrgCount > 0 || page.Markup != nil && page.Markup.SchemaOrg
 	if invalidCount > 0 {
 		issues = append(issues, e.issue(page, IssueCodeJSONLDInvalid,
 			fmt.Sprintf("invalid_jsonld_blocks=%d total=%d", invalidCount, len(page.JSONLD))))
