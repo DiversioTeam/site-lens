@@ -12,6 +12,11 @@
 
 ### Changes
 
+- A resume checks everything before it goes back to a recovery point, so a rejected resume keeps every saved page. It says how many pages it reads again, and those requests count towards the limits.
+- A crawl with a very long waiting list can pause. If the list is too long even then, the crawl keeps its pages and says so. A key in a sitemap address no longer prevents a pause.
+- Reports without `--out` never replace files of another run or your own files. Two reports cannot share one folder, and a full disk leaves the earlier report whole. `audit --out` finds out before the crawl whether it can create the folder.
+- A report or query that cannot be written completely to the output is an error. A report cannot replace the `-journal` file of the database.
+- `crawl issues --url` picks exactly the page you name in a run that an older version saved.
 - Style rules in a page can no longer use up the memory. Rules inside `@layer` count. A part that an animation reveals counts as visible, and a style attribute counts with its last value.
 - Leftover template text in headings is a finding again on pages built with React, Next.js and similar tools. A second vocabulary beside schema.org no longer hides the structured data.
 - The name of an icon counts when a drawing program put it inside a group. A main heading in a closed popup is no longer a second one.

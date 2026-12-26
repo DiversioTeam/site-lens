@@ -128,7 +128,7 @@ func WritePackage(data ReportData, packageDir string, updateCurrentPointer bool)
 	if err != nil {
 		return nil, fmt.Errorf("marshal manifest: %w", err)
 	}
-	for _, file := range []struct {
+	files := []struct {
 		name string
 		data []byte
 	}{
@@ -137,8 +137,23 @@ func WritePackage(data ReportData, packageDir string, updateCurrentPointer bool)
 		{FileStakeholderHTML, []byte(stakeholderHTML)},
 		{FileTechnicalHTML, []byte(technicalHTML)},
 		{FileManifestJSON, append(manifestBytes, '\n')},
-	} {
-		if err := replaceReportFile(dir, file.name, file.data); err != nil {
+	}
+	// Fresh owner-only files also protect a hard-linked destination and drop the
+	// broader permissions of a previous report. Write all of them first. A full disk then leaves the
+	// earlier package whole.
+	prefix := ".site-lens-" + rand.Text() + "-"
+	defer func() {
+		for _, file := range files {
+			_ = dir.Remove(prefix + file.name)
+		}
+	}()
+	for _, file := range files {
+		if err := createReportFile(dir, prefix+file.name, file.data); err != nil {
+			return nil, fmt.Errorf("write %s: %w", file.name, err)
+		}
+	}
+	for _, file := range files {
+		if err := dir.Rename(prefix+file.name, file.name); err != nil {
 			return nil, fmt.Errorf("write %s: %w", file.name, err)
 		}
 	}
@@ -148,20 +163,6 @@ func WritePackage(data ReportData, packageDir string, updateCurrentPointer bool)
 		}
 	}
 	return manifest, nil
-}
-
-// A fresh owner-only file also protects an existing hard-linked destination
-// and prevents a previous report's broader permissions from carrying forward.
-func replaceReportFile(dir *os.Root, name string, data []byte) error {
-	tmp := ".site-lens-" + rand.Text()
-	if err := createReportFile(dir, tmp, data); err != nil {
-		return err
-	}
-	if err := dir.Rename(tmp, name); err != nil {
-		_ = dir.Remove(tmp)
-		return err
-	}
-	return nil
 }
 
 func validateCurrent(parent *os.Root) error {

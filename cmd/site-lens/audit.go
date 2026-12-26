@@ -17,7 +17,10 @@ import (
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
-type auditOptions struct{ out, host string }
+type auditOptions struct {
+	out, host string
+	resumed   bool
+}
 
 func cmdAudit(args []string, global map[string]string) error {
 	if err := validateFlags(args, "max-urls delay out user-agent", "no-sitemaps", 1); err != nil {
@@ -37,6 +40,14 @@ func cmdAudit(args []string, global map[string]string) error {
 		if _, err := os.Lstat(opts.out); err == nil {
 			return fmt.Errorf("%s already exists. Choose a new folder with --out", opts.out)
 		} else if !os.IsNotExist(err) {
+			return err
+		}
+		// Find out now whether the folder can be made, not after the crawl.
+		dir, err := opts.directory()
+		if err != nil {
+			return fmt.Errorf("cannot create the report folder: %w. Choose another one with --out", err)
+		}
+		if err := os.Remove(dir); err != nil {
 			return err
 		}
 	}
@@ -115,7 +126,10 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 			manifest, err = saveBundle(db, data, dir, false, false, kind)
 		}
 	}
-	if manifest == nil {
+	if manifest == nil && (a.resumed || a.out == "") {
+		if a.out != "" || digest != "" {
+			fmt.Println("The earlier report folder was changed or cannot be written. The new report is in another folder.")
+		}
 		a.out = ""
 		if dir, err = a.directory(); err == nil {
 			manifest, err = saveBundle(db, data, dir, false, false, kind)

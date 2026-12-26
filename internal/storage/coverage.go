@@ -3,6 +3,7 @@ package storage
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -62,4 +63,38 @@ func (a URLAttempt) RedirectStatus() int {
 		return *a.StatusCode
 	}
 	return 0
+}
+
+// RunNormalization returns the address rules of a run, or "" if it kept none.
+func (db *DB) RunNormalization(runID int64) (version string, err error) {
+	err = db.conn.QueryRow("SELECT normalization_version FROM crawl_coverage WHERE run_id=?", runID).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return version, err
+}
+
+// SavedAddress finds one page by the exact spelling that the run saved. Two
+// pages with the same spelling have no answer.
+func (db *DB) SavedAddress(runID int64, typed string) (string, error) {
+	rows, err := db.conn.Query("SELECT normalized_url FROM saved_pages WHERE run_id=?1 AND (normalized_url=?2 OR raw_url=?2) ORDER BY normalized_url=?2 DESC,id LIMIT 2", runID, typed)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var found []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return "", err
+		}
+		found = append(found, key)
+	}
+	if err := rows.Err(); err != nil || len(found) == 0 {
+		return "", err
+	}
+	if len(found) == 2 && found[0] != typed {
+		return "", nil
+	}
+	return found[0], nil
 }

@@ -44,8 +44,8 @@ Every item is a short, depth-one catalog path with the same parent URL.
 Hosts rotate across eight synthetic origins. Queue construction is outside
 the timed operation. Real frontiers include longer URLs, skipped links,
 manifest memberships and cached policy records. These can approach the
-60 MiB scheduler cap much sooner. The full persisted checkpoint has a
-separate 64 MiB cap that includes other run state.
+240 MiB scheduler cap much sooner. The full persisted checkpoint has a
+separate 256 MiB cap that includes other run state.
 
 Use these figures to monitor checkpoint size, validation cost and
 allocation pressure. This test excludes network latency, extraction,

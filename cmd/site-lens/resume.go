@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -100,14 +101,8 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	if run == nil {
 		return fmt.Errorf("crawl resume: there is no run %d in this database (%s). Check --db and --run", id, db.Path())
 	}
-	if run.State == "failed" || run.State == "stopped" {
-		if ok, err := db.RecoverRun(id, false); err != nil {
-			return err
-		} else if ok {
-			run.State = "paused"
-		}
-	}
-	if run.State != string(seo.RunPaused) {
+	ended := run.State == "failed" || run.State == "stopped"
+	if run.State != string(seo.RunPaused) && !ended {
 		return fmt.Errorf("crawl resume: run %d must be paused", id)
 	}
 	settings, err := storage.UnmarshalConfig(run.ConfigJSON)
@@ -117,22 +112,12 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	if settings.NormalizationVersion != normalize.Version {
 		return fmt.Errorf("run %d was paused with another URL comparison version (%s). Start a new crawl", id, settings.NormalizationVersion)
 	}
-	cp, err := db.LoadCheckpoint(id)
-	if err != nil {
-		return err
-	}
-	if cp == nil {
-		return fmt.Errorf("run %d has no durable checkpoint", id)
-	}
 	if revision, ok := flags["revision"]; ok && (!config.ValidRevision(revision) || revision != settings.SourceRevision) {
 		return fmt.Errorf("run %d source revision differs from --revision", id)
 	}
 	hash, err := progressHash(cfg, *settings, flags["render-worker"])
 	if err != nil {
 		return err
-	}
-	if cp.ConfigHash != hash {
-		return fmt.Errorf("run %d has different crawl settings, versions or worker; supply the original --config and --render-worker when applicable", id)
 	}
 	site, err := db.GetSite(run.SiteID)
 	if err != nil {
@@ -188,6 +173,42 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	if err = cfg.ProviderPolicy.ValidateTargets(priorities); err != nil {
 		return err
 	}
+	accept := func(c seo.CrawlCheckpoint, r storage.Recovery) error {
+		if c.ConfigHash != hash {
+			return fmt.Errorf("run %d has different crawl settings, versions or worker; supply the original --config and --render-worker when applicable", id)
+		}
+		again := r.Requests
+		if r.Pages == 0 {
+			again = nil
+		}
+		err := crawl.CheckCheckpoint(*settings, filters, c, again)
+		if errors.Is(err, crawl.ErrNoRequestsLeft) {
+			return fmt.Errorf("run %d cannot continue: %w. Its pages are kept. Make a report with %s --db=%s report generate --run %d", id, err, programName(), shellQuote(db.Path()), id)
+		}
+		return err
+	}
+	// Every check comes first. Going back to a recovery point removes the pages
+	// after it, so a rejected resume must leave them alone.
+	var recovered *storage.Recovery
+	if ended {
+		recovered, err = db.RecoverRun(id, accept)
+		if err != nil {
+			return err
+		}
+		if recovered == nil {
+			return fmt.Errorf("crawl resume: run %d must be paused. This run kept no place to continue from. Its saved pages are still there, so make a report with %s --db=%s report generate --run %d", id, programName(), shellQuote(db.Path()), id)
+		}
+	}
+	cp, err := db.LoadCheckpoint(id)
+	if err != nil {
+		return err
+	}
+	if cp == nil {
+		return fmt.Errorf("run %d has no durable checkpoint", id)
+	}
+	if err := accept(*cp, storage.Recovery{}); err != nil {
+		return err
+	}
 	ctx, stop, pause := crawlContext(flags)
 	defer stop()
 	ctx, finish := watchCrawl(ctx)
@@ -196,11 +217,17 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	var audit *auditOptions
 	if settings.Audit {
 		_, u, _ := ensureHTTPURL(raw)
-		audit = &auditOptions{out: settings.AuditOut, host: strings.ReplaceAll(u.Hostname(), ":", "-")}
+		audit = &auditOptions{resumed: true, out: settings.AuditOut, host: strings.ReplaceAll(u.Hostname(), ":", "-")}
 	}
 	status.clear()
 	fmt.Printf("Resuming run %d for %s\n", id, normalize.Redact(raw))
 	progress.ResumeCommand = resumeCommand(id, globalFlags, flags)
+	if recovered != nil {
+		progress.Recovered, progress.Charge = true, recovered.Requests
+		if recovered.Pages > 0 {
+			fmt.Printf("The run ended without a pause. The last %s will be read again.\n", pageCount(recovered.Pages))
+		}
+	}
 	progress.RetrySetup = func(ctx context.Context) error {
 		if err := readSitemaps(ctx, scheduler, settings.SitemapURLs, *settings, raw); err != nil {
 			return err
