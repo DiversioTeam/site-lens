@@ -249,3 +249,9 @@ be a file or a redirect to a page already saved.
 
 After a redirect the crawler slows down requests to the host that
 answered. The same wait applies when another redirect reaches that host.
+
+Audits leave obvious media, font, archive and program links in the link
+list without queuing them. The extension comes from the path alone.
+The audit checks the starting path before other sections. Within each
+section a preferred address goes first. Ordinary crawls also prioritize
+preferred addresses. Both use normal depth, access and request limits.

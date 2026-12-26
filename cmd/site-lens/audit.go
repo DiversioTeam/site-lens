@@ -136,6 +136,9 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 		fmt.Print(notice, " ")
 	}
 	fmt.Printf("%d read, %s saved, %d failed, %d waiting.", data.Run.Read, pageCount(stats.SavedPages), data.Run.Failed, data.Run.Waiting)
+	if n := data.Coverage.OutsideSeedPath; n != nil {
+		fmt.Printf(" %d outside the starting path.", *n)
+	}
 	if data.Run.NotAllowed > 0 {
 		fmt.Printf(" %d not allowed by robots.txt.", data.Run.NotAllowed)
 	}

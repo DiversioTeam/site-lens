@@ -61,6 +61,14 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	if u, err := normalize.Normalize(seed); err == nil {
 		seed = u
 	}
+	if runtime.Audit {
+		coverage.OutsideSeedPath = new(int)
+		for address := range currentEvidence.pages {
+			if normalize.OutsideSeedPath(seed, address) {
+				(*coverage.OutsideSeedPath)++
+			}
+		}
+	}
 	coverage.StartExcluded = currentEvidence.pages[seed].NoIndex || currentEvidence.pages[currentEvidence.attempts[seed].FinalURL].NoIndex
 	keyPages := map[string]bool{seed: true}
 	if dest := currentEvidence.attempts[seed].FinalURL; dest != "" {

@@ -221,6 +221,7 @@ type HealthScores struct {
 
 // CoverageSummary summarizes HTTP status distribution and HTML page metrics.
 type CoverageSummary struct {
+	OutsideSeedPath           *int `json:"outside_seed_path,omitempty"`
 	StartExcluded             bool `json:"start_excluded,omitempty"`
 	noSearch                  bool
 	IncompletePreviews        int               `json:"incomplete_preview_pages,omitempty"`

@@ -152,6 +152,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <h1>{{if webAddress .Site.BaseURL}}<a href="{{.Site.BaseURL}}" rel="noreferrer noopener">{{.Site.BaseDomain}}</a>{{else}}{{.Site.BaseDomain}}{{end}}</h1>
       {{if eq .Run.State "paused"}}<strong>Unfinished report</strong>{{end}}
       <p>We saved {{.Coverage.SavedHTMLPages}} {{if eq .Coverage.SavedHTMLPages 1}}page{{else}}pages{{end}}.
+      {{with .Coverage.OutsideSeedPath}}{{.}} outside the starting path.{{end}}
       {{with $rows}}{{with index . 0}}<strong>First request for the website team</strong> &mdash; {{.Request}}.{{end}}
       {{else}}{{if .Coverage.SavedHTMLPages}}These checks found no problems.{{else}}Check the starting address and try again.{{end}}{{end}}</p>
     </div>

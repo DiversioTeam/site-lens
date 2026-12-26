@@ -24,6 +24,7 @@ type queueItem struct {
 // urlQueue is a thread-safe priority-ordered URL queue.
 type urlQueue struct {
 	mu       sync.Mutex
+	seed     string
 	quota    int
 	denied   func(raw string) (denied, known bool) // Asks no website.
 	refused  map[string]bool
@@ -215,6 +216,7 @@ func pathSegment(raw string) string {
 // other sections go first. Still fill the sample on a single-section site.
 func (q *urlQueue) popSample(blocked map[string]string) queueItem {
 	best, last := -1, -1
+	bestRank := 10
 	for i, item := range q.items {
 		if len(blocked) > 0 {
 			origin, _, _, _ := robotsRequestParts(item.RawURL)
@@ -229,11 +231,20 @@ func (q *urlQueue) popSample(blocked map[string]string) queueItem {
 			}
 			continue
 		}
-		if best < 0 {
-			best = i
+		rank := 0
+		if normalize.OutsideSeedPath(q.seed, item.NormURL) {
+			rank += 3
 		}
-		if item.Priority == math.MaxInt || q.segments[pathSegment(item.NormURL)] < q.quota {
-			best = i
+		if item.Priority != math.MaxInt {
+			rank++
+			if q.segments[pathSegment(item.NormURL)] >= q.quota {
+				rank++
+			}
+		}
+		if rank < bestRank {
+			best, bestRank = i, rank
+		}
+		if rank <= 1 {
 			break
 		}
 	}

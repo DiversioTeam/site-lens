@@ -1365,3 +1365,30 @@ func TestUnreadableResponse(t *testing.T) {
 		}
 	}
 }
+
+func TestPreferredWithinAuditBudget(t *testing.T) {
+	const base = "https://site.test"
+	for _, limit := range []int{1, 2, 3, 4} {
+		cfg := seo.RuntimeConfig{Audit: true, SeedURL: base + "/docs/", MaxURLs: limit, MaxDepth: 3}
+		s := newTestScheduler(cfg)
+		if err := s.AddSeed(cfg.SeedURL, 0); err != nil {
+			t.Fatal(err)
+		}
+		f := NewFetcher(FetcherConfig{})
+		var paths []string
+		f.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			paths = append(paths, r.URL.Path)
+			return batchResponse(r, 200), nil
+		})
+		store := newTestStore()
+		d := seo.PageExtraction{CanonicalURL: base + "/docs/right"}
+		for _, path := range []string{"/blog", "/docs/screen.WEBP?q=2", "/docs/topic"} {
+			d.Links = append(d.Links, seo.ExtractedLink{URL: base + path, IsInternal: true})
+		}
+		o := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: store, Extractor: mapExtractor{byPath: map[string]seo.PageExtraction{"/docs/": d}}})
+		_, err := o.Run(t.Context(), 1)
+		if err != nil || len(store.links) != 3 || fmt.Sprint(paths) != fmt.Sprint([]string{"/docs/", "/docs/right", "/docs/topic", "/blog"}[:limit]) {
+			t.Error(limit, paths, store.links, err)
+		}
+	}
+}
