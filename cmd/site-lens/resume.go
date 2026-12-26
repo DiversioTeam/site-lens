@@ -198,7 +198,7 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 		if err := sameSettings(c); err != nil {
 			return c, err
 		}
-		if _, agreed := flags[readAgainFlag]; r.Pages+r.Answers > 0 && !agreed {
+		if r.Pages+r.Answers > 0 && !boolFlag(flags, readAgainFlag) {
 			return c, fmt.Errorf("run %d ended without a pause. To continue, the last %s must be read again. What cannot be read again is then missing from this run. Nothing has changed so far.\n"+
 				"To continue, add --%s. To keep everything, make a report with %s --db=%s report generate --run %d", id, addressCount(r), readAgainFlag, programName(), shellQuote(db.Path()), id)
 		}

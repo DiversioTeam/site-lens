@@ -182,7 +182,7 @@ func isSwitch(command, flag string) bool {
 	switch flag {
 	case "--inventory":
 		return command == "query"
-	case "--no-sitemaps", "--discover-sitemaps", "--pause-on-interrupt", "--capture-validators",
+	case "--no-sitemaps", "--discover-sitemaps", "--pause-on-interrupt", "--read-again", "--capture-validators",
 		"--once", "--foreground", "--dry-run", "--read-only", "--re-eval", "--update-current",
 		"--overlap", "--graph", "--render", "--locales", "--entities", "--policy", "--indexing", "--history":
 		return true

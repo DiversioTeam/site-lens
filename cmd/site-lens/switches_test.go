@@ -26,6 +26,12 @@ func TestSwitchesTakeNoValue(t *testing.T) {
 	if err := validateFlags([]string{"--read-only=maybe", "generate"}, "", "read-only", 1); err == nil {
 		t.Error("accepted a switch that is neither on nor off")
 	}
+	if _, rest := parseFlags([]string{"--read-again", "resume"}); len(rest) != 1 {
+		t.Error(rest)
+	}
+	if !requestsHelp("crawl", []string{"resume", "--run", "1", "--read-again", "-h"}) {
+		t.Error("no help behind --read-again")
+	}
 	if flags, _ := parseFlags([]string{"--inventory", "routes.csv"}); flags["inventory"] != "routes.csv" {
 		t.Error(flags)
 	}

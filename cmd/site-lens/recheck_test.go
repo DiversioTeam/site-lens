@@ -242,13 +242,20 @@ func TestResumeKeepsPagesWhenRobotsMoved(t *testing.T) {
 }
 
 func TestStockLabelIsNoAnswer(t *testing.T) {
+	for _, details := range []string{"<dl><dt>In stock</dt><dd>No</dd></dl>", "<table><tr><th>Spec</th><th>In stock</th></tr><tr><td>Availability</td><td>No</td></tr></table>"} {
+		stockLabel(t, details)
+	}
+}
+
+func stockLabel(t *testing.T, details string) {
+	t.Helper()
 	t.Chdir(t.TempDir())
 	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
 			return
 		}
-		html(w, 200, `<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Kayak","offers":{"@type":"Offer","availability":"https://schema.org/InStock"}}</script><main><h1>Kayak</h1><dl><dt>In stock</dt><dd>No</dd></dl></main>`)
+		html(w, 200, `<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Kayak","offers":{"@type":"Offer","availability":"https://schema.org/InStock"}}</script><main><h1>Kayak</h1>`+details+`</main>`)
 	})
 	mustWrite(t, "profile.json", `{"version":1,"id":"shop","revision":"1","owner":"Store","effective":"2020-01-01","expires":"2099-01-01","templates":[{"id":"kayak","path":"/","intent":"public","checks":["entity_types","visible_fields"],"evidence":{"entity_types":["Offer"],"visible_fields":["Offer.availability"]}}]}`)
 	mustRun(t, "crawl run https://bay.example/ --delay 0")
