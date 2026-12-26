@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"math"
+	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -16,6 +17,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
+
+	"golang.org/x/net/html/charset"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
 )
@@ -338,7 +342,12 @@ func (c *robotsCache) fetchRulesLocked(ctx context.Context, robotsURL string, no
 			return result
 		}
 		// Keep raw path bytes for comparison with percent escapes.
-		result = parseRobotsTxt(body, now)
+		_, params, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+		label := params["charset"]
+		if label == "" || strings.EqualFold(label, "utf-8") {
+			label = "windows-1252"
+		}
+		result = parseRobotsEncoding(body, now, label)
 		if result.hasHTML && cleanContentType(resp.Header.Get("Content-Type")) == "text/html" {
 			result = &robotsRules{fetchedAt: now, hasHTML: true, allowAll: true}
 		}
@@ -439,6 +448,9 @@ func robotsRequestParts(rawURL string) (origin, robotsURL, target string, ok boo
 // A user-agent line starts another group only after a rule. Unknown records
 // (including Sitemap) cannot change grouping under RFC 9309 section 2.2.4.
 func parseRobotsTxt(body []byte, fetchedAt time.Time) *robotsRules {
+	return parseRobotsEncoding(body, fetchedAt, "windows-1252")
+}
+func parseRobotsEncoding(body []byte, fetchedAt time.Time, label string) *robotsRules {
 	rules := &robotsRules{fetchedAt: fetchedAt, hasHTML: htmlDocumentLine.Match(body)}
 	var current robotsGroup
 	var hasGroup bool
@@ -499,6 +511,18 @@ func parseRobotsTxt(body []byte, fetchedAt time.Time) *robotsRules {
 			// Empty Disallow means "allow all" for this group.
 			if strings.HasPrefix(value, "/") {
 				current.rules = append(current.rules, newRobotsRule(value, false))
+				// Preserve byte escapes and also deny the spelling produced by HTML decoding.
+				if !utf8.ValidString(value) {
+					enc, name := charset.Lookup(label)
+					if enc == nil || name == "replacement" || strings.HasPrefix(name, "utf-16") {
+						return &robotsRules{failure: "invalid_encoding", fetchedAt: fetchedAt}
+					}
+					decoded, err := enc.NewDecoder().String(value)
+					if err != nil {
+						return &robotsRules{failure: "invalid_encoding", fetchedAt: fetchedAt}
+					}
+					current.rules = append(current.rules, newRobotsRule(decoded, false))
+				}
 			}
 		case "crawl-delay":
 			if !hasGroup || len(current.agents) == 0 {
@@ -534,8 +558,7 @@ func normalizeRobotsAgent(agent string) string {
 //	Crawl-delay: 1    -> 1s
 //	Crawl-delay: 0.5  -> 500ms
 //
-// Bad values are ignored. That is safer than treating a malformed delay as an
-// infinite wait or as a hard crawl failure.
+// Keep long values for reporting. Apply the cap when selecting a delay.
 func parseCrawlDelay(value string) (time.Duration, bool) {
 	value = strings.TrimSpace(value)
 	if value == "" {
