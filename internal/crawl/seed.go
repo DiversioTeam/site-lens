@@ -79,7 +79,24 @@ func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.Ro
 	f := NewFetcher(fc)
 	transport := &policyTransport{s: look, base: boundedTransport(base), lookup: true}
 	result := f.fetchOnce(ctx, transport, seed, 1, nil, nil)
-	if result.StatusCode == 0 || result.StatusCode >= 500 || result.Status == seo.AttemptRedirectLoop || result.Status == seo.AttemptRedirectLimit {
+	// The transport recorded Retry-After for the responding host. Retry
+	// the original chain only once, with the same permissions and budgets.
+	if result.StatusCode == 429 || result.StatusCode >= 500 && result.StatusCode < 600 {
+		target, err := url.Parse(result.FinalURL)
+		if err != nil {
+			return seed
+		}
+		origin, err := requestOrigin(target)
+		if err != nil || look.policy.available(origin) != nil {
+			return seed
+		}
+		until := look.policy.retryAt[origin]
+		if !until.Before(look.Deadline()) || waitForRequest(ctx, time.Until(until)) != nil {
+			return seed
+		}
+		result = f.fetchOnce(ctx, transport, seed, 2, result.Hops, nil)
+	}
+	if result.StatusCode == 0 || result.StatusCode == 429 || result.StatusCode >= 500 || result.Status == seo.AttemptRedirectLoop || result.Status == seo.AttemptRedirectLimit {
 		return seed
 	}
 	if result.IsHTML() && cfg.RevalidateRunID == 0 {
@@ -101,7 +118,7 @@ func (s *Scheduler) BindSeed(cfg seo.RuntimeConfig) error {
 			a.RawURL = a.FinalURL
 			a.RedirectChain = nil
 			last := a.Hops[len(a.Hops)-1]
-			last.Sequence, last.Parent = 1, 0
+			last.Sequence, last.Parent, last.Try = 1, 0, 1
 			a.Hops = []seo.ResponseHop{last}
 		} else if cfg.SeedURL != a.RawURL {
 			s.seedResult = nil

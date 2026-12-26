@@ -58,7 +58,7 @@ func nothingSaved(attempts []storage.URLAttempt) string {
 
 func noPagesReason(attempts []storage.URLAttempt, includeServerText bool, reason string) string {
 	if reason == "rate_limited" || len(attempts) > 0 && attempts[0].ErrorType == "rate_limited" {
-		return "The site limited requests with HTTP 429. Try again later with a longer --delay."
+		return "The site asked for a longer wait. Try again later with a longer --delay."
 	}
 	if len(attempts) == 0 && reason == "budget" {
 		return budgetAdvice
@@ -87,6 +87,13 @@ func noPagesReason(attempts []storage.URLAttempt, includeServerText bool, reason
 		}
 		if strings.Contains(first.ErrorMessage, "robots.txt") {
 			return "The robots.txt address is outside the allowed sites. Check where it redirects."
+		}
+		if n := len(first.Hops); n >= 2 {
+			from, e1 := url.Parse(first.RawURL)
+			to, e2 := url.Parse(first.Hops[n-2].ResolvedURL)
+			if e1 == nil && e2 == nil && from.Hostname() != to.Hostname() && crawl.SeedPartner(from, to) {
+				return "The site redirects to " + normalize.Redact(to.String()) + ". Start a new crawl at that address."
+			}
 		}
 		return "It leads to a different host, port, scheme or a private network. Open it in a browser, and crawl the address that you see there."
 	case seo.AttemptBudgetExceeded:

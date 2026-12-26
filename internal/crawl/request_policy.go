@@ -25,7 +25,7 @@ var (
 	errEncoding          = errors.New("unsupported Content-Encoding. Send plain text or gzip")
 	errRetryRobots       = errors.New("retry robots.txt after the wait")
 	errDowngrade         = errors.New("The redirect leaves HTTPS. Check the destination.")
-	errDeferred          = errors.New("origin deferred after HTTP 429")
+	errDeferred          = errors.New("site asked for a longer wait")
 	ErrOutOfScope        = errors.New("destination outside crawl scope")
 	ErrOriginBudget      = fmt.Errorf("%w: per-origin request count", ErrRequestBudget)
 	ErrRequestBudget     = errors.New("crawl request budget exhausted")
@@ -474,7 +474,7 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		c.jar.SetCookies(r.URL, resp.Cookies())
 	}
-	if resp.StatusCode == http.StatusTooManyRequests {
+	if resp.StatusCode == http.StatusTooManyRequests || (t.lookup && resp.StatusCode >= 500 && resp.StatusCode < 600) {
 		now := time.Now()
 		until := now.Add(retryAfter(resp.Header.Get("Retry-After"), now))
 		p.mu.Lock()

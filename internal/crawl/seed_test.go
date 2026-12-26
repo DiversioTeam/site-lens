@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -283,5 +285,44 @@ func TestSeedLookupRefusesDowngradeAfterUpgrade(t *testing.T) {
 	got := ResolveSeed(context.Background(), seo.RuntimeConfig{RespectRobots: true, FollowRedirects: true}, seed, site)
 	if strings.HasPrefix(got, "http://www.") || hits["http://www.example.test/"] != 0 {
 		t.Fatalf("moved to %q, %v", got, hits)
+	}
+}
+
+func TestSeedRetry(t *testing.T) {
+	const bare = "http://example.test/"
+	const www = "http://www.example.test/"
+	for _, tc := range []struct {
+		name                            string
+		code                            int
+		delay                           string
+		maxRequests, duration, wantHits int
+		want                            string
+	}{
+		{"busy", 429, "2", 3, 10, 2, www},
+		{"unavailable", 503, "2", 3, 10, 2, www},
+		{"once", 429, "2", 4, 10, 2, bare},
+		{"long", 429, "61", 4, 120, 1, bare},
+		{"spent", 429, "2", 1, 10, 1, bare},
+		{"deadline", 429, "2", 4, 1, 1, bare},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				hits := map[string]int{}
+				ok := syntheticSite(t, map[string]string{bare: "301 " + www, www: "200 <html>OK</html>"}, hits)
+				rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					resp, err := ok(r)
+					if r.URL.Host == "example.test" && (hits[bare] == 1 || tc.name == "once") {
+						resp.StatusCode = tc.code
+						resp.Header = http.Header{"Retry-After": {tc.delay}}
+					}
+					return resp, err
+				})
+				got := ResolveSeed(t.Context(), seo.RuntimeConfig{FollowRedirects: true, MaxRequests: tc.maxRequests, MaxDurationSeconds: tc.duration}, bare, rt)
+				if got != tc.want || hits[bare] != tc.wantHits || tc.wantHits == 2 && time.Since(start) != 2*time.Second {
+					t.Fatal(got, hits, time.Since(start))
+				}
+			})
+		})
 	}
 }

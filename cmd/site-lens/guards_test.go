@@ -215,3 +215,28 @@ func TestRevalidateMovedSeed(t *testing.T) {
 		}
 	}
 }
+
+func TestLateWWWRedirect(t *testing.T) {
+	t.Chdir(t.TempDir())
+	hits := 0
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		hits++
+		if hits <= 2 {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(429)
+			return
+		}
+		http.Redirect(w, r, "http://www.example.test/home", 301)
+	})
+	_, err := captureStdout(t, func() error {
+		return run([]string{"--db", "run.db", "crawl", "run", "http://example.test/", "--delay", "0"})
+	})
+	t.Log(err)
+	if err == nil || !strings.Contains(err.Error(), "http://www.example.test/home") || hits != 3 {
+		t.Error("missing partner address", hits)
+	}
+}

@@ -19,7 +19,7 @@ and five session IDs per path. If a limit leaves addresses out, look for
 ### Follow links and site rules
 
 - The starting address and its sitemap can move to HTTPS or switch to or from `www`. The crawler shows other destinations without contacting them. The lookup counts toward the limits and can supply the first page.
-- After HTTP 429, the crawler gives the site time to recover. It retries `robots.txt` once for waits up to one minute. Longer waits leave addresses pending. The crawler reports any `Crawl-delay` above 30 seconds and uses 30 seconds.
+- After HTTP 429, the crawler gives the site time to recover. It retries `robots.txt` once for waits up to one minute. The first address check also retries once after HTTP 429 or a server error, within the same limits. Longer waits leave addresses pending. The crawler reports any `Crawl-delay` above 30 seconds and uses 30 seconds.
 - A `robots.txt` that redirects to another public host is followed there, and its rules apply to the first site. No page of the other host is read.
 - For `robots.txt`, other 4xx responses let the crawl continue. A refusal leaves other crawlers’ access unknown. The crawler reads complete rules within the first 512 KiB. It checks blocked paths in both the original encoding and UTF-8.
 - Unreadable compression stops the affected page or sitemap. If the crawler cannot read the robots rules, it defers that site.
