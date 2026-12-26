@@ -232,7 +232,7 @@ func (s *Scheduler) CountPageAccess(check *seo.SiteAIReadiness, start string, pa
 
 func redactedTarget(target string) string {
 	if path, _, query := strings.Cut(target, "?"); query {
-		return normalize.Redact(path) + "?[redacted]"
+		return normalize.RedactURL(path) + "?[redacted]"
 	}
 	return normalize.RedactURL(target)
 }
