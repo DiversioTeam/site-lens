@@ -411,3 +411,26 @@ func TestPartialSearchScore(t *testing.T) {
 		hide = true
 	}
 }
+
+// The terminal and the report for a manager name the same first request.
+func TestTerminalAgreesWithReport(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".txt") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("X-Robots-Tag", "noindex")
+		fmt.Fprint(w, `<html><head><title>Hidden page</title></head><h1>Hidden</h1><p>Text</p></html>`)
+	}))
+	defer server.Close()
+	t.Chdir(t.TempDir())
+	out := ordinaryCLI(t, "audit", server.URL, "--delay", "0", "--out", "rep")
+	page, err := os.ReadFile("rep/stakeholder.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := strings.Split(strings.Split(out, "\n")[1], " — ")[0]
+	if !strings.Contains(first, "hides this page from search") || !strings.Contains(strings.SplitAfter(string(page), "First request for the website team")[1][:200], first) {
+		t.Errorf("%s\n%s", first, out)
+	}
+}

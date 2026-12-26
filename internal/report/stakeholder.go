@@ -69,15 +69,16 @@ var explanations = map[string]explanation{
 	"llms_txt_missing":                  {"The site has no optional guide for automated readers.", "Some services can use a guide to find key pages. It is optional."},
 }
 
-type plainFinding struct {
+// PlainFinding is one row of the stakeholder report.
+type PlainFinding struct {
 	explanation
 	Priority, Scope, Request string
 	Examples                 []string
 	Harm, Affected           int
 }
 
-func plainFindings(data ReportData) []plainFinding {
-	var rows []plainFinding
+func plainFindings(data ReportData) []PlainFinding {
+	var rows []PlainFinding
 	add := func(code, priority, scope string, examples []string, count int) {
 		text, ok := explanations[code]
 		if !ok {
@@ -95,7 +96,7 @@ func plainFindings(data ReportData) []plainFinding {
 		case "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element":
 			harm = 1
 		}
-		rows = append(rows, plainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count})
+		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count})
 	}
 	for _, f := range data.PriorityFixes {
 		if f.Code == "broken_urls" || f.Code == "broken_key_urls" {
@@ -166,12 +167,11 @@ func plainFindings(data ReportData) []plainFinding {
 	return rows
 }
 
-// PageAction returns the plain request for a page finding, or an empty string for a site policy.
-func PageAction(code string) string {
-	if subjectScope(code) == "site" {
-		return ""
-	}
-	return actions[code]
+// FirstRequests returns the requests that head the stakeholder report and have
+// an address to look at, so that the terminal never names another order.
+func FirstRequests(data ReportData, n int) []PlainFinding {
+	rows := slices.DeleteFunc(plainFindings(data), func(f PlainFinding) bool { return len(f.Examples) == 0 })
+	return rows[:min(len(rows), n)]
 }
 
 var actions = map[string]string{

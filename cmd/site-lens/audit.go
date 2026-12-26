@@ -170,20 +170,8 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 		}
 	}
 	fmt.Println()
-	shown := 0
-	for _, fix := range data.PriorityFixes {
-		if len(fix.SampleURLs) == 0 {
-			continue
-		}
-		action := report.PageAction(fix.Code)
-		if action == "" {
-			continue
-		} // Site-wide checks have no affected page count.
-		fmt.Printf("%s — %s (%s)\n", action, pageCount(fix.Affected), fix.SampleURLs[0])
-		shown++
-		if shown == 3 {
-			break
-		}
+	for _, r := range report.FirstRequests(data, 3) {
+		fmt.Printf("%s — %s (%s)\n", r.Request, r.Scope, r.Examples[0])
 	}
 	fmt.Println(filepath.Join(manifest.PackageDir, manifest.StakeholderFile))
 	return nil
