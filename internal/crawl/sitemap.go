@@ -94,6 +94,7 @@ func absoluteSitemapURL(baseURL, loc string) (string, error) {
 	if scheme != "http" && scheme != "https" {
 		return "", fmt.Errorf("unsupported URL scheme %q", u.Scheme)
 	}
+	u.RawQuery = normalize.EscapeQuery(u.RawQuery)
 	u.Scheme = scheme
 	if u.User != nil {
 		return "", ErrOutOfScope
@@ -292,6 +293,9 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 			raw = strings.TrimSpace(raw)
 			if u, err := url.Parse(raw); err == nil && !u.IsAbs() {
 				warnings = append(warnings, "relative_location")
+			}
+			if strings.Contains(raw, " ") {
+				warnings = append(warnings, "space_in_location")
 			}
 			if utf8.RuneCountInString(raw) >= 2048 {
 				warnings = append(warnings, "location_too_long")

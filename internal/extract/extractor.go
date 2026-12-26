@@ -479,7 +479,7 @@ func resolveHTTPLink(base *url.URL, rawHref string) (string, *url.URL, bool) {
 	normalize.PreserveEncodedPath(base)
 	resolved := base.ResolveReference(ref)
 	resolved.Fragment = ""
-	resolved.RawQuery = escapeQuery(resolved.RawQuery)
+	resolved.RawQuery = normalize.EscapeQuery(resolved.RawQuery)
 	resolved.Scheme = strings.ToLower(resolved.Scheme)
 	resolved.Host = strings.ToLower(resolved.Host)
 	if resolved.Scheme != "http" && resolved.Scheme != "https" {
@@ -489,28 +489,6 @@ func resolveHTTPLink(base *url.URL, rawHref string) (string, *url.URL, bool) {
 		return "", nil, false
 	}
 	return resolved.String(), resolved, true
-}
-
-// Escape bytes in place so repeated keys, escapes and literal plus signs survive.
-func escapeQuery(raw string) string {
-	const hex = "0123456789ABCDEF"
-	var out strings.Builder
-	for i := 0; i < len(raw); i++ {
-		c := raw[i]
-		badEscape := false
-		if c == '%' {
-			_, err := url.PathUnescape(raw[i:min(i+3, len(raw))])
-			badEscape = err != nil
-		}
-		if badEscape || c <= ' ' || c >= 127 || strings.ContainsRune("\"<>#'\\^`{|}", rune(c)) {
-			out.WriteByte('%')
-			out.WriteByte(hex[c>>4])
-			out.WriteByte(hex[c&15])
-		} else {
-			out.WriteByte(c)
-		}
-	}
-	return out.String()
 }
 
 func normalizedDomain(u *url.URL) string {

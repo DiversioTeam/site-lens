@@ -382,6 +382,7 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 			}
 			var destination string
 			if locErr == nil {
+				location.RawQuery = normalize.EscapeQuery(location.RawQuery)
 				location.Fragment = ""
 				next = location.String()
 				hop.ResolvedURL = normalize.Redact(next)

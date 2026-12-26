@@ -102,3 +102,25 @@ func stripDefaultPort(host, scheme string) string {
 	}
 	return host
 }
+
+// Escape bytes in place so repeated keys, escapes and literal plus signs survive.
+func EscapeQuery(raw string) string {
+	const hex = "0123456789ABCDEF"
+	var out strings.Builder
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		badEscape := false
+		if c == '%' {
+			_, err := url.PathUnescape(raw[i:min(i+3, len(raw))])
+			badEscape = err != nil
+		}
+		if badEscape || c <= ' ' || c >= 127 || strings.ContainsRune("\"<>#'\\^`{|}", rune(c)) {
+			out.WriteByte('%')
+			out.WriteByte(hex[c>>4])
+			out.WriteByte(hex[c&15])
+		} else {
+			out.WriteByte(c)
+		}
+	}
+	return out.String()
+}
