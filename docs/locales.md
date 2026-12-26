@@ -98,7 +98,7 @@ collect reciprocal evidence and check the [scope restrictions](crawler-robots.md
 
 ## Unicode and limitations
 
-The `url-v5` comparison key uses [IDNA lookup](https://pkg.go.dev/golang.org/x/net/idna)
+The `url-v6` comparison key uses [IDNA lookup](https://pkg.go.dev/golang.org/x/net/idna)
 to join Unicode and punycode hosts. It decodes unreserved query and path bytes. It normalizes escaped
 path bytes, preserves encoded separators and repeated slashes, and keeps
 the query's original order. The locale report can display both the DNS

@@ -7,7 +7,7 @@
   "type": "web",
   "grain": "page",
   "aggregation": "byPage",
-  "url_mapping_version": "url-v5",
+  "url_mapping_version": "url-v6",
   "timezone": "America/Los_Angeles",
   "period_start": "2026-10-01",
   "period_end": "2026-10-28",

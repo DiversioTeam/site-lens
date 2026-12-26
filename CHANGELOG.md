@@ -7,6 +7,7 @@
 - Rule version 18 warns about indexable pages with no visible source text.
 - Version 19 checks JSON-LD context and shape. It adds warnings for canonical loops, broken preferred addresses and invalid alternate language tags.
 - Version 20 separates failed redirects from working ones and counts links to other ports as external.
+- Version 21 uses `url-v6` to compare paths. Only the document head sets the base for links.
 
 - With `--revision`, an HTTP response counts as evidence for `check`, even
   if the crawl saved no HTML. Other empty crawls still exit 1.

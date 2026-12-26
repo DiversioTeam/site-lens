@@ -403,3 +403,10 @@ func TestControlNames(t *testing.T) {
 		}
 	}
 }
+
+func TestBodyBaseAndStrayPercent(t *testing.T) {
+	p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/dir/page", []byte(`<body><base href="/wrong/"><a href="100%-pure%2F">link</a>`))
+	if err != nil || len(p.Links) != 1 || p.Links[0].URL != "https://site.test/dir/100%25-pure%2F" {
+		t.Fatal(p.Links, err)
+	}
+}

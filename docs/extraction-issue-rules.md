@@ -1142,3 +1142,7 @@ their old structured data counts. Recheck a new baseline before comparing.
 Version 20 counts links by scheme, host and port. A missing redirect
 destination is a broken link. Failed redirects no longer prompt advice
 to link directly to the destination. Crawl again to refresh link counts.
+
+Version 21 uses URL comparison version 6. It removes dot segments from
+comparison keys and keeps escaped slashes. A base address in the body
+is ignored. A stray percent sign in a link becomes `%25`.

@@ -3,7 +3,7 @@
   "run_id": 1,
   "revision": "guide-v2",
   "release_date": "2026-10-29",
-  "url_mapping_version": "url-v5",
+  "url_mapping_version": "url-v6",
   "timezone": "America/Los_Angeles",
   "as_of": "2026-12-01",
   "before": {"start": "2026-10-01", "end": "2026-10-28"},

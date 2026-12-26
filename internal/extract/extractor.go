@@ -197,7 +197,9 @@ func effectiveBaseURL(root *html.Node, pageURL string) string {
 			walk(c)
 		}
 	}
-	walk(root)
+	if head := findElement(root, "head"); head != nil {
+		walk(head)
+	}
 	if found != "" {
 		return found
 	}
@@ -462,6 +464,19 @@ func resolveHTTPLink(base *url.URL, rawHref string) (string, *url.URL, bool) {
 		return "", nil, false
 	}
 
+	if strings.Contains(rawHref, "%") {
+		var fixed strings.Builder
+		for i := 0; i < len(rawHref); i++ {
+			if rawHref[i] == '%' {
+				if _, err := url.PathUnescape(rawHref[i:min(i+3, len(rawHref))]); err != nil {
+					fixed.WriteString("%25")
+					continue
+				}
+			}
+			fixed.WriteByte(rawHref[i])
+		}
+		rawHref = fixed.String()
+	}
 	ref, err := url.Parse(rawHref)
 	if err != nil {
 		return "", nil, false

@@ -112,3 +112,12 @@ func TestUnreservedIdentity(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestDotSegments(t *testing.T) {
+	for raw, want := range map[string]string{"/dir/sub/../leaf": "/dir/leaf", "/a//b/./": "/a//b/", "/x/%2e%2E/a%2Fb?x=1": "/a%2Fb?x=1", "/%7e": "/~"} {
+		const base = "https://site.test"
+		if got := MustNormalize(base + raw); got != base+want {
+			t.Errorf("%s: %s", raw, got)
+		}
+	}
+}

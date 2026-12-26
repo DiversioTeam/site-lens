@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const Version = "url-v5"
+const Version = "url-v6"
 
 // HTTPHost returns a canonical DNS spelling with an optional non-default
 // port. Do not copy a comparison key's redacted query into a request.
@@ -48,6 +48,10 @@ func Normalize(raw string) (string, error) {
 		u.Host = host
 	}
 	u.RawPath = PathKey(*u)
+	// Use escaped segments so %2F and repeated slashes keep their meaning.
+	if u.Host != "" && strings.Contains(u.RawPath, "/.") {
+		u = u.ResolveReference(u)
+	}
 	u.RawQuery = comparisonEscapes(u.RawQuery, false)
 
 	// HTTP origin-form serializes an empty request target as "/".
