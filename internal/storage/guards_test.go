@@ -8,6 +8,12 @@ func TestGuardControlCounts(t *testing.T) {
 			t.Error(raw)
 		}
 	}
+	for raw, bad := range map[string]bool{`{"hidden_links_count":1}`: true, `{"hidden_links_count":-1,"unlabelled_links_count":1}`: true, `{"hidden_links_count":1,"unlabelled_links_count":1}`: false,
+		`{"controls":{"buttons":1,"unnamed_buttons":0,"hidden_buttons":1}}`: true, `{"controls":{"fields":1,"unlabelled_fields":1,"hidden_fields":1}}`: false} {
+		if err := (SavedPage{AccessibilityJSON: raw}).ValidateExtractionJSON(); (err != nil) != bad {
+			t.Error(raw, err)
+		}
+	}
 }
 func TestGuardRedactedFilters(t *testing.T) {
 	db, id := setupExtractionJSONRun(t)

@@ -341,6 +341,9 @@ type ControlNames struct {
 	UnnamedButtons   int `json:"unnamed_buttons"`
 	Fields           int `json:"fields"`
 	UnlabelledFields int `json:"unlabelled_fields"`
+	// The page's own style rules hide these when it opens.
+	HiddenButtons int `json:"hidden_buttons,omitempty"`
+	HiddenFields  int `json:"hidden_fields,omitempty"`
 }
 
 // AccessibilitySignals stores deterministic HTML accessibility facts captured
@@ -370,6 +373,7 @@ type AccessibilitySignals struct {
 	UnnamedTargets           []string            `json:"unnamed_targets,omitempty"`
 	UnlabelledLinksEvaluated bool                `json:"unlabelled_links_evaluated,omitempty"`
 	UnlabelledLinksCount     int                 `json:"unlabelled_links_count,omitempty"`
+	HiddenLinksCount         int                 `json:"hidden_links_count,omitempty"` // part of UnlabelledLinksCount
 	UnlabelledLinkExamples   []string            `json:"unlabelled_link_examples,omitempty"`
 }
 

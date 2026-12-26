@@ -257,7 +257,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>Addresses the site asked us to skip</span><strong>{{.Run.NotAllowed}}</strong></div>
  <p>We count each page once. An address can also lead to a copy, to another page or to a file, such as a PDF.</p>
  {{with outsideStart .}}<p>{{.}}</p>{{end}}
- {{with closedPages .}}<div>These pages ask search engines not to list them. That is right for a basket. A page that customers look for should be open.</div>
+ {{with closedPages .}}<div>These pages ask search engines not to list them. That is right for a basket or an old archive. A page that customers look for should be open.</div>
  <ul class="clean">{{range .}}<li>{{if webAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{.}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>{{end}}
  {{if .Run.LeftOut}}<p>{{.Run.LeftOut}} {{if eq .Run.LeftOut 1}}address{{else}}addresses{{end}} left out because of the limit on requests.</p>{{end}}
  {{with .Run.Waiting}}<p>The site names at least {{.}} more {{if eq . 1}}address{{else}}addresses{{end}}. {{with $.Coverage.PageCount}}This report covers the first {{.}} {{if eq . 1}}page{{else}}pages{{end}}.{{end}}</p>{{end}}

@@ -430,7 +430,7 @@ func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.Pag
 					out.InternalLinksCount++
 					if key, err := normalize.Normalize(linkURL); err == nil && len(out.Accessibility.LinkElements) < 200 && out.Accessibility.LinkElements[key] == "" {
 						out.Accessibility.LinkElements[key] = elementExample(n, labels)
-						if locator := elementLocator(n); locator != "" {
+						if locator := causeLocator(n); locator != "" {
 							out.Accessibility.LinkLocators[key] = locator
 						}
 					}
@@ -643,6 +643,17 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	unlabelledCount, low := 0, false
 	var unnamed []unnamedLink
 	unlabelledExamples := make([]string, 0, maxStoredUnlabelledLinks)
+	hiddenLinks := 0
+	styles := readStyles(root)
+	later := map[string][]*html.Node{} // hidden causes, used only without a visible one
+	remember := func(code string, n *html.Node) bool {
+		if styles.hides(n) {
+			later[code] = append(later[code], n)
+			return true
+		}
+		rememberElement(out, code, n, labels)
+		return false
+	}
 
 	var walk func(*html.Node, bool)
 	walk = func(n *html.Node, ariaHidden bool) {
@@ -660,10 +671,14 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 				rememberElement(out, "placeholder_only_field", n, labels)
 			}
 			if controls.UnlabelledFields > before.UnlabelledFields {
-				rememberElement(out, IssueCodeUnlabelledFormField, n, labels)
+				if remember(IssueCodeUnlabelledFormField, n) {
+					controls.HiddenFields++
+				}
 			}
 			if controls.UnnamedButtons > before.UnnamedButtons {
-				rememberElement(out, IssueCodeUnnamedButton, n, labels)
+				if remember(IssueCodeUnnamedButton, n) {
+					controls.HiddenButtons++
+				}
 			}
 			if ariaHidden {
 				for c := n.FirstChild; c != nil; c = c.NextSibling {
@@ -710,7 +725,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 					rememberElement(out, IssueCodeMultipleMainLandmarks, n, labels)
 				}
 			}
-			if level := headingLevel(n); level > 0 {
+			if level := headingLevel(n); level > 0 && (level == 1 || !styles.hides(n)) {
 				if name := accessibleName(n, labels); name != "" {
 					low = low || level >= 4
 					switch level {
@@ -762,11 +777,14 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 						named = append(named, target)
 					} else if !nameUnsure(n) {
 						unlabelledCount++
-						rememberElement(out, IssueCodeUnlabelledLink, n, labels)
-						if len(unnamed) < 200 {
-							unnamed = append(unnamed, unnamedLink{n, target})
+						if remember(IssueCodeUnlabelledLink, n) {
+							hiddenLinks++
+						} else {
+							if len(unnamed) < 200 {
+								unnamed = append(unnamed, unnamedLink{n, target})
+							}
+							targets = append(targets, target)
 						}
-						targets = append(targets, target)
 						if len(unlabelledExamples) < maxStoredUnlabelledLinks {
 							unlabelledExamples = append(unlabelledExamples, normalize.Redact(rawHref))
 						}
@@ -780,6 +798,13 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	}
 	walk(root, false)
 
+	for code, nodes := range later {
+		if len(out.Accessibility.Elements[code]) == 0 {
+			for _, n := range nodes {
+				rememberElement(out, code, n, labels)
+			}
+		}
+	}
 	// Show the links that nothing else on the page names. They matter most.
 	alone := func(l unnamedLink) bool { return scriptTarget(l.target) || !slices.Contains(named, l.target) }
 	if slices.ContainsFunc(unnamed, alone) {
@@ -793,8 +818,9 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 		}
 	}
 	if out.H1Count < 2 {
+		// Keep the locator. A heading that is also on pages with only one is
+		// not the surplus one.
 		delete(out.Accessibility.Elements, IssueCodeMultipleH1)
-		delete(out.Accessibility.Locators, IssueCodeMultipleH1)
 	}
 	hasMain := mainCount > 0
 	out.Accessibility = seo.AccessibilitySignals{
@@ -807,6 +833,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 		HeadingLevelSkips:  headingSkips,
 		LinkNamesEvaluated: true, UnnamedTargets: targets, NamedTargets: named, LinkTargetsObserved: true, UnlabelledLinksEvaluated: true,
 		UnlabelledLinksCount:   unlabelledCount,
+		HiddenLinksCount:       hiddenLinks,
 		UnlabelledLinkExamples: unlabelledExamples,
 	}
 }

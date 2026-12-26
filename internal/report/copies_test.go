@@ -325,9 +325,9 @@ func TestClosedPagesAreNamed(t *testing.T) {
 func TestRequestsFitTheElement(t *testing.T) {
 	for _, tc := range []struct{ code, element, request, term, impact string }{
 		{"unnamed_button", `<input type="submit"> no name`, "Give each button a name", "value", "button"},
-		{"unlabelled_form_field", `<select name="v"> no name` + extract.LooseLabel, "Connect a label to each form field", "label", "code does not connect"},
+		{"unlabelled_form_field", `<select name="v"> no name` + extract.LooseLabel, "Give each form field a readable label", "label", "code does not connect"},
 		{"unnamed_button", `<button> no name`, "Give each button a name", "aria-label", "button"},
-		{"unlabelled_form_field", `<input id="menu" type="checkbox"> no name`, "Connect a label to each form field", "label", "what it switches"},
+		{"unlabelled_form_field", `<input id="menu" type="checkbox"> no name`, "Give each form field a readable label", "label", "what it switches"},
 		{"placeholder_only_field", `<input id="q"> Name “Search”. An earlier element has the same ID, so a label for this ID does not reach this field`, "Give each field its own ID and its own label", "id, label", "same ID"},
 	} {
 		r := sampledRun(1, "https://site.test/")
@@ -608,5 +608,76 @@ func TestPageListFaults(t *testing.T) {
 	d := DiscoveryAudit{Manifests: []seo.Manifest{{URL: "a", PartialReason: "invalid_or_incomplete"}, {URL: "b", PartialReason: "sample_limit"}, {URL: "c", PartialReason: "scope"}, {URL: "d", PartialReason: "http_error"}, {PartialReason: "invalid_location"}}}
 	if got := d.Faults(); len(got) != 2 || got[0] != "The page list a could not be read to the end. Check its code." || got[1] != "The page list d did not open for us." {
 		t.Error(got)
+	}
+}
+
+// The site's own title is on every page. The extra heading is the fault.
+func TestSurplusHeadingIsShown(t *testing.T) {
+	var urls []string
+	for i := range 6 {
+		urls = append(urls, fmt.Sprintf("https://site.test/%d", i))
+	}
+	r := sampledRun(1, urls...)
+	for i, u := range urls {
+		page := `<h1 class="title">Shop</h1>`
+		if i < 3 {
+			page += fmt.Sprintf(`<h1 class="note">Offer %d</h1>`, i)
+			r.Issues = append(r.Issues, finding(u, "multiple_h1"))
+		}
+		doc, err := extract.NewHTMLExtractor().Extract(t.Context(), u, []byte(page))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Pages[i].Accessible, r.Pages[i].H1Count = doc.Accessibility, doc.H1Count
+	}
+	if row := plainFindings(Build(r, BuildOptions{}))[0]; !strings.Contains(row.Element, "note") || !strings.Contains(row.Scope, "The same element") {
+		t.Error(row.Scope, row.Element)
+	}
+}
+
+func TestHiddenCausesAreForReview(t *testing.T) {
+	r := sampledRun(1, "https://site.test/", "https://site.test/a", "https://site.test/b")
+	for i, p := range r.Pages {
+		f := finding(p.URL, "unlabelled_form_field")
+		if i > 0 {
+			f.Severity, f.Details = seo.IssueInfo, "unlabelled_fields=1 hidden_by_style=1"
+		}
+		r.Issues = append(r.Issues, f)
+	}
+	row := plainFindings(Build(r, BuildOptions{}))[0]
+	if !strings.Contains(row.Scope, "Fix 1 of these pages and review the other 2.") || !strings.Contains(row.Impact, "On the pages for review, the page’s own styles hide it at first.") {
+		t.Error(row)
+	}
+	// The hidden cause is on the page to fix. The other has a named twin.
+	links := sampledRun(1, "https://site.test/", "https://site.test/a")
+	warning, note := finding("https://site.test/", "unlabelled_link_element"), finding("https://site.test/a", "unlabelled_link_element")
+	warning.Details, note.Severity = "unlabelled_links=2 hidden_by_style=1", seo.IssueInfo
+	links.Issues = append(links.Issues, warning, note)
+	if row := plainFindings(Build(links, BuildOptions{}))[0]; strings.Contains(row.Impact+row.Request, "hid") || !strings.Contains(row.Impact, "another link names each") {
+		t.Error(row)
+	}
+	r.Issues = r.Issues[1:]
+	if row = plainFindings(Build(r, BuildOptions{}))[0]; row.Priority != "P2" || !strings.Contains(row.Request, "Check whether visitors can open") {
+		t.Error(row)
+	}
+}
+
+func TestPreferredAddressWithWWW(t *testing.T) {
+	for canonical, want := range map[string]string{"https://www.site.test/": "with or without www", "https://other.test/": "a different site address"} {
+		r := sampledRun(1, "https://site.test/")
+		r.Pages[0].CanonicalURL = canonical
+		f := finding("https://site.test/", "canonical_host_differs")
+		r.Issues = append(r.Issues, f)
+		if row := plainFindings(Build(r, BuildOptions{}))[0]; !strings.Contains(row.Problem, want) {
+			t.Error(row.Problem)
+		}
+	}
+	d := DiscoveryAudit{Manifests: []seo.Manifest{
+		{URL: "https://www.site.test/sitemap.xml", Parent: "https://site.test/robots.txt", PartialReason: "scope"},
+		{URL: "http://site.test/sitemap.xml", Parent: "https://site.test/list.xml", PartialReason: "scope"},
+		{URL: "https://files.site.test/sitemap.xml", Parent: "https://site.test/robots.txt", PartialReason: "scope"},
+	}}
+	if f := d.Faults(); len(f) != 1 || !strings.Contains(f[0], "Start the review there") {
+		t.Error(f)
 	}
 }

@@ -10,8 +10,9 @@
 - Menus, headers, footers, sidebars and cookie notices no longer make a short page long. A checkbox that opens a menu is not a form field.
 - The owner report leaves out the optional file llms.txt. The technical report still has it.
 - A title is long above 70 characters and a description above 180. The old limits, 60 and 160, asked people to rewrite good text for one character.
-- The report says what the code shows, because it does not read styles. A label beside a field that the code does not connect gets its own note.
-- Examples show the cause first: a link that nothing else names, or the extra main area.
+- Style rules inside a page now count. If they hide every unnamed button, link or field, the finding is a note to check. Linked stylesheets are still not read, so the report says what the code shows. A label beside a field that the code does not connect gets its own note.
+- Examples show the cause first: a link that nothing else names, or the extra main area or main heading. Classes that a page builder puts on every element no longer count as a shared layout.
+- A preferred address that differs only by `www` gets its own advice. The report names a page list that it skipped for that reason.
 - The owner report names page lists that did not open or could not be read to the end.
 - A logo marked as the main heading no longer hides a long menu.
 - Rule version 26 follows HTML refreshes of up to ten seconds. Forwarding pages get one warning. The destination keeps its depth and starting path after a pause.

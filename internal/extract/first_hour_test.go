@@ -486,7 +486,7 @@ func TestHiddenButtonAndStoredLocators(t *testing.T) {
 	if c := d.Accessibility.Controls; c.UnnamedButtons != 1 {
 		t.Error(c)
 	}
-	if l := d.Accessibility.Locators; len(l[IssueCodeMultipleMainLandmarks])+len(l[IssueCodeMultipleH1]) != 0 {
+	if l := d.Accessibility.Locators; len(l[IssueCodeMultipleMainLandmarks]) != 0 || len(d.Accessibility.Elements[IssueCodeMultipleH1]) != 0 {
 		t.Error(l)
 	}
 }

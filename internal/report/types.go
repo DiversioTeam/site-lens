@@ -284,6 +284,7 @@ type IssueExample struct {
 
 // IssueGroupSummary aggregates findings for one deterministic control code.
 type IssueGroupSummary struct {
+	hidden, otherHost    bool              // see hiddenAtFirst and canonicalSite
 	skipLink, noSkipLink bool              // whether pages with and without such a link are affected
 	otherReason          bool              // whether canonical tags have more than one cause
 	templateOnly         bool              // whether the template element is the whole cause on every page
