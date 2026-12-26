@@ -124,7 +124,7 @@ func (c *overlapCorpus) context(snap report.RunSnapshot) {
 	}
 	for _, d := range snap.Dispositions {
 		switch d {
-		case "budget", "depth", "paused", "stopped", "unobserved", "blocked", "filter", "calendar_limit", "session_limit", "query_family_limit", "template_limit":
+		case "budget", "request_limit", "sign_in", "depth", "paused", "stopped", "unobserved", "blocked", "filter", "calendar_limit", "session_limit", "query_family_limit", "template_limit":
 			c.limit("partial_sample")
 		}
 	}

@@ -96,7 +96,7 @@ func (g *graphBuilder) coverage(cfg seo.RuntimeConfig, snap report.RunSnapshot) 
 	}
 	for raw, d := range snap.Dispositions {
 		switch d {
-		case "blocked", "budget", "depth", "scope", "filter", "extraction_failed", "unobserved", "paused", "stopped", "failed", "robots_unavailable", "rate_limited", "file_too_large", "incomplete_body", "session_limit", "query_family_limit", "calendar_limit", "template_limit":
+		case "blocked", "budget", "request_limit", "sign_in", "depth", "scope", "filter", "extraction_failed", "unobserved", "paused", "stopped", "failed", "robots_unavailable", "rate_limited", "file_too_large", "incomplete_body", "session_limit", "query_family_limit", "calendar_limit", "template_limit":
 			if internal(raw) {
 				limit("incomplete_internal_coverage")
 			}
@@ -140,7 +140,7 @@ func (g *graphBuilder) destinations(snap report.RunSnapshot) {
 			continue
 		}
 		code := *attempt.StatusCode
-		if code >= 400 && code != 429 {
+		if code >= 400 && !seo.RetryLater(code, attempt.ErrorType) {
 			results[key] = "broken"
 			continue
 		}

@@ -1202,6 +1202,18 @@ func crawlPipeline(db *storage.DB, cfg *config.Config, run *storage.Run, runtime
 			if aiErr != nil {
 				return fmt.Errorf("collect run %d site policy: %w", run.ID, aiErr)
 			}
+			seedKey, err := normalize.Normalize(priorities[0])
+			if err != nil {
+				return err
+			}
+			start, urls, err := db.PageAccessURLs(run.ID, seedKey)
+			if err != nil {
+				return err
+			}
+			if start == "" {
+				start = priorities[0]
+			}
+			sched.CountPageAccess(&aiCheck, start, urls)
 			aiCheck.SiteID = run.SiteID
 			aiCheck.RunID = &run.ID
 			if _, err := db.SaveSiteAIReadiness(aiCheck); err != nil {
@@ -1286,7 +1298,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 		return fmt.Errorf("crawl stopped: %w", err)
 	}
 	for _, note := range stats.Notices {
-		if audit == nil {
+		if audit == nil || stats.CompletionReason == "paused" {
 			fmt.Println(note)
 		}
 	}
@@ -1313,9 +1325,13 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 			fmt.Println("The site limited requests. Resume after", at.Add(time.Second-1).UTC().Format("2006-01-02 15:04:05 UTC"))
 		}
 		if stats.RatePaused {
-			fmt.Println("The site refused two addresses in a row (HTTP 429). We stopped asking. Try again later.")
+			status := ""
+			if stats.RefusalStatus > 0 {
+				status = fmt.Sprintf(" (HTTP %d)", stats.RefusalStatus)
+			}
+			fmt.Printf("The site refused two addresses in a row%s. We stopped asking. Try again later.\n", status)
 		}
-		fmt.Printf("Crawl paused. %s. Resume with %s\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled, stats.FailedAttempts, stats.NotAllowed), progress.ResumeCommand)
+		fmt.Printf("Crawl paused. %s. Resume with %s\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.QueueLen, stats.FailedAttempts, stats.NotAllowed), progress.ResumeCommand)
 		if audit != nil && stats.SavedPages > 0 {
 			return audit.write(db, run.ID, stats, runtimeCfg, sched.RemainingPageRequests())
 		}
@@ -1329,7 +1345,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	fmt.Println()
 	fmt.Printf("Results for run %d:\n", run.ID)
 	fmt.Printf("  Duration:       %s\n", elapsed.Round(time.Second))
-	fmt.Println(" ", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled, stats.FailedAttempts, stats.NotAllowed))
+	fmt.Println(" ", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.QueueLen, stats.FailedAttempts, stats.NotAllowed))
 	fmt.Printf("  Failed:         %d\n", stats.FailedAttempts-stats.NotAllowed)
 	fmt.Printf("  Max depth:      %d\n", stats.MaxDepth)
 
@@ -1586,7 +1602,7 @@ func cmdCrawlStatus(flags map[string]string, globalFlags map[string]string) erro
 	fmt.Printf("  Site ID:        %d\n", run.SiteID)
 	fmt.Println()
 	fmt.Printf("  Failed: %d\n", run.FailedAttempts-progress.NotAllowed)
-	fmt.Println(" ", crawl.FormatProgress(run.Attempted, settings.MaxURLs, run.SavedPages, run.Scheduled, run.FailedAttempts, progress.NotAllowed))
+	fmt.Println(" ", crawl.FormatProgress(run.Attempted, settings.MaxURLs, run.SavedPages, progress.Waiting, run.FailedAttempts, progress.NotAllowed))
 	fmt.Println()
 	if run.StartedAt != nil {
 		fmt.Printf("  Started:        %s\n", *run.StartedAt)

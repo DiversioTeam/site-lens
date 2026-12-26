@@ -234,7 +234,7 @@ func (ctx routeContext) evaluate(row *RouteCheck) {
 		row.flag("conflict", "product_noindex")
 	}
 	observed := (decisions[url].Crawl == "fetched" || e.observedSuccess(url)) && !e.incompleteBody(url) && row.Observed != "extraction_failed"
-	broken := a.StatusCode != nil && *a.StatusCode >= 400 && *a.StatusCode != 429 || seo.AttemptStatus(a.ErrorType).IsRedirectFailure()
+	broken := a.StatusCode != nil && *a.StatusCode >= 400 && !seo.RetryLater(*a.StatusCode, a.ErrorType) || seo.AttemptStatus(a.ErrorType).IsRedirectFailure()
 	switch {
 	case broken:
 		row.flag("conflict", "broken_destination")
@@ -320,7 +320,7 @@ func (ctx routeContext) checkCanonicalTarget(row *RouteCheck) {
 		target := row.Canonical
 		dest := e.attempts[target]
 		switch {
-		case dest.StatusCode != nil && *dest.StatusCode >= 400 && *dest.StatusCode != 429 || seo.AttemptStatus(dest.ErrorType).IsRedirectFailure():
+		case dest.StatusCode != nil && *dest.StatusCode >= 400 && !seo.RetryLater(*dest.StatusCode, dest.ErrorType) || seo.AttemptStatus(dest.ErrorType).IsRedirectFailure():
 			row.TargetState = "broken"
 			row.flag("conflict", "canonical_target_broken")
 		case redirected(dest):

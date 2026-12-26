@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -214,6 +215,7 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 	images := make([]seo.ImageReference, 0)
 	hreflang := make([]seo.HreflangReference, 0)
 
+	titleSeen := false
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
 		if n.Type == html.ElementNode {
@@ -228,7 +230,8 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 					out.Lang = firstAttr(n, "lang", "xml:lang")
 				}
 			case "title":
-				if out.Title == "" && n.Namespace == "" && n.Parent != nil && n.Parent.Data == "head" {
+				if !titleSeen && n.Namespace == "" {
+					titleSeen = true
 					out.Title = cleanText(textContent(n))
 				}
 			case "meta":
@@ -530,7 +533,7 @@ func hiddenFromReader(n *html.Node) bool {
 // ARIA affects the accessibility tree. It does not hide visible text.
 func hiddenUpTo(n, stop *html.Node, accessible bool) bool {
 	for ; n != nil && n != stop; n = n.Parent {
-		if n.Type == html.ElementNode && (hasAttr(n, "hidden") || accessible && hiddenFromReader(n)) {
+		if n.Type == html.ElementNode && (hasAttr(n, "hidden") || n.Data == "dialog" && !hasAttr(n, "open") || accessible && hiddenFromReader(n)) {
 			return true
 		}
 	}
@@ -620,7 +623,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 				mainCount++
 				rememberElement(out, IssueCodeMultipleMainLandmarks, n)
 			}
-			if level := headingLevel(tag); level > 0 {
+			if level := headingLevel(n); level > 0 {
 				if name := accessibleName(n, labels); name != "" {
 					switch level {
 					case 1:
@@ -703,23 +706,62 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	}
 }
 
-func headingLevel(tag string) int {
-	switch tag {
-	case "h1":
-		return 1
-	case "h2":
-		return 2
-	case "h3":
-		return 3
-	case "h4":
-		return 4
-	case "h5":
-		return 5
-	case "h6":
-		return 6
-	default:
-		return 0
+func headingLevel(n *html.Node) int {
+	level := 0
+	if len(n.Data) == 2 && n.Data[0] == 'h' && n.Data[1] >= '1' && n.Data[1] <= '6' {
+		level = int(n.Data[1] - '0')
 	}
+	for _, role := range strings.Fields(strings.ToLower(attr(n, "role"))) {
+		switch role {
+		case "none", "presentation":
+			if !presentationConflict(n) {
+				return 0
+			}
+		case "heading":
+			if level == 0 {
+				level = 2
+			}
+		// All other concrete WAI-ARIA 1.2 roles replace a native heading.
+		case "alert", "alertdialog", "application", "article", "banner", "blockquote", "button",
+			"caption", "cell", "checkbox", "code", "columnheader", "combobox", "complementary",
+			"contentinfo", "definition", "deletion", "dialog", "directory", "document", "emphasis",
+			"feed", "figure", "form", "generic", "grid", "gridcell", "group", "img", "insertion",
+			"link", "list", "listbox", "listitem", "log", "main", "marquee", "math", "menu",
+			"menubar", "menuitem", "menuitemcheckbox", "menuitemradio", "meter", "navigation",
+			"note", "option", "paragraph", "progressbar", "radio", "radiogroup", "region", "row",
+			"rowgroup", "rowheader", "scrollbar", "search", "searchbox", "separator", "slider",
+			"spinbutton", "status", "strong", "subscript", "superscript", "switch", "tab", "table",
+			"tablist", "tabpanel", "term", "textbox", "time", "timer", "toolbar", "tooltip",
+			"tree", "treegrid", "treeitem":
+			return 0
+		default:
+			continue // Skip unknown and abstract roles in a fallback list.
+		}
+		break
+	}
+	if level > 0 {
+		if v, err := strconv.Atoi(strings.TrimSpace(attr(n, "aria-level"))); err == nil && v > 0 {
+			return v
+		}
+	}
+	return level
+}
+
+// A focusable element or one with global ARIA properties keeps its semantics.
+func presentationConflict(n *html.Node) bool {
+	if _, err := strconv.Atoi(strings.TrimSpace(attr(n, "tabindex"))); err == nil {
+		return true
+	}
+	if hasAttr(n, "contenteditable") && !strings.EqualFold(attr(n, "contenteditable"), "false") {
+		return true
+	}
+	for _, a := range n.Attr {
+		switch a.Key {
+		case "aria-atomic", "aria-braillelabel", "aria-brailleroledescription", "aria-busy", "aria-controls", "aria-current", "aria-describedby", "aria-description", "aria-details", "aria-disabled", "aria-dropeffect", "aria-errormessage", "aria-flowto", "aria-grabbed", "aria-haspopup", "aria-hidden", "aria-invalid", "aria-keyshortcuts", "aria-label", "aria-labelledby", "aria-live", "aria-owns", "aria-relevant", "aria-roledescription":
+			return true
+		}
+	}
+	return false
 }
 
 // Follow explicit references once. Referenced labels can be hidden, but
@@ -822,10 +864,14 @@ func extractDocumentText(root *html.Node, limit int, out *seo.PageExtraction) {
 	out.MainText = mainText
 }
 
+func skipTextElement(n *html.Node) bool {
+	return hiddenUpTo(n, n.Parent, false) || n.Data == "title" || skippedTextElements[strings.ToLower(n.Data)]
+}
+
 // Exclusion offsets are half-open UTF-8 byte ranges in the full cleaned
 // document text before MainText truncation. Nesting preserves DOM order.
 func collectVisibleText(n *html.Node, text *strings.Builder, excluded *[]seo.PassageExclusion) {
-	if n.Type == html.ElementNode && (hasAttr(n, "hidden") || skippedTextElements[strings.ToLower(n.Data)]) {
+	if n.Type == html.ElementNode && skipTextElement(n) {
 		return
 	}
 	if n.Type == html.TextNode {
@@ -872,7 +918,7 @@ func textContent(n *html.Node) string {
 	var b strings.Builder
 	var walk func(*html.Node)
 	walk = func(node *html.Node) {
-		if node != n && hasAttr(node, "hidden") {
+		if node != n && hiddenUpTo(node, node.Parent, false) {
 			return
 		}
 		if node.Type == html.TextNode {

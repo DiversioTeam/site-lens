@@ -278,7 +278,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 			WordCount:           p.WordCount,
 			RobotsMeta:          p.RobotsMeta,
 			DirectivesObserved:  observed,
-			NoIndex:             meta.NoIndex != "" || header.NoIndex != "",
+			NoIndex:             meta.NoIndex != "" || header.NoIndex != "" || version >= 25 && control.expiredSource != "",
 			NoSnippet:           meta.NoSnippet != "" || header.NoSnippet != "",
 			HasValidJSONLD:      hasValidJSONLD,
 			InvalidJSONLDCount:  invalidJSONLD,

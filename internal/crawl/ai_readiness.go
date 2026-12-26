@@ -6,10 +6,12 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -98,26 +100,7 @@ func (s *Scheduler) CheckSiteAIReadiness(ctx context.Context, rawBaseURL string)
 	if err := ctx.Err(); err != nil {
 		return seo.SiteAIReadiness{}, err
 	}
-	policies := make([]seo.AICrawlerPolicy, 0, len(DefaultAICrawlers))
-	for _, bot := range DefaultAICrawlers {
-		allowed, matched := rules.decision(target, bot.UserAgent)
-		reason := rules.simulationFailure()
-		switch {
-		case reason != "":
-		case rules.allowAll:
-			reason = "missing"
-		case matched == "":
-			reason = "no_matching_rule"
-		case allowed:
-			reason = "allow"
-		default:
-			reason = "disallow"
-		}
-		policies = append(policies, seo.AICrawlerPolicy{
-			UserAgent: bot.UserAgent, Role: bot.Role, Allowed: allowed,
-			Unknown: rules.simulationFailure() != "", Reason: reason, Target: redactedTarget(target), MatchedRule: redactedRule(matched, target),
-		})
-	}
+	policies := crawlerPolicies(rules, target, false)
 	llmsURL := origin + "/llms.txt"
 	status, body, err := fetchPlainResource(ctx, s.aux, llmsURL, s.robots.defaultUserAgent())
 	if ctx.Err() != nil {
@@ -138,11 +121,98 @@ func (s *Scheduler) CheckSiteAIReadiness(ctx context.Context, rawBaseURL string)
 	}, nil
 }
 
+// Standalone checks cover AI crawlers. A crawl also checks web search.
+func crawlerPolicies(rules *robotsRules, target string, web bool) []seo.AICrawlerPolicy {
+	policies := make([]seo.AICrawlerPolicy, 0, len(DefaultAICrawlers)+2)
+	for _, bot := range DefaultAICrawlers {
+		policies = append(policies, seo.AICrawlerPolicy{UserAgent: bot.UserAgent, Role: bot.Role})
+	}
+	if web {
+		for _, agent := range []string{"Googlebot", "bingbot"} {
+			policies = append(policies, seo.AICrawlerPolicy{UserAgent: agent, Role: seo.CrawlerRoleWeb})
+		}
+	}
+	safeTarget := redactedTarget(target)
+	rules = simulationRules(rules, target)
+	failure := rules.simulationFailure()
+	for i := range policies {
+		p := &policies[i]
+		p.Target = safeTarget
+		if failure != "" {
+			p.Unknown, p.Reason = true, failure
+			continue
+		}
+		allowed, matched := rules.decision(target, p.UserAgent)
+		p.Allowed, p.MatchedRule = allowed, redactedRule(matched, target)
+		switch {
+		case rules.allowAll:
+			p.Reason = "missing"
+		case matched == "":
+			p.Reason = "no_matching_rule"
+		case allowed:
+			p.Reason = "allow"
+		default:
+			p.Reason = "disallow"
+		}
+	}
+	return policies
+}
+
+// Remember decisions only for requests that lose information on disk.
+// The raw target never enters the map or a checkpoint.
+func (s *Scheduler) rememberPrivateAccess(raw string) {
+	safe := normalize.Redact(raw)
+	if safe == raw {
+		return
+	}
+	s.robots.mu.Lock()
+	defer s.robots.mu.Unlock()
+	if s.privateAccess == nil {
+		s.privateAccess = make(map[string][]seo.AICrawlerPolicy)
+	}
+	if _, seen := s.privateAccess[safe]; !seen {
+		s.privateAccess[safe] = s.pageAccess(raw)
+	}
+}
+
+// Caller holds the robots lock. Saved addresses retain the request spelling,
+// except for private values. After a resume those decisions stay unknown.
+func (s *Scheduler) pageAccess(raw string) []seo.AICrawlerPolicy {
+	if policies := s.privateAccess[raw]; policies != nil {
+		return policies
+	}
+	origin, _, target, _ := robotsRequestParts(raw)
+	return crawlerPolicies(s.robots.rules[origin], target, true)
+}
+
+// CountPageAccess checks the starting response independently of the saved
+// page count. Each saved document contributes once, including the start.
+func (s *Scheduler) CountPageAccess(check *seo.SiteAIReadiness, start string, pages []string) {
+	s.robots.mu.Lock()
+	defer s.robots.mu.Unlock()
+	check.Crawlers = slices.Clone(s.pageAccess(start))
+	for i := range check.Crawlers {
+		p := &check.Crawlers[i]
+		p.StartBlocked = p.Blocked()
+		p.Pages = len(pages)
+	}
+	for _, page := range pages {
+		for i, decision := range s.pageAccess(page) {
+			switch {
+			case decision.Unknown:
+				check.Crawlers[i].UnknownPages++
+			case !decision.Allowed:
+				check.Crawlers[i].BlockedPages++
+			}
+		}
+	}
+}
+
 func redactedTarget(target string) string {
 	if path, _, query := strings.Cut(target, "?"); query {
-		return path + "?[redacted]"
+		return normalize.Redact(path) + "?[redacted]"
 	}
-	return target
+	return normalize.Redact(target)
 }
 
 // A wildcard can span the query delimiter, including when it is absent

@@ -218,7 +218,8 @@ the number of pages affected. A single row covers all link preview problems.
 In `report.json`, `run.attempted` counts all finished attempts. Subtract
 `run.failed_attempts` to get `run.read`. A successful address can serve a file
 or lead to a page already saved. `run.saved_pages` counts saved HTML pages.
-`run.waiting` counts scheduled addresses without a finished attempt.
+`run.waiting` counts addresses still queued. `run.left_out` counts
+addresses dropped because a request limit was reached.
 For a breakdown of `run.failed_attempts`, use `run.not_allowed` for addresses
 blocked by robots.txt and `run.failed` for the rest. A temporary refusal
 can count as a failure without proving the link is broken.

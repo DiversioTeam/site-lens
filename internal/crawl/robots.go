@@ -308,14 +308,7 @@ func (c *robotsCache) rulesForRequest(ctx context.Context, rawURL string, yield 
 	}
 	if rules.failure == "rate_limited" {
 		rules.cause = errors.Join(ErrRobotsUnavailable, errDeferred)
-		if c.policy != nil {
-			c.policy.mu.Lock()
-			c.policy.deferred[origin] = rules.maxAge.String()
-			if until := c.currentTime().Add(rules.maxAge); until.After(c.policy.retryAt[origin]) {
-				c.policy.retryAt[origin] = until
-			}
-			c.policy.mu.Unlock()
-		}
+		// The transport owns retry timing and records only real header values.
 	}
 	if ctx.Err() == nil {
 		if rules.selectRules(c.userAgent).crawlDelay > 30*time.Second {
@@ -346,7 +339,7 @@ func (c *robotsCache) fetchRulesLocked(ctx context.Context, robotsURL string, no
 	case resp.StatusCode == http.StatusPartialContent || resp.StatusCode == 200 && resp.Header.Get("Content-Range") != "":
 		result.failure = "partial_response"
 		return result
-	case resp.StatusCode == http.StatusTooManyRequests:
+	case asksToWait(resp):
 		result.failure = "rate_limited"
 		result.maxAge = retryAfter(resp.Header.Get("Retry-After"), now)
 		return result
@@ -837,6 +830,18 @@ func (s *Scheduler) RobotsSitemaps(ctx context.Context, rawURL string) ([]string
 		return nil, rules.unavailable()
 	}
 	return slices.Clone(rules.sitemaps), nil
+}
+
+// A saved digest identifies a request but cannot stand in for its target.
+// Preserve the retrieval facts without matching any rule against the digest.
+func simulationRules(r *robotsRules, target string) *robotsRules {
+	if r == nil {
+		return &robotsRules{failure: "no_robots_observation"}
+	}
+	if redactedToken.MatchString(target) {
+		return &robotsRules{failure: "redacted_target", status: r.status, fetchedAt: r.fetchedAt}
+	}
+	return r
 }
 
 func (r *robotsRules) simulationFailure() string {

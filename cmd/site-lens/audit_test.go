@@ -189,13 +189,13 @@ func TestBudgetProgress(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || !strings.Contains(out, "3 waiting") {
+		if err != nil || !strings.Contains(out, "3 addresses left out because of the limit") {
 			t.Error(out, err)
 		}
-		if text, err := call("crawl", "status", "--run", "1"); err != nil || !strings.Contains(text, "3 waiting") {
+		if text, err := call("crawl", "status", "--run", "1"); err != nil || !strings.Contains(text, "3 addresses left out because of the limit") {
 			t.Error(text, err)
 		}
-		if text, err := call("report", "generate", "--run", "1", "--format", "json"); err != nil || !strings.Contains(text, `"waiting": 3`) {
+		if text, err := call("report", "generate", "--run", "1", "--format", "json"); err != nil || !strings.Contains(text, `"left_out": 3`) {
 			t.Error("missing JSON count", err)
 		}
 	}

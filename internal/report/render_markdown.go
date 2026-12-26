@@ -153,7 +153,11 @@ func RenderMarkdown(data ReportData) string {
 			fmt.Fprintf(&b, "- **/llms.txt:** HTTP %d (%d bytes) at `%s`\n", sc.LLMSTxtStatus, sc.LLMSTxtBytes, sc.LLMSTxtURL)
 		}
 		for _, c := range sc.Crawlers {
-			fmt.Fprintf(&b, "- **%s** (%s) %s on `%s`\n", c.UserAgent, c.Role, crawlerState(c), crawlerPath(c))
+			if c.Pages > 0 {
+				fmt.Fprintf(&b, "- **%s** (%s) %s\n", c.UserAgent, c.Role, c.AccessSummary())
+				continue
+			}
+			fmt.Fprintf(&b, "- **%s** (%s) %s on `%s`\n", c.UserAgent, c.Role, c.AccessSummary(), crawlerPath(c))
 		}
 	}
 	b.WriteString("\n")
@@ -346,16 +350,6 @@ func writeScoreRow(b *strings.Builder, label string, score *int, showDelta bool,
 		fmt.Fprintf(b, " %s |", scoreDelta(deltaFn()))
 	}
 	b.WriteString("\n")
-}
-
-func crawlerState(c seo.AICrawlerPolicy) string {
-	if c.Unknown {
-		return "unknown"
-	}
-	if c.Allowed {
-		return "allowed"
-	}
-	return "blocked"
 }
 
 func crawlerPath(c seo.AICrawlerPolicy) string {

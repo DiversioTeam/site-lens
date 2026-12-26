@@ -16,6 +16,16 @@ measurements solely to demonstrate the calculation. The
 a quarter with no observations. JSON is the default. Store private review
 files and results outside the repository.
 
+## Version 25
+
+The `search_crawler_blocked` check warns when a web search crawler
+cannot read a saved page. It becomes an error for the starting address
+or a majority of saved pages. Check the destination after a redirect.
+A blocked start counts even if no page was saved. A new crawl records
+web search policies even in that case. Older checks with only a single
+path keep their findings, including training restrictions. New crawls
+treat training access as a choice. No codes were retired.
+
 ## Version 24
 
 The same codes and severities apply. A label ignores nested controls.
@@ -126,7 +136,7 @@ publisher's intent. A deliberate training exclusion can be correct.
 
 The [source registry](../internal/ruleaudit/catalog.go) freezes 42 codes
 from `fda8690` at `extraction-issues-v11`. All 42 are still present in
-`extraction-issues-v23`. Eight additional codes are active, giving 50
+`extraction-issues-v25`. Nine additional codes are active, giving 51
 total. **No code was removed or renamed in this comparison.** The retirement
 and alias lists are empty. This comparison covers identifiers. Eligibility,
 scoring or severity can change while an identifier survives.
@@ -138,6 +148,7 @@ scoring or severity can change while an identifier survives.
 | `canonical_target_broken` | Observed failure at a preferred address |
 | `invalid_hreflang` | Invalid alternate language tags |
 | `nosnippet` | Observed preview restrictions |
+| `search_crawler_blocked` | Access to the pages read under robots.txt |
 | `unnamed_button` | Button names in visible HTML |
 | `unlabelled_form_field` | Form labels and other accessible names |
 | `x_robots_noindex` | HTTP indexing restrictions |

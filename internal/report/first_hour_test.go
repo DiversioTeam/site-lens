@@ -234,3 +234,63 @@ func TestSettledHistory(t *testing.T) {
 		t.Error(d.IncompatibleReason)
 	}
 }
+
+func TestMixedCrawlerAccess(t *testing.T) {
+	r := sampledRun(1, "/")
+	r.SiteAIReadiness = &seo.SiteAIReadiness{BaseURL: "https://site.test", Crawlers: []seo.AICrawlerPolicy{{UserAgent: "bot", Role: seo.CrawlerRoleWeb, Pages: 3, BlockedPages: 2, UnknownPages: 1}}}
+	d := Build(r, BuildOptions{})
+	tech, err := RenderTechnicalHTML(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stake, err := RenderStakeholderHTML(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"Markdown": RenderMarkdown(d), "technical": tech, "stakeholder": stake} {
+		if !strings.Contains(body, "blocked on 2 of 3 pages (1 unknown)") {
+			t.Error(name, "hid confirmed blocks")
+		}
+	}
+	issues := extract.NewIssueRuleEngine().EvaluateSiteAIReadiness(1, *r.SiteAIReadiness)
+	if len(issues) != 1 || issues[0].Details != "bot blocked on 2 of 3 pages (1 unknown)" {
+		t.Error(issues)
+	}
+}
+
+func TestSearchFixUsesObservedPages(t *testing.T) {
+	p := seo.AICrawlerPolicy{Role: seo.CrawlerRoleWeb, UserAgent: "bot", Unknown: true, Pages: 2}
+	sc := &seo.SiteAIReadiness{BaseURL: "https://site.test", Crawlers: []seo.AICrawlerPolicy{p}}
+	e := evidence{run: RunSnapshot{SiteAIReadiness: sc}}
+	k := FindingChange{Scope: "site", Code: "search_crawler_blocked", URL: sc.BaseURL, Target: "bot "}
+	if got := e.missingFinding(k, false); got != "fixed" {
+		t.Error(got)
+	}
+	sc.Crawlers[0].UnknownPages = 1
+	if got := e.missingFinding(k, false); got != "unobserved" {
+		t.Error(got)
+	}
+}
+
+// Addresses dropped at a request limit leave a site without a full score.
+// The reason must be the most exact one.
+func TestReasonForMissingScore(t *testing.T) {
+	for reason, want := range map[string]string{
+		"budget":         "Crawl ended with untested URLs",
+		"request_limit":  "Crawl ended with untested URLs",
+		"sign_in":        "",
+		"calendar_limit": "Crawl sampled a limited URL family",
+	} {
+		r := sampledRun(1, "/")
+		r.Dispositions = map[string]string{"https://site.test/a": reason}
+		if got := indexRun(r).unavailableReason(); got != want {
+			t.Errorf("%s: %q", reason, got)
+		}
+	}
+	r := sampledRun(1, "/")
+	r.CompletionReason = "budget"
+	r.Dispositions = map[string]string{"https://site.test/a": "calendar_limit"}
+	if got := indexRun(r).unavailableReason(); got != "Crawl sampled a limited URL family" {
+		t.Error(got)
+	}
+}

@@ -4,6 +4,7 @@ Use a deliberate pause to split a large job into small invocations on one
 machine. The same SQLite run keeps its start time, original evidence, queue
 order, rule inputs and remaining limits. A pause never authorizes extra
 requests. Keep the database and all checkpoint data private.
+Older pauses call a request limit `budget`. Resume reads it as `request_limit` and counts the address as left out.
 
 ## When an audit pauses
 
@@ -16,11 +17,14 @@ Keep the report folder in place. Resume updates the files if they are unchanged
 and writable. Otherwise it prints a new folder.
 A second Ctrl+C exits immediately and can leave the report incomplete.
 
-HTTP 429 means the site asked for a slower pace. The countdown shows the
-next try. If two addresses on the same host in a row still get 429 after
-retries, the audit pauses only if it can still read another address. Give the site time before resuming. The two
+HTTP 429 or 503 with a valid Retry-After means the site asked for a slower
+pace. A 429 without a wait time also gets a short delay. The countdown
+shows the next try. After two such refusals in a row on the same host,
+the audit pauses only if it can still read another address. Give the site
+time before resuming. The two
 refused addresses count as failed. Resume continues with the waiting list.
 Use a new audit to check those two addresses again.
+After a redirect, a robots.txt refusal counts against the destination. A successful redirect clears the earlier host’s error count.
 
 ## Run in chunks
 

@@ -294,3 +294,16 @@ func TestEvaluateSiteAIReadinessSkipsUnavailableEvidence(t *testing.T) {
 		}
 	}
 }
+func TestWebSearchSeverity(t *testing.T) {
+	for _, tc := range []struct {
+		blocked int
+		start   bool
+		want    seo.IssueSeverity
+	}{{0, false, ""}, {1, false, seo.IssueWarning}, {1, true, seo.IssueError}, {2, false, seo.IssueError}} {
+		check := seo.SiteAIReadiness{BaseURL: "https://site.test", Crawlers: []seo.AICrawlerPolicy{{Role: seo.CrawlerRoleWeb, UserAgent: "bot", Pages: 3, BlockedPages: tc.blocked, StartBlocked: tc.start}}}
+		got := NewIssueRuleEngine().EvaluateSiteAIReadiness(1, check)
+		if tc.want == "" && len(got) != 0 || tc.want != "" && (len(got) != 1 || got[0].Severity != tc.want) {
+			t.Error(tc, got)
+		}
+	}
+}

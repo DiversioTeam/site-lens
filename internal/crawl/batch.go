@@ -155,12 +155,6 @@ func (o *Orchestrator) runBatch(ctx context.Context, runID int64, completed int)
 			o.dispositions[key] = "unobserved"
 			continue
 		}
-		domain := extractDomain(raw)
-		if result.Status == seo.AttemptServerError || result.Status.IsNetworkError() || result.StatusCode == 429 {
-			o.backoff.RecordError(domain)
-		} else {
-			o.backoff.RecordSuccess(domain)
-		}
 		if err := o.commitResult(ctx, runID, key, depth, result); err != nil {
 			return true, err
 		}

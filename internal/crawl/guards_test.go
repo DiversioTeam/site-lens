@@ -67,13 +67,13 @@ func TestGuardPauseAfterSkips(t *testing.T) {
 	store := newTestStore()
 	opts := OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: store, Progress: ProgressOptions{ClosedFrontier: true, PauseAfter: 2, ConfigHash: "settings"}}
 	stats, err := NewOrchestrator(opts).Run(t.Context(), 1)
-	if err != nil || stats.CompletionReason != "paused" || store.coverage.Dispositions[paths[1]] != "budget" || store.coverage.Dispositions["https://d.test/end"] != "evaluated" {
+	if err != nil || stats.CompletionReason != "paused" || store.coverage.Dispositions[paths[1]] != "request_limit" || store.coverage.Dispositions["https://d.test/end"] != "evaluated" {
 		t.Fatal(stats, err, store.coverage)
 	}
 	opts.Scheduler = NewScheduler(cfg, nil)
 	opts.Progress.Resume = store.checkpoint
 	stats, err = NewOrchestrator(opts).Run(t.Context(), 1)
-	if err != nil || stats.SavedPages != 3 || stats.QueueLen != 1 || stats.CompletionReason != "budget" {
+	if err != nil || stats.SavedPages != 3 || stats.QueueLen != 0 || stats.CompletionReason != "budget" {
 		t.Fatal(stats, err)
 	}
 	if opts.Scheduler.markScheduled(paths[1], true) {
@@ -123,7 +123,7 @@ func TestGuardGrowthRelease(t *testing.T) {
 	}
 }
 
-func TestRepeatedRobotsRateLimitKeepsPending(t *testing.T) {
+func TestRepeatedRobotsRateLimitRetriesRemaining(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		cfg := seo.RuntimeConfig{SeedURL: checkpointOrigin + "/", RespectRobots: true, CrawlExternal: true}
 		s := NewScheduler(cfg, nil)
@@ -170,8 +170,93 @@ func TestRepeatedRobotsRateLimitKeepsPending(t *testing.T) {
 				t.Errorf("busy robots file must leave permission unknown: %+v", a)
 			}
 		}
-		if err != nil || hits != 2 || stats.SavedPages != 1 || len(s.PendingURLs()) != 2 || store.coverage.Dispositions[checkpointOrigin+"/two"] != "rate_limited" {
+		if err != nil || hits != 6 || stats.SavedPages != 1 || len(s.PendingURLs()) != 0 || store.coverage.Dispositions[checkpointOrigin+"/two"] != "rate_limited" {
 			t.Error(err, stats, hits, s.PendingURLs(), store.coverage)
+		}
+	})
+}
+func TestRedirectBackoff(t *testing.T) {
+	for _, code := range []int{429, 503} {
+		synctest.Test(t, func(t *testing.T) {
+			cfg := seo.RuntimeConfig{SeedURL: "https://a.test/start", CrawlExternal: true, FollowRedirects: true}
+			s := NewScheduler(cfg, nil)
+			for _, u := range []string{cfg.SeedURL, "https://a.test/next", "https://b.test/end"} {
+				if err := s.AddSeed(u, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f := NewFetcher(FetcherConfig{})
+			start := time.Now()
+			f.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/start":
+					resp := batchResponse(r, 302)
+					resp.Header.Set("Location", "https://b.test/busy")
+					return resp, nil
+				case "/busy":
+					return batchResponse(r, code), nil
+				case "/next":
+					if time.Since(start) > 0 {
+						t.Error("slowed the source", time.Since(start))
+					}
+				case "/end":
+					if time.Since(start) == 0 {
+						t.Error("no wait on destination")
+					}
+				}
+				return batchResponse(r, 200), nil
+			})
+			o := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: newTestStore(), Progress: ProgressOptions{ClosedFrontier: true}})
+			if _, err := o.Run(t.Context(), 1); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestRedirectRobotsRefusal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cfg := seo.RuntimeConfig{SeedURL: "https://a.test/go", Audit: true, RespectRobots: true, FollowRedirects: true, CrawlExternal: true, MaxURLs: 1}
+		s := NewScheduler(cfg, nil)
+		for _, raw := range []string{cfg.SeedURL, "https://b.test/later"} {
+			if err := s.AddSeed(raw, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		hits := 0
+		rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path == "/robots.txt" {
+				if r.URL.Host == "b.test" {
+					hits++
+					if hits <= 2 {
+						return batchResponse(r, 429), nil
+					}
+				}
+				return batchResponse(r, 404), nil
+			}
+			resp := batchResponse(r, 302)
+			resp.Header.Set("Location", "https://b.test/page")
+			return resp, nil
+		})
+		s.setAuxTransport(rt)
+		f := NewFetcher(FetcherConfig{Transport: rt})
+		o := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: newTestStore(), Progress: ProgressOptions{ClosedFrontier: true}})
+		o.backoff.RecordError("a.test")
+		if _, err := o.Run(t.Context(), 1); err != nil {
+			t.Fatal(err)
+		}
+		if o.lastLimitedHost != "b.test" {
+			t.Errorf("refusal charged to %q", o.lastLimitedHost)
+		}
+		if o.backoff.domains["a.test"].consecutiveErrors != 0 {
+			t.Error("redirect did not reset the source's errors")
+		}
+		if s.robots.rules["https://b.test"] != nil || s.robots.rules["https://a.test"] == nil {
+			t.Error("wrong robots cache after redirect")
+		}
+		rules, _ := s.robots.rulesFor(t.Context(), "https://b.test/later")
+		if hits != 3 || rules.failure != "" {
+			t.Errorf("retry had %d requests, failure %q", hits, rules.failure)
 		}
 	})
 }

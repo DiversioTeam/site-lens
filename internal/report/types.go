@@ -201,6 +201,7 @@ type RunSummary struct {
 	Scheduled        int                `json:"scheduled"`
 	Attempted        int                `json:"attempted"`
 	SavedPages       int                `json:"saved_pages"`
+	LeftOut          int                `json:"left_out,omitempty"`
 	NotAllowed       int                `json:"not_allowed,omitempty"`
 	Failed           int                `json:"failed"`
 	FailedAttempts   int                `json:"failed_attempts"`

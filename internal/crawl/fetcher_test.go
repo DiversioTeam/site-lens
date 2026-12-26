@@ -1202,7 +1202,7 @@ func TestOriginBudgetContinues(t *testing.T) {
 	store := newTestStore()
 	o := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: store})
 	stats, err := o.Run(t.Context(), 1)
-	if err != nil || stats.SavedPages != 2 || stats.CompletionReason != "budget" || stats.QueueLen != 1 || store.coverage.Dispositions["https://a.test/2"] != "budget" {
+	if err != nil || stats.SavedPages != 2 || stats.CompletionReason != "budget" || stats.QueueLen != 0 || store.coverage.Dispositions["https://a.test/2"] != "request_limit" {
 		t.Fatal(stats, err, store.coverage)
 	}
 }

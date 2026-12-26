@@ -122,3 +122,65 @@ func TestCycleViaExcludedPage(t *testing.T) {
 	}
 	t.Error("missed loop")
 }
+func TestReportedHeadings(t *testing.T) {
+	for body, skip := range map[string]bool{
+		`<div role="heading" aria-level="2">Setup</div><h3>Install</h3>`: false,
+		`<h4 aria-level="2">Setup</h4>`:                                  false,
+		`<h3 role="presentation">Ignored</h3>`:                           false,
+		`<h3 role="none">Ignored</h3>`:                                   false,
+		`<h3 role="none" tabindex="-1">Focusable</h3>`:                   true,
+		`<h3 role="presentation" aria-label="Named">Visible</h3>`:        true,
+	} {
+		p, _ := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte("<h1>Guide</h1>"+body))
+		if (len(p.Accessibility.HeadingLevelSkips) > 0) != skip {
+			t.Error(body, p.Accessibility.HeadingLevelSkips)
+		}
+	}
+	p, _ := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<head><img src="/pixel"><svg><title>Icon</title></svg><title>Page</title><dialog><h1>Cookies</h1></dialog><main><h1>Pricing</h1></main>`))
+	if p.Title != "Page" {
+		t.Error(p.Title)
+	}
+	if p.H1Count != 1 || p.H1 != "Pricing" || strings.Contains(p.MainText, "Cookies") {
+		t.Error(p.H1, p.MainText)
+	}
+}
+func TestGraphemeWidths(t *testing.T) {
+	for s, n := range map[string]int{"👨‍👩‍👧‍👦": 2, "도서관": 6, "a‍b": 2, "👩🏽‍🔧": 2} {
+		if got := normalizedTextLength(s); got != n {
+			t.Error(s, got, n)
+		}
+	}
+}
+
+func TestPassageVisibility(t *testing.T) {
+	p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<body><title>Page</title><dialog><h2>Cookies</h2><a href="/cookie">Confirm</a></dialog><dialog open><p>Welcome</p></dialog><p>Pricing</p>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text []string
+	for _, item := range p.Passages.Items {
+		text = append(text, item.Text)
+		if item.Section != "" || len(item.Links) != 0 {
+			t.Errorf("closed dialog left a section or link in %+v", item)
+		}
+	}
+	if strings.Join(text, " ") != "Welcome Pricing" || p.MainText != "Welcome Pricing" || p.Title != "Page" {
+		t.Fatal(text, p.MainText, p.Title)
+	}
+}
+
+func TestOutlineRoleFallback(t *testing.T) {
+	for role, want := range map[string]bool{
+		"tab": false, "button heading": false, "custom TREEGRID": false, "unknown meter": false,
+		"other none": false, "other presentation": false, "custom heading button": true,
+		"unknown": true, "widget heading": true,
+	} {
+		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<h1>Guide</h1><h3 role="`+role+`">Details</h3><div role="custom heading">More</div>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (len(p.H3) > 0) != want || (len(p.Accessibility.HeadingLevelSkips) > 0) != want || strings.Join(p.H2, "") != "More" {
+			t.Error(role, p.H2, p.H3, p.Accessibility.HeadingLevelSkips)
+		}
+	}
+}

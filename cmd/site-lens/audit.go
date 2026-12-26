@@ -145,7 +145,9 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 		case "Discovery sources are incomplete":
 			fmt.Print(" The list of pages may be incomplete.")
 		case "Crawl ended with untested URLs":
-			fmt.Print(" Some addresses are still waiting.")
+			if data.Run.Waiting > 0 {
+				fmt.Print(" Some addresses are still waiting.")
+			}
 		default:
 			fmt.Printf(" %s.", data.Health.UnavailableReason)
 		}

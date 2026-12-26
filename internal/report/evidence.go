@@ -132,13 +132,15 @@ func (e evidence) unavailableReason() string {
 	for _, d := range e.run.Dispositions {
 		reasons[d] = true
 	}
+	untested := e.run.Scheduled > e.run.Attempted || reasons["budget"] || reasons["request_limit"] || reasons["unobserved"]
+	family := reasons["session_limit"] || reasons["query_family_limit"] || reasons["calendar_limit"] || reasons["template_limit"]
 	switch {
 	case reasons["rate_limited"]:
 		return "The site limited requests. Try again later"
-	case e.run.CompletionReason == "budget" || (e.run.CompletionReason == "" && e.run.Scheduled > e.run.Attempted) || reasons["budget"] || reasons["unobserved"]:
-		return "Crawl ended with untested URLs"
-	case reasons["session_limit"] || reasons["query_family_limit"] || reasons["calendar_limit"] || reasons["template_limit"]:
+	case family && !untested:
 		return "Crawl sampled a limited URL family"
+	case e.run.CompletionReason == "budget" || e.run.CompletionReason == "" && e.run.Scheduled > e.run.Attempted || reasons["budget"] || reasons["request_limit"] || reasons["unobserved"]:
+		return "Crawl ended with untested URLs"
 	case reasons["extraction_failed"]:
 		return "Page extraction failed"
 	case reasons["incomplete_body"] || reasons["file_too_large"]:
@@ -191,7 +193,7 @@ func (e evidence) excluded(a AttemptFact) bool {
 		return true
 	}
 	switch e.run.Dispositions[a.URL] {
-	case "scope", "blocked", "budget", "filter", "depth", "withdrawn", "robots_unavailable", "unobserved", "stopped", "paused", "sign_in", "session_limit", "query_family_limit", "calendar_limit", "template_limit":
+	case "scope", "blocked", "budget", "request_limit", "filter", "depth", "withdrawn", "robots_unavailable", "unobserved", "stopped", "paused", "sign_in", "session_limit", "query_family_limit", "calendar_limit", "template_limit":
 		return true
 	}
 	switch seo.AttemptStatus(a.ErrorType) {
@@ -213,7 +215,7 @@ func (e evidence) observedSuccess(url string) bool {
 
 func subjectScope(code string) string {
 	switch code {
-	case extract.IssueCodeLLMSTxtMissing, extract.IssueCodeAITrainingCrawlerBlocked, extract.IssueCodeAISearchCrawlerBlocked:
+	case extract.IssueCodeSearchCrawlerBlocked, extract.IssueCodeLLMSTxtMissing, extract.IssueCodeAITrainingCrawlerBlocked, extract.IssueCodeAISearchCrawlerBlocked:
 		return "site"
 	default:
 		return "page"
@@ -237,7 +239,7 @@ func (e evidence) eligible(p PageFact, code string) bool {
 		return p.AlternateCount > 0
 	case extract.IssueCodeCanonicalTargetBroken:
 		a := e.attempts[p.CanonicalURL]
-		return p.CanonicalURL != "" && p.CanonicalURL != p.URL && (e.observedSuccess(p.CanonicalURL) || a.StatusCode != nil && *a.StatusCode >= 400 && *a.StatusCode != 429 || seo.AttemptStatus(a.ErrorType).IsRedirectFailure())
+		return p.CanonicalURL != "" && p.CanonicalURL != p.URL && (e.observedSuccess(p.CanonicalURL) || a.StatusCode != nil && *a.StatusCode >= 400 && !seo.RetryLater(*a.StatusCode, a.ErrorType) || seo.AttemptStatus(a.ErrorType).IsRedirectFailure())
 	case extract.IssueCodeCanonicalCycle:
 		_, ok := e.pages[p.CanonicalURL]
 		return ok

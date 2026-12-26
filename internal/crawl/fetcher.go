@@ -251,8 +251,8 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 		// must never resurrect the rejected condition on the next try.
 		prior = nil
 		history = result.Hops
-		retry := result.StatusCode == http.StatusTooManyRequests || result.Status == seo.AttemptServerError || (result.Status.IsNetworkError() && result.Status != seo.AttemptFileTooLarge)
-		if result.StatusCode == 429 && result.ErrorMessage != "" {
+		retry := result.StatusCode == http.StatusTooManyRequests || result.Status == seo.AttemptRateLimited && result.StatusCode == 503 || result.Status == seo.AttemptServerError || (result.Status.IsNetworkError() && result.Status != seo.AttemptFileTooLarge)
+		if result.rateLimited && result.ErrorMessage != "" {
 			retry = false
 		}
 		if !retry || try > f.retries || ctx.Err() != nil {
@@ -261,7 +261,7 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 		}
 		delay := defaultRetryBase * time.Duration(try)
 		var err error
-		if result.StatusCode == 429 {
+		if result.rateLimited {
 			p := transport.(*policyTransport).s.policy
 			origin, _, _, _ := robotsRequestParts(result.FinalURL)
 			p.mu.Lock()
@@ -354,13 +354,17 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 		result.DocumentType = resp.Header.Get("Content-Type")
 		result.Attachment = IsAttachment(resp.Header)
 		result.StatusCode = resp.StatusCode
-		if result.StatusCode == 429 && retryAfter(resp.Header.Get("Retry-After"), time.Now()) > time.Minute {
-			result.ErrorMessage = "Deferred after HTTP 429. Retry-After: " + resp.Header.Get("Retry-After")
+		result.rateLimited = asksToWait(resp)
+		if result.rateLimited && retryAfter(resp.Header.Get("Retry-After"), time.Now()) > time.Minute {
+			result.ErrorMessage = fmt.Sprintf("Try again later (HTTP %d). Retry-After: %s", resp.StatusCode, resp.Header.Get("Retry-After"))
 		}
 		result.Validator = reusableTag(resp.Header)
 		result.ContentType = cleanContentType(result.DocumentType)
 		result.ContentLength = resp.ContentLength
 		result.Status = classifyHTTPStatus(resp.StatusCode)
+		if result.rateLimited && resp.StatusCode == 503 {
+			result.Status = seo.AttemptRateLimited
+		}
 		hop.StatusCode = resp.StatusCode
 		hop.ContentType = result.ContentType
 		for _, v := range resp.Header.Values("Content-Language") {

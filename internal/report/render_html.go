@@ -27,7 +27,6 @@ var htmlFuncs = template.FuncMap{
 	"signedDelta":     signedDelta,
 	"scoreDelta":      scoreDelta,
 	"score":           FormatScore,
-	"crawlerState":    crawlerState,
 	"crawlerPath":     crawlerPath,
 	"scoreColor": func(score *int) string {
 		if score == nil {
@@ -160,6 +159,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   {{if and (not .Health.Overall) .SampleHealth.Overall}}
   {{$scores = .SampleHealth}}
   <h2>Score of the {{.Coverage.SavedHTMLPages}} {{if eq .Coverage.SavedHTMLPages 1}}page{{else}}pages{{end}} read. {{if or .Run.Waiting (eq .Run.CompletionReason "budget")}}The site has more.{{else}}We could not check the whole site.{{end}}</h2>
+  {{if index .Coverage.DispositionCounts "rate_limited"}}<p>The site limited requests. Try again later.</p>{{end}}
   {{end}}
   {{if $scores.Overall}}
   <section class="grid grid-5">
@@ -212,6 +212,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>Addresses that failed</span><strong>{{.Run.Failed}}</strong></div>
       <div class="kv"><span>Addresses not allowed</span><strong>{{.Run.NotAllowed}}</strong></div>
  <div class="kv"><span>Addresses checked</span><strong>{{.Coverage.ObservedURLs}}</strong></div><p>One page can have several addresses. Files such as PDFs count as addresses read. We save each HTML page once.</p>
+ {{if .Run.LeftOut}}<p>{{.Run.LeftOut}} {{if eq .Run.LeftOut 1}}address{{else}}addresses{{end}} left out because of the limit on requests.</p>{{end}}
  <p>{{waitingSentence .Run.Waiting}}</p>
       {{if and .Graph (gt .Run.DepthReached 0) (gt .Graph.Reachable 1)}}<div class="kv"><span>Reachable from the starting page</span><strong>{{.Graph.Reachable}} of {{.Graph.Pages}} pages</strong></div>{{end}}
 
@@ -234,7 +235,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       {{with .AIGEO.SiteCheck}}
       {{range groupCrawlers .Crawlers}}
       <div class="kv"><span>{{.Name}}</span>{{if .State}}<strong>{{.State}}</strong>{{end}}</div>
-      {{if not .State}}{{range .Members}}<div class="kv"><span>{{.UserAgent}}</span><strong>{{crawlerState .}}</strong></div>{{end}}{{end}}
+      {{if not .State}}{{range .Members}}<div class="kv"><span>{{.UserAgent}}</span><strong>{{.AccessSummary}}</strong></div>{{end}}{{end}}
       {{end}}
       {{if .DocumentNotes}}<p>Ask the site team to check the instructions for automated services.</p>{{end}}
       {{else}}{{if eq .Run.State "paused"}}<p>We have not checked access yet. Resume the crawl to check it.</p>{{else}}<p>We could not check access for these services.</p>{{end}}{{end}}
@@ -450,7 +451,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
       <div class="kv"><span>Weak Answer Structure</span><strong>{{.AIGEO.WeakAnswerReadiness}}</strong></div>
       {{if .AIGEO.SiteCheck}}
       {{range .AIGEO.SiteCheck.DocumentNotes}}<p class="notice">{{.}}</p>{{end}}
-      {{range .AIGEO.SiteCheck.Crawlers}}<div class="kv"><span>{{.UserAgent}} on {{crawlerPath .}}</span><strong>{{crawlerState .}}</strong></div>{{end}}
+      {{range .AIGEO.SiteCheck.Crawlers}}<div class="kv"><span>{{.UserAgent}}{{if not .Pages}} on {{crawlerPath .}}{{end}}</span><strong>{{.AccessSummary}}</strong></div>{{end}}
       <div class="kv"><span>/llms.txt Status</span><strong>{{if .AIGEO.SiteCheck.LLMSTxtStatus}}HTTP {{.AIGEO.SiteCheck.LLMSTxtStatus}}{{if .AIGEO.SiteCheck.LLMSTxtBytes}} ({{.AIGEO.SiteCheck.LLMSTxtBytes}} B){{end}}{{else}}unknown{{end}}</strong></div>
       {{end}}
     </div>

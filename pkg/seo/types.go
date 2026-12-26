@@ -365,6 +365,7 @@ type AccessibilitySignals struct {
 type AICrawlerRole string
 
 const (
+	CrawlerRoleWeb        AICrawlerRole = "web_search"
 	AICrawlerRoleSearch   AICrawlerRole = "search"
 	AICrawlerRoleUser     AICrawlerRole = "user_request"
 	AICrawlerRoleTraining AICrawlerRole = "training"
@@ -373,13 +374,17 @@ const (
 // AICrawlerPolicy records simulated robots access for the requested target.
 // Unknown distinguishes failed policy retrieval from an explicit denial.
 type AICrawlerPolicy struct {
-	UserAgent   string        `json:"user_agent"`
-	Role        AICrawlerRole `json:"role"`
-	Allowed     bool          `json:"allowed"`
-	Unknown     bool          `json:"unknown,omitempty"`
-	Target      string        `json:"target,omitempty"`
-	Reason      string        `json:"reason,omitempty"`
-	MatchedRule string        `json:"matched_rule,omitempty"`
+	Pages        int           `json:"pages,omitempty"`
+	BlockedPages int           `json:"blocked_pages,omitempty"`
+	UnknownPages int           `json:"unknown_pages,omitempty"`
+	StartBlocked bool          `json:"start_blocked,omitempty"`
+	UserAgent    string        `json:"user_agent"`
+	Role         AICrawlerRole `json:"role"`
+	Allowed      bool          `json:"allowed"`
+	Unknown      bool          `json:"unknown,omitempty"`
+	Target       string        `json:"target,omitempty"`
+	Reason       string        `json:"reason,omitempty"`
+	MatchedRule  string        `json:"matched_rule,omitempty"`
 }
 
 // SiteAIReadiness captures site-level AI/GEO discovery facts from robots.txt
