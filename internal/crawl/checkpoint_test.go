@@ -388,7 +388,8 @@ func TestCheckpointKeepsHiddenNestedAddresses(t *testing.T) {
 	for _, suffix := range []string{
 		"?next=/path?code=private-value&x=1", "?next=/a%20b?code=private-value", "?next=/cb?token%3Dprivate-value", "?next=%2Fcb%3Ftoken%3Dprivate-value?page=2",
 		"?next=/path?page=2&x=1", "?q=100%25?", "?next=%2Fshop%3Fpage%3D2",
-		"?Policy=shipping?code=private-value&x=1", "?Policy=privacy?utm_source=newsletter-2026-annual-report", "?a=1;next=/cb?token%3Dprivate-value", "?a=1;token=one?private-value", "?a=1;token=?private-value",
+		"?Policy=shipping?code=private-value&x=1", "?Policy=short?" + strings.Repeat("x", 40), "?a=1;jsessionid=private-value/more", "?a=1;a/b.token=private-value",
+		"?Policy=privacy?utm_source=newsletter-2026-annual-report", "?a=1;next=/cb?token%3Dprivate-value", "?a=1;token=one?private-value", "?a=1;token=?private-value",
 		"?a=1;=%2Fcb%3Ftoken%3Dprivate-value", "?a=1;x/token=private-value", "docs/token=1?page=2", "path;token='private-value", "?%74oken=secret'private-value", "?next=%2Fcb%3Ftoken%3Dsecret'private-value", "?token=\"private-value\"",
 	} {
 		s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin + "/"}, nil)
