@@ -277,7 +277,8 @@ same for addresses that a limit on bytes, requests or time cut short.
 
 The comparison counts a finding once per page. While one address of a page still
 fails, the finding is still open, even if a copy was repaired. An empty title or two
-preferred addresses do not repair a missing one. If the address that a page
+preferred addresses do not repair a missing one, and neither does an address that
+redirects, fails or points in a circle. If the address that a page
 prefers was not read this time or is closed to search, that finding is
 `unobserved`. The same holds for a new image description that is template text.
 
