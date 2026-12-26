@@ -144,3 +144,10 @@ func TestReportedHeadings(t *testing.T) {
 		t.Error(p.H1, p.MainText)
 	}
 }
+func TestGraphemeWidths(t *testing.T) {
+	for s, n := range map[string]int{"👨‍👩‍👧‍👦": 2, "도서관": 6, "a‍b": 2, "👩🏽‍🔧": 2} {
+		if got := normalizedTextLength(s); got != n {
+			t.Error(s, got, n)
+		}
+	}
+}

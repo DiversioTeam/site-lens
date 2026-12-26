@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"golang.org/x/text/unicode/norm"
 	"golang.org/x/text/width"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
@@ -1567,8 +1568,23 @@ func comparableContentHash(raw string) string {
 
 func normalizedTextLength(raw string) int {
 	cells := 0
-	for _, r := range strings.Join(strings.Fields(raw), " ") {
+	// Compose Korean syllables and count a joined emoji sequence once.
+	emoji, joined := false, false
+	for _, r := range norm.NFC.String(strings.Join(strings.Fields(raw), " ")) {
+		if r == 0x200d {
+			joined = emoji
+			continue
+		}
+		if emoji && r >= 0x1f3fb && r <= 0x1f3ff {
+			continue
+		}
 		if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) {
+			continue
+		}
+		emoji = r >= 0x1f000 && r <= 0x1faff || r >= 0x2600 && r <= 0x27bf
+		skip := joined && emoji
+		joined = false
+		if skip {
 			continue
 		}
 		cells++
