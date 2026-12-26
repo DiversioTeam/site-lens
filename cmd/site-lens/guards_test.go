@@ -183,7 +183,7 @@ func fixtureSite(t *testing.T, handler http.HandlerFunc) {
 
 func TestRevalidateMovedSeed(t *testing.T) {
 	t.Chdir(t.TempDir())
-	conditional := 0
+	conditional, downloads := 0, 0
 	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
@@ -199,6 +199,7 @@ func TestRevalidateMovedSeed(t *testing.T) {
 			w.WriteHeader(304)
 			return
 		}
+		downloads++
 		fmt.Fprint(w, "<html><title>Home</title></html>")
 	})
 	ordinaryCLI(t, "crawl", "run", "http://example.test", "--capture-validators", "--delay", "0")
@@ -214,6 +215,9 @@ func TestRevalidateMovedSeed(t *testing.T) {
 		} else if err != nil || conditional != 2 {
 			t.Error("settled address must share history", err)
 		}
+	}
+	if downloads != 1 {
+		t.Error("a validation downloaded the page", downloads)
 	}
 }
 

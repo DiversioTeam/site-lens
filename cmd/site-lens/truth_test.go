@@ -272,3 +272,43 @@ func TestDamagedDatabaseIsNamed(t *testing.T) {
 		}
 	}
 }
+
+func TestRunsOfOtherWriters(t *testing.T) {
+	t.Chdir(t.TempDir())
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		html(w, 200, "")
+	})
+	for range 3 {
+		interruptRun(t)
+		if out, err := command(t, "audit", "https://harbour.example/", "--no-sitemaps", "--delay", "0"); err != nil {
+			t.Fatal(out, err)
+		}
+	}
+	db, err := storage.Open("run.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{
+		`UPDATE saved_pages SET indexing_json=json_set(indexing_json,'$.of_a_newer_release',1) WHERE run_id=2`,
+		`UPDATE runs SET state='queued' WHERE id=3`, // Killed while it read the sitemaps.
+		`INSERT OR REPLACE INTO run_owners SELECT 3,host,2147483647 FROM run_owners WHERE run_id=1`,
+	} {
+		if _, err := db.Conn().Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := command(t, "report", "generate", "--run", "1", "--format", "markdown"); err != nil || !strings.Contains(out, "leaves out runs of a newer version of Site Lens (1)") {
+		t.Error(out, err)
+	}
+	if out, err := command(t, "report", "generate", "--run", "2", "--format", "markdown"); err == nil || !strings.Contains(err.Error(), "Update Site Lens") {
+		t.Error(out, err)
+	}
+	if run, err := db.GetRun(3); err != nil || run.State != "stopped" {
+		t.Error(run, err)
+	}
+}

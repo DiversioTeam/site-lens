@@ -50,10 +50,19 @@ func settledBefore(db *storage.DB, id int64, raw string) (string, error) {
 		return "", err
 	}
 	previous, err := storage.UnmarshalConfig(base.ConfigJSON)
-	if err != nil || raw != normalize.Redact(raw) || raw != previous.SeedURL && raw != previous.OriginalSeedURL {
+	if err != nil || raw != normalize.Redact(raw) {
 		return "", nil
 	}
-	return previous.SeedURL, nil
+	key, err := normalize.Normalize(raw)
+	if err != nil {
+		return "", nil
+	}
+	for _, start := range []string{previous.SeedURL, previous.OriginalSeedURL} {
+		if known, err := normalize.Normalize(start); err == nil && known == key {
+			return previous.SeedURL, nil
+		}
+	}
+	return "", nil
 }
 
 func validateSource(db *storage.DB, current seo.RuntimeConfig, siteID int64) error {

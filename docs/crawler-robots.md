@@ -95,7 +95,8 @@ one minute, except HTTP 429. The client accepts seconds or an HTTP date
 in `Retry-After`. For a wait of at most one minute, page requests may
 retry within the configured limit. Longer waits defer the remaining
 addresses on that origin for this crawl. Look for `rate_limited` in
-coverage. Other origins can continue.
+coverage. Other origins can continue. A paused crawl keeps the whole wait,
+up to seven days.
 
 ## Matching and evidence
 
