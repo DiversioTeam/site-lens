@@ -673,6 +673,10 @@ func TestRedirectFailuresAreBrokenEvenWithHTTPStatus(t *testing.T) {
 
 func TestRateLimitDeferred(t *testing.T) {
 	code := 429
+	// A link can also forward to a host that was put aside. Then there is no code.
+	if len(brokenInternalLinks([]IssueLink{{IsInternal: true, TargetErrorType: "rate_limited"}})) > 0 {
+		t.Error("a deferred redirect is no broken link")
+	}
 	if len(brokenInternalLinks([]IssueLink{{IsInternal: true, TargetStatusCode: &code}})) > 0 {
 		t.Fatal("rate limit marked broken")
 	}

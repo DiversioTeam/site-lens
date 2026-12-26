@@ -274,7 +274,7 @@ func (r *FetchResult) setError(err error) {
 		r.Status = seo.AttemptRobotsUnavailable
 	case errors.Is(err, errDeferred):
 		r.rateLimited = true
-		r.Status = "rate_limited"
+		r.Status = seo.AttemptRateLimited
 		if errors.Is(err, ErrRobotsUnavailable) {
 			r.Status = seo.AttemptRobotsUnavailable
 		}

@@ -37,9 +37,12 @@ func indexDocuments(pages []storage.SavedPage, attempts []storage.URLAttempt, as
 		switch seo.AttemptStatus(a.ErrorType) {
 		case seo.AttemptRobotsDenied:
 			state = "blocked"
-		case seo.AttemptFilteredOut, seo.AttemptRobotsUnavailable, seo.AttemptOutOfScope, seo.AttemptBudgetExceeded:
+		case seo.AttemptFilteredOut, seo.AttemptRobotsUnavailable, seo.AttemptOutOfScope, seo.AttemptBudgetExceeded, seo.AttemptRateLimited:
 			state = "unknown"
 		default:
+			if a.StatusCode != nil && *a.StatusCode == 429 {
+				state = "unknown"
+			}
 			if a.RedirectStatus() != 0 && !seo.AttemptStatus(a.ErrorType).IsRedirectFailure() && a.StatusCode != nil && *a.StatusCode < 400 {
 				state = "moved"
 			}

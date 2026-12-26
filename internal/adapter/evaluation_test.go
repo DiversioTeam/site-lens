@@ -362,3 +362,45 @@ func TestStoredControlFindings(t *testing.T) {
 		}
 	}
 }
+
+// "Wait" says nothing about the page. It is neither broken nor a network error,
+// and whether it can be indexed is not known.
+func TestDeferredAddresses(t *testing.T) {
+	db, id := setupIssueRunnerDB(t)
+	defer db.Close()
+	busy := 429
+	for path, a := range map[string]storage.URLAttempt{"forwarded": {ErrorType: "rate_limited"}, "asked": {StatusCode: &busy, ErrorType: "client_error"}} {
+		a.RunID, a.AttemptNumber = id, 1
+		a.RawURL = "https://a.test/" + path
+		a.NormalizedURL = a.RawURL
+		if err := db.InsertAttempts([]storage.URLAttempt{a}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for status, want := range map[string]int{"broken": 0, "network": 0, "0": 0, "blocked": 1, "rate_limited": 1, "4xx": 1} {
+		got, err := QueryRun(db, QueryFilter{RunID: id, StatusFilter: status, URLContains: "a.test"})
+		if err != nil || got.TotalMatched != want {
+			t.Errorf("%s: %d, want %d, %v", status, got.TotalMatched, want, err)
+		}
+	}
+	attempts, err := db.ListAttempts(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decisions, _, err := indexDocuments(nil, attempts, "2026-01-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, d := range decisions {
+		if strings.HasPrefix(d.URL, "https://a.test/") {
+			seen++
+			if d.Crawl != "unknown" {
+				t.Errorf("%s: %s", d.URL, d.Crawl)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Errorf("%d decisions", seen)
+	}
+}

@@ -97,9 +97,9 @@ func (db *DB) QueryAttempts(id int64, status, contains string, limit int) ([]URL
  WHERE j.value->>'status_code' BETWEEN 300 AND 399 AND
  (CAST(j.value->>'status_code' AS TEXT)=?4 OR
  (?4='3xx' AND j.value->>'status_code'!=304 AND j.value->>'try'= ` + hops + `->>'$[#-1].try'))) THEN 1
- WHEN error_type IN ('budget_exceeded','robots_unavailable','robots_denied','filtered_out','out_of_scope')
+ WHEN error_type IN ('budget_exceeded','robots_unavailable','robots_denied','filtered_out','out_of_scope','rate_limited')
  THEN ?4 IN ('blocked',error_type)
- WHEN ?4='broken' AND (status_code=429 OR error_type='rate_limited') THEN 0
+ WHEN ?4='broken' AND status_code=429 THEN 0
  WHEN ?4 IN ('broken','error') THEN status_code IS NULL OR status_code>=400 OR error_type IN ('redirect_loop','redirect_limit','invalid_redirect')
  WHEN status_code IS NULL THEN ?4 IN ('network','0')
  WHEN ?4 IN ('2xx','3xx','4xx','5xx') THEN (status_code/100)||'xx'=?4

@@ -181,7 +181,7 @@ func redirected(a AttemptFact) bool {
 
 func (e evidence) excluded(a AttemptFact) bool {
 	// A deferred host was not asked, so its page has no answer of its own.
-	if a.StatusCode != nil && *a.StatusCode == 429 || a.ErrorType == "rate_limited" {
+	if a.StatusCode != nil && *a.StatusCode == 429 || a.ErrorType == string(seo.AttemptRateLimited) {
 		return true
 	}
 	switch e.run.Dispositions[a.URL] {

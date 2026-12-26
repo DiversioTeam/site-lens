@@ -41,6 +41,7 @@ const (
 	AttemptBudgetExceeded    AttemptStatus = "budget_exceeded"
 	AttemptOutOfScope        AttemptStatus = "out_of_scope"
 	AttemptRobotsUnavailable AttemptStatus = "robots_unavailable"
+	AttemptRateLimited       AttemptStatus = "rate_limited" // The host asked to wait. The page was not seen.
 	AttemptRedirectLoop      AttemptStatus = "redirect_loop"
 	AttemptRedirectLimit     AttemptStatus = "redirect_limit"
 	AttemptInvalidRedirect   AttemptStatus = "invalid_redirect"

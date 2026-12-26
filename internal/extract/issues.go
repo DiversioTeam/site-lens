@@ -1603,7 +1603,7 @@ func brokenInternalLinks(links []IssueLink) []IssueLink {
 			continue
 		}
 		switch seo.AttemptStatus(link.TargetErrorType) {
-		case "", seo.AttemptRobotsDenied, seo.AttemptRobotsUnavailable, seo.AttemptOutOfScope, seo.AttemptBudgetExceeded, seo.AttemptFilteredOut:
+		case "", seo.AttemptRobotsDenied, seo.AttemptRobotsUnavailable, seo.AttemptOutOfScope, seo.AttemptBudgetExceeded, seo.AttemptFilteredOut, seo.AttemptRateLimited:
 			continue
 		default:
 			broken = append(broken, link)

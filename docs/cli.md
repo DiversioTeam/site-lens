@@ -278,7 +278,7 @@ Read `attempted`, `saved_pages`, `waiting` and `completion_reason` in the report
 
 Use `query --run 1 --status all --format json --read-only` to inspect the [response history](crawler-scheduler.md#response-history). Each address appears once. A redirect keeps its history and its successful destination has its own result. Use `--limit` to change the number of results.
 
-Use an HTTP code from 100 to 599 or `2xx`, `3xx`, `4xx`, `5xx`, `all`, `broken`, `blocked`, `error`, `network` or `0`. Specific reasons include `robots_denied`, `robots_unavailable`, `out_of_scope`, `filtered_out` and `budget_exceeded`. Use `--status 429` for page rate limits and `--status robots_unavailable` if the crawler could not read the site rules.
+Use an HTTP code from 100 to 599 or `2xx`, `3xx`, `4xx`, `5xx`, `all`, `broken`, `blocked`, `error`, `network` or `0`. Specific reasons include `robots_denied`, `robots_unavailable`, `out_of_scope`, `filtered_out` and `budget_exceeded`. Use `--status 429` for page rate limits, `rate_limited` for pages that were not asked because their host wanted a longer wait, and `--status robots_unavailable` if the crawler could not read the site rules.
 
 ## Configuration
 
