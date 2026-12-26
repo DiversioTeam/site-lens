@@ -33,7 +33,11 @@ func cmdAudit(args []string, global map[string]string) error {
 			return fmt.Errorf("choose a folder name without line breaks")
 		}
 		opts.out = filepath.Clean(opts.out)
-
+		if _, err := os.Lstat(opts.out); err == nil {
+			return fmt.Errorf("%s already exists. Choose a new folder with --out", opts.out)
+		} else if !os.IsNotExist(err) {
+			return err
+		}
 	}
 	if !boolFlag(flags, "no-sitemaps") {
 		flags["discover-sitemaps"] = flagValueTrue

@@ -44,8 +44,9 @@ func TestFirstAudit(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if other, err := captureStdout(t, func() error { return run(args) }); err != nil || !strings.Contains(other, "site-lens-report-") {
-		t.Fatal("reused folder")
+	// Known before the first request, so it is said before the first request.
+	if err := run(args); err == nil || !strings.Contains(err.Error(), "already exists. Choose a new folder with --out") {
+		t.Fatal(err)
 	}
 	out, err = captureStdout(t, func() error { return run(args[:4]) })
 	if err != nil || !strings.Contains(out, "2 pages saved") || !strings.Contains(out, "site-lens-report-127.0.0.1-") {

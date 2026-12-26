@@ -146,7 +146,7 @@ func TestDeferredAudit(t *testing.T) {
 			}
 		})
 		out := ordinaryCLI(t, "--config", "cfg", "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
-		if !strings.Contains(out, "Resume after") || hits != 0 {
+		if !strings.Contains(out, "Resume after 2000-01-01 00:01:01 UTC") || hits != 0 {
 			t.Error(out, hits)
 		}
 		time.Sleep(62 * time.Second)

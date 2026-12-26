@@ -1310,7 +1310,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 
 	if stats.CompletionReason == "paused" {
 		if at := sched.ResumeAfter(); !at.IsZero() {
-			fmt.Println("The site limited requests. Resume after", at.UTC().Format(time.RFC3339Nano))
+			fmt.Println("The site limited requests. Resume after", at.Add(time.Second-1).UTC().Format("2006-01-02 15:04:05 UTC"))
 		}
 		if stats.RatePaused {
 			fmt.Println("The site refused two addresses in a row (HTTP 429). We stopped asking. Try again later.")
