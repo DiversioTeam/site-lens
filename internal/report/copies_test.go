@@ -524,3 +524,23 @@ func TestChoicesAndForwardsAreNoFaults(t *testing.T) {
 		}
 	}
 }
+
+func TestOwnerReportNamesOtherSitesAndSkipsOptionalFiles(t *testing.T) {
+	const home = "https://site.test/"
+	r := sampledRun(1, home)
+	r.Discovery = &seo.Discovery{Declared: true, Manifests: []seo.Manifest{{URL: home + "map.xml", Kind: "urlset", HTTPStatus: 200, Count: 1}, {URL: "https://other.test/map.xml", PartialReason: "other_site"}}}
+	r.Issues = []seo.DetectedIssue{finding(home, "llms_txt_missing"), finding(home, "multiple_titles")}
+	d := Build(r, BuildOptions{})
+	html, err := RenderStakeholderHTML(d)
+	if err != nil || !strings.Contains(html, "also lists 1 sitemap of other websites.") || strings.Contains(html, "full list of pages") || strings.Contains(html, "llms.txt") {
+		t.Error("wrong owner report", err)
+	}
+	if rows := plainFindings(d); len(rows) != 1 || rows[0].Problem != "The page has more than one title." {
+		t.Error(rows)
+	}
+	words := 100
+	r.Issues, r.Pages[0].WordCount, r.Pages[0].ContentWords = []seo.DetectedIssue{finding(home, "answer_readiness_weak")}, 900, &words
+	if g := Build(r, BuildOptions{}).IssueGroups; len(g) == 1 && g[0].EligibleCount > 1 {
+		t.Error(g)
+	}
+}

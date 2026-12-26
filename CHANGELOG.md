@@ -5,6 +5,10 @@
 - Images that load late count when they lack a description. A description that is only template text, such as `{{ title }}`, is a finding.
 - A block in robots.txt that names each AI search service is a choice. It becomes a note, names the services and costs no points. A block for every robot is still a warning.
 - An address that forwards to another site no longer counts as failed. The report has a line for it.
+- Different titles in one page get one finding, `multiple_titles`. Before, the report asked for a title that was already there.
+- Sitemaps of other websites in robots.txt no longer make the list of pages incomplete. The report counts them.
+- Menus, headers and footers no longer make a short page long. A checkbox that opens a menu is not a form field.
+- The owner report leaves out the optional file llms.txt. The technical report still has it.
 - A logo marked as the main heading no longer hides a long menu.
 - Rule version 26 follows HTML refreshes of up to ten seconds. Forwarding pages get one warning. The destination keeps its depth and starting path after a pause.
 - Score model `deterministic-v3` and version 26 findings count identical pages once. Reports show how many addresses share the page and which pages each check covers.

@@ -266,13 +266,14 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       {{if index . "sign_in"}}<p>We left out links that may contain private sign-in details.</p>{{end}}
       {{end}}
       {{with .Discovery}}{{if .InventoryCount}}<p>Inventory supplied by the site team. {{.InventoryCount}} addresses.</p>{{end}}
-      {{if .SampleOnly}}<p>We read only part of the site’s list of pages. That is enough for a sample.</p>{{else if .Partial}}<p>We could not check the full list of pages.</p>{{end}}{{end}}
+      {{if .SampleOnly}}<p>We read only part of the site’s list of pages. That is enough for a sample.</p>{{else if .Partial}}<p>We could not check the full list of pages.</p>{{end}}{{with .OtherSites}}<p>The file robots.txt also lists {{.}} {{if eq . 1}}sitemap{{else}}sitemaps{{end}} of other websites. Check whether they belong there.</p>{{end}}{{end}}
     </div>
     <div class="card">
       <div class="mono muted">READING AND NAVIGATION</div>
-      <div class="kv"><span>Words per page (median)</span><strong>{{with .Coverage.MedianWordCount}}{{.}}{{else}}{{uncountedWords .Coverage}}{{end}}</strong></div>
+      <div class="kv"><span>Words per page, menus included (median)</span><strong>{{with .Coverage.MedianWordCount}}{{.}}{{else}}{{uncountedWords .Coverage}}{{end}}</strong></div>
       <div class="kv"><span>Pages without a main heading</span><strong>{{.Accessibility.MissingH1}}</strong></div>
-      <div class="kv"><span>Pages with visible images that lack a text description</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
+      <div class="kv"><span>Pages with images that have no text description in the code</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
+      <p>We do not count images that the code marks as decoration. Check that they show nothing important.</p>
       <p>Automated checks can miss barriers. Try the site with a keyboard and a screen reader.</p>
     </div>
     <div class="card">

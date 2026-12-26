@@ -332,7 +332,11 @@ func (e evidence) eligible(p PageFact, code string) bool {
 	case extract.IssueCodeXRobotsNoindex:
 		return p.DirectivesObserved
 	case extract.IssueCodeAnswerReadinessWeak:
-		return p.WordCount >= extract.DefaultThinContentWordThreshold && !p.NoIndex && !p.NoSnippet
+		words := p.WordCount
+		if p.ContentWords != nil {
+			words = *p.ContentWords
+		}
+		return words >= extract.DefaultThinContentWordThreshold && !p.NoIndex && !p.NoSnippet
 	case extract.IssueCodeMainLandmarkMissing, extract.IssueCodeMultipleMainLandmarks:
 		return p.Accessible.HasMainLandmark != nil
 	case extract.IssueCodeHeadingLevelSkip:

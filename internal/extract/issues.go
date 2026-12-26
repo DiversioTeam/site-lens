@@ -83,6 +83,7 @@ const (
 	IssueCodeCanonicalHostDiffers       = "canonical_host_differs"
 	IssueCodeThinContent                = "thin_content"
 	IssueCodeScriptOnly                 = "script_only_content"
+	IssueCodeMultipleTitles             = "multiple_titles"
 	IssueCodeDuplicateTitle             = "duplicate_title"
 	IssueCodeDuplicateMetaDescription   = "duplicate_meta_description"
 	IssueCodeDuplicateContentNormalized = "duplicate_content_normalized"
@@ -671,6 +672,9 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.accessibility_json"},
 	},
 	{
+		Code: IssueCodeMultipleTitles, Title: "The page has more than one title", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
+		Summary: "The head holds several different titles.", WhyItMatters: "Browsers show the first title and ignore the others.", HowToFix: []string{"Keep the best title and remove the others."}, EvidenceFields: []string{"saved_pages.title", "saved_pages.content_signals_json"},
+	}, {
 		Code: IssueCodeScriptOnly, Title: "The page shows no content without scripts", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
 		Summary: "The page as delivered holds scripts but no content. Site Lens reads pages without running scripts.", WhyItMatters: "Some search engines and assistants do not run scripts, so they may see an empty page.",
 		HowToFix: []string{"Render the main text on the server or at build time.", "Check the delivered page with scripts turned off."}, EvidenceFields: []string{"saved_pages.content_signals_json"},
@@ -1173,7 +1177,7 @@ func SearchOnly(code string) bool {
 // loaded. They say nothing about a page that arrives without content.
 func NeedsContent(code string) bool {
 	switch code {
-	case IssueCodeTemplateVariableLeak, IssueCodeMissingTitle, IssueCodeTitleTooLong, IssueCodeTitleTooShort, IssueCodeStaleYearInTitle, IssueCodeDuplicateTitle,
+	case IssueCodeTemplateVariableLeak, IssueCodeMissingTitle, IssueCodeMultipleTitles, IssueCodeTitleTooLong, IssueCodeTitleTooShort, IssueCodeStaleYearInTitle, IssueCodeDuplicateTitle,
 		IssueCodeMissingMetaDescription, IssueCodeMetaDescriptionTooShort, IssueCodeMetaDescriptionTooLong, IssueCodeDuplicateMetaDescription,
 		IssueCodeMissingH1, IssueCodeMainLandmarkMissing, IssueCodeThinContent, IssueCodeAnswerReadinessWeak, IssueCodeStructuredDataMissing, IssueCodeCanonicalMissing:
 		return true
@@ -1234,9 +1238,12 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 		return append(issues, e.issue(page, IssueCodeScriptOnly, "The page as delivered has no content"))
 	}
 
-	if strings.TrimSpace(page.Title) == "" {
+	if titles := page.ContentSignals.Titles; len(titles) > 1 {
+		// The right title may already be there, behind an old one.
+		issues = append(issues, e.issue(page, IssueCodeMultipleTitles, fmt.Sprintf("titles=%d first=%q", len(titles), titles[0])))
+	} else if strings.TrimSpace(page.Title) == "" {
 		issues = append(issues, e.issue(page, IssueCodeMissingTitle, "title is empty"))
-	} else if titleLength, chars := textLengths(page.Title); titleLength < DefaultTitleTooShortMin {
+	} else if titleLength, chars := textLengths(page.Title); titleLength < DefaultTitleTooShortMin && (titleLength < 8 || titleLength < 2*chars) { // Four wide characters can hold a full name.
 		issues = append(issues, e.issue(page, IssueCodeTitleTooShort,
 			fmt.Sprintf("%s min=%d", lengthDetail("title", titleLength, chars), DefaultTitleTooShortMin)))
 	} else if titleLength > DefaultTitleTooLongMax {
@@ -1417,11 +1424,11 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 		issues = append(issues, e.issue(page, IssueCodeRawMarkupPollution,
 			fmt.Sprintf("markers=%s", strings.Join(markers, ", "))))
 	}
-	if wordsKnown && page.hasTextSignal() && !noIndex && !noSnippet && page.WordCount >= e.ThinContentWordThreshold &&
+	if wordsKnown && page.hasTextSignal() && !noIndex && !noSnippet && page.contentWords() >= e.ThinContentWordThreshold &&
 		len(page.H2) == 0 && len(page.H3) == 0 && !typed &&
 		!page.Accessibility.LowHeadings {
 		issues = append(issues, e.issue(page, IssueCodeAnswerReadinessWeak,
-			fmt.Sprintf("word_count=%d h2=0 h3=0 valid_structured_data=false", page.WordCount)))
+			fmt.Sprintf("word_count=%d h2=0 h3=0 valid_structured_data=false", page.contentWords())))
 	}
 
 	// Deterministic HTML accessibility controls (fail-closed for legacy rows).
@@ -1588,6 +1595,14 @@ func (page IssuePage) eligibleForHTMLRules() bool {
 		return false
 	}
 	return isHTMLIssueContentType(page.ContentType)
+}
+
+// contentWords falls back to all words on pages saved by an older version.
+func (page IssuePage) contentWords() int {
+	if n := page.ContentSignals.ContentWords; n != nil {
+		return *n
+	}
+	return page.WordCount
 }
 
 // hasTextSignal protects thin-content rules from overclaiming. If extraction

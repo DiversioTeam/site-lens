@@ -178,6 +178,7 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 	extractDocumentAccessibility(root, baseURL, &out, labels)
 	extractDocumentText(root, limit, &out)
 	out.ContentSignals.ScriptOnly = scriptOnly(root, &out)
+	out.ContentSignals.Titles = headTitles(root)
 	out.ContentSignals.RefreshURL = refreshTarget(root, pageURL, baseURL)
 	out.Passages = extractPassages(root, baseURL, out.Lang, out.MetaTags, limit)
 	return out, nil
@@ -963,6 +964,9 @@ func extractDocumentText(root *html.Node, limit int, out *seo.PageExtraction) {
 	sum := sha256.Sum256([]byte(mainText))
 	out.TextHash = hex.EncodeToString(sum[:])
 	out.ContentSignals = contentSignalsFromTokens(tokens, DefaultContentSignalLimit)
+	if locale.Segmentation == "whitespace" {
+		out.ContentSignals.ContentWords = new(contentWords(body))
+	}
 
 	if len(mainText) > limit {
 		out.MainText = truncateUTF8(mainText, limit)
@@ -970,6 +974,60 @@ func extractDocumentText(root *html.Node, limit int, out *seo.PageExtraction) {
 		return
 	}
 	out.MainText = mainText
+}
+
+// headTitles lists the titles in the head, in order, if they differ.
+func headTitles(root *html.Node) []string {
+	head := findElement(root, "head")
+	if head == nil {
+		return nil
+	}
+	var titles []string
+	differ := false
+	for c := range head.ChildNodes() {
+		if c.Data == "title" && c.Namespace == "" && len(titles) < 5 {
+			titles = append(titles, cleanText(textContent(c)))
+			differ = differ || titles[len(titles)-1] != titles[0]
+		}
+	}
+	if !differ {
+		return nil
+	}
+	return titles
+}
+
+// contentWords leaves out the menus, header and footer that repeat on each page.
+func contentWords(n *html.Node) int {
+	if n.Type == html.TextNode {
+		return len(strings.Fields(n.Data))
+	}
+	if n.Type == html.ElementNode && (skipTextElement(n) || siteFrame(n)) {
+		return 0
+	}
+	total := 0
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		total += contentWords(c)
+	}
+	return total
+}
+
+// siteFrame reports a menu, or a header or footer of the site. An article can
+// have a header of its own.
+func siteFrame(n *html.Node) bool {
+	switch strings.ToLower(strings.TrimSpace(attr(n, "role"))) {
+	case "navigation", "banner", "contentinfo":
+		return true
+	}
+	if n.Data != "header" && n.Data != "footer" {
+		return n.Data == "nav"
+	}
+	for p := n.Parent; p != nil; p = p.Parent {
+		switch p.Data {
+		case "main", "article", "section", "aside":
+			return false
+		}
+	}
+	return true
 }
 
 func skipTextElement(n *html.Node) bool {

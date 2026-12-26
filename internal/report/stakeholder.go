@@ -17,6 +17,7 @@ type explanation struct{ Problem, Impact string }
 // Each entry describes what was actually observed and who may be affected.
 // Keep the repair request in the same vocabulary as the command line.
 var explanations = map[string]explanation{
+	"multiple_titles":                   {"The page has more than one title.", "Browsers show the first one, which may be old or empty."},
 	"meta_refresh_loop":                 {"The page forwards in a circle.", "Visitors never reach a page."},
 	"meta_refresh_redirect":             {"The page forwards with an old method.", "Visitors wait and search engines may keep the wrong address."},
 	"search_crawler_blocked":            {"The site blocks a search crawler.", "People may miss these pages in search results."},
@@ -125,7 +126,7 @@ func plainFindings(data ReportData) []PlainFinding {
 	previewPriority := ""
 	previewEligible, previewLabel := 0, ""
 	for _, g := range data.IssueGroups {
-		if g.closed() || g.Code == "twitter_card_missing" {
+		if g.closed() || g.Code == "twitter_card_missing" || g.Code == "llms_txt_missing" { // Optional files.
 			continue
 		}
 		if g.Code == "internal_link_to_noncanonical_url" && ruleNumber(data.Provenance.RuleVersion) < 26 {
@@ -336,6 +337,7 @@ var terms = map[string]string{
 	"duplicate_meta_description":        `meta name="description"`,
 	"missing_h1":                        "h1",
 	"multiple_h1":                       "h1",
+	"multiple_titles":                   "title",
 	"heading_level_skip":                "h1 to h6",
 	"html_lang_missing":                 "html lang",
 	"viewport_missing":                  `meta name="viewport"`,
@@ -356,6 +358,7 @@ var terms = map[string]string{
 }
 
 var actions = map[string]string{
+	"multiple_titles":                   "Keep the best title and remove the others",
 	"meta_refresh_loop":                 "Point the address at a page that opens",
 	"meta_refresh_redirect":             "Redirect on the server with status 301 or 308",
 	"search_crawler_blocked":            "Allow search crawlers to read public pages in robots.txt",
