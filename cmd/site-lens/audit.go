@@ -136,6 +136,9 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 		fmt.Print(notice, " ")
 	}
 	fmt.Printf("%d read, %s saved, %d failed, %d waiting.", data.Run.Read, pageCount(stats.SavedPages), data.Run.Failed, data.Run.Waiting)
+	if n := data.Coverage.OutsideSeedPath; n != nil && *n > 0 {
+		fmt.Printf(" %d outside the starting path.", *n)
+	}
 	if data.Run.NotAllowed > 0 {
 		fmt.Printf(" %d not allowed by robots.txt.", data.Run.NotAllowed)
 	}
@@ -173,7 +176,11 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 	}
 	fmt.Println()
 	for _, r := range report.FirstRequests(data, 3) {
-		fmt.Printf("%s — %s (%s)\n", r.Request, r.Scope, r.Examples[0])
+		fmt.Printf("%s — %s", r.Request, r.Scope)
+		if len(r.Examples) > 0 {
+			fmt.Printf(" (%s)", r.Examples[0])
+		}
+		fmt.Println()
 	}
 	fmt.Println(filepath.Join(manifest.PackageDir, manifest.StakeholderFile))
 	return nil

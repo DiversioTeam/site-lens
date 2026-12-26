@@ -15,7 +15,7 @@ import (
 
 const (
 	GeneratorVersion = "site-lens-report-v2"
-	ScoreModel       = "deterministic-v2"
+	ScoreModel       = "deterministic-v3"
 )
 
 // RunSnapshot is the storage-agnostic input representing one crawl run.
@@ -55,6 +55,7 @@ type RunSnapshot struct {
 	Links                []LinkFact
 	Issues               []seo.DetectedIssue
 	SiteAIReadiness      *seo.SiteAIReadiness
+	PausedAccess         []seo.AICrawlerPolicy
 }
 
 // PageFact is the minimal saved-page projection needed for reporting and diffs.
@@ -210,16 +211,18 @@ type RunSummary struct {
 
 // HealthScores summarizes deterministic 0-100 category health scores.
 type HealthScores struct {
-	UnavailableReason string `json:"unavailable_reason,omitempty"`
-	Overall           *int   `json:"overall"`
-	SEO               *int   `json:"seo"`
-	Technical         *int   `json:"technical"`
-	Accessibility     *int   `json:"accessibility"`
-	AIGEO             *int   `json:"ai_geo"`
+	Causes            map[string][]string `json:"causes,omitempty"`
+	UnavailableReason string              `json:"unavailable_reason,omitempty"`
+	Overall           *int                `json:"overall"`
+	SEO               *int                `json:"seo"`
+	Technical         *int                `json:"technical"`
+	Accessibility     *int                `json:"accessibility"`
+	AIGEO             *int                `json:"ai_geo"`
 }
 
 // CoverageSummary summarizes HTTP status distribution and HTML page metrics.
 type CoverageSummary struct {
+	OutsideSeedPath           *int `json:"outside_seed_path,omitempty"`
 	StartExcluded             bool `json:"start_excluded,omitempty"`
 	noSearch                  bool
 	IncompletePreviews        int               `json:"incomplete_preview_pages,omitempty"`
@@ -267,19 +270,22 @@ type IssueExample struct {
 
 // IssueGroupSummary aggregates findings for one deterministic control code.
 type IssueGroupSummary struct {
-	Scope          string            `json:"scope"`
-	EligibleCount  int               `json:"eligible_count"`
-	Code           string            `json:"code"`
-	Title          string            `json:"title"`
-	Severity       seo.IssueSeverity `json:"severity"`
-	Category       seo.IssueCategory `json:"category"`
-	Count          int               `json:"count"`
-	AffectedPct    float64           `json:"affected_pct"`
-	Summary        string            `json:"summary,omitempty"`
-	WhyItMatters   string            `json:"why_it_matters,omitempty"`
-	HowToFix       []string          `json:"how_to_fix,omitempty"`
-	EvidenceFields []string          `json:"evidence_fields,omitempty"`
-	Examples       []IssueExample    `json:"examples,omitempty"`
+	TemplateElement string            `json:"template_element,omitempty"`
+	TemplatePages   int               `json:"template_pages,omitempty"`
+	InfoPages       int               `json:"info_pages,omitempty"`
+	Scope           string            `json:"scope"`
+	EligibleCount   int               `json:"eligible_count"`
+	Code            string            `json:"code"`
+	Title           string            `json:"title"`
+	Severity        seo.IssueSeverity `json:"severity"`
+	Category        seo.IssueCategory `json:"category"`
+	Count           int               `json:"count"`
+	AffectedPct     float64           `json:"affected_pct"`
+	Summary         string            `json:"summary,omitempty"`
+	WhyItMatters    string            `json:"why_it_matters,omitempty"`
+	HowToFix        []string          `json:"how_to_fix,omitempty"`
+	EvidenceFields  []string          `json:"evidence_fields,omitempty"`
+	Examples        []IssueExample    `json:"examples,omitempty"`
 }
 
 // PriorityFix is a ranked remediation recommendation derived strictly from
@@ -299,13 +305,14 @@ type PriorityFix struct {
 
 // AIGEOSummary distills deterministic AI/GEO readiness facts for the run.
 type AIGEOSummary struct {
-	PagesWithValidJSONLD    int                  `json:"pages_with_valid_json_ld"`
-	StructuredDataCoverage  float64              `json:"structured_data_coverage_pct"`
-	MissingStructuredData   int                  `json:"missing_structured_data"`
-	InvalidJSONLDPages      int                  `json:"invalid_json_ld_pages"`
-	RawMarkupPollutionPages int                  `json:"raw_markup_pollution_pages"`
-	WeakAnswerReadiness     int                  `json:"weak_answer_readiness_pages"`
-	SiteCheck               *seo.SiteAIReadiness `json:"site_check,omitempty"`
+	PausedAccess            []seo.AICrawlerPolicy `json:"paused_access,omitempty"`
+	PagesWithValidJSONLD    int                   `json:"pages_with_valid_json_ld"`
+	StructuredDataCoverage  float64               `json:"structured_data_coverage_pct"`
+	MissingStructuredData   int                   `json:"missing_structured_data"`
+	InvalidJSONLDPages      int                   `json:"invalid_json_ld_pages"`
+	RawMarkupPollutionPages int                   `json:"raw_markup_pollution_pages"`
+	WeakAnswerReadiness     int                   `json:"weak_answer_readiness_pages"`
+	SiteCheck               *seo.SiteAIReadiness  `json:"site_check,omitempty"`
 }
 
 // AccessibilitySummary distills deterministic HTML accessibility counts.
@@ -327,6 +334,7 @@ type AccessibilitySummary struct {
 
 // RunDiff describes confirmed changes between a baseline run and a target run.
 type RunDiff struct {
+	ScoreModel             string            `json:"score_model,omitempty"`
 	DiscoveryNote          string            `json:"discovery_note,omitempty"`
 	Totals                 *ComparisonTotals `json:"totals,omitempty"`
 	GeneratorVersion       string            `json:"generator_version,omitempty"`

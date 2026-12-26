@@ -3,6 +3,7 @@ package extract
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -152,6 +153,151 @@ func TestGraphemeWidths(t *testing.T) {
 	}
 }
 
+func TestPreferredAddressAdvice(t *testing.T) {
+	p := completeIssuePage(1, "https://site.test/a", "A long enough title", "Sample")
+	p.CanonicalURL = "https://site.test/b"
+	p.OutboundLinks = []IssueLink{{IsInternal: true, TargetURL: p.URL, TargetCanonicalURL: p.CanonicalURL, AnchorText: "Read"}}
+	for final, want := range map[string]string{"": "", "https://site.test/a": "canonical_target_return", "https://site.test/c": "canonical_target_redirect"} {
+		p.CanonicalFinal = final
+		if final != "" {
+			p.CanonicalRedirect = 301
+			p.CanonicalStatus = new(200)
+		}
+		got := strings.Join(issueCodes(NewIssueRuleEngine().AnalyzePages([]IssuePage{p})), ",")
+		if !strings.Contains(got, want) || strings.Contains(got, IssueCodeInternalLinkToNoncanonical) || strings.Contains(got, IssueCodeCanonicalDiffers) {
+			t.Error(final, got)
+		}
+	}
+}
+
+func TestReachableFieldNames(t *testing.T) {
+	doc, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`
+ <label hidden for=q>Search</label><input id=q><input id=q placeholder="Quick search">
+ <input aria-labelledby=x placeholder="ignored"><span hidden id=x>Term</span>
+ <input aria-label="Phone" placeholder="ignored"><textarea title="Notes" placeholder="ignored"></textarea>
+ <div hidden><input></div><input inert><div style="display:none"><input></div><input style="visibility: hidden">
+ <input aria-hidden=true tabindex="-1"><input aria-hidden=true><input type=checkbox placeholder=ignored><input placeholder="" aria-placeholder="City">`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := completeIssuePage(1, "https://site.test/", "Search", "Search")
+	p.Accessibility = doc.Accessibility
+	c := p.Accessibility.Controls
+	got := strings.Join(issueCodes(NewIssueRuleEngine().AnalyzePages([]IssuePage{p})), ",")
+	if c.Fields != 8 || c.UnlabelledFields != 2 || c.PlaceholderOnly != 2 || !strings.Contains(got, "placeholder_only_field") {
+		t.Fatal(c, got)
+	}
+}
+
+func TestDecidingExamples(t *testing.T) {
+	doc, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<h1><img alt="Store"></h1><h4>Hours</h4><input name=q aria-labelledby=absent placeholder="Quick search" value=secret><a href="/go" aria-labelledby="ref"></a><span id=ref>Next</span>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := fmt.Sprint(doc.Accessibility.Elements, doc.Accessibility.LinkElements)
+	for _, text := range []string{"Store", "Hours", `aria-labelledby="absent"`, `placeholder="Quick search"`, "Next"} {
+		if !strings.Contains(got, text) {
+			t.Error(text, got)
+		}
+	}
+	if strings.Contains(got, "Nearby") || strings.Contains(got, "secret") {
+		t.Fatal(got)
+	}
+}
+
+func TestOnlyTemplateSkipIsLighter(t *testing.T) {
+	var pages []IssuePage
+	for j := range 5 {
+		p := completeIssuePage(int64(j+1), fmt.Sprintf("https://site.test/%d", j), "Page", "Description")
+		body := `<h1>Title</h1><h4 id="notice">Cookies</h4>`
+		if j == 4 {
+			body = `<h1>Title</h1><h3>Content</h3>`
+		}
+		d, _ := NewHTMLExtractor().Extract(t.Context(), p.URL, []byte(body))
+		p.Accessibility = d.Accessibility
+		pages = append(pages, p)
+	}
+	var levels []string
+	for _, i := range NewIssueRuleEngine().AnalyzePages(pages) {
+		if i.Code == "heading_level_skip" {
+			levels = append(levels, string(i.Severity))
+		}
+	}
+	if fmt.Sprint(levels) != "[info info info info warning]" {
+		t.Fatal(levels)
+	}
+}
+
+func TestPageAliases(t *testing.T) {
+	a := contentSignalIssuePage(1, "https://site.test/", "Our full opening times", "Hours for the coming week", strings.Repeat("a", 64), 100, strings.Repeat("b", 64))
+	for _, path := range []string{"index.html", "copy", "preferred"} {
+		b := a
+		b.ID++
+		b.URL += path
+		b.CanonicalURL = b.URL
+		if path == "preferred" {
+			b.CanonicalURL = a.URL
+		}
+		var got []string
+		for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{a, b}) {
+			if strings.HasPrefix(i.Code, "duplicate_") || i.Code == "page_alias" {
+				got = append(got, i.Code)
+			}
+		}
+		if path == "copy" && fmt.Sprint(got) != "[page_alias]" || path != "copy" && len(got) != 0 {
+			t.Error(path, got)
+		}
+	}
+}
+
+func TestUnrelatedCopyBesideDirectoryIndex(t *testing.T) {
+	var pages []IssuePage
+	for i, path := range []string{"", "index.html", "copy"} {
+		p := contentSignalIssuePage(int64(i+1), "https://site.test/"+path, "Our full opening times", "Hours for the coming week", strings.Repeat("a", 64), 100, strings.Repeat("b", 64))
+		p.CanonicalURL = ""
+		if path == "index.html" {
+			p.CanonicalURL = "https://site.test/"
+		}
+		pages = append(pages, p)
+	}
+	if got := issueCodes(NewIssueRuleEngine().AnalyzePages(pages)); !slices.Contains(got, "page_alias") {
+		t.Fatal(got)
+	}
+}
+
+func TestLengthIsAHint(t *testing.T) {
+	for _, text := range []string{"", "Hi", strings.Repeat("A", 201)} {
+		p := completeIssuePage(1, "https://site.test/", text, text)
+		for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{p}) {
+			if strings.Contains(i.Code, "too_") && i.Severity != "info" || (i.Code == "missing_title" || i.Code == "missing_meta_description") && i.Severity != "warning" {
+				t.Error(i)
+			}
+		}
+	}
+}
+
+// Website builders keep such texts in the page and hide them with a style
+// sheet. Only a title, a description and the main heading are beyond doubt.
+func TestBuilderDefaults(t *testing.T) {
+	for html, want := range map[string]bool{
+		"<title>Your Custom Text Here</title>":                         true,
+		"<meta name=description content='Lorem ipsum dolor sit amet'>": true,
+		"<h1>Your <b>Title</b> Here</h1>":                              true,
+		"<h5>Add Your Heading Text Here</h5>":                          false,
+		"<p>Your Custom Text Here</p>":                                 false,
+		"<h1>About “Your Custom Text Here”</h1>":                       false,
+	} {
+		d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(html))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, tokens := detectTemplateVariableLeaks(IssuePage{Title: d.Title, MetaDescription: d.MetaDescription, H1: d.H1, ContentSignals: d.ContentSignals})
+		if (len(tokens) > 0) != want {
+			t.Error(html, tokens)
+		}
+	}
+}
+
 func TestPassageVisibility(t *testing.T) {
 	p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<body><title>Page</title><dialog><h2>Cookies</h2><a href="/cookie">Confirm</a></dialog><dialog open><p>Welcome</p></dialog><p>Pricing</p>`))
 	if err != nil {
@@ -182,5 +328,47 @@ func TestOutlineRoleFallback(t *testing.T) {
 		if (len(p.H3) > 0) != want || (len(p.Accessibility.HeadingLevelSkips) > 0) != want || strings.Join(p.H2, "") != "More" {
 			t.Error(role, p.H2, p.H3, p.Accessibility.HeadingLevelSkips)
 		}
+	}
+}
+
+// A default crawl never asks another host, so the address alone must do.
+func TestOtherHostNeedsNoAnswer(t *testing.T) {
+	p := completeIssuePage(1, "https://site.test/a", "A long enough title", "Sample")
+	p.CanonicalURL = "https://other.test/a"
+	if got := issueCodes(NewIssueRuleEngine().AnalyzePages([]IssuePage{p})); !slices.Contains(got, IssueCodeCanonicalHostDiffers) {
+		t.Error(got)
+	}
+	p.CanonicalStatus = new(404)
+	if got := issueCodes(NewIssueRuleEngine().AnalyzePages([]IssuePage{p})); slices.Contains(got, IssueCodeCanonicalHostDiffers) || !slices.Contains(got, IssueCodeCanonicalTargetBroken) {
+		t.Error(got)
+	}
+}
+
+// Without a page_alias finding nothing else may hide a canonical problem.
+func TestDirectoryIndexKeepsCanonicalProblems(t *testing.T) {
+	for canonical, want := range map[string]string{"": IssueCodeCanonicalMissing, "https://site.test/other": IssueCodeCanonicalDiffers} {
+		var pages []IssuePage
+		for i, path := range []string{"", "index.html"} {
+			p := contentSignalIssuePage(int64(i+1), "https://site.test/"+path, "Our full opening times", "Hours for the coming week", strings.Repeat("a", 64), 100, strings.Repeat("b", 64))
+			p.CanonicalURL, p.CanonicalStatus = canonical, new(200)
+			pages = append(pages, p)
+		}
+		got := issueCodes(NewIssueRuleEngine().AnalyzePages(pages))
+		if !slices.Contains(got, want) || slices.Contains(got, "page_alias") {
+			t.Error(canonical, got)
+		}
+	}
+}
+
+func TestHiddenButtonAndStoredLocators(t *testing.T) {
+	d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<main id=m><h1 id=h>Title</h1><button aria-hidden=true></button><button aria-hidden=true tabindex="-1"></button><button aria-hidden=true disabled></button></main>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := d.Accessibility.Controls; c.UnnamedButtons != 1 {
+		t.Error(c)
+	}
+	if l := d.Accessibility.Locators; len(l[IssueCodeMultipleMainLandmarks])+len(l[IssueCodeMultipleH1]) != 0 {
+		t.Error(l)
 	}
 }

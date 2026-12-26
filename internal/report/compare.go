@@ -65,7 +65,7 @@ func Compare(base, target RunSnapshot) RunDiff {
 }
 
 func compare(base, target evidence) RunDiff {
-	diff := RunDiff{
+	diff := RunDiff{ScoreModel: ScoreModel,
 		GeneratorVersion: GeneratorVersion,
 		BaseRunID:        base.run.RunID, BaseCreatedAt: base.run.CreatedAt,
 		TargetRunID: target.run.RunID, TargetCreatedAt: target.run.CreatedAt,
@@ -102,14 +102,14 @@ func compare(base, target evidence) RunDiff {
 		before := computeHealthScores(baseCov, base.scoreGroups(baseGroups), "")
 		after := computeHealthScores(targetCov, target.scoreGroups(targetGroups), "")
 		if before.SEO == nil || after.SEO == nil || !sameSearchPages(base, target) {
-			diff.ScoreUnavailableReason = "Search and overall scores cannot be compared. The pages for the search checks changed or none were left"
+			diff.ScoreUnavailableReason = "Search, AI search and overall scores cannot be compared. The pages for the search checks changed or none were left"
 		} else {
 			diff.OverallScoreDelta = new(*after.Overall - *before.Overall)
 			diff.SEOScoreDelta = new(*after.SEO - *before.SEO)
 		}
 		diff.TechnicalScoreDelta = new(*after.Technical - *before.Technical)
 		diff.A11yScoreDelta = new(*after.Accessibility - *before.Accessibility)
-		if before.AIGEO != nil && after.AIGEO != nil {
+		if diff.SEOScoreDelta != nil && before.AIGEO != nil && after.AIGEO != nil {
 			diff.AIGEOScoreDelta = new(*after.AIGEO - *before.AIGEO)
 		}
 	}
@@ -444,7 +444,7 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 		return "excluded_from_search"
 	}
 	switch k.Code {
-	case extract.IssueCodeCanonicalCycle, extract.IssueCodeDuplicateTitle, extract.IssueCodeDuplicateMetaDescription, extract.IssueCodeDuplicateContentNormalized:
+	case "page_alias", extract.IssueCodeCanonicalCycle, extract.IssueCodeDuplicateTitle, extract.IssueCodeDuplicateMetaDescription, extract.IssueCodeDuplicateContentNormalized:
 		if !fullCohort {
 			return "unobserved"
 		}

@@ -64,6 +64,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -165,6 +166,7 @@ func NewScheduler(cfg seo.RuntimeConfig, fs *filter.CompiledSet) *Scheduler {
 		idleTimeout: defaultIdleTimeout, // default: drain after 5s of idle
 	}
 	if cfg.Audit {
+		s.queue.seed = cfg.SeedURL
 		s.queue.quota = max(1, cfg.MaxURLs/2)
 		if cfg.RespectRobots {
 			s.queue.denied = s.robots.deniedNow
@@ -244,6 +246,9 @@ func (s *Scheduler) scheduleFrom(rawURL, sourceURL string, depth int, source can
 		if source == operatorSeed {
 			return errors.New("This is an email link. Start with a web page.")
 		}
+		return nil
+	}
+	if s.config.Audit && source == discoveredCandidate && auditAsset(rawURL) {
 		return nil
 	}
 	s.markDiscovered(rawURL)
@@ -719,3 +724,20 @@ var errRobotsDenied = &robotsDeniedError{}
 type robotsDeniedError struct{}
 
 func (e *robotsDeniedError) Error() string { return "disallowed by robots.txt" }
+
+func auditAsset(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(path.Ext(u.Path)) {
+	case ".jpg", ".jpeg", ".webp", ".avif", ".png", ".gif", ".svg", ".bmp", ".ico", ".heic", ".tiff", ".tif",
+		".mov", ".mp4", ".m4v", ".webm", ".avi", ".mkv", ".mpeg", ".mpg", ".wmv", ".ogv",
+		".mp3", ".wav", ".flac", ".aac", ".m4a", ".ogg", ".oga", ".opus",
+		".woff", ".woff2", ".otf", ".ttf", ".eot",
+		".zip", ".rar", ".tar", ".gz", ".tgz", ".xz", ".bz2", ".7z", ".zst",
+		".exe", ".msi", ".dmg", ".pkg", ".apk", ".deb", ".rpm", ".iso", ".jar", ".wasm", ".js", ".mjs":
+		return true
+	}
+	return false
+}

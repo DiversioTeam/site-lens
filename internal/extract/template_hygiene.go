@@ -2,6 +2,7 @@ package extract
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -164,6 +165,7 @@ func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
 		{field: "title", values: []string{page.Title}},
 		{field: "meta_description", values: []string{page.MetaDescription}},
 		{field: "h1", values: []string{page.H1}},
+		{field: "heading", values: append(slices.Clone(page.H2), page.H3...)},
 		{field: "og:title", values: collectMetaValuesIgnoreCase(page.OGTags, "og:title")},
 		{field: "og:description", values: collectMetaValuesIgnoreCase(page.OGTags, "og:description")},
 		{field: "twitter:title", values: collectMetaValuesIgnoreCase(page.TwitterTags, "twitter:title")},
@@ -178,6 +180,9 @@ func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
 		fieldMatched := false
 		for _, raw := range c.values {
 			matches := templateVariablePattern.FindAllString(raw, -1)
+			if c.field != "heading" && isDefaultText(raw) {
+				matches = []string{cleanText(raw)}
+			}
 			if len(matches) == 0 {
 				continue
 			}
@@ -286,4 +291,12 @@ func detectStaleGuideYearInTitle(title string, referenceYear int) (int, string, 
 		return year, matched, stale
 	}
 	return 0, "", false
+}
+
+func isDefaultText(raw string) bool {
+	switch comparableText(raw) {
+	case "your custom text here", "add your heading text here", "your title here", "lorem ipsum dolor sit amet":
+		return true
+	}
+	return false
 }

@@ -1,6 +1,7 @@
 package report
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,5 +25,86 @@ func TestControlLabels(t *testing.T) {
 		if !strings.Contains(RenderMarkdown(data), line) {
 			t.Errorf("missing %q", line)
 		}
+	}
+}
+
+func TestOrderTemplateAndRareBarrier(t *testing.T) {
+	data := ReportData{Coverage: CoverageSummary{SavedHTMLPages: 15}}
+	for _, g := range []IssueGroupSummary{{Code: "unlabelled_link_element", Count: 1}, {Code: "heading_level_skip", Count: 15, TemplatePages: 13, TemplateElement: "h5#notice"}, {Code: "html_lang_missing", Count: 14}} {
+		g.Severity = seo.IssueWarning
+		g.EligibleCount = 15
+		g.Examples = []IssueExample{{URL: "https://site.test/"}}
+		data.IssueGroups = append(data.IssueGroups, g)
+	}
+	rows := FirstRequests(data, 3)
+	if rows[2].Affected != 1 || !strings.Contains(rows[0].Scope, "The same element on 13 of 15 pages. Probably one change in the template.") {
+		t.Fatal(rows)
+	}
+}
+
+func TestFiveWarningsLeaveThirtySeven(t *testing.T) {
+	var groups []IssueGroupSummary
+	for _, code := range []string{"html_lang_missing", "main_landmark_missing", "heading_level_skip", "unlabelled_form_field", "unnamed_button"} {
+		groups = append(groups, IssueGroupSummary{Code: code, Category: seo.IssueCategoryAccessibility, Count: 1, EligibleCount: 1, Severity: seo.IssueWarning})
+	}
+	got := computeHealthScores(CoverageSummary{}, groups, "")
+	if *got.Accessibility != 37 || len(got.Causes["accessibility"]) != 2 || len(got.Causes["overall"]) != 2 {
+		t.Fatal(*got.Accessibility)
+	}
+}
+
+func TestScopesAndPausedAccess(t *testing.T) {
+	d := ReportData{Coverage: CoverageSummary{SavedHTMLPages: 10}, AIGEO: AIGEOSummary{PausedAccess: []seo.AICrawlerPolicy{{Role: seo.CrawlerRoleWeb, Pages: 1}}}, IssueGroups: []IssueGroupSummary{{Code: "unlabelled_form_field", Count: 7, EligibleCount: 9}, {Code: "unnamed_button", Count: 1, EligibleCount: 1}}}
+	d.Run.State = "paused"
+	html, err := RenderStakeholderHTML(d)
+	for _, s := range []string{"7 of 9 pages with forms", "1 of 1 page with buttons", "Web search crawlers", "allowed"} {
+		if err != nil || !strings.Contains(html, s) {
+			t.Error(s, err)
+		}
+	}
+}
+
+// One page with a faulty optional part must not weigh as much as a fault on
+// every page, although it is the only page that has this part.
+func TestScoreCountsAllSavedPages(t *testing.T) {
+	score := func(count, eligible int, scope string) int {
+		g := IssueGroupSummary{Code: "canonical_target_redirect", Scope: scope, Severity: seo.IssueWarning, Category: seo.IssueCategorySEO, Count: count, EligibleCount: eligible}
+		return *computeHealthScores(CoverageSummary{SavedHTMLPages: 20}, []IssueGroupSummary{g}, "").SEO
+	}
+	if one, all, site := score(1, 1, "page"), score(20, 20, "page"), score(1, 1, "site"); one != 99 || all != 82 || site != 82 {
+		t.Fatal(one, all, site)
+	}
+}
+
+// The weakest part must supply the reasons for the overall score, even when
+// several findings share its loss.
+func TestOverallCausesNameTheWeakestPart(t *testing.T) {
+	groups := []IssueGroupSummary{{Code: "title_too_long", Category: seo.IssueCategorySEO, Severity: seo.IssueInfo, Count: 10, EligibleCount: 14}}
+	for _, code := range []string{"html_lang_missing", "main_landmark_missing", "heading_level_skip", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element"} {
+		groups = append(groups, IssueGroupSummary{Code: code, Category: seo.IssueCategoryAccessibility, Severity: seo.IssueWarning, Count: 14, EligibleCount: 14})
+	}
+	got := computeHealthScores(CoverageSummary{SavedHTMLPages: 14}, groups, "")
+	for _, cause := range got.Causes["overall"] {
+		if cause == explanations["title_too_long"].Problem {
+			t.Fatal(got.Causes)
+		}
+	}
+}
+
+// A finding about the whole site always counts once. That does not make it rare.
+func TestSiteFindingsAreNotRare(t *testing.T) {
+	data := ReportData{Coverage: CoverageSummary{SavedHTMLPages: 10, ObservedURLs: 10}, PriorityFixes: []PriorityFix{{Code: "broken_key_urls", Priority: "P0", Affected: 1}}}
+	data.IssueGroups = []IssueGroupSummary{
+		{Code: "template_variable_leak", Severity: seo.IssueError, Scope: "page", Count: 5, EligibleCount: 10},
+		{Code: "missing_meta_description", Severity: seo.IssueWarning, Scope: "page", Count: 5, EligibleCount: 10},
+		{Code: "search_crawler_blocked", Severity: seo.IssueWarning, Scope: "site", Count: 1, EligibleCount: 1, Examples: []IssueExample{{Details: "blocked on 1 of 10 pages"}}},
+	}
+	var got []string
+	for _, r := range plainFindings(data) {
+		got = append(got, r.Request)
+	}
+	want := []string{actions["broken_key_urls"], actions["template_variable_leak"], actions["search_crawler_blocked"], actions["missing_meta_description"]}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%q", got)
 	}
 }

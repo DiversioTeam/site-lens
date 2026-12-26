@@ -61,6 +61,14 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	if u, err := normalize.Normalize(seed); err == nil {
 		seed = u
 	}
+	if runtime.Audit {
+		coverage.OutsideSeedPath = new(int)
+		for address := range currentEvidence.pages {
+			if normalize.OutsideSeedPath(seed, address) {
+				(*coverage.OutsideSeedPath)++
+			}
+		}
+	}
 	coverage.StartExcluded = currentEvidence.pages[seed].NoIndex || currentEvidence.pages[currentEvidence.attempts[seed].FinalURL].NoIndex
 	keyPages := map[string]bool{seed: true}
 	if dest := currentEvidence.attempts[seed].FinalURL; dest != "" {
@@ -410,6 +418,7 @@ func buildIssueGroups(e evidence) (
 	catCounts := make(map[seo.IssueCategory]int)
 	codeCounts := make(map[string]int)
 	grouped := make(map[string]*IssueGroupSummary)
+	locators := map[string]map[string][]string{}
 
 	for _, iss := range e.run.Issues {
 		sevCounts[iss.Severity]++
@@ -436,7 +445,32 @@ func buildIssueGroups(e evidence) (
 			grouped[iss.Code] = g
 		}
 		g.Count++
-		if len(g.Examples) < maxIssueExamplesPerGroup {
+		if severityRank(iss.Severity) > severityRank(g.Severity) {
+			g.Severity = iss.Severity
+		}
+		if iss.Severity == seo.IssueInfo && iss.Code == extract.IssueCodeHeadingLevelSkip {
+			g.InfoPages++
+		}
+		if locators[iss.Code] == nil {
+			locators[iss.Code] = map[string][]string{}
+		}
+		a := e.pages[iss.URL].Accessible
+		keys := a.Locators[iss.Code]
+		switch iss.Code {
+		case extract.IssueCodeBrokenInternalLink, extract.IssueCodeInternalLinkToRedirect, extract.IssueCodeInternalLinkToNoncanonical, extract.IssueCodeEmptyAnchorText:
+			for url, link := range e.links[iss.URL] {
+				if key := a.LinkLocators[url]; key != "" && e.linkFailed(iss.Code, url, link) {
+					keys = append(keys, key)
+				}
+			}
+		}
+		locators[iss.Code][iss.URL] = keys
+		// Keep a content skip in view even when the first ten pages
+		// contain only the repeated template heading.
+		if iss.Code == extract.IssueCodeHeadingLevelSkip && iss.Severity == seo.IssueWarning && g.InfoPages > 0 {
+			ex := IssueExample{URL: iss.URL, Details: iss.Details, Elements: e.elements(iss)}
+			g.Examples = append([]IssueExample{ex}, g.Examples[:min(len(g.Examples), maxIssueExamplesPerGroup-1)]...)
+		} else if len(g.Examples) < maxIssueExamplesPerGroup {
 			g.Examples = append(g.Examples, IssueExample{
 				URL:     iss.URL,
 				Details: iss.Details, Elements: e.elements(iss),
@@ -447,6 +481,7 @@ func buildIssueGroups(e evidence) (
 	out := make([]IssueGroupSummary, 0, len(grouped))
 	for _, g := range grouped {
 		g.Scope = subjectScope(g.Code)
+		g.TemplateElement, g.TemplatePages = extract.RepeatedElement(locators[g.Code])
 		// Stored findings can outlive the optional input fields used today.
 		// A positive result itself establishes that its subject was evaluated.
 		g.EligibleCount = max(g.Count, e.denominator(g.Code))
@@ -487,18 +522,32 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		return HealthScores{UnavailableReason: unavailable}
 	}
 
-	penalties := map[string]float64{
-		"seo":       0,
-		"technical": 0,
-		"a11y":      0,
-		"ai_geo":    0,
+	weights := map[string]float64{"seo": .35, "technical": .25, "accessibility": .20, "ai_geo": .20}
+	scores := map[string]float64{}
+	losses := map[string]map[string]float64{"overall": {}}
+	for key := range weights {
+		scores[key] = 100
+		losses[key] = map[string]float64{}
 	}
-
+	apply := func(part, code string, penalty float64) {
+		scores[part] *= 1 - penalty/100
+		if previewRule(code) {
+			code = "previews"
+		}
+		// Several checks share one preview row. Combine their factors too.
+		old := losses[part][code]
+		losses[part][code] = old + (100-old)*penalty/100
+	}
 	for _, g := range groups {
 		if g.Code == extract.IssueCodeAITrainingCrawlerBlocked || g.Code == extract.IssueCodeLLMSTxtMissing || g.Code == extract.IssueCodeNoSnippet {
 			continue // Publisher choices and optional guides do not reduce health.
 		}
-		rate := math.Min(1.0, float64(g.Count)/float64(g.EligibleCount))
+		// A fault in a part that few pages have must not count as a fault of the site.
+		pages := g.EligibleCount
+		if g.Scope != "site" {
+			pages = max(pages, cov.SavedHTMLPages)
+		}
+		rate := math.Min(1.0, float64(g.Count)/float64(pages))
 		weight := 18.0
 		switch g.Severity {
 		case seo.IssueError:
@@ -509,37 +558,67 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 			weight = 7.0
 		}
 		penalty := rate * weight
+		if g.Severity == seo.IssueWarning && g.InfoPages > 0 {
+			penalty -= 11 * float64(g.InfoPages) / float64(pages)
+		}
 
 		switch g.Category {
 		case seo.IssueCategorySEO, seo.IssueCategoryContent, seo.IssueCategorySocial:
-			penalties["seo"] += penalty
+			apply("seo", g.Code, penalty)
 		case seo.IssueCategoryTechnical, seo.IssueCategoryMobile, seo.IssueCategoryPerformance:
-			penalties["technical"] += penalty
+			apply("technical", g.Code, penalty)
 		case seo.IssueCategoryAccessibility:
-			penalties["a11y"] += penalty
+			apply("accessibility", g.Code, penalty)
 		case seo.IssueCategoryAIGEO:
-			penalties["ai_geo"] += penalty
+			apply("ai_geo", g.Code, penalty)
 		}
 	}
 
 	// Factor confirmed broken URLs directly into Technical & SEO health.
 	if cov.BrokenURLCount > 0 {
 		brokenRate := math.Min(1.0, float64(cov.BrokenURLCount)/float64(cov.ObservedURLs))
-		penalties["technical"] += math.Min(40.0, brokenRate*120.0+float64(minInt(cov.BrokenURLCount, 10))*1.5)
-		penalties["seo"] += math.Min(25.0, brokenRate*80.0)
+		apply("technical", "broken_urls", math.Min(40.0, brokenRate*120.0+float64(minInt(cov.BrokenURLCount, 10))*1.5))
+		apply("seo", "broken_urls", math.Min(25.0, brokenRate*80.0))
 	}
 
-	seoScore := clampScore(100.0 - penalties["seo"])
-	techScore := clampScore(100.0 - penalties["technical"])
-	a11yScore := clampScore(100.0 - penalties["a11y"])
-	aiGeoScore := clampScore(100.0 - penalties["ai_geo"])
+	seoScore := clampScore(scores["seo"])
+	techScore := clampScore(scores["technical"])
+	a11yScore := clampScore(scores["accessibility"])
+	aiGeoScore := clampScore(scores["ai_geo"])
 	overall := clampScore(0.35*float64(seoScore) + 0.25*float64(techScore) + 0.20*float64(a11yScore) + 0.20*float64(aiGeoScore))
 
+	// Share out the points each part lost among its findings. A part with many
+	// faults then outranks a small one. Combine both effects of broken addresses.
+	causes := map[string][]string{}
+	for _, key := range []string{"seo", "technical", "accessibility", "ai_geo", "overall"} {
+		if cov.noSearch && key != "technical" && key != "accessibility" {
+			continue
+		}
+		var codes []string
+		for code, loss := range losses[key] {
+			if key != "overall" && scores[key] < 100 {
+				losses["overall"][code] += weights[key] * (100 - scores[key]) * math.Log1p(-loss/100) / math.Log(scores[key]/100)
+			}
+			if explanations[code].Problem != "" {
+				codes = append(codes, code)
+			}
+		}
+		sort.Slice(codes, func(i, j int) bool {
+			a, b := codes[i], codes[j]
+			if losses[key][a] != losses[key][b] {
+				return losses[key][a] > losses[key][b]
+			}
+			return a < b
+		})
+		for _, code := range codes[:min(len(codes), 2)] {
+			causes[key] = append(causes[key], explanations[code].Problem)
+		}
+	}
 	if cov.noSearch {
-		return HealthScores{Technical: &techScore, Accessibility: &a11yScore, UnavailableReason: "Every page asks to stay out of search. There are no pages for the search checks"}
+		return HealthScores{Causes: causes, Technical: &techScore, Accessibility: &a11yScore, UnavailableReason: "Every page asks to stay out of search. There are no pages for the search checks"}
 	}
 	return HealthScores{
-		Overall:       &overall,
+		Causes: causes, Overall: &overall,
 		SEO:           &seoScore,
 		Technical:     &techScore,
 		Accessibility: &a11yScore,
@@ -567,6 +646,7 @@ func buildAIGEOSummary(e evidence, codeCounts map[string]int) AIGEOSummary {
 		RawMarkupPollutionPages: codeCounts[extract.IssueCodeRawMarkupPollution],
 		WeakAnswerReadiness:     codeCounts[extract.IssueCodeAnswerReadinessWeak],
 		SiteCheck:               e.run.SiteAIReadiness,
+		PausedAccess:            e.run.PausedAccess,
 	}
 }
 

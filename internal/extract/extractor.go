@@ -168,10 +168,12 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 	out := seo.PageExtraction{Indexing: indexing}
 	out.Accessibility.Elements = make(map[string][]string)
 	out.Accessibility.LinkElements = make(map[string]string)
+	out.Accessibility.LinkLocators = make(map[string]string)
 	extractDocumentMetadata(root, baseURL, body, &out)
 	out.Charset = declared
-	extractDocumentLinks(root, pageURL, baseURL, &out)
-	extractDocumentAccessibility(root, baseURL, &out)
+	labels := documentIDs(root)
+	extractDocumentLinks(root, pageURL, baseURL, &out, labels)
+	extractDocumentAccessibility(root, baseURL, &out, labels)
 	extractDocumentText(root, limit, &out)
 	out.Passages = extractPassages(root, baseURL, out.Lang, out.MetaTags, limit)
 	return out, nil
@@ -274,7 +276,7 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 					// from saved facts only and should not need the raw HTML again.
 					hasAlt := hasAttr(n, "alt")
 					if !hasAlt {
-						rememberElement(out, IssueCodeMissingImageAlt, n)
+						rememberElement(out, IssueCodeMissingImageAlt, n, nil)
 					}
 					images = append(images, seo.ImageReference{
 						URL:    imageURL,
@@ -372,7 +374,7 @@ func extractMeta(n *html.Node, out *seo.PageExtraction) {
 // extractDocumentLinks resolves crawlable HTTP(S) anchors and classifies them
 // against the source page domain. The base URL may come from <base href>, but
 // internal/external is still about the real source page domain.
-func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.PageExtraction) {
+func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.PageExtraction, labels map[string]*html.Node) {
 	base, err := url.Parse(baseURL)
 	if err != nil || base == nil || base.Host == "" {
 		return
@@ -409,7 +411,10 @@ func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.Pag
 				if isInternal {
 					out.InternalLinksCount++
 					if key, err := normalize.Normalize(linkURL); err == nil && len(out.Accessibility.LinkElements) < 200 && out.Accessibility.LinkElements[key] == "" {
-						out.Accessibility.LinkElements[key] = elementExample(n)
+						out.Accessibility.LinkElements[key] = elementExample(n, labels)
+						if locator := elementLocator(n); locator != "" {
+							out.Accessibility.LinkLocators[key] = locator
+						}
 					}
 				} else {
 					out.ExternalLinksCount++
@@ -517,7 +522,10 @@ func hasDescendantElement(n *html.Node, tag string) bool {
 }
 
 func hiddenFromReader(n *html.Node) bool {
-	if hasAttr(n, "inert") || strings.EqualFold(strings.TrimSpace(attr(n, "aria-hidden")), "true") {
+	return visuallyHidden(n) || strings.EqualFold(strings.TrimSpace(attr(n, "aria-hidden")), "true")
+}
+func visuallyHidden(n *html.Node) bool {
+	if hasAttr(n, "inert") {
 		return true
 	}
 	for decl := range strings.SplitSeq(strings.ToLower(attr(n, "style")), ";") {
@@ -569,18 +577,7 @@ func linkTextContent(n *html.Node) string {
 	return b.String()
 }
 
-// extractDocumentAccessibility captures deterministic HTML accessibility facts
-// in one pass over the parsed DOM:
-//   - presence and count of <main> / role="main" landmarks
-//   - heading-level skips (e.g. h1 -> h3) across non-empty headings
-//   - links (<a href=...>) that lack any accessible name (visible text, img alt,
-//     aria-label, aria-labelledby, title, or nested svg title/aria-label)
-func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.PageExtraction) {
-	mainCount := 0
-	prevHeadingLevel := 0
-	var previous, lastSkip *html.Node
-	headingSkips := make([]string, 0)
-	seenSkips := make(map[string]bool)
+func documentIDs(root *html.Node) map[string]*html.Node {
 	// A label may follow the link that refers to it.
 	labels := make(map[string]*html.Node)
 	var collect func(*html.Node)
@@ -598,37 +595,64 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 		}
 	}
 	collect(root)
+	return labels
+}
+
+// extractDocumentAccessibility captures deterministic HTML accessibility facts
+// in one pass over the parsed DOM:
+//   - presence and count of <main> / role="main" landmarks
+//   - heading-level skips (e.g. h1 -> h3) across non-empty headings
+//   - links (<a href=...>) that lack any accessible name (visible text, img alt,
+//     aria-label, aria-labelledby, title, or nested svg title/aria-label)
+func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.PageExtraction, labels map[string]*html.Node) {
+	mainCount := 0
+	prevHeadingLevel := 0
+	var previous, lastSkip *html.Node
+	headingSkips := make([]string, 0)
+	seenSkips := make(map[string]bool)
 	native := nativeLabels(root, labels)
 	controls := new(seo.ControlNames)
 	var targets, named []string
 	unlabelledCount := 0
 	unlabelledExamples := make([]string, 0, maxStoredUnlabelledLinks)
 
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
+	var walk func(*html.Node, bool)
+	walk = func(n *html.Node, ariaHidden bool) {
 		if n.Type == html.ElementNode {
 			tag := strings.ToLower(n.Data)
-			if skippedTextElements[tag] || hiddenUpTo(n, n.Parent, true) {
+			if skippedTextElements[tag] || hiddenUpTo(n, n.Parent, false) || visuallyHidden(n) {
 				return
 			}
 			before := *controls
-			observeControl(n, labels, native, controls)
+			ariaHidden = ariaHidden || strings.EqualFold(strings.TrimSpace(attr(n, "aria-hidden")), "true")
+			if !ariaHidden || (tag == "input" || tag == "textarea" || tag == "select" || tag == "button") && strings.TrimSpace(attr(n, "tabindex")) != "-1" && !hasAttr(n, "disabled") {
+				observeControl(n, labels, native, controls)
+			}
+			if controls.PlaceholderOnly > before.PlaceholderOnly {
+				rememberElement(out, "placeholder_only_field", n, labels)
+			}
 			if controls.UnlabelledFields > before.UnlabelledFields {
-				rememberElement(out, IssueCodeUnlabelledFormField, n)
+				rememberElement(out, IssueCodeUnlabelledFormField, n, labels)
 			}
 			if controls.UnnamedButtons > before.UnnamedButtons {
-				rememberElement(out, IssueCodeUnnamedButton, n)
+				rememberElement(out, IssueCodeUnnamedButton, n, labels)
+			}
+			if ariaHidden {
+				for c := n.FirstChild; c != nil; c = c.NextSibling {
+					walk(c, ariaHidden)
+				}
+				return
 			}
 			if tag == "main" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "main") {
 				mainCount++
-				rememberElement(out, IssueCodeMultipleMainLandmarks, n)
+				rememberElement(out, IssueCodeMultipleMainLandmarks, n, labels)
 			}
 			if level := headingLevel(n); level > 0 {
 				if name := accessibleName(n, labels); name != "" {
 					switch level {
 					case 1:
 						out.H1Count++
-						rememberElement(out, IssueCodeMultipleH1, n)
+						rememberElement(out, IssueCodeMultipleH1, n, labels)
 						if out.H1 == "" {
 							out.H1 = name
 						}
@@ -643,10 +667,10 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 					}
 					if prevHeadingLevel > 0 && level > prevHeadingLevel+1 {
 						if previous != lastSkip {
-							rememberElement(out, IssueCodeHeadingLevelSkip, previous)
+							rememberExample(out, IssueCodeHeadingLevelSkip, previous, labels)
 						}
 						lastSkip = n
-						rememberElement(out, IssueCodeHeadingLevelSkip, n)
+						rememberElement(out, IssueCodeHeadingLevelSkip, n, labels)
 						skip := fmt.Sprintf("h%d->h%d", prevHeadingLevel, level)
 						if !seenSkips[skip] && len(headingSkips) < maxStoredHeadingSkips {
 							seenSkips[skip] = true
@@ -670,7 +694,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 						named = append(named, target)
 					} else {
 						unlabelledCount++
-						rememberElement(out, IssueCodeUnlabelledLink, n)
+						rememberElement(out, IssueCodeUnlabelledLink, n, labels)
 						targets = append(targets, target)
 						if len(unlabelledExamples) < maxStoredUnlabelledLinks {
 							unlabelledExamples = append(unlabelledExamples, normalize.Redact(rawHref))
@@ -680,20 +704,22 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 			}
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
+			walk(c, ariaHidden)
 		}
 	}
-	walk(root)
+	walk(root, false)
 
 	if mainCount < 2 {
 		delete(out.Accessibility.Elements, IssueCodeMultipleMainLandmarks)
+		delete(out.Accessibility.Locators, IssueCodeMultipleMainLandmarks)
 	}
 	if out.H1Count < 2 {
 		delete(out.Accessibility.Elements, IssueCodeMultipleH1)
+		delete(out.Accessibility.Locators, IssueCodeMultipleH1)
 	}
 	hasMain := mainCount > 0
 	out.Accessibility = seo.AccessibilitySignals{
-		Elements: out.Accessibility.Elements, LinkElements: out.Accessibility.LinkElements,
+		LinkLocators: out.Accessibility.LinkLocators, Locators: out.Accessibility.Locators, Elements: out.Accessibility.Elements, LinkElements: out.Accessibility.LinkElements,
 		EmailLinks:              out.Accessibility.EmailLinks,
 		Controls:                controls,
 		HasMainLandmark:         boolPtr(hasMain),

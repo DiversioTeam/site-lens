@@ -209,3 +209,30 @@ func TestSearchRedirectAndQuery(t *testing.T) {
 		})
 	}
 }
+
+// A canonical address is stored without its private values. Such a stored
+// form must never be requested, and must not keep the real link from being read.
+func TestPrivateCanonicalIsNotRequested(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var asked []string
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprint(w, `<html><head><link rel="canonical" href="/plan?token=open-value"></head><body><a href="/plan?token=open-value">Plan</a>`)
+		case "/plan":
+			asked = append(asked, r.URL.Query().Get("token"))
+			if r.URL.Query().Get("token") != "open-value" {
+				http.NotFound(w, r)
+				return
+			}
+			fmt.Fprint(w, "<html>Plan</html>")
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	ordinaryCLI(t, "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
+	raw, _ := os.ReadFile("rep/report.json")
+	if fmt.Sprint(asked) != "[open-value]" || strings.Contains(string(raw), "canonical_target_broken") {
+		t.Fatal(asked)
+	}
+}

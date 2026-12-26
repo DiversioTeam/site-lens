@@ -24,6 +24,7 @@ type queueItem struct {
 // urlQueue is a thread-safe priority-ordered URL queue.
 type urlQueue struct {
 	mu       sync.Mutex
+	seed     string
 	quota    int
 	denied   func(raw string) (denied, known bool) // Asks no website.
 	refused  map[string]bool
@@ -196,6 +197,9 @@ func (q *urlQueue) promote(key, parent string, depth int) bool {
 }
 
 func (item queueItem) rank() int {
+	if item.Priority == math.MaxInt {
+		return -1
+	}
 	if item.Discovered && item.Depth == 0 {
 		return math.MaxInt
 	}
@@ -212,6 +216,7 @@ func pathSegment(raw string) string {
 // other sections go first. Still fill the sample on a single-section site.
 func (q *urlQueue) popSample(blocked map[string]string) queueItem {
 	best, last := -1, -1
+	bestRank := 10
 	for i, item := range q.items {
 		if len(blocked) > 0 {
 			origin, _, _, _ := robotsRequestParts(item.RawURL)
@@ -226,11 +231,20 @@ func (q *urlQueue) popSample(blocked map[string]string) queueItem {
 			}
 			continue
 		}
-		if best < 0 {
-			best = i
+		rank := 0
+		if normalize.OutsideSeedPath(q.seed, item.NormURL) {
+			rank += 3
 		}
-		if q.segments[pathSegment(item.NormURL)] < q.quota {
-			best = i
+		if item.Priority != math.MaxInt {
+			rank++
+			if q.segments[pathSegment(item.NormURL)] >= q.quota {
+				rank++
+			}
+		}
+		if rank < bestRank {
+			best, bestRank = i, rank
+		}
+		if rank <= 1 {
 			break
 		}
 	}
@@ -266,4 +280,23 @@ func (q *urlQueue) refuses(item queueItem) bool {
 		}
 	}
 	return answer
+}
+
+// Promote only an admitted address. Preserve the priority across pauses.
+func (q *urlQueue) prefer(key string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !q.index[key] {
+		return
+	}
+	for i, item := range q.items {
+		if item.NormURL == key {
+			if item.Priority == 0 && q.quota == 0 {
+				q.nonzero++
+			}
+			q.items[i].Priority = math.MaxInt
+			q.reorder = true
+			return
+		}
+	}
 }

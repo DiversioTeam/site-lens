@@ -52,7 +52,7 @@ These boundaries are mechanically verified on every commit by [`scripts/check-co
 </p>
 
 1. **Read-Only Loading:** `storage.DB` opens with `mode=ro` whenever `--read-only` is passed. `adapter.ReportLoader` loads immutable run snapshots and optionally runs `internal/extract` rules in memory when `--re-eval` is set.
-2. **Scoring & Diffing:** `report.Build` computes `deterministic-v2` health scores, coverage-aware `RunDiff` comparisons, and multi-run `trend[]` series.
+2. **Scoring & Diffing:** `report.Build` computes `deterministic-v3` health scores, coverage-aware `RunDiff` comparisons, and multi-run `trend[]` series.
 3. **Private vs. Redacted Outputs:** `report generate` writes private (`0700`) bundles (`manifest.json`, `report.json`, `summary.md`, `stakeholder.html`, `technical.html`). `report export` emits minimized aggregate-only bundles (`index.html`, `summary.json`, `summary.md`).
 
 ### Additive Schema Evolution

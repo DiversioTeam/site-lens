@@ -348,6 +348,10 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 			err = fmt.Errorf("checkpoint run %d: %w", runID, pauseErr)
 		}
 	}
+	if o.finalize != nil && o.progress.RecoveryPoint != nil && !o.finalizing && o.savedPages > 0 {
+		o.scheduler.omitSignInLinks()
+		stats = o.stats()
+	}
 	// Terminal labels belong only to the finished report, never to a checkpoint.
 	terminal := maps.Clone(o.dispositions)
 	pending := o.scheduler.PendingURLs()
@@ -508,6 +512,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 	}
 	o.lastProgress = time.Now()
 	startedAt := o.attempted
+	lastRecovery := startedAt
 	for {
 		phase(ctx, FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, o.scheduler.Metrics().Pending, o.failedAttempts, o.notAllowed), max(0, o.config.MaxURLs-o.attempted))
 		if err := context.Cause(ctx); err != nil {
@@ -521,7 +526,8 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 		}
 		if o.scheduler.queue.Len() > 0 {
 			// Only snapshot between batches. Keep large queues out of the per-page write path.
-			if o.progress.RecoveryPoint != nil && (o.attempted == 1 || o.attempted%50 == 0) && o.attempted > startedAt {
+			if o.progress.RecoveryPoint != nil && (lastRecovery == 0 && o.attempted > 0 || o.attempted-lastRecovery >= 50) {
+				lastRecovery = o.attempted
 				if err := o.saveProgress(ctx, runID, nil); err != nil {
 					return o.stats(), err
 				}
@@ -774,6 +780,22 @@ func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, de
 	}
 	if inserted {
 		o.savedPages++
+		preferred := extraction.CanonicalURL
+		if parser, ok := o.extractor.(interface {
+			PreferredAddress(string, seo.PageExtraction, []string) string
+		}); ok && len(result.Hops) > 0 {
+			preferred = parser.PreferredAddress(pageURL, extraction, result.Hops[len(result.Hops)-1].Links)
+		}
+		// The stored form of a private value cannot be requested. An ordinary
+		// link can still lead to the real address.
+		if redactedToken.MatchString(preferred) || normalize.Redact(preferred) != preferred {
+			preferred = ""
+		}
+		if dest, err := normalize.Normalize(preferred); err == nil && dest != "" && dest != pageKey {
+			if err := o.scheduler.AddDiscovered(preferred, pageURL, depth, pageOrigin(preferred) == pageOrigin(pageURL)); err == nil {
+				o.scheduler.queue.prefer(dest)
+			}
+		}
 		if err := o.recordLinksAndDiscover(ctx, runID, pageURL, pageKey, depth, extraction.Links); err != nil {
 			return err
 		}

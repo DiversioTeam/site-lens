@@ -1365,3 +1365,54 @@ func TestUnreadableResponse(t *testing.T) {
 		}
 	}
 }
+
+func TestPreferredWithinAuditBudget(t *testing.T) {
+	const base = "https://site.test"
+	for _, limit := range []int{1, 2, 3, 4} {
+		cfg := seo.RuntimeConfig{Audit: true, SeedURL: base + "/docs/", MaxURLs: limit, MaxDepth: 3}
+		s := newTestScheduler(cfg)
+		if err := s.AddSeed(cfg.SeedURL, 0); err != nil {
+			t.Fatal(err)
+		}
+		f := NewFetcher(FetcherConfig{})
+		var paths []string
+		f.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			paths = append(paths, r.URL.Path)
+			return batchResponse(r, 200), nil
+		})
+		store := newTestStore()
+		d := seo.PageExtraction{CanonicalURL: base + "/docs/right"}
+		for _, path := range []string{"/blog", "/docs/screen.WEBP?q=2", "/docs/topic"} {
+			d.Links = append(d.Links, seo.ExtractedLink{URL: base + path, IsInternal: true})
+		}
+		o := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: store, Extractor: mapExtractor{byPath: map[string]seo.PageExtraction{"/docs/": d}}})
+		_, err := o.Run(t.Context(), 1)
+		if err != nil || len(store.links) != 3 || fmt.Sprint(paths) != fmt.Sprint([]string{"/docs/", "/docs/right", "/docs/topic", "/blog"}[:limit]) {
+			t.Error(limit, paths, store.links, err)
+		}
+	}
+}
+
+func TestRecoverySpacingAndFinalSignIn(t *testing.T) {
+	var paths []string
+	for j := range 52 {
+		paths = append(paths, fmt.Sprintf("https://site.test/%d", j))
+	}
+	o, _ := testBatch(t, paths, func(r *http.Request) (*http.Response, error) { return batchResponse(r, 200), nil })
+	o.config.MaxURLs = 52
+	o.scheduler.config.MaxURLs = 52
+	o.extractor = mapExtractor{byPath: map[string]seo.PageExtraction{"/51": {Links: []seo.ExtractedLink{{URL: "https://site.test/login?token=private", IsInternal: true}}}}}
+	var points []int
+	o.progress.RecoveryPoint = func(_ int64, cp seo.CrawlCheckpoint, m seo.RunMetrics, v seo.CrawlCoverage) error {
+		if strings.Contains(string(cp.Payload), "token=private") {
+			t.Error("sign-in link saved")
+		}
+		points = append(points, m.Attempted)
+		return nil
+	}
+	o.finalize = func(context.Context) error { return nil }
+	stats, err := o.Run(t.Context(), 1)
+	if err != nil || fmt.Sprint(points) != "[1 51 52]" || stats.QueueLen != 0 {
+		t.Fatal(stats, err, points)
+	}
+}

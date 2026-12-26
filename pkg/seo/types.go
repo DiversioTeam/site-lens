@@ -331,6 +331,7 @@ type ExtractedLink struct {
 
 // ControlNames counts visible controls without retaining any input values.
 type ControlNames struct {
+	PlaceholderOnly  int `json:"placeholder_only,omitempty"`
 	Buttons          int `json:"buttons"`
 	UnnamedButtons   int `json:"unnamed_buttons"`
 	Fields           int `json:"fields"`
@@ -344,6 +345,8 @@ type ControlNames struct {
 // Pointer/evaluated flags preserve fail-closed semantics for older SQLite rows
 // created before these fields existed.
 type AccessibilitySignals struct {
+	LinkLocators             map[string]string   `json:"link_locators,omitempty"`
+	Locators                 map[string][]string `json:"locators,omitempty"`
 	Elements                 map[string][]string `json:"elements,omitempty"`
 	LinkElements             map[string]string   `json:"link_elements,omitempty"`
 	EmailLinks               *int                `json:"email_links,omitempty"`

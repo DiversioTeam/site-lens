@@ -129,3 +129,17 @@ func EscapeQuery(raw string) string {
 func EmailPath(u *url.URL) bool {
 	return u != nil && strings.HasPrefix(u.Path, "/cdn-cgi/l/email-protection")
 }
+
+// OutsideSeedPath compares complete path segments, keeping encoded slashes.
+func OutsideSeedPath(seed, raw string) bool {
+	start, err := url.Parse(seed)
+	if err != nil {
+		return false
+	}
+	prefix := strings.TrimRight(start.EscapedPath(), "/")
+	if prefix == "" {
+		return false
+	}
+	u, err := url.Parse(raw)
+	return err != nil || Origin(start) != Origin(u) || u.EscapedPath() != prefix && !strings.HasPrefix(u.EscapedPath(), prefix+"/")
+}

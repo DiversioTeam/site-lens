@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Audits skip obvious downloads and check the starting path first. Links to skipped files still count. The summary counts saved pages outside that path.
+- The report shows when one template change could fix many pages. It gives common problems priority over rare ones. It names the pages counted and shows which fields have only a hint.
+- The same text at two addresses calls for one preferred address or a redirect. Directory indexes and pages that already agree need no rewrite. Length checks are hints. Replace leftover sample text.
+- Score model 3 multiplies the effect of each finding and names the largest causes. Comparisons use the current model for both runs. Changes to the pages open to search also hide the AI search score change.
+- The demo shows repairs and a new phone problem. Progress logs skip repeats. Paused reports can use saved crawler rules. Recovery checks the writer in the transaction and leaves private sign-in links out of the last checkpoint.
+
+- Rule version 26 checks preferred addresses within the crawl limits. Correct the canonical tag when it leads back, redirects elsewhere, fails or names another page.
+
 - Rule version 25 checks web search access at the starting address even when no pages were saved. After a redirect, it checks the destination. Reports show confirmed blocks before unknown pages. Training access is a choice.
 - Search checks use the query values sent with the request. If a private value is lost after a pause, access is unknown. Crawl again to check it.
 - Passages leave out closed dialogs and misplaced titles. The heading outline skips headings used as buttons, tabs or other controls. Version 25 also handles expired search instructions and joined characters.

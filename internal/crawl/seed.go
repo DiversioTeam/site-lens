@@ -117,6 +117,7 @@ func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.Ro
 // Call before adding any URLs or starting workers.
 func (s *Scheduler) BindSeed(cfg seo.RuntimeConfig) error {
 	s.config = cfg
+	s.queue.seed = cfg.SeedURL
 	// Keep the original chain for a same-site redirect. When the crawl moves,
 	// the final response is the first observation on the new site.
 	if a := s.seedResult; a != nil {

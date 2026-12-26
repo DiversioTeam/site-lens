@@ -290,3 +290,16 @@ func TestCheckpointCompetingResumes(t *testing.T) {
 	}
 	f.check(t, f.db, false)
 }
+
+func TestRecoveryUsesOneConnection(t *testing.T) {
+	f := checkpointFixture(t)
+	if err := f.db.RecoveryPoint(f.id, f.cp, f.metrics, f.coverage); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := f.db.RecoverRun(f.id, false); err != nil || ok {
+		t.Fatal(ok, err)
+	}
+	if n := f.db.conn.Stats().OpenConnections; n != 1 {
+		t.Fatalf("owner check opened %d connections", n)
+	}
+}

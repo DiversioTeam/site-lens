@@ -94,7 +94,7 @@ func (p SavedPage) ExtractionPayloads() (ExtractionPayloads, error) {
 		return ExtractionPayloads{}, err
 	}
 
-	if c := accessibility.Controls; c != nil && (c.UnnamedButtons < 0 || c.UnnamedButtons > c.Buttons || c.UnlabelledFields < 0 || c.UnlabelledFields > c.Fields) {
+	if c := accessibility.Controls; c != nil && (c.UnnamedButtons < 0 || c.UnnamedButtons > c.Buttons || c.UnlabelledFields < 0 || c.UnlabelledFields > c.Fields || c.PlaceholderOnly < 0 || c.PlaceholderOnly > c.Fields-c.UnlabelledFields) {
 		return ExtractionPayloads{}, fmt.Errorf("accessibility_json: invalid control counts")
 	}
 	return ExtractionPayloads{

@@ -188,3 +188,34 @@ func (o *Orchestrator) restoreProgress(ctx context.Context, id int64) error {
 	// The final compare-and-swap is after every validation and before I/O.
 	return o.store.ResumeRun(ctx, id, *cp)
 }
+
+// PausedAccess replays the captured rules as of collection. This private
+// snapshot never authorizes a request and is separate from final checks.
+func PausedAccess(cp *seo.CrawlCheckpoint, seed string, pages []string) []seo.AICrawlerPolicy {
+	var saved struct {
+		Frontier struct {
+			Robots map[string]checkpointPolicy `json:"robots"`
+		} `json:"frontier"`
+	}
+	if json.Unmarshal(cp.Payload, &saved) != nil {
+		return nil
+	}
+	s := NewScheduler(seo.RuntimeConfig{}, nil)
+	for origin, entry := range saved.Frontier.Robots {
+		if entry.FetchedAt.IsZero() {
+			continue
+		}
+		if rules, err := entry.restore(entry.FetchedAt); err == nil {
+			s.robots.rules[origin] = rules
+		}
+	}
+	if len(s.robots.rules) == 0 {
+		return nil
+	}
+	if len(pages) == 0 {
+		pages = []string{seed}
+	}
+	var check seo.SiteAIReadiness
+	s.CountPageAccess(&check, seed, pages)
+	return check.Crawlers
+}

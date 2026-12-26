@@ -288,7 +288,8 @@ func recordOwner(tx *sql.Tx, id int64) error {
 
 // Report a dead local writer without modifying read-only snapshots. Never
 // infer death from elapsed time, a foreign machine or missing legacy data.
-func (db *DB) checkOwner(r *Run) error {
+func (db *DB) checkOwner(r *Run) error { return checkRunOwner(db.conn, r) }
+func checkRunOwner(q checkpointReader, r *Run) error {
 	if r.State != "running" && r.State != "stopping" {
 		return nil
 	}
@@ -297,7 +298,7 @@ func (db *DB) checkOwner(r *Run) error {
 	if len(host) == 0 {
 		return nil
 	}
-	err := db.conn.QueryRow("SELECT pid FROM run_owners WHERE run_id=? AND host=?", r.ID, host).Scan(&pid)
+	err := q.QueryRow("SELECT pid FROM run_owners WHERE run_id=? AND host=?", r.ID, host).Scan(&pid)
 	if err != nil || pid <= 0 || pid == os.Getpid() {
 		return nil
 	}
@@ -310,7 +311,7 @@ func (db *DB) checkOwner(r *Run) error {
 		return nil
 	}
 	r.State = "stopped"
-	return db.conn.QueryRow(`SELECT count(*),count(CASE WHEN error_type NOT IN ('','redirect') THEN 1 END),
+	return q.QueryRow(`SELECT count(*),count(CASE WHEN error_type NOT IN ('','redirect') THEN 1 END),
  (SELECT count(*) FROM saved_pages WHERE run_id=?) FROM url_attempts WHERE run_id=?`, r.ID, r.ID).Scan(&r.Attempted, &r.FailedAttempts, &r.SavedPages)
 }
 

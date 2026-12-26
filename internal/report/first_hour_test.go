@@ -132,7 +132,7 @@ func TestSearchDenominator(t *testing.T) {
 	r.Pages[1].NoIndex = true
 	r.Issues = []seo.DetectedIssue{finding("/", "canonical_missing")}
 	data := Build(r, BuildOptions{})
-	if data.IssueGroups[0].EligibleCount != 1 || plainFindings(data)[0].Scope != "1 of 1 page" {
+	if data.IssueGroups[0].EligibleCount != 1 || plainFindings(data)[0].Scope != "1 of 1 page open to search" {
 		t.Error(data.IssueGroups)
 	}
 	r.Issues = []seo.DetectedIssue{finding("/cart", "noindex_robots_meta"), finding("/", "noindex_robots_meta")}
@@ -215,7 +215,7 @@ func TestSearchExclusions(t *testing.T) {
 			b.Issues = append(b.Issues, finding("/two", "noindex_robots_meta"))
 		}
 		d := Build(b, BuildOptions{BaselineRun: &a})
-		if d.Diff.SEOScoreDelta != nil || d.Diff.OverallScoreDelta != nil || d.Diff.FindingCounts["excluded_from_search"] != 2 || d.Diff.ScoreUnavailableReason == "" {
+		if d.Diff.AIGEOScoreDelta != nil || d.Diff.SEOScoreDelta != nil || d.Diff.OverallScoreDelta != nil || d.Diff.FindingCounts["excluded_from_search"] != 2 || d.Diff.ScoreUnavailableReason == "" {
 			t.Error(d.Diff)
 		}
 		if i == 1 && (d.Health.SEO != nil || d.Health.Overall != nil || d.SampleHealth.Overall != nil) {

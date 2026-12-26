@@ -27,7 +27,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v25"
+	DefaultIssueRuleVersion = "extraction-issues-v26"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little
@@ -127,43 +127,26 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.title"},
 	},
 	{
-		Code:         IssueCodeTitleTooShort,
-		Title:        "Title tag is too short",
-		Severity:     seo.IssueWarning,
-		Category:     seo.IssueCategorySEO,
-		Summary:      "The page title is present but below the configured length floor.",
-		WhyItMatters: "Very short titles often do not give search engines, users, or AI systems enough context to distinguish the page.",
-		HowToFix: []string{
-			"Rewrite the title so it clearly names the page topic.",
-			"Include enough page-specific context to meet the title length threshold without keyword stuffing.",
-		},
+		Code:  IssueCodeTitleTooShort,
+		Title: "The title is short", Severity: seo.IssueInfo, Category: seo.IssueCategorySEO,
+		Summary:        "The title is short.",
+		WhyItMatters:   "The title may leave out useful details.",
+		HowToFix:       []string{"Check that readers can tell what the page offers. Put the main point first."},
 		EvidenceFields: []string{"saved_pages.title"},
 	},
 	{
-		Code:         IssueCodeTitleTooLong,
-		Title:        "Title tag is too long",
-		Severity:     seo.IssueWarning,
-		Category:     seo.IssueCategorySEO,
-		Summary:      "The page title is present but above the configured length ceiling.",
-		WhyItMatters: "Overly long titles are harder to scan and may be truncated in search results or AI-generated citations.",
-		HowToFix: []string{
-			"Shorten the title to the main page topic and strongest differentiator.",
-			"Move secondary phrases into headings or body copy instead of the title tag.",
-		},
+		Code:  IssueCodeTitleTooLong,
+		Title: "The title is long", Severity: seo.IssueInfo, Category: seo.IssueCategorySEO,
+		Summary:        "The title is long.",
+		WhyItMatters:   "The title may be cut in search results.",
+		HowToFix:       []string{"Check that readers can tell what the page offers. Put the main point first."},
 		EvidenceFields: []string{"saved_pages.title"},
 	},
 	{
-		Code:         IssueCodeTemplateVariableLeak,
-		Title:        "Unrendered CMS template variable in metadata or heading",
-		Severity:     seo.IssueError,
-		Category:     seo.IssueCategorySEO,
-		Summary:      "One or more SEO metadata fields or headings contain raw template placeholders such as %%title%%, %%sitename%%, or {{title}}.",
-		WhyItMatters: "Literal template placeholders in titles, descriptions, or social tags show up directly in search results and sharply reduce click-through rates.",
-		HowToFix: []string{
-			"Treat imported SEO metadata containing raw template tokens as missing and fall back to the page's clean title and excerpt.",
-			"Clean stored SEO metadata records and add a CI check that fails whenever template tokens appear in rendered metadata.",
-		},
-		EvidenceFields: []string{"saved_pages.title", "saved_pages.meta_description", "saved_pages.h1", "saved_pages.og_tags_json", "saved_pages.twitter_tags_json"},
+		Code:  IssueCodeTemplateVariableLeak,
+		Title: "Unfinished template text", Severity: seo.IssueError, Category: seo.IssueCategorySEO,
+		Summary: "The page still shows a template instruction or default text.", WhyItMatters: "Readers may think the page is unfinished.", HowToFix: []string{"Replace the sample text or fill in the missing part of the template."},
+		EvidenceFields: []string{"saved_pages.content_signals_json", "saved_pages.title", "saved_pages.meta_description", "saved_pages.h1", "saved_pages.og_tags_json", "saved_pages.twitter_tags_json"},
 	},
 	{
 		Code:         IssueCodeStaleYearInTitle,
@@ -192,29 +175,19 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.meta_description"},
 	},
 	{
-		Code:         IssueCodeMetaDescriptionTooShort,
-		Title:        "Meta description is too short",
-		Severity:     seo.IssueWarning,
-		Category:     seo.IssueCategorySEO,
-		Summary:      "The meta description is present but below the configured length floor.",
-		WhyItMatters: "Very short descriptions often fail to summarize the page well enough for snippets, reports, or AI prompts.",
-		HowToFix: []string{
-			"Expand the description to summarize the page-specific value or answer.",
-			"Avoid generic descriptions that could apply to many pages.",
-		},
+		Code:  IssueCodeMetaDescriptionTooShort,
+		Title: "The description is short", Severity: seo.IssueInfo, Category: seo.IssueCategorySEO,
+		Summary:        "The description is short.",
+		WhyItMatters:   "The description may leave out useful details.",
+		HowToFix:       []string{"Check that readers can tell what the page offers. Put the main point first."},
 		EvidenceFields: []string{"saved_pages.meta_description"},
 	},
 	{
-		Code:         IssueCodeMetaDescriptionTooLong,
-		Title:        "Meta description is too long",
-		Severity:     seo.IssueWarning,
-		Category:     seo.IssueCategorySEO,
-		Summary:      "The meta description is present but above the configured length ceiling.",
-		WhyItMatters: "Overly long descriptions may be truncated and can bury the page's main point.",
-		HowToFix: []string{
-			"Condense the description to the page's primary topic and benefit.",
-			"Move extra details into body copy or structured content.",
-		},
+		Code:  IssueCodeMetaDescriptionTooLong,
+		Title: "The description is long", Severity: seo.IssueInfo, Category: seo.IssueCategorySEO,
+		Summary:        "The description is long.",
+		WhyItMatters:   "The description may be cut in search results.",
+		HowToFix:       []string{"Check that readers can tell what the page offers. Put the main point first."},
 		EvidenceFields: []string{"saved_pages.meta_description"},
 	},
 	{
@@ -449,13 +422,25 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.indexing_json", "attempt_history.hops_json"},
 	},
 	{
+		Code: "canonical_target_chain", Title: "The preferred address names another page", Summary: "The preferred address names another page.", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
+		WhyItMatters: "Search engines may choose the wrong page.", HowToFix: []string{"Correct the canonical tag. Choose the final address of the page."}, EvidenceFields: []string{"saved_pages.indexing_json", "attempt_history.hops_json"},
+	},
+	{
+		Code: "canonical_target_redirect", Title: "The preferred address redirects elsewhere", Summary: "The preferred address redirects elsewhere.", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
+		WhyItMatters: "Search engines may choose the wrong page.", HowToFix: []string{"Correct the canonical tag. Choose the final address of the page."}, EvidenceFields: []string{"saved_pages.indexing_json", "attempt_history.hops_json"},
+	},
+	{
+		Code: "canonical_target_return", Title: "The preferred address redirects back to this page", Summary: "The preferred address redirects back to this page.", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
+		WhyItMatters: "Search engines may choose the wrong page.", HowToFix: []string{"Correct the canonical tag. Choose the final address of the page."}, EvidenceFields: []string{"saved_pages.indexing_json", "attempt_history.hops_json"},
+	},
+	{
 		Code:           IssueCodeCanonicalTargetBroken,
 		Title:          "Broken canonical destination",
 		Summary:        "The preferred address returned an error or failed to redirect.",
 		WhyItMatters:   "The preferred page may be unreachable.",
 		Severity:       seo.IssueWarning,
 		Category:       seo.IssueCategorySEO,
-		HowToFix:       []string{"Open the preferred address. Repair it or choose a working page."},
+		HowToFix:       []string{"Correct the canonical tag. Choose a working page."},
 		EvidenceFields: []string{"saved_pages.indexing_json", "url_attempts.status_code", "url_attempts.error_type"},
 	},
 	{
@@ -547,6 +532,9 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.word_count", "saved_pages.text_hash"},
 	},
 	{
+		Code: "page_alias", Title: "The same page has two addresses", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
+		Summary: "The same page opens at more than one address.", WhyItMatters: "Search engines may choose the wrong address.", HowToFix: []string{"Redirect the extra address or set a preferred address."}, EvidenceFields: []string{"saved_pages.text_hash", "saved_pages.canonical_url"},
+	}, {
 		Code:         IssueCodeDuplicateTitle,
 		Title:        "Duplicate title",
 		Severity:     seo.IssueWarning,
@@ -681,6 +669,9 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Summary: "A button has no name in the saved HTML.", WhyItMatters: "A screen reader may announce a button without saying what it does.",
 		HowToFix: []string{"Write the action inside the button. Give an icon button an aria-label.", "Check the name with a screen reader."}, EvidenceFields: []string{"saved_pages.accessibility_json"},
 	}, {
+		Code: "placeholder_only_field", Title: "A field has only a hint", Severity: seo.IssueInfo, Category: seo.IssueCategoryAccessibility,
+		Summary: "A placeholder is the only name for a field.", WhyItMatters: "The hint disappears when somebody types.", HowToFix: []string{"Add a visible label that stays beside the field."}, EvidenceFields: []string{"saved_pages.accessibility_json"},
+	}, {
 		Code: IssueCodeUnlabelledFormField, Title: "Form field has no label", Severity: seo.IssueWarning, Category: seo.IssueCategoryAccessibility,
 		Summary: "A form field has no label or other accessible name in the saved HTML.", WhyItMatters: "People may have to guess what to enter.",
 		HowToFix: []string{"Add a visible label. Match its for attribute to the field ID.", "Check the name with a screen reader."}, EvidenceFields: []string{"saved_pages.accessibility_json"},
@@ -781,35 +772,38 @@ func cloneIssueRuleDefinition(definition seo.IssueRuleDefinition) seo.IssueRuleD
 // It deliberately mirrors stored/extracted facts instead of accepting raw HTML:
 // issue analysis should not re-fetch or re-parse pages.
 type IssuePage struct {
-	Markup          *seo.EntityMarkup
-	CanonicalStatus *int
-	CanonicalError  string
-	Alternates      []seo.HreflangReference
-	Locale          *seo.LocaleEvidence
-	ReviewThreshold *seo.LocaleThreshold
-	ID              int64
-	RunID           int64
-	URL             string
-	StatusCode      int
-	ContentType     string
-	Title           string
-	MetaDescription string
-	H1              string
-	H1Count         int
-	H2              []string
-	H3              []string
-	CanonicalURL    string
-	Canonicals      []seo.CanonicalDeclaration
-	ExpiredSource   string
-	RobotsMeta      string
-	MetaTags        []seo.MetaTag
-	RobotsHeader    RobotsDirectives
-	WordCount       int
-	TextHash        string
-	MainText        string
-	Lang            string
-	Charset         string
-	Viewport        string
+	Markup            *seo.EntityMarkup
+	CanonicalStatus   *int
+	CanonicalError    string
+	CanonicalMoved    bool
+	CanonicalRedirect int
+	CanonicalFinal    string
+	Alternates        []seo.HreflangReference
+	Locale            *seo.LocaleEvidence
+	ReviewThreshold   *seo.LocaleThreshold
+	ID                int64
+	RunID             int64
+	URL               string
+	StatusCode        int
+	ContentType       string
+	Title             string
+	MetaDescription   string
+	H1                string
+	H1Count           int
+	H2                []string
+	H3                []string
+	CanonicalURL      string
+	Canonicals        []seo.CanonicalDeclaration
+	ExpiredSource     string
+	RobotsMeta        string
+	MetaTags          []seo.MetaTag
+	RobotsHeader      RobotsDirectives
+	WordCount         int
+	TextHash          string
+	MainText          string
+	Lang              string
+	Charset           string
+	Viewport          string
 	// OGTags and TwitterTags are already-normalized typed payloads decoded at
 	// the storage boundary. Rules should read these maps as stored facts, not as
 	// raw JSON strings, so reruns stay deterministic and easy to test.
@@ -856,6 +850,7 @@ type IssueLink struct {
 	TargetStatusCode   *int
 	TargetErrorType    string
 	TargetCanonicalURL string
+	CanonicalVerified  bool
 }
 
 // IssueRuleEngine evaluates versioned deterministic SEO/content rules over a
@@ -979,15 +974,16 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	var searchable []IssuePage
 	excluded := make(map[string]bool)
 	for _, page := range eligible {
-		if !e.IncludeExcludedForScoring && (page.ExpiredSource != "" || page.RobotsHeader.NoIndex != "" || RobotsMetaDirectives(page.RobotsMeta, page.MetaTags).NoIndex != "") {
+		if !e.IncludeExcludedForScoring && page.ExcludedFromSearch() {
 			excluded[page.URL] = true
 			continue
 		}
 		searchable = append(searchable, page)
 	}
-	titleGroups := duplicateGroups(searchable, func(page IssuePage) string { return comparableText(page.Title) })
-	metaDescriptionGroups := duplicateGroups(searchable, func(page IssuePage) string { return comparableText(page.MetaDescription) })
-	contentGroups := duplicateGroups(searchable, func(page IssuePage) string {
+	logical, aliases, extra := pageAliases(searchable)
+	titleGroups := duplicateGroups(logical, func(page IssuePage) string { return comparableText(page.Title) })
+	metaDescriptionGroups := duplicateGroups(logical, func(page IssuePage) string { return comparableText(page.MetaDescription) })
+	contentGroups := duplicateGroups(logical, func(page IssuePage) string {
 		return page.normalizedContentDuplicateKey(e.DuplicateContentMinWordCount)
 	})
 
@@ -1002,6 +998,13 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		}
 	}
 	cycles := CanonicalCycles(edges)
+	skips := map[string][]string{}
+	for _, p := range eligible {
+		if p.Accessibility.HeadingOutlineEvaluated && len(p.Accessibility.HeadingLevelSkips) > 0 {
+			skips[p.URL] = p.Accessibility.Locators[IssueCodeHeadingLevelSkip]
+		}
+	}
+	common, _ := RepeatedElement(skips)
 	issues := make([]seo.DetectedIssue, 0)
 	for _, page := range eligible {
 		if excluded[page.URL] {
@@ -1017,8 +1020,19 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 			if page.CanonicalStatus != nil {
 				status = *page.CanonicalStatus
 			}
-			if status >= 400 && !seo.RetryLater(status, page.CanonicalError) || seo.AttemptStatus(page.CanonicalError).IsRedirectFailure() {
+			failure := seo.AttemptStatus(page.CanonicalError)
+			switch {
+			case failure.IsRedirectFailure() || failure.IsNetworkError() || status >= 400 && !seo.RetryLater(status, page.CanonicalError):
 				issues = append(issues, e.issue(page, IssueCodeCanonicalTargetBroken, fmt.Sprintf("canonical_url=%s status=%d error=%s", target, status, page.CanonicalError)))
+			case page.CanonicalMoved || page.CanonicalRedirect != 0 || status >= 300 && status < 400 && status != 304 || page.CanonicalFinal != "" && page.CanonicalFinal != target:
+				code := "canonical_target_redirect"
+				if page.CanonicalFinal == page.URL {
+					code = "canonical_target_return"
+				}
+				issues = append(issues, e.issue(page, code, target+" → "+page.CanonicalFinal))
+			case !cycles[page.URL] && edges[target] != "" && edges[target] != target:
+				page.CanonicalMoved = true // One finding for this tag is enough.
+				issues = append(issues, e.issue(page, "canonical_target_chain", target+" → "+edges[target]))
 			}
 		}
 		for _, a := range page.Alternates {
@@ -1027,8 +1041,28 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 				break
 			}
 		}
-		issues = append(issues, e.pageLocalIssues(page)...)
-
+		local := e.pageLocalIssues(page)
+		if peers := aliases[page.URL]; len(peers) > 1 {
+			joined := joinedAddresses(peers)
+			local = slices.DeleteFunc(local, func(i seo.DetectedIssue) bool {
+				switch i.Code {
+				case IssueCodeCanonicalMissing:
+					// page_alias asks for the same tag. Extra addresses repeat it.
+					return !joined || extra[page.URL]
+				case IssueCodeCanonicalDiffers:
+					target, _ := normalize.Normalize(page.CanonicalURL)
+					return slices.ContainsFunc(peers, func(p IssuePage) bool { return p.URL == target })
+				}
+				return false
+			})
+			if !joined && !extra[page.URL] {
+				issues = append(issues, e.issue(page, "page_alias", strings.Join(duplicateExampleURLs(peers), " and ")))
+			}
+		}
+		issues = append(issues, local...)
+		if extra[page.URL] {
+			continue
+		}
 		if key := comparableText(page.Title); key != "" && len(titleGroups[key]) > 1 {
 			issues = append(issues, e.issue(page, IssueCodeDuplicateTitle,
 				duplicateDetails("title", len(titleGroups[key]), titleGroups[key])))
@@ -1043,6 +1077,13 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		}
 	}
 
+	if common != "" {
+		for j, issue := range issues {
+			if keys := skips[issue.URL]; issue.Code == IssueCodeHeadingLevelSkip && len(keys) == 1 && keys[0] == common {
+				issues[j].Severity = seo.IssueInfo
+			}
+		}
+	}
 	return filterIssuesByOptions(issues, options)
 }
 
@@ -1052,8 +1093,8 @@ func SearchOnly(code string) bool {
 	switch code {
 	case IssueCodeTitleTooLong, IssueCodeTitleTooShort, IssueCodeStaleYearInTitle,
 		IssueCodeMissingMetaDescription, IssueCodeMetaDescriptionTooShort, IssueCodeMetaDescriptionTooLong,
-		IssueCodeDuplicateTitle, IssueCodeDuplicateMetaDescription, IssueCodeDuplicateContentNormalized,
-		IssueCodeCanonicalCycle, IssueCodeCanonicalTargetBroken, IssueCodeCanonicalMissing, IssueCodeCanonicalInvalid,
+		"page_alias", IssueCodeDuplicateTitle, IssueCodeDuplicateMetaDescription, IssueCodeDuplicateContentNormalized,
+		"canonical_target_chain", "canonical_target_redirect", "canonical_target_return", IssueCodeCanonicalCycle, IssueCodeCanonicalTargetBroken, IssueCodeCanonicalMissing, IssueCodeCanonicalInvalid,
 		IssueCodeCanonicalConflict, IssueCodeCanonicalDiffers, IssueCodeCanonicalHostDiffers,
 		IssueCodeInternalLinkToNoncanonical, IssueCodeInvalidHreflang, IssueCodeThinContent, IssueCodeAnswerReadinessWeak,
 		IssueCodeStructuredDataMissing, IssueCodeJSONLDInvalid, IssueCodeOGTitleMissing, IssueCodeOGDescriptionMissing,
@@ -1245,7 +1286,11 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	} else if !validHTTPCanonicalURL(page.CanonicalURL) {
 		issues = append(issues, e.issue(page, IssueCodeCanonicalInvalid,
 			fmt.Sprintf("canonical_url=%q", strings.TrimSpace(page.CanonicalURL))))
-	} else {
+	} else if canonicalHostDiffers(page.URL, page.CanonicalURL) && page.CanonicalStatus == nil && page.CanonicalError == "" && !page.CanonicalMoved && page.CanonicalRedirect == 0 {
+		// Crawls stay on their host. The two addresses are evidence enough.
+		issues = append(issues, e.issue(page, IssueCodeCanonicalHostDiffers,
+			fmt.Sprintf("page_url=%q canonical_url=%q", strings.TrimSpace(page.URL), strings.TrimSpace(page.CanonicalURL))))
+	} else if page.CanonicalStatus != nil && *page.CanonicalStatus == 200 && !page.CanonicalMoved && page.CanonicalRedirect == 0 && (page.CanonicalFinal == "" || !canonicalPointsToDifferentURL(page.CanonicalFinal, page.CanonicalURL)) {
 		hostDiffers := canonicalHostDiffers(page.URL, page.CanonicalURL)
 		if canonicalPointsToDifferentURL(page.URL, page.CanonicalURL) && !hostDiffers {
 			issues = append(issues, e.issue(page, IssueCodeCanonicalDiffers,
@@ -1306,6 +1351,9 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	if c := page.Accessibility.Controls; c != nil {
 		if c.UnnamedButtons > 0 {
 			issues = append(issues, e.issue(page, IssueCodeUnnamedButton, fmt.Sprintf("unnamed_buttons=%d", c.UnnamedButtons)))
+		}
+		if c.PlaceholderOnly > 0 {
+			issues = append(issues, e.issue(page, "placeholder_only_field", fmt.Sprintf("placeholder_only=%d", c.PlaceholderOnly)))
 		}
 		if c.UnlabelledFields > 0 {
 			issues = append(issues, e.issue(page, IssueCodeUnlabelledFormField, fmt.Sprintf("unlabelled_fields=%d", c.UnlabelledFields)))
@@ -1756,7 +1804,7 @@ func internalLinksToNoncanonicalTargets(links []IssueLink) []IssueLink {
 			continue
 		}
 		canonicalURL := strings.TrimSpace(link.TargetCanonicalURL)
-		if canonicalURL == "" || !validHTTPCanonicalURL(canonicalURL) {
+		if !link.CanonicalVerified || canonicalURL == "" || !validHTTPCanonicalURL(canonicalURL) {
 			continue
 		}
 		if canonicalPointsToDifferentURL(link.TargetURL, canonicalURL) {
@@ -1877,4 +1925,9 @@ func wordDetails(words, threshold int, known bool) string {
 		return "Empty page body. Words not counted."
 	}
 	return fmt.Sprintf("word_count=%d threshold=%d", words, threshold)
+}
+
+// ExcludedFromSearch reports whether the captured page opts out of search.
+func (p IssuePage) ExcludedFromSearch() bool {
+	return p.ExpiredSource != "" || p.RobotsHeader.NoIndex != "" || RobotsMetaDirectives(p.RobotsMeta, p.MetaTags).NoIndex != ""
 }

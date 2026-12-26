@@ -163,7 +163,7 @@ saved_pages already stored
 adapter.IssueRunner.Run(run_id)
       │
       ├─ load saved pages, links, attempts and any run-bound site check
-      ├─ run extraction-issues-v25
+      ├─ run extraction-issues-v26
       └─ replace stored deterministic findings
 ```
 
@@ -220,7 +220,7 @@ Example output shape:
 ```text
 Deterministic issue analysis for run 1
   State:          completed
-  Rule version:   extraction-issues-v25
+  Rule version:   extraction-issues-v26
   Pages scanned:  12
   Issues found:   7
   Rows inserted:  7
@@ -334,18 +334,18 @@ Rechecking saved counts cannot resolve old references or test visibility.
 For older pages without a name check, `empty_anchor_text` still flags
 internal text links with no stored text. Check those by hand.
 
-Rule version `extraction-issues-v25`
+Rule version `extraction-issues-v26`
 
 | Code | Category | Severity | Check |
 |---|---|---|---|
 | `missing_title` | SEO | warning | Missing title tag |
-| `title_too_short` | SEO | warning | Title tag is too short |
-| `title_too_long` | SEO | warning | Title tag is too long |
-| `template_variable_leak` | SEO | error | Unrendered CMS template variable in metadata or heading |
+| `title_too_short` | SEO | info | The title is short |
+| `title_too_long` | SEO | info | The title is long |
+| `template_variable_leak` | SEO | error | Unfinished template text |
 | `stale_year_in_title` | SEO | info | Stale guide year in title tag |
 | `missing_meta_description` | SEO | warning | Missing meta description |
-| `meta_description_too_short` | SEO | warning | Meta description is too short |
-| `meta_description_too_long` | SEO | warning | Meta description is too long |
+| `meta_description_too_short` | SEO | info | The description is short |
+| `meta_description_too_long` | SEO | info | The description is long |
 | `missing_h1` | SEO | warning | Missing H1 |
 | `multiple_h1` | SEO | warning | Multiple H1 headings |
 | `html_lang_missing` | Accessibility | warning | HTML lang attribute is missing |
@@ -364,6 +364,9 @@ Rule version `extraction-issues-v25`
 | `x_robots_noindex` | SEO | warning | HTTP response prevents indexing |
 | `nosnippet` | SEO | info | Search snippets are restricted |
 | `canonical_cycle` | SEO | warning | Canonical loop |
+| `canonical_target_chain` | SEO | warning | The preferred address names another page |
+| `canonical_target_redirect` | SEO | warning | The preferred address redirects elsewhere |
+| `canonical_target_return` | SEO | warning | The preferred address redirects back to this page |
 | `canonical_target_broken` | SEO | warning | Broken canonical destination |
 | `invalid_hreflang` | SEO | warning | Invalid language tag |
 | `canonical_missing` | SEO | warning | Missing canonical URL |
@@ -372,6 +375,7 @@ Rule version `extraction-issues-v25`
 | `canonical_points_to_different_url` | SEO | info | Canonical URL points to a different page URL |
 | `canonical_host_differs` | SEO | info | Canonical URL uses a different host |
 | `thin_content` | Content | warning | Thin content |
+| `page_alias` | SEO | warning | The same page has two addresses |
 | `duplicate_title` | Content | warning | Duplicate title |
 | `duplicate_meta_description` | Content | warning | Duplicate meta description |
 | `duplicate_content_normalized` | Content | warning | Duplicate normalized content |
@@ -383,6 +387,7 @@ Rule version `extraction-issues-v25`
 | `multiple_main_landmarks` | Accessibility | warning | Multiple main landmarks |
 | `heading_level_skip` | Accessibility | warning | Heading hierarchy skips a level |
 | `unnamed_button` | Accessibility | warning | Button has no accessible name |
+| `placeholder_only_field` | Accessibility | info | A field has only a hint |
 | `unlabelled_form_field` | Accessibility | warning | Form field has no label |
 | `unlabelled_link_element` | Accessibility | warning | Link element has no accessible name |
 | `search_crawler_blocked` | SEO | warning | Search crawler blocked by robots.txt |
@@ -1180,3 +1185,20 @@ a new crawl. Earlier single-path observations keep their original meaning.
 Generic `unavailable_after` dates use the saved run time. A deadline
 that has passed has the same effect as noindex. Dates may include a comma.
 A temporary 503 with Retry-After is not evidence of a broken destination.
+
+Version 26 counts a text field with only a placeholder separately. Give
+it a label that remains visible while typing. A group name alone does
+not name a field. The first matching ID gets the label. Hidden labels
+can supply names. This checks saved HTML and inline styles only.
+
+Version 26 groups identical full body text once for duplicate checks.
+A canonical within the group or a directory index needs no rewrite.
+Otherwise redirect the extra address or set a preferred address.
+Saved page totals still count each address. Similar words without
+identical text are still reviewed separately.
+
+The unfinished template check also matches “Your Custom Text Here”,
+“Add Your Heading Text Here”, “Your Title Here” and “Lorem ipsum dolor sit amet”.
+The whole title, description or main heading must match, ignoring case and
+extra spaces. Other text is not checked: website builders often keep such
+texts in the page and hide them with a style sheet.

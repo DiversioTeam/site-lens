@@ -16,6 +16,30 @@ measurements solely to demonstrate the calculation. The
 a quarter with no observations. JSON is the default. Store private review
 files and results outside the repository.
 
+## Version 26
+
+One revision covers the changes below. No codes were retired. The local
+fixtures check the examples, not precision on a representative sample.
+The new preferred address warnings distinguish a redirect back
+(`canonical_target_return`), a redirect elsewhere (`canonical_target_redirect`)
+and a second preference (`canonical_target_chain`). Only recommend changing
+links after a direct 200 and a saved destination. Recheck with a fresh crawl.
+
+A heading skip caused only by the same template element is information.
+The element must appear on at least three affected pages and at least
+80% of them. A bare tag alone cannot identify a template. A page with
+a separate content skip remains a warning.
+
+Title and description length checks are information in version 26.
+Only empty or missing text keeps the warning. Display space varies.
+
+The new field hint uses information instead of an unnamed field warning.
+The new address check replaces duplicate metadata and wording findings
+for identical text. Default text in a title, description or main heading
+now counts as unfinished template text.
+These changes affect gates that count warnings or errors. Review a fresh
+baseline before using one for a release decision.
+
 ## Version 25
 
 The `search_crawler_blocked` check warns when a web search crawler
@@ -136,7 +160,7 @@ publisher's intent. A deliberate training exclusion can be correct.
 
 The [source registry](../internal/ruleaudit/catalog.go) freezes 42 codes
 from `fda8690` at `extraction-issues-v11`. All 42 are still present in
-`extraction-issues-v25`. Nine additional codes are active, giving 51
+`extraction-issues-v26`. Fourteen additional codes are active, giving 56
 total. **No code was removed or renamed in this comparison.** The retirement
 and alias lists are empty. This comparison covers identifiers. Eligibility,
 scoring or severity can change while an identifier survives.
@@ -145,8 +169,13 @@ scoring or severity can change while an identifier survives.
 |---|---|
 | `canonical_conflict` | Conflicting declared destinations |
 | `canonical_cycle` | Preferred pages that point back to each other |
+| `canonical_target_chain` | A second preferred page |
+| `canonical_target_redirect` | A redirect to another address |
+| `canonical_target_return` | A redirect back to the source |
 | `canonical_target_broken` | Observed failure at a preferred address |
 | `invalid_hreflang` | Invalid alternate language tags |
+| `page_alias` | Identical page text at unrelated addresses |
+| `placeholder_only_field` | A text field named only by its hint (information) |
 | `nosnippet` | Observed preview restrictions |
 | `search_crawler_blocked` | Access to the pages read under robots.txt |
 | `unnamed_button` | Button names in visible HTML |

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/DiversioTeam/site-lens/internal/crawl"
 	"github.com/DiversioTeam/site-lens/internal/extract"
 	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/internal/report"
@@ -394,6 +395,15 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		Links:                linkFacts,
 		Issues:               issues,
 		SiteAIReadiness:      siteAI,
+	}
+	if run.State == "paused" && siteAI == nil {
+		if cp, err := db.LoadCheckpoint(runID); err == nil && cp != nil {
+			var addresses []string
+			for _, p := range pageFacts {
+				addresses = append(addresses, p.URL)
+			}
+			snap.PausedAccess = crawl.PausedAccess(cp, settings.SeedURL, addresses)
+		}
 	}
 	if run.StartedAt != nil {
 		snap.StartedAt = *run.StartedAt

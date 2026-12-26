@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"cmp"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -37,7 +38,7 @@ func imageSource(base string, n *html.Node) string {
 func nativeLabels(root *html.Node, ids map[string]*html.Node) map[*html.Node]bool {
 	named := map[*html.Node]bool{}
 	for label := range root.Descendants() {
-		if label.Type != html.ElementNode || label.Data != "label" || hiddenUpTo(label, nil, true) {
+		if label.Type != html.ElementNode || label.Data != "label" {
 			continue
 		}
 		target := ids[attr(label, "for")]
@@ -100,7 +101,26 @@ func observeControl(n *html.Node, ids map[string]*html.Node, native map[*html.No
 		}
 	}
 	c.Fields++
-	if !named {
+	// HTML-AAM uses the placeholder as a last resort for text entries.
+	if !named && placeholderName(n) != "" {
+		c.PlaceholderOnly++
+	} else if !named {
 		c.UnlabelledFields++
 	}
+}
+
+func placeholderName(n *html.Node) string {
+	if n.Data == "textarea" {
+		return cmp.Or(cleanText(attr(n, "placeholder")), cleanText(attr(n, "aria-placeholder")))
+	}
+	if n.Data == "input" {
+		switch strings.ToLower(strings.TrimSpace(attr(n, "type"))) {
+		case "hidden", "date", "month", "week", "time", "datetime-local", "range", "color", "checkbox", "radio", "file", "submit", "image", "reset", "button":
+			return ""
+		default:
+			// Unknown input types fall back to text.
+			return cmp.Or(cleanText(attr(n, "placeholder")), cleanText(attr(n, "aria-placeholder")))
+		}
+	}
+	return ""
 }
