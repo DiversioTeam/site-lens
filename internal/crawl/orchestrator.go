@@ -342,9 +342,9 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 		err = nil
 	case err != nil:
 		reason = "failed"
-	case len(pending) > 0:
-		reason = "budget"
+
 	}
+	reason = seo.SummarizeCrawl(stats.Scheduled, stats.Attempted, stats.SavedPages, reason, o.dispositions).Reason
 	for _, u := range pending {
 		if _, ok := o.dispositions[u]; !ok {
 			o.dispositions[u] = reason
@@ -563,7 +563,7 @@ func FormatProgress(read, limit, saved, scheduled int) string {
 	if limit > 0 {
 		capText = fmt.Sprintf(" of %d", limit)
 	}
-	return fmt.Sprintf("%d%s read, %d saved, %d waiting", read, capText, saved, max(0, scheduled-read))
+	return fmt.Sprintf("%d%s read, %d saved, %d waiting", read, capText, saved, seo.SummarizeCrawl(scheduled, read, saved, "", nil).Waiting)
 }
 
 // Save document facts and resolve relative links at the final response URL.
@@ -792,14 +792,15 @@ func (o *Orchestrator) flushMetrics(ctx context.Context, runID int64) error {
 // Safe to call at any point during the crawl.
 func (o *Orchestrator) stats() *OrchestratorStats {
 	metrics := o.scheduler.Metrics()
+	progress := seo.SummarizeCrawl(metrics.Scheduled, o.attempted, o.savedPages, "", nil)
 	return &OrchestratorStats{
 		Discovered:     metrics.Discovered,
 		Scheduled:      metrics.Scheduled,
-		Attempted:      o.attempted,
-		SavedPages:     o.savedPages,
+		Attempted:      progress.Read,
+		SavedPages:     progress.Saved,
 		FailedAttempts: o.failedAttempts,
 		MaxDepth:       o.maxDepth,
-		QueueLen:       metrics.Pending,
+		QueueLen:       progress.Waiting,
 	}
 }
 

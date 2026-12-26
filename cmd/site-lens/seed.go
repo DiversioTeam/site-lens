@@ -49,13 +49,18 @@ func moveHost(raw, from, to string) string {
 	return u.String()
 }
 
+const budgetAdvice = "The limit on requests, bytes or time was used up before the first page. Raise it in the configuration."
+
 // nothingSaved says why a crawl has no page, and what can be done about it. A
 // report about nothing would look like a clean bill of health.
 func nothingSaved(attempts []storage.URLAttempt) string {
-	return noPagesReason(attempts, true)
+	return noPagesReason(attempts, true, "")
 }
 
-func noPagesReason(attempts []storage.URLAttempt, includeServerText bool) string {
+func noPagesReason(attempts []storage.URLAttempt, includeServerText bool, reason string) string {
+	if len(attempts) == 0 && reason == "budget" {
+		return budgetAdvice
+	}
 	if len(attempts) == 0 {
 		return "No address was allowed by the filters, the depth or the inventory. Check those settings."
 	}
@@ -83,7 +88,7 @@ func noPagesReason(attempts []storage.URLAttempt, includeServerText bool) string
 		}
 		return "It leads to a different host, port, scheme or a private network. Open it in a browser, and crawl the address that you see there."
 	case seo.AttemptBudgetExceeded:
-		return "The limit on requests, bytes or time was used up before the first page. Raise it in the configuration."
+		return budgetAdvice
 	case seo.AttemptFilteredOut:
 		return "The filters in the configuration leave this address out."
 	case seo.AttemptDNSError:

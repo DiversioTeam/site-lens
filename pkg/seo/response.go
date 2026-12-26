@@ -36,3 +36,25 @@ type CrawlCoverage struct {
 func (s AttemptStatus) IsRedirectFailure() bool {
 	return s == AttemptRedirectLoop || s == AttemptRedirectLimit || s == AttemptInvalidRedirect
 }
+
+// CrawlProgress includes addresses taken off the queue before dispatch.
+type CrawlProgress struct {
+	Read, Saved, Waiting int
+	Reason               string
+}
+
+func SummarizeCrawl(scheduled, read, saved int, reason string, dispositions map[string]string) CrawlProgress {
+	p := CrawlProgress{read, saved, max(0, scheduled-read), reason}
+	if reason == "exhausted" {
+		for _, d := range dispositions {
+			if d == "budget" {
+				p.Reason = "budget"
+				break
+			}
+		}
+		if p.Waiting > 0 {
+			p.Reason = "budget"
+		}
+	}
+	return p
+}

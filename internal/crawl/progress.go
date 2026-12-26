@@ -128,7 +128,7 @@ func (o *Orchestrator) restoreProgress(ctx context.Context, id int64) error {
 		return fmt.Errorf("restore frontier: %w", err)
 	}
 	m := o.scheduler.Metrics()
-	if m.Pending == 0 || m.Scheduled-m.Pending != state.Attempted {
+	if m.Pending == 0 || m.Scheduled-m.Pending-m.BudgetSkipped != state.Attempted {
 		return errors.New("checkpoint frontier does not reconcile with attempts")
 	}
 	for domain, b := range state.Backoff {

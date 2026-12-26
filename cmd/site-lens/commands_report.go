@@ -863,9 +863,10 @@ func requireReportPages(db *storage.DB, id int64) error {
 	if err != nil {
 		return err
 	}
-	reason := "Check the start address and crawl settings, then try again."
-	if len(attempts) > 0 {
-		reason = noPagesReason(attempts, false)
+	coverage, err := db.RunCoverage(id)
+	if err != nil {
+		return err
 	}
+	reason := noPagesReason(attempts, false, coverage.CompletionReason)
 	return fmt.Errorf("run %d saved no pages. There is nothing to report. %s", id, reason)
 }

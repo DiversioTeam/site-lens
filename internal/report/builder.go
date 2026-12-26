@@ -28,6 +28,8 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	if generatedAt == "" {
 		generatedAt = time.Now().UTC().Format(time.RFC3339)
 	}
+	progress := seo.SummarizeCrawl(current.Scheduled, current.Attempted, current.SavedPagesCount, current.CompletionReason, current.Dispositions)
+	current.CompletionReason = progress.Reason
 	currentEvidence := indexRun(current)
 	ruleVersion := strings.TrimSpace(opts.RuleVersion)
 	if ruleVersion == "" {
@@ -97,10 +99,10 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			CompletedAt:      current.CompletedAt,
 			Discovered:       current.Discovered,
 			Scheduled:        current.Scheduled,
-			Attempted:        current.Attempted,
-			SavedPages:       current.SavedPagesCount,
-			FailedAttempts:   current.FailedAttempts,
-			DepthReached:     current.DepthReached,
+			Attempted:        progress.Read, Waiting: progress.Waiting,
+			SavedPages:     progress.Saved,
+			FailedAttempts: current.FailedAttempts,
+			DepthReached:   current.DepthReached,
 		},
 		Health:         health,
 		Coverage:       coverage,

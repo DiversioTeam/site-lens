@@ -1185,7 +1185,8 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 		if err != nil {
 			return err
 		}
-		reason := fmt.Errorf("run %d saved no page of %s, so there is nothing to report\n%s", run.ID, runtimeCfg.SeedURL, nothingSaved(attempts))
+		why := noPagesReason(attempts, true, stats.CompletionReason)
+		reason := fmt.Errorf("run %d saved no page of %s, so there is nothing to report\n%s", run.ID, runtimeCfg.SeedURL, why)
 		if runtimeCfg.SourceRevision != "" && audit == nil {
 			for _, a := range attempts {
 				if a.StatusCode != nil && *a.StatusCode >= 100 {
@@ -1450,8 +1451,9 @@ func cmdCrawlStatus(flags map[string]string, globalFlags map[string]string) erro
 	}
 	fmt.Printf("Run %d\n", run.ID)
 	fmt.Printf("  State:          %s\n", run.State)
-	if coverage.CompletionReason != "" {
-		fmt.Printf("  Completion:     %s\n", coverage.CompletionReason)
+	progress := seo.SummarizeCrawl(run.Scheduled, run.Attempted, run.SavedPages, coverage.CompletionReason, coverage.Dispositions)
+	if progress.Reason != "" {
+		fmt.Printf("  Completion:     %s\n", progress.Reason)
 	}
 	fmt.Printf("  Site ID:        %d\n", run.SiteID)
 	fmt.Println()

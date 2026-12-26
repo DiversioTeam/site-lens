@@ -349,7 +349,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		Discovery:            discovery,
 		Indexing:             indexing,
 		ProviderPolicy:       policy,
-		CompletionReason:     coverage.CompletionReason,
+		CompletionReason:     seo.SummarizeCrawl(run.Scheduled, run.Attempted, run.SavedPages, coverage.CompletionReason, coverage.Dispositions).Reason,
 		Dispositions:         coverage.Dispositions,
 		NormalizationVersion: coverage.NormalizationVersion,
 		RuleVersion:          ruleVersion,

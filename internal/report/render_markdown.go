@@ -21,7 +21,7 @@ func RenderMarkdown(data ReportData) string {
 		data.Provenance.RuleVersion, data.Provenance.ScoreModel)
 
 	if data.Run.CompletionReason != "" {
-		fmt.Fprintf(&b, "Crawl stopped with reason %s. %d requests had an observed outcome. %d URLs redirected.\n\n", data.Run.CompletionReason, data.Coverage.ObservedURLs, data.Coverage.RedirectURLCount)
+		fmt.Fprintf(&b, "Crawl stopped with reason %s. %d waiting. %d requests had an observed outcome. %d URLs redirected.\n\n", data.Run.CompletionReason, data.Run.Waiting, data.Coverage.ObservedURLs, data.Coverage.RedirectURLCount)
 	}
 	fmt.Fprintf(&b, "HTML restrictions · %d noindex, %d nosnippet. Header evidence for %d of %d saved pages.\n\n",
 		data.Coverage.NoindexPages, data.Coverage.NoSnippetPages, data.Coverage.HTMLWithHeaderEvidence, data.Coverage.SavedHTMLPages)

@@ -187,7 +187,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     <div class="card">
       <div class="mono muted" style="margin-bottom:8px">CRAWL COVERAGE</div>
       <div class="kv"><span>HTML Pages Saved</span><strong>{{.Coverage.SavedHTMLPages}}</strong></div>
-      {{if .Run.CompletionReason}}<div class="kv"><span>Completion reason</span><strong>{{.Run.CompletionReason}}</strong></div>{{end}}
+      {{if .Run.CompletionReason}}<div class="kv"><span>Completion reason</span><strong>{{.Run.CompletionReason}} · {{.Run.Waiting}} waiting</strong></div>{{end}}
       <div class="kv"><span>URLs Attempted</span><strong>{{.Run.Attempted}}</strong></div>
       <div class="kv"><span>Broken URLs (4xx/5xx/err)</span><strong>{{.Coverage.BrokenURLCount}}</strong></div>
       <div class="kv"><span>Redirected requests</span><strong>{{.Coverage.RedirectURLCount}}</strong></div>
@@ -380,7 +380,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
    <a href="#issues">Issue controls</a>
   </nav>
 
-  {{if .Run.CompletionReason}}<p>Completion reason <strong>{{.Run.CompletionReason}}</strong></p>{{end}}
+  {{if .Run.CompletionReason}}<p>Completion reason <strong>{{.Run.CompletionReason}} · {{.Run.Waiting}} waiting</strong></p>{{end}}
   {{if .Coverage.ValidatorsCaptured}}<p>Stored validators · {{.Coverage.ValidatorsCaptured}}. Conditional attempts · {{.Coverage.ConditionalRequests}}. Reused after HTTP 304 · {{.Coverage.RevalidatedPages}}. Full retries requested · {{.Coverage.ValidationRetries}}. Status totals describe effective responses.</p>{{end}}
   {{if .Health.UnavailableReason}}<p>Scores unavailable. {{.Health.UnavailableReason}}.</p>{{end}}
   {{if .Diff}}

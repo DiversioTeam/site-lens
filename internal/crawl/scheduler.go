@@ -115,7 +115,8 @@ var ErrQueueDrained = errors.New("crawl queue drained (idle timeout)")
 // runs table) persist all three so reports can distinguish "we saw it
 // but skipped it" from "we never saw it."
 type Scheduler struct {
-	seedResult *FetchResult
+	budgetSkipped int
+	seedResult    *FetchResult
 	// Discovery producers may perform network work. Never hold mu while reading a manifest.
 	discoveryMu   sync.Mutex
 	discovery     seo.Discovery
@@ -429,6 +430,12 @@ func (s *Scheduler) restoreState(state *ResumeState, growth *growthTracker) {
 	s.mu.Lock()
 	s.growth = growth
 	maps.Copy(s.skipped, state.Skipped)
+	s.budgetSkipped = 0
+	for _, reason := range s.skipped {
+		if reason == "budget" {
+			s.budgetSkipped++
+		}
+	}
 	for _, rawURL := range state.Discovered {
 		s.discovered[rawURL] = true
 	}
@@ -462,21 +469,23 @@ type ResumeState struct {
 func (s *Scheduler) Metrics() SchedulerMetrics {
 	s.mu.RLock()
 	discovered := s.totalDiscovered
-	scheduled := len(s.seen)
+	skipped := s.budgetSkipped
+	scheduled := len(s.seen) + skipped
 	s.mu.RUnlock()
 
 	return SchedulerMetrics{
 		Discovered: discovered,
-		Scheduled:  scheduled,
-		Pending:    s.queue.Len(),
+		Scheduled:  scheduled, BudgetSkipped: skipped,
+		Pending: s.queue.Len(),
 	}
 }
 
 // SchedulerMetrics holds current state of the scheduler.
 type SchedulerMetrics struct {
-	Discovered int // total unique raw URLs found (before any filtering)
-	Scheduled  int // URLs that passed filter + dedup
-	Pending    int // URLs still waiting in queue
+	BudgetSkipped int
+	Discovered    int // total unique raw URLs found (before any filtering)
+	Scheduled     int // URLs that passed filter + dedup
+	Pending       int // URLs still waiting in queue
 }
 
 // filterMatch checks whether a URL should be allowed into the crawl queue.
@@ -580,6 +589,7 @@ func (s *Scheduler) skipExhausted(key string) {
 	defer s.mu.Unlock()
 	delete(s.seen, key)
 	s.skipped[key] = "budget"
+	s.budgetSkipped++
 	if g := s.growth; g != nil {
 		if g.owners[key] {
 			delete(g.owners, key)

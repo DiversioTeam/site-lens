@@ -160,3 +160,42 @@ func TestAuditLimitAndName(t *testing.T) {
 		t.Error(out, err)
 	}
 }
+
+func TestBudgetProgress(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, `<html><a href="/a">A</a><a href="/b">B</a><a href="/c">C</a>`)
+	}))
+	defer server.Close()
+	for _, max := range []int{1, 2} {
+		dir := t.TempDir()
+		cfg := filepath.Join(dir, "settings.json")
+		if err := os.WriteFile(cfg, []byte(fmt.Sprintf(`{"crawl":{"max_requests":%d,"delay":0,"retries":0}}`, max)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		call := func(args ...string) (string, error) {
+			return captureStdout(t, func() error {
+				return run(append([]string{"--config", cfg, "--db", filepath.Join(dir, "local.db")}, args...))
+			})
+		}
+		out, err := call("audit", server.URL, "--out", filepath.Join(dir, "report"))
+		if max == 1 {
+			if err == nil || !strings.Contains(err.Error(), "limit") {
+				t.Error(err)
+			}
+			continue
+		}
+		if err != nil || !strings.Contains(out, "3 waiting") {
+			t.Error(out, err)
+		}
+		if text, err := call("crawl", "status", "--run", "1"); err != nil || !strings.Contains(text, "3 waiting") {
+			t.Error(text, err)
+		}
+		if text, err := call("report", "generate", "--run", "1", "--format", "json"); err != nil || !strings.Contains(text, `"waiting": 3`) {
+			t.Error("missing JSON count", err)
+		}
+	}
+}

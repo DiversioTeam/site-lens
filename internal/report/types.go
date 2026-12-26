@@ -180,6 +180,7 @@ type SiteSummary struct {
 
 // RunSummary captures explicit crawl counters without inferring state.
 type RunSummary struct {
+	Waiting          int                `json:"waiting"`
 	Settings         *EffectiveSettings `json:"settings,omitempty"`
 	CompletionReason string             `json:"completion_reason,omitempty"`
 	ID               int64              `json:"id"`
