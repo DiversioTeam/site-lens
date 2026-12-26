@@ -3,6 +3,7 @@ package report
 import (
 	"encoding/json"
 	"math"
+	"net/url"
 	"reflect"
 	"slices"
 	"sort"
@@ -69,7 +70,9 @@ func compare(base, target evidence) RunDiff {
 		BaseRunID:        base.run.RunID, BaseCreatedAt: base.run.CreatedAt,
 		TargetRunID: target.run.RunID, TargetCreatedAt: target.run.CreatedAt,
 	}
-	if reason := incompatible(base, target); reason != "" {
+	reason, note := compatibility(base, target)
+	diff.DiscoveryNote = note
+	if reason != "" {
 		diff.IncompatibleReason = reason
 		diff.ScoreUnavailableReason = reason
 		return diff
@@ -117,24 +120,91 @@ func profile(raw string) (map[string]any, bool) {
 	for _, k := range []string{"site_profile", "validator_version", "capture_validators", "revalidate_run_id", "max_urls", "max_depth", "max_requests", "max_requests_per_origin", "max_bytes", "max_duration_seconds", "source_revision", "delay", "timeout", "retries", "concurrency"} {
 		delete(cfg, k)
 	}
+	for _, key := range []string{"seed_url", "original_seed_url"} {
+		if raw, ok := cfg[key].(string); ok {
+			if u, err := url.Parse(raw); err == nil && u.Host != "" {
+				// Compare only the spelling of the seed. Keep query values and escaped slashes intact.
+				path := u.EscapedPath()
+				if path == "" || !strings.HasSuffix(path, "/") {
+					u.Path += "/"
+					if u.RawPath != "" {
+						u.RawPath += "/"
+					}
+				}
+				cfg[key] = u.String()
+			}
+		}
+	}
 	return cfg, true
 }
 
-func incompatible(a, b evidence) string {
+func compatibility(a, b evidence) (reason, note string) {
 	switch {
 	case a.run.SiteID != b.run.SiteID || !strings.EqualFold(a.run.BaseDomain, b.run.BaseDomain):
-		return "Different sites"
+		return "Different sites", ""
 	case a.run.NormalizationVersion != b.run.NormalizationVersion:
-		return "Different URL normalization versions"
+		return "Different URL normalization versions", ""
 	case incompleteRules(a.ruleVersion()) || incompleteRules(b.ruleVersion()) || a.ruleVersion() != b.ruleVersion():
-		return "Incompatible rule evaluations. Re-evaluate both runs with --re-eval"
+		return "Incompatible rule evaluations. Re-evaluate both runs with --re-eval", ""
 	}
 	before, okBefore := profile(a.run.ConfigJSON)
 	after, okAfter := profile(b.run.ConfigJSON)
-	if !okBefore || !okAfter || !reflect.DeepEqual(before, after) {
-		return "Different or unreadable crawl profiles"
+	return compareProfiles(before, after, okBefore && okAfter)
+}
+
+func compareProfiles(before, after map[string]any, valid bool) (reason, note string) {
+	if !valid {
+		return "Could not read the saved crawl settings. Start a new crawl", ""
 	}
-	return ""
+	const discovery = "discover_sitemaps"
+	for _, cfg := range []map[string]any{before, after} {
+		if v, exists := cfg[discovery]; exists {
+			if _, ok := v.(bool); !ok {
+				return "Could not read the sitemap setting (discover_sitemaps). Start a new crawl", ""
+			}
+		}
+	}
+	if (before[discovery] == true) != (after[discovery] == true) {
+		note = "The two crawls found their pages in different ways. Only one looked for sitemaps in robots.txt."
+	}
+	delete(before, discovery)
+	delete(after, discovery)
+	if reflect.DeepEqual(before, after) {
+		return "", note
+	}
+	return "The " + differentSetting(before, after) + " differs. Use the same setting for both crawls", ""
+}
+
+// Compare unknown settings too, but never print private keys or values.
+func differentSetting(a, b map[string]any) string {
+	for _, setting := range []struct{ key, label string }{
+		{"seed_url", "starting address"}, {"original_seed_url", "original starting address"},
+		{"user_agent", "crawler name"}, {"accept_language", "requested language"},
+		{"follow_redirects", "choice to follow redirects"}, {"respect_robots", "choice to follow robots.txt"},
+		{"crawl_external", "choice to visit other sites"}, {"sitemap_urls", "list of sitemaps"},
+		{"inventory_digest", "list of required pages"}, {"filter_digest", "address filter"},
+		{"include_rules", "list of addresses to include"}, {"exclude_rules", "list of addresses to exclude"},
+		{"render", "browser plan"}, {"entity_profiles", "list of entities"},
+		{"locale_profile", "language profile"}, {"locale_thresholds", "language threshold"},
+		{"normalization_version", "address comparison version"},
+	} {
+		av, ao := a[setting.key]
+		bv, bo := b[setting.key]
+		if ao != bo || !reflect.DeepEqual(av, bv) {
+			return setting.label + " (" + setting.key + ")"
+		}
+	}
+	if !reflect.DeepEqual(a["growth"], b["growth"]) {
+		x, _ := a["growth"].(map[string]any)
+		y, _ := b["growth"].(map[string]any)
+		for _, key := range []string{"max_calendar_pages", "max_session_paths", "max_query_variants", "query_parameters", "templates"} {
+			if !reflect.DeepEqual(x[key], y[key]) {
+				return "limit on repeated addresses (crawl.growth." + key + ")"
+			}
+		}
+		return "limit on repeated addresses (crawl.growth)"
+	}
+	return "saved crawl configuration"
 }
 
 func (e evidence) withdrawn(url string) bool {

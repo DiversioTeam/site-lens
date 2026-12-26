@@ -247,6 +247,9 @@ func RenderDiffMarkdown(diff RunDiff) string {
 		fmt.Fprintf(&b, "Comparison unavailable. %s.\n", diff.IncompatibleReason)
 		return b.String()
 	}
+	if diff.DiscoveryNote != "" {
+		fmt.Fprintln(&b, diff.DiscoveryNote+"\n")
+	}
 	if totals := diff.Totals; totals != nil {
 		fmt.Fprintf(&b, "- Pages %d → %d (change %s) · Issues %d → %d (change %s)\n", totals.BasePages, totals.TargetPages, signedDelta(diff.SavedPagesDelta), totals.BaseIssues, totals.TargetIssues, signedDelta(diff.TotalIssuesDelta))
 	} else {

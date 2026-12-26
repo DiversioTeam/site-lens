@@ -166,7 +166,7 @@ func (t *TrendBuilder) Add(run RunSnapshot) {
 	e := indexRun(run)
 	var breakReason string
 	if len(t.Points) > 0 {
-		breakReason = incompatible(evidence{run: t.previous}, e)
+		breakReason, _ = compatibility(evidence{run: t.previous}, e)
 	}
 	t.previous = RunSnapshot{SiteID: run.SiteID, BaseDomain: run.BaseDomain, RuleVersion: e.ruleVersion(), NormalizationVersion: run.NormalizationVersion, ConfigJSON: run.ConfigJSON}
 	cov, _ := buildCoverage(e)

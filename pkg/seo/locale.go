@@ -64,6 +64,7 @@ type LocaleAlternate struct {
 }
 
 type LocaleComparison struct {
+	DiscoveryNote  string         `json:"discovery_note,omitempty"`
 	BaseRunID      int64          `json:"base_run_id"`
 	TargetRunID    int64          `json:"target_run_id"`
 	BaseLanguage   string         `json:"base_accept_language"`

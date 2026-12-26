@@ -314,6 +314,7 @@ type AccessibilitySummary struct {
 
 // RunDiff describes confirmed changes between a baseline run and a target run.
 type RunDiff struct {
+	DiscoveryNote          string            `json:"discovery_note,omitempty"`
 	Totals                 *ComparisonTotals `json:"totals,omitempty"`
 	GeneratorVersion       string            `json:"generator_version,omitempty"`
 	IncompatibleReason     string            `json:"incompatible_reason,omitempty"`

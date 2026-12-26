@@ -1,9 +1,9 @@
 package report
 
 import (
+	"errors"
 	"fmt"
 	"html/template"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -59,6 +59,9 @@ func LocaleComparisonMarkdown(c *seo.LocaleComparison) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "## Regional response comparison\n\nRun %d %s → run %d %s\n\n", c.BaseRunID, discoveryCode(c.BaseLanguage), c.TargetRunID, discoveryCode(c.TargetLanguage))
+	if c.DiscoveryNote != "" {
+		fmt.Fprintln(&b, c.DiscoveryNote+"\n")
+	}
 	for _, r := range c.Rows {
 		fmt.Fprintf(&b, "- %s · %s → %s · %s\n", discoveryCode(r.URL), discoveryCode(r.Before), discoveryCode(r.After), strings.Join(r.Changes, ", "))
 	}
@@ -83,10 +86,11 @@ func CompareLocales(base, target RunSnapshot) (*seo.LocaleComparison, error) {
 			delete(plan, "locale")
 		}
 	}
-	if !bok || !tok || !reflect.DeepEqual(bc, tc) {
-		return nil, fmt.Errorf("incompatible non-language crawl settings")
+	reason, note := compareProfiles(bc, tc, bok && tok)
+	if reason != "" {
+		return nil, errors.New(reason)
 	}
-	diff := &seo.LocaleComparison{BaseRunID: base.RunID, TargetRunID: target.RunID, BaseLanguage: base.Locale.AcceptLanguage, TargetLanguage: target.Locale.AcceptLanguage}
+	diff := &seo.LocaleComparison{DiscoveryNote: note, BaseRunID: base.RunID, TargetRunID: target.RunID, BaseLanguage: base.Locale.AcceptLanguage, TargetLanguage: target.Locale.AcceptLanguage}
 	type response struct {
 		final    string
 		page     PageFact

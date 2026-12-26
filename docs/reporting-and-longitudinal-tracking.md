@@ -108,6 +108,10 @@ runs using the current rules without changing stored issues, use
 site-lens compare --base 1 --target 2 --format json --read-only --re-eval
 ```
 
+- You can compare an audit with a crawl of the same site. If only one
+  looked for sitemaps in robots.txt, `discovery_note` explains the difference.
+  A final slash on the starting address makes no difference to the settings
+  check. Page addresses keep their original meaning.
 - Check `incompatible_reason` first. Different sites, URL identity versions,
   effective crawl profiles or rule versions preclude a comparison. Sampling
   limits, concurrency, timing and retry settings may vary. Re-evaluating

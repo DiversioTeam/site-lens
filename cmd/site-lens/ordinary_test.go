@@ -165,3 +165,24 @@ func TestRobotsHTMLAfterPause(t *testing.T) {
 		}
 	}
 }
+
+func TestCompareAuditAndCrawl(t *testing.T) {
+	t.Chdir(t.TempDir())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, "<html><title>Home</title></html>")
+	}))
+	defer srv.Close()
+	ordinaryCLI(t, "audit", srv.URL, "--delay", "0")
+	ordinaryCLI(t, "crawl", "run", srv.URL+"/", "--delay", "0")
+	ordinaryCLI(t, "crawl", "run", srv.URL, "--delay", "0")
+	for _, ids := range [][2]string{{"1", "3"}, {"2", "3"}, {"1", "2"}} {
+		out := ordinaryCLI(t, "compare", "--base", ids[0], "--target", ids[1])
+		if strings.Contains(out, "Comparison unavailable") || strings.Contains(out, "found their pages in different ways") != (ids[0] == "1") {
+			t.Error(ids)
+		}
+	}
+}

@@ -145,6 +145,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
 
   {{if .Coverage.ValidatorsCaptured}}<p>Stored validators · {{.Coverage.ValidatorsCaptured}}. Conditional attempts · {{.Coverage.ConditionalRequests}}. Reused after HTTP 304 · {{.Coverage.RevalidatedPages}}. Full retries requested · {{.Coverage.ValidationRetries}}. Status totals describe effective responses.</p>{{end}}
   {{if .Health.UnavailableReason}}<p>Scores unavailable. {{.Health.UnavailableReason}}.</p>{{end}}
+  {{with .Diff}}{{with .DiscoveryNote}}<p>{{.}}</p>{{end}}{{end}}
   {{if and .Diff .Diff.ScoreUnavailableReason}}<p>Score changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
   {{if and .Diff (not .Diff.IncompatibleReason)}}<p>{{.Diff.ComparablePages}} shared HTML pages · {{.Diff.URLCounts.FixedBroken}} broken URLs fixed · {{.Diff.URLCounts.UnobservedBroken}} broken URLs unobserved · {{.Diff.URLCounts.Moved}} moved URLs</p>{{end}}
   <p class="muted">Scores cover source checks on {{.Coverage.SavedHTMLPages}} saved HTML pages. They cannot establish search visibility, AI citations or accessibility conformance.</p>
@@ -389,6 +390,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   <h2>Run-over-Run Diff (Run #{{.Diff.BaseRunID}} &rarr; Run #{{.Diff.TargetRunID}})</h2>
   <div class="card mono" style="margin-bottom:16px">
     {{if .Diff.IncompatibleReason}}Comparison unavailable. {{.Diff.IncompatibleReason}}.{{else}}
+    {{with .Diff.DiscoveryNote}}<p>{{.}}</p>{{end}}
     {{with .Diff.Totals}}<p>Pages {{.BasePages}} → {{.TargetPages}} · Issues {{.BaseIssues}} → {{.TargetIssues}}</p>{{end}}
     Changes in totals · Pages {{signedDelta .Diff.SavedPagesDelta}} &middot; Broken: {{signedDelta .Diff.BrokenURLsDelta}} &middot; Issues: {{signedDelta .Diff.TotalIssuesDelta}} &middot; Overall: {{scoreDelta .Diff.OverallScoreDelta}} &middot; SEO: {{scoreDelta .Diff.SEOScoreDelta}} · Technical: {{scoreDelta .Diff.TechnicalScoreDelta}} &middot; A11y: {{scoreDelta .Diff.A11yScoreDelta}} &middot; AI/GEO: {{scoreDelta .Diff.AIGEOScoreDelta}}
     {{if .Diff.ScoreUnavailableReason}}<p>Score changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}

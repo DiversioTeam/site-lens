@@ -439,3 +439,21 @@ func TestStaticAccessibilityScope(t *testing.T) {
 		t.Error("legacy page claims control evidence")
 	}
 }
+
+func TestComparisonNamesTheSetting(t *testing.T) {
+	base := sampledRun(1, "/a")
+	target := sampledRun(2, "/a")
+	for raw, want := range map[string]string{
+		`{"seed_url":"https://example.test/private-value"}`: "starting address",
+		`{"growth":{"max_query_variants":2}}`:               "max_query_variants",
+		`{"user_agent":"private-value"}`:                    "user_agent",
+		`{"follow_redirects":true}`:                         "follow_redirects",
+	} {
+		target.ConfigJSON = raw
+		d := Compare(base, target)
+		t.Log(d.IncompatibleReason)
+		if !strings.Contains(d.IncompatibleReason, want) || strings.Contains(d.IncompatibleReason, "private-value") {
+			t.Error(want)
+		}
+	}
+}
