@@ -39,6 +39,8 @@ func settleSeed(seed, final string) (string, error) {
 
 const budgetAdvice = "The limit on requests, bytes or time was used up before the first page. Raise it in the configuration."
 
+const noSite = "There is no site by that name."
+
 // nothingSaved says why a crawl has no page, and what can be done about it. A
 // report about nothing would look like a clean bill of health.
 func nothingSaved(attempts []storage.URLAttempt) string {
@@ -90,7 +92,7 @@ func noPagesReason(attempts []storage.URLAttempt, includeServerText bool, reason
 	case seo.AttemptFilteredOut:
 		return "The filters in the configuration leave this address out."
 	case seo.AttemptDNSError:
-		return "There is no site by that name. Check the spelling, and that this computer is online."
+		return noSite
 	case seo.AttemptTimeout:
 		return "It did not answer in time. Try again later, or raise crawl.timeout in the configuration."
 	case seo.AttemptConnRefused, seo.AttemptConnError:

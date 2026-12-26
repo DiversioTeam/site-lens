@@ -197,3 +197,7 @@ func pageCount(n int) string {
 	}
 	return fmt.Sprintf("%d pages", n)
 }
+
+func sitemapLimitNotice(n int) {
+	fmt.Fprintf(os.Stderr, "Stopped after %d sitemap entries. No action is needed for a sample. To read a longer list, raise --max-urls above %d.\n", n, n/20)
+}

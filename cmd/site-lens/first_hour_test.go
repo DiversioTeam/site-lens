@@ -88,6 +88,13 @@ func checkAuditReport(t *testing.T, path, out string, paused bool) {
 }
 func TestAuditSampleOrder(t *testing.T) {
 	t.Chdir(t.TempDir())
+	f, err := os.Create("log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stderr
+	os.Stderr = f
+	defer func() { os.Stderr = old; f.Close() }()
 	var mu sync.Mutex
 	var pages []string
 	maps := 0
@@ -119,6 +126,10 @@ func TestAuditSampleOrder(t *testing.T) {
 		out, err := captureStdout(t, func() error {
 			return run(append([]string{"--db", "sample.db", "audit", server.URL, "--max-urls", "5", "--delay", "0"}, extra...))
 		})
+		log, _ := os.ReadFile("log")
+		if extra == nil && !strings.Contains(string(log), "1000 sitemap entries. No action is needed") {
+			t.Error(string(log))
+		}
 		mu.Lock()
 		if err != nil || fmt.Sprint(pages) != "[/ /archive/9 /archive/8 /shop /help]" || maps != 1 || extra == nil && !strings.Contains(out, "998 waiting") {
 			t.Errorf("%v %v %v %s", err, pages, maps, out)

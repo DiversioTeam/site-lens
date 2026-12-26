@@ -236,6 +236,9 @@ func plainFindings(data ReportData) []PlainFinding {
 	return rows
 }
 
+// FindingCount counts the rows after grouping link previews and omitting technical hints.
+func FindingCount(data ReportData) int { return len(plainFindings(data)) }
+
 // FirstRequests returns the requests that head the stakeholder report so that the terminal never names another order.
 func FirstRequests(data ReportData, n int) []PlainFinding {
 	rows := plainFindings(data)

@@ -232,7 +232,6 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
 
   {{with .Diff}}{{if .OverallScoreDelta}}
   <section class="card"><h2>What changed</h2>
-  {{with .Totals}}<p>Findings {{.BaseIssues}} → {{.TargetIssues}}</p>{{end}}
   {{range .FixedBrokenURLs}}<p>Works again — {{.}}</p>{{end}}
   {{range .FindingChanges}}{{if eq .Code "twitter_card_missing"}}{{continue}}{{end}}{{if eq .Change "fixed"}}<p>Fixed — {{findingText .Code}}</p>{{else if eq .Change "introduced"}}<p>New — {{findingText .Code}}</p>{{end}}{{end}}
   </section>{{end}}{{with .ScoreUnavailableReason}}<p>{{.}}.</p>{{end}}{{end}}

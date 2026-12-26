@@ -96,14 +96,17 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	if err != nil {
 		return err
 	}
-	if run != nil && (run.State == "failed" || run.State == "stopped") {
+	if run == nil {
+		return fmt.Errorf("crawl resume: there is no run %d in this database (%s). Check --db and --run", id, db.Path())
+	}
+	if run.State == "failed" || run.State == "stopped" {
 		if ok, err := db.RecoverRun(id, false); err != nil {
 			return err
 		} else if ok {
 			run.State = "paused"
 		}
 	}
-	if run == nil || run.State != string(seo.RunPaused) {
+	if run.State != string(seo.RunPaused) {
 		return fmt.Errorf("crawl resume: run %d must be paused", id)
 	}
 	settings, err := storage.UnmarshalConfig(run.ConfigJSON)
@@ -202,7 +205,7 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 		}
 		discovery := scheduler.Discovery()
 		if discovery != nil && discovery.SampleLimit > 0 {
-			fmt.Fprintf(os.Stderr, "Stopped after %d sitemap entries. The site may have more.\n", discovery.SampleLimit)
+			sitemapLimitNotice(discovery.SampleLimit)
 		}
 		return db.UpdateDiscovery(id, discovery)
 	}
