@@ -1263,3 +1263,48 @@ func TestStartingConcurrency(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRedirectCookieScope(t *testing.T) {
+	var starts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Cookie") == "" {
+			starts.Add(1)
+			http.SetCookie(w, &http.Cookie{Name: "consent", Value: "private", Path: "/"})
+			http.Redirect(w, r, "/", 302)
+			return
+		}
+		fmt.Fprint(w, "<html>Welcome</html>")
+	}))
+	defer srv.Close()
+	f := NewFetcher(FetcherConfig{})
+	for range 2 {
+		r := f.Fetch(t.Context(), srv.URL+"/")
+		if r.StatusCode != 200 || strings.Contains(fmt.Sprint(r.Hops), "private") {
+			t.Fatal(r)
+		}
+	}
+	if starts.Load() != 2 {
+		t.Fatal("cookie carried to another page")
+	}
+}
+
+func TestRedirectCookiesNeverCrossPorts(t *testing.T) {
+	const start = "https://shop.test/"
+	s := NewScheduler(seo.RuntimeConfig{SeedURL: start, CrawlExternal: true}, nil)
+	f := NewFetcher(FetcherConfig{})
+	f.client.Transport = s.PageTransport(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Header.Get("Cookie") != "" {
+			t.Fatal("cookie crossed origin")
+		}
+		resp := &http.Response{Request: req, StatusCode: 200, Header: http.Header{}, Body: http.NoBody}
+		if req.URL.Port() == "" {
+			resp.StatusCode = 302
+			resp.Header.Set("Set-Cookie", "session=private")
+			resp.Header.Set("Location", "https://shop.test:8443/")
+		}
+		return resp, nil
+	}))
+	if got := f.Fetch(t.Context(), start); got.StatusCode != 200 {
+		t.Fatal(got)
+	}
+}

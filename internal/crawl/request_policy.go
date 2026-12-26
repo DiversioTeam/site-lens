@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/netip"
 	"net/url"
 	"strconv"
@@ -253,7 +254,30 @@ func boundedTransport(base http.RoundTripper) http.RoundTripper {
 
 // RoundTrip runs once per redirect and retry, including those issued by
 // net/http internally when following Location headers.
+// A jar belongs to one redirect chain and one exact origin. The standard
+// jar handles paths, expiry and Secure, but would otherwise share ports.
+type redirectCookies struct {
+	origin string
+	jar    *cookiejar.Jar
+}
+
+func (c *redirectCookies) apply(req *http.Request) {
+	origin, err := requestOrigin(req.URL)
+	if err != nil || origin != c.origin || c.jar == nil {
+		return
+	}
+	for _, cookie := range c.jar.Cookies(req.URL) {
+		req.AddCookie(cookie)
+	}
+}
+func (c *redirectCookies) state(u *url.URL) string {
+	r := &http.Request{URL: u, Header: http.Header{}}
+	c.apply(r)
+	return r.Header.Get("Cookie")
+}
+
 type policyTransport struct {
+	cookies     *redirectCookies
 	timeout     time.Duration
 	s           *Scheduler
 	base        http.RoundTripper
@@ -415,9 +439,19 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	r.Header.Del("Referer")
 	r.Header.Del("Authorization")
 	r.Header.Del("Cookie")
+	if t.cookies != nil {
+		t.cookies.apply(r)
+	}
 	resp, err := t.base.RoundTrip(r)
 	if err != nil {
 		return fail(err)
+	}
+	if c := t.cookies; c != nil && redirectStatus(resp.StatusCode) {
+		if c.origin != origin {
+			c.origin = origin
+			c.jar, _ = cookiejar.New(nil)
+		}
+		c.jar.SetCookies(r.URL, resp.Cookies())
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
 		now := time.Now()

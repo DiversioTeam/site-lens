@@ -9,7 +9,7 @@ can legitimately differ from the main language of the HTML.
 ## Compare two language profiles
 
 A profile supplies an explicit Accept-Language header for page requests.
-Each crawl is cookie-free, including redirected requests. The same IP
+Only redirects within one origin can share cookies. The same IP
 location and crawler identity are used. A language preference alone cannot
 simulate geolocation, a browser session, an account or a regional point
 of presence.

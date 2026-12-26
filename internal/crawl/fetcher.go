@@ -281,6 +281,7 @@ func (r *FetchResult) setError(err error) {
 
 func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, rawURL string, try int, history []seo.ResponseHop, prior *PriorDocument) *FetchResult {
 	policy := *transport.(*policyTransport)
+	policy.cookies = &redirectCookies{}
 	policy.timeout = f.client.Timeout
 	transport = &policy
 	result := &FetchResult{RawURL: rawURL, Hops: history}
@@ -301,7 +302,7 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 			result.setError(err)
 			return result
 		}
-		seen[key] = true
+		seen[key+"\x00"+policy.cookies.state(req.URL)] = true
 		req.Header.Set("User-Agent", f.userAgent)
 		req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 		req.Header.Set("Accept-Language", f.acceptLang)
@@ -386,7 +387,7 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 				hop.Termination = "not_followed"
 			case locErr != nil:
 				result.Status = seo.AttemptInvalidRedirect
-			case seen[destination]:
+			case seen[destination+"\x00"+policy.cookies.state(location)]:
 				result.Status = seo.AttemptRedirectLoop
 			case len(result.RedirectChain) >= f.maxRedirects:
 				result.Status = seo.AttemptRedirectLimit

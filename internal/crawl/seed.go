@@ -47,7 +47,7 @@ func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.Ro
 	if cfg.AcceptLanguage != "" {
 		req.Header.Set("Accept-Language", cfg.AcceptLanguage)
 	}
-	client := http.Client{Transport: &policyTransport{s: look, base: boundedTransport(base), lookup: true, timeout: timeout}}
+	client := http.Client{Transport: &policyTransport{s: look, base: boundedTransport(base), cookies: &redirectCookies{}, lookup: true, timeout: timeout}}
 	resp, err := client.Do(req)
 	if err != nil {
 		return seed

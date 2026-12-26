@@ -173,3 +173,7 @@ seed origin is allowed. For other local aliases use 127.0.0.1 or localhost.
 
 If robots.txt returns an HTML document marked as HTML, the crawl continues.
 Examples inside the page give no rules. Simulated access stays unknown.
+
+Page requests and the seed lookup keep cookies only during one redirect
+chain on the same origin. A change of host, port or scheme drops them.
+Retries and new pages start without cookies. Cookie headers are never saved.
