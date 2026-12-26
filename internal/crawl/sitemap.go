@@ -179,6 +179,7 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 		s.discovery.Partial = true
 		return nil
 	}
+	phase(ctx, "Reading sitemap addresses", 0)
 	refs, err := s.RobotsSitemaps(ctx, seed)
 	_, robotsURL, _, _ := robotsRequestParts(seed)
 	if err != nil {
@@ -229,6 +230,9 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 		d.Partial = true
 		return errors.New("manifest count limit reached")
 	}
+	if depth == 0 {
+		phase(ctx, fmt.Sprintf("Reading sitemaps, file %d", len(d.Manifests)+1), 0)
+	}
 	id := len(d.Manifests)
 	d.Manifests = append(d.Manifests, seo.Manifest{LocationErrors: ref.locationErrors, URL: normalize.Redact(key), Parent: normalize.Redact(ref.parent), Lastmod: ref.lastmod, InvalidLastmod: !validLastmod(ref.lastmod, "sitemapindex")})
 	manifest := &d.Manifests[id]
@@ -276,7 +280,8 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 	if err != nil {
 		return fail("invalid_or_incomplete", err)
 	}
-	for _, child := range children {
+	for i, child := range children {
+		phase(ctx, fmt.Sprintf("Reading sitemaps, %d of %d", i+1, len(children)), 0)
 		if err := s.loadManifest(ctx, child, visited, depth+1, optional); err != nil {
 			if !optional || ctx.Err() != nil || (errors.Is(err, ErrRequestBudget) && !errors.Is(err, ErrOriginBudget)) || len(d.Manifests) >= maxRunManifests {
 				return err

@@ -259,7 +259,7 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 			result.ResponseTimeMs = int(time.Since(start).Milliseconds())
 			return result
 		}
-		if err := waitForRequest(ctx, defaultRetryBase*time.Duration(try)); err != nil {
+		if err := waitWithNotice(ctx, defaultRetryBase*time.Duration(try), 0, "Retrying in"); err != nil {
 			result.setError(err)
 			result.ResponseTimeMs = int(time.Since(start).Milliseconds())
 			return result

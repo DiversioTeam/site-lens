@@ -444,6 +444,11 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 	o.lastProgress = time.Now()
 	startedAt := o.attempted
 	for {
+		if o.config.MaxURLs > 0 {
+			phase(ctx, fmt.Sprintf("%d of %d pages read", o.attempted, o.config.MaxURLs), o.config.MaxURLs-o.attempted)
+		} else {
+			phase(ctx, fmt.Sprintf("%d pages read", o.attempted), 0)
+		}
 		if err := context.Cause(ctx); err != nil {
 			return o.stats(), err
 		}
@@ -502,7 +507,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 		} else {
 			domain := extractDomain(raw)
 			if wait := o.backoff.WaitUntil(domain); wait > 0 {
-				if err := waitForRequest(ctx, wait); err != nil {
+				if err := waitWithNotice(ctx, wait, 0, "Retrying in"); err != nil {
 					o.dispositions[key] = "unobserved"
 					return o.stats(), err
 				}
@@ -569,7 +574,7 @@ func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string
 	if err := o.flushMetrics(ctx, runID); err != nil {
 		return err
 	}
-	if o.attempted == 1 || o.attempted%50 == 0 || time.Since(o.lastProgress) >= 5*time.Second {
+	if ctx.Value(activityKey{}) == nil && (o.attempted == 1 || o.attempted%50 == 0 || time.Since(o.lastProgress) >= 5*time.Second) {
 		m := o.scheduler.Metrics()
 		if m.Pending > 0 && (o.config.MaxURLs == 0 || o.attempted < o.config.MaxURLs) {
 			o.logger.Print(FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, m.Scheduled))

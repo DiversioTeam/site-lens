@@ -58,6 +58,7 @@ func (o *Orchestrator) waitForAdmission(ctx context.Context, completed int) erro
 	default:
 	}
 	if d := time.Until(o.notBefore); d > 0 {
+		defer announceWait(ctx, d, 0, "Waiting between pages for")()
 		timer := time.NewTimer(d)
 		defer timer.Stop()
 		select {

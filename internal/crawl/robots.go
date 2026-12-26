@@ -197,7 +197,7 @@ func (c *robotsCache) authorize(ctx context.Context, rawURL string, pace bool) e
 			if wait == 0 {
 				return nil
 			}
-			if err := waitForRequest(ctx, wait); err != nil {
+			if err := waitWithNotice(ctx, wait, delay, "Waiting"); err != nil {
 				return err
 			}
 		}

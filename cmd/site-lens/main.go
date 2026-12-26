@@ -929,7 +929,54 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	if err != nil {
 		return err
 	}
+	proj, err := resolveProject(db, flags, domain)
+	if err != nil {
+		return err
+	}
+	site, err := resolveSite(db, proj.ID, normalize.Redact(rawURL), domain)
+	if err != nil {
+		return err
+	}
+
+	if flags["render-worker"] != "" && flags["render-plan"] == "" {
+		return fmt.Errorf("--render-worker requires --render-plan")
+	}
+	if name := flags["render-plan"]; name != "" {
+		runtimeCfg.Render, err = render.LoadPlan(name, runtimeCfg.AcceptLanguage)
+		if err != nil {
+			return fmt.Errorf("render plan: %w", err)
+		}
+	}
+	if err := configureValidation(db, &runtimeCfg, flags); err != nil {
+		return err
+	}
+	if file, ok := flags["inventory"]; ok && runtimeCfg.SiteProfile != nil {
+		preview := crawl.NewScheduler(runtimeCfg, filters)
+		if _, _, err := addInventory(preview, file, rawURL); err != nil {
+			return fmt.Errorf("inventory: %w", err)
+		}
+		if err := checkProfileInventory(runtimeCfg.SiteProfile, preview.Discovery(), parsedURL.Scheme+"://"+parsedURL.Host); err != nil {
+			return err
+		}
+	}
+	initial, err := storage.MarshalConfig(&runtimeCfg)
+	if err != nil {
+		return err
+	}
+	run, err := db.CreateRun(site.ID, initial)
+	if err != nil {
+		return err
+	}
+	ready := false
+	defer func() {
+		if !ready {
+			_ = db.SetRunState(run.ID, "failed")
+		}
+	}()
+	fmt.Fprintf(os.Stderr, "Run %d started (%s)\n", run.ID, db.Path())
 	ctx, stop, pause := crawlContext(flags)
+	ctx, finish := watchCrawl(ctx)
+	defer finish()
 	defer stop()
 	sched := crawl.NewScheduler(runtimeCfg, filters)
 	originalSeed := rawURL
@@ -970,20 +1017,8 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		}
 	}
 
-	// Build and expand the scheduler before creating the run row.
+	// Apply the settled origin before loading discovery inputs.
 	//
-	if flags["render-worker"] != "" && flags["render-plan"] == "" {
-		return fmt.Errorf("--render-worker requires --render-plan")
-	}
-	if name := flags["render-plan"]; name != "" {
-		runtimeCfg.Render, err = render.LoadPlan(name, runtimeCfg.AcceptLanguage)
-		if err != nil {
-			return fmt.Errorf("render plan: %w", err)
-		}
-	}
-	if err := configureValidation(db, &runtimeCfg, flags); err != nil {
-		return err
-	}
 	if err := sched.BindSeed(runtimeCfg); err != nil {
 		return err
 	}
@@ -1051,15 +1086,6 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	}
 	metrics := sched.Metrics()
 
-	proj, err := resolveProject(db, flags, domain)
-	if err != nil {
-		return err
-	}
-	site, err := resolveSite(db, proj.ID, normalize.Redact(rawURL), domain)
-	if err != nil {
-		return err
-	}
-
 	if runtimeCfg.RevalidateRunID > 0 {
 		if err := validateSource(db, runtimeCfg, site.ID); err != nil {
 			return err
@@ -1100,10 +1126,12 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		return fmt.Errorf("marshal config: %w", err)
 	}
 
-	run, err := db.CreateRunWithDiscovery(site.ID, configJSON, discovery)
+	err = db.FinishSetup(run.ID, configJSON, discovery)
 	if err != nil {
 		return fmt.Errorf("create run: %w", err)
 	}
+	ready = true
+	run.ConfigJSON = configJSON
 	if audit == nil {
 		fmt.Printf("Created run %d\n", run.ID)
 

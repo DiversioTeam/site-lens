@@ -1,0 +1,25 @@
+package crawl
+
+import (
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func TestActivityWhileWaiting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var lines []string
+		ctx, stop := WithActivity(t.Context(), func(s string) { lines = append(lines, s) })
+		defer stop()
+		phase(ctx, "Reading sitemaps, 12 of 78", 0)
+		time.Sleep(6 * time.Second)
+		done := announceWait(ctx, time.Minute, 0, "The site asked us to wait")
+		time.Sleep(5 * time.Second)
+		done()
+		phase(ctx, "1 of 15 pages read", 14)
+		defer announceWait(ctx, 30*time.Second, 30*time.Second, "")()
+		if len(lines) != 4 || lines[0] != "Reading sitemaps, 12 of 78" || lines[1] != "The site asked us to wait 60 seconds" || lines[2] != lines[1] || lines[3] != "This site asks for 30 seconds between pages: about 7 minutes to go" {
+			t.Fatal(lines)
+		}
+	})
+}

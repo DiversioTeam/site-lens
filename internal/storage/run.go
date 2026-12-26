@@ -308,3 +308,20 @@ func (db *DB) checkOwner(r *Run) error {
 	return db.conn.QueryRow(`SELECT count(*),count(CASE WHEN error_type NOT IN ('','redirect') THEN 1 END),
  (SELECT count(*) FROM saved_pages WHERE run_id=?) FROM url_attempts WHERE run_id=?`, r.ID, r.ID).Scan(&r.Attempted, &r.FailedAttempts, &r.SavedPages)
 }
+
+// FinishSetup freezes the settled seed and the evidence that built the queue.
+func (db *DB) FinishSetup(id int64, config string, discovery *seo.Discovery) error {
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var updated int64
+	if err = tx.QueryRow("UPDATE runs SET config_json=? WHERE id=? AND state='queued' RETURNING id", config, id).Scan(&updated); err != nil {
+		return err
+	}
+	if err = saveRunDiscovery(tx, id, discovery); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

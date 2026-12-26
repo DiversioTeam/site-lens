@@ -351,7 +351,9 @@ func (p *requestPolicy) reserve(ctx context.Context, origin string, robots *robo
 			return err
 		}
 		wait := time.Until(p.retryAt[origin])
+		spacing := time.Duration(0)
 		if wait <= 0 && delay > 0 {
+			spacing = delay
 			wait = robots.pace(origin, delay, false)
 		}
 		if wait <= 0 {
@@ -361,7 +363,7 @@ func (p *requestPolicy) reserve(ctx context.Context, origin string, robots *robo
 			return nil
 		}
 		p.mu.Unlock()
-		if err := waitForRequest(ctx, wait); err != nil {
+		if err := waitWithNotice(ctx, wait, spacing, "The site asked us to wait"); err != nil {
 			return err
 		}
 	}
@@ -421,12 +423,12 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	if !t.lookup && !t.robotsFile {
-		if err := waitForRequest(ctx, time.Until(p.lookupUntil)); err != nil {
+		if err := waitWithNotice(ctx, time.Until(p.lookupUntil), 0, "Waiting between requests for"); err != nil {
 			return fail(err)
 		}
 	}
 	if (t.renderAsset || t.lookup) && t.s.config.Delay > 0 {
-		if err := waitForRequest(ctx, time.Duration(t.s.config.Delay*float64(time.Second))); err != nil {
+		if err := waitWithNotice(ctx, time.Duration(t.s.config.Delay*float64(time.Second)), 0, "Waiting between requests for"); err != nil {
 			return fail(err)
 		}
 	}
