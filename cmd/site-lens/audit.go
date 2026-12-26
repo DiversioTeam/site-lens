@@ -111,6 +111,11 @@ func pageCount(n int) string {
 }
 
 var auditActions = map[string]string{
+	"canonical_cycle":                   "Choose one preferred address for these pages",
+	"canonical_target_broken":           "Fix the broken preferred address",
+	"invalid_hreflang":                  "Correct the language tags on alternate links",
+	"unnamed_button":                    "Give each button a name",
+	"unlabelled_form_field":             "Label each form field",
 	"broken_urls":                       "Restore pages that could not be reached",
 	"broken_key_urls":                   "Restore key pages that could not be reached",
 	"missing_title":                     "Add a page title",
