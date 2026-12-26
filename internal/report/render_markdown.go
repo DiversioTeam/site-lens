@@ -153,6 +153,10 @@ func RenderMarkdown(data ReportData) string {
 			fmt.Fprintf(&b, "- **/llms.txt:** HTTP %d (%d bytes) at `%s`\n", sc.LLMSTxtStatus, sc.LLMSTxtBytes, sc.LLMSTxtURL)
 		}
 		for _, c := range sc.Crawlers {
+			if c.Pages > 0 {
+				fmt.Fprintf(&b, "- **%s** (%s) %s\n", c.UserAgent, c.Role, crawlerState(c))
+				continue
+			}
 			fmt.Fprintf(&b, "- **%s** (%s) %s on `%s`\n", c.UserAgent, c.Role, crawlerState(c), crawlerPath(c))
 		}
 	}
@@ -349,6 +353,18 @@ func writeScoreRow(b *strings.Builder, label string, score *int, showDelta bool,
 }
 
 func crawlerState(c seo.AICrawlerPolicy) string {
+	if c.Pages > 0 {
+		if c.UnknownPages > 0 {
+			return "unknown"
+		}
+		if c.BlockedPages == 0 {
+			return "allowed"
+		}
+		if c.BlockedPages == c.Pages {
+			return "blocked"
+		}
+		return fmt.Sprintf("blocked on %d of %d pages", c.BlockedPages, c.Pages)
+	}
 	if c.Unknown {
 		return "unknown"
 	}

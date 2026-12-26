@@ -14,6 +14,7 @@ type explanation struct{ Problem, Impact string }
 // Each entry describes what was actually observed and who may be affected.
 // Keep the repair request in the same vocabulary as the command line.
 var explanations = map[string]explanation{
+	"search_crawler_blocked":            {"The site blocks a search crawler.", "People may miss these pages in search results."},
 	"previews":                          {"Link previews are incomplete.", "People sharing a link may see the wrong picture or an unclear description."},
 	"canonical_cycle":                   {"Preferred addresses point in a circle.", "Search engines cannot tell which page to show."},
 	"canonical_target_broken":           {"The preferred address did not work.", "People coming from search may hit a dead end."},
@@ -93,7 +94,7 @@ func plainFindings(data ReportData) []PlainFinding {
 		switch code {
 		case "noindex_robots_meta", "x_robots_noindex":
 			harm = 2
-		case "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element":
+		case "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element":
 			harm = 1
 		}
 		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count})
@@ -110,6 +111,9 @@ func plainFindings(data ReportData) []PlainFinding {
 		scope := fmt.Sprintf("%d of %d pages", g.Count, g.EligibleCount)
 		if g.Scope == "site" {
 			scope = "Site policy"
+			if g.Code == "search_crawler_blocked" && len(g.Examples) > 0 {
+				scope = g.Examples[0].Details
+			}
 		} else if g.EligibleCount == 1 {
 			scope = "1 of 1 page"
 		}
@@ -175,6 +179,7 @@ func FirstRequests(data ReportData, n int) []PlainFinding {
 }
 
 var actions = map[string]string{
+	"search_crawler_blocked":            "Allow search crawlers to read public pages in robots.txt",
 	"previews":                          "Set the title, description and picture for shared links",
 	"ai_search_crawler_blocked":         "Confirm which search services should have access",
 	"ai_training_crawler_blocked":       "Confirm the policy for training on this material",
@@ -249,10 +254,12 @@ type crawlerGroup struct {
 }
 
 func groupCrawlers(policies []seo.AICrawlerPolicy) []crawlerGroup {
-	groups := []crawlerGroup{{Name: "Assistants that answer questions"}, {Name: "Collectors of training text"}}
+	groups := []crawlerGroup{{Name: "Assistants that answer questions"}, {Name: "Collectors of training text"}, {Name: "Web search crawlers"}}
 	for _, p := range policies {
 		i := 0
-		if p.Role == seo.AICrawlerRoleTraining {
+		if p.Role == seo.CrawlerRoleWeb {
+			i = 2
+		} else if p.Role == seo.AICrawlerRoleTraining {
 			i = 1
 		}
 		g := &groups[i]

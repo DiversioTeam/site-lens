@@ -163,7 +163,7 @@ saved_pages already stored
 adapter.IssueRunner.Run(run_id)
       │
       ├─ load saved pages, links, attempts and any run-bound site check
-      ├─ run extraction-issues-v24
+      ├─ run extraction-issues-v25
       └─ replace stored deterministic findings
 ```
 
@@ -220,7 +220,7 @@ Example output shape:
 ```text
 Deterministic issue analysis for run 1
   State:          completed
-  Rule version:   extraction-issues-v24
+  Rule version:   extraction-issues-v25
   Pages scanned:  12
   Issues found:   7
   Rows inserted:  7
@@ -334,7 +334,7 @@ Rechecking saved counts cannot resolve old references or test visibility.
 For older pages without a name check, `empty_anchor_text` still flags
 internal text links with no stored text. Check those by hand.
 
-Rule version `extraction-issues-v24`
+Rule version `extraction-issues-v25`
 
 | Code | Category | Severity | Check |
 |---|---|---|---|
@@ -385,6 +385,7 @@ Rule version `extraction-issues-v24`
 | `unnamed_button` | Accessibility | warning | Button has no accessible name |
 | `unlabelled_form_field` | Accessibility | warning | Form field has no label |
 | `unlabelled_link_element` | Accessibility | warning | Link element has no accessible name |
+| `search_crawler_blocked` | SEO | warning | Search crawler blocked by robots.txt |
 | `ai_search_crawler_blocked` | AI/GEO | warning | AI search crawler blocked by robots.txt |
 | `ai_training_crawler_blocked` | AI/GEO | info | AI training crawler blocked by robots.txt |
 | `llms_txt_missing` | AI/GEO | info | /llms.txt file is missing |

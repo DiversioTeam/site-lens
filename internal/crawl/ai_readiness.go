@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -136,6 +137,44 @@ func (s *Scheduler) CheckSiteAIReadiness(ctx context.Context, rawBaseURL string)
 		LLMSTxtURL: llmsURL, LLMSTxtStatus: status, LLMSTxtBytes: size, LLMSTxtKind: kind,
 		Crawlers: policies, CheckedAt: rules.fetchedAt.UTC().Format(time.RFC3339),
 	}, nil
+}
+
+// CountPageAccess reuses the last robots observation for each saved origin.
+func (s *Scheduler) CountPageAccess(check *seo.SiteAIReadiness, seed string, pages []string) {
+	if len(pages) == 0 {
+		return
+	}
+	start, _ := normalize.Normalize(seed)
+	for _, agent := range []string{"Googlebot", "bingbot"} {
+		check.Crawlers = append(check.Crawlers, seo.AICrawlerPolicy{UserAgent: agent, Role: seo.CrawlerRoleWeb, Unknown: true})
+	}
+	s.robots.mu.Lock()
+	defer s.robots.mu.Unlock()
+	for _, page := range pages {
+		origin, _, target, ok := robotsRequestParts(page)
+		rules := s.robots.rules[origin]
+		for i := range check.Crawlers {
+			p := &check.Crawlers[i]
+			p.Pages++
+			if !ok || rules == nil || rules.simulationFailure() != "" {
+				p.UnknownPages++
+				continue
+			}
+			allowed, matched := rules.decision(target, p.UserAgent)
+			if !allowed {
+				p.BlockedPages++
+			}
+			if page == start {
+				p.StartBlocked = !allowed
+				if p.Role == seo.CrawlerRoleWeb {
+					p.Unknown = false
+					p.Allowed = allowed
+					p.Target = redactedTarget(target)
+					p.MatchedRule = redactedRule(matched, target)
+				}
+			}
+		}
+	}
 }
 
 func redactedTarget(target string) string {

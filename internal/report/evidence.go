@@ -213,7 +213,7 @@ func (e evidence) observedSuccess(url string) bool {
 
 func subjectScope(code string) string {
 	switch code {
-	case extract.IssueCodeLLMSTxtMissing, extract.IssueCodeAITrainingCrawlerBlocked, extract.IssueCodeAISearchCrawlerBlocked:
+	case extract.IssueCodeSearchCrawlerBlocked, extract.IssueCodeLLMSTxtMissing, extract.IssueCodeAITrainingCrawlerBlocked, extract.IssueCodeAISearchCrawlerBlocked:
 		return "site"
 	default:
 		return "page"

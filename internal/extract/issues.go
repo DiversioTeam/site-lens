@@ -26,7 +26,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v24"
+	DefaultIssueRuleVersion = "extraction-issues-v25"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little
@@ -94,6 +94,7 @@ const (
 	IssueCodeUnnamedButton              = "unnamed_button"
 	IssueCodeUnlabelledFormField        = "unlabelled_form_field"
 	IssueCodeUnlabelledLink             = "unlabelled_link_element"
+	IssueCodeSearchCrawlerBlocked       = "search_crawler_blocked"
 	IssueCodeAISearchCrawlerBlocked     = "ai_search_crawler_blocked"
 	IssueCodeAITrainingCrawlerBlocked   = "ai_training_crawler_blocked"
 	IssueCodeLLMSTxtMissing             = "llms_txt_missing"
@@ -696,6 +697,12 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.accessibility_json"},
 	},
 	{
+		Code: IssueCodeSearchCrawlerBlocked, Title: "Search crawler blocked by robots.txt", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
+		Summary:        "The site blocks a search crawler on pages we read.",
+		WhyItMatters:   "People may miss these pages in search results.",
+		HowToFix:       []string{"Check the rules in robots.txt. Allow the pages you want people to find."},
+		EvidenceFields: []string{"site_ai_checks.crawlers_json"},
+	}, {
 		Code:         IssueCodeAISearchCrawlerBlocked,
 		Title:        "AI search crawler blocked by robots.txt",
 		Severity:     seo.IssueWarning,
@@ -903,7 +910,7 @@ func (e IssueRuleEngine) AnalyzeRun(runID int64, pages []IssuePage, site *seo.Si
 	}
 	for _, code := range options.RuleCodes {
 		switch strings.TrimSpace(code) {
-		case IssueCodeAISearchCrawlerBlocked, IssueCodeAITrainingCrawlerBlocked, IssueCodeLLMSTxtMissing:
+		case IssueCodeSearchCrawlerBlocked, IssueCodeAISearchCrawlerBlocked, IssueCodeAITrainingCrawlerBlocked, IssueCodeLLMSTxtMissing:
 			if len(options.PageURLs) > 0 {
 				return nil, fmt.Errorf("site rule %q cannot be scoped to a page URL", code)
 			}
@@ -1319,25 +1326,40 @@ func (e IssueRuleEngine) EvaluateSiteAIReadiness(runID int64, check seo.SiteAIRe
 		URL:   baseURL,
 	}
 
-	var blockedSearch []string
+	var web, blockedSearch []string
+	critical := false
 	var blockedTraining []string
 	for _, policy := range check.Crawlers {
-		if policy.Unknown || policy.Allowed {
+		if !policy.Blocked() {
 			continue
 		}
 		agent := policy.UserAgent
-		if policy.Target != "" {
+		if policy.Pages > 0 {
+			agent += fmt.Sprintf(" blocked on %d of %d pages", policy.BlockedPages, policy.Pages)
+		} else if policy.Target != "" {
 			agent += " (" + policy.Target + ")"
 		}
 		switch policy.Role {
+		case seo.CrawlerRoleWeb:
+			web = append(web, agent)
+			critical = critical || policy.StartBlocked || policy.BlockedPages*2 > policy.Pages
 		case seo.AICrawlerRoleSearch:
 			blockedSearch = append(blockedSearch, agent)
 		case seo.AICrawlerRoleTraining:
-			blockedTraining = append(blockedTraining, agent)
+			if policy.Pages == 0 {
+				blockedTraining = append(blockedTraining, agent)
+			}
 		}
 	}
 
 	issues := make([]seo.DetectedIssue, 0, 3)
+	if len(web) > 0 {
+		issue := e.issue(sitePage, IssueCodeSearchCrawlerBlocked, strings.Join(web, ", "))
+		if critical {
+			issue.Severity = seo.IssueError
+		}
+		issues = append(issues, issue)
+	}
 	if len(blockedSearch) > 0 {
 		issues = append(issues, e.issue(sitePage, IssueCodeAISearchCrawlerBlocked,
 			fmt.Sprintf("robots_url=%s blocked=%s", strings.TrimSpace(check.RobotsURL), strings.Join(blockedSearch, ", "))))

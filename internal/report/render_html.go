@@ -450,7 +450,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
       <div class="kv"><span>Weak Answer Structure</span><strong>{{.AIGEO.WeakAnswerReadiness}}</strong></div>
       {{if .AIGEO.SiteCheck}}
       {{range .AIGEO.SiteCheck.DocumentNotes}}<p class="notice">{{.}}</p>{{end}}
-      {{range .AIGEO.SiteCheck.Crawlers}}<div class="kv"><span>{{.UserAgent}} on {{crawlerPath .}}</span><strong>{{crawlerState .}}</strong></div>{{end}}
+      {{range .AIGEO.SiteCheck.Crawlers}}<div class="kv"><span>{{.UserAgent}}{{if not .Pages}} on {{crawlerPath .}}{{end}}</span><strong>{{crawlerState .}}</strong></div>{{end}}
       <div class="kv"><span>/llms.txt Status</span><strong>{{if .AIGEO.SiteCheck.LLMSTxtStatus}}HTTP {{.AIGEO.SiteCheck.LLMSTxtStatus}}{{if .AIGEO.SiteCheck.LLMSTxtBytes}} ({{.AIGEO.SiteCheck.LLMSTxtBytes}} B){{end}}{{else}}unknown{{end}}</strong></div>
       {{end}}
     </div>

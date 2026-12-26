@@ -346,10 +346,10 @@ func (e evidence) findingKeys() map[FindingChange]bool {
 			matched = true
 		}
 		switch k.Code {
-		case extract.IssueCodeAITrainingCrawlerBlocked, extract.IssueCodeAISearchCrawlerBlocked:
+		case extract.IssueCodeSearchCrawlerBlocked, extract.IssueCodeAITrainingCrawlerBlocked, extract.IssueCodeAISearchCrawlerBlocked:
 			if sc := e.run.SiteAIReadiness; sc != nil {
 				for _, policy := range sc.Crawlers {
-					if crawlerRule(policy) == k.Code && !policy.Unknown && !policy.Allowed {
+					if crawlerRule(policy) == k.Code && policy.Blocked() {
 						record(policy.UserAgent + " " + policy.Target)
 					}
 				}
@@ -382,6 +382,8 @@ func (e evidence) findingKeys() map[FindingChange]bool {
 
 func crawlerRule(policy seo.AICrawlerPolicy) string {
 	switch policy.Role {
+	case seo.CrawlerRoleWeb:
+		return extract.IssueCodeSearchCrawlerBlocked
 	case seo.AICrawlerRoleTraining:
 		return extract.IssueCodeAITrainingCrawlerBlocked
 	case seo.AICrawlerRoleSearch:
@@ -422,7 +424,7 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 			return "fixed"
 		}
 		for _, p := range sc.Crawlers {
-			if crawlerRule(p) == k.Code && p.UserAgent+" "+p.Target == k.Target && !p.Unknown && p.Allowed {
+			if crawlerRule(p) == k.Code && p.UserAgent+" "+p.Target == k.Target && !p.Unknown && p.UnknownPages == 0 && !p.Blocked() {
 				return "fixed"
 			}
 		}
