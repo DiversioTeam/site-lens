@@ -141,6 +141,9 @@ func (o *Orchestrator) runBatch(ctx context.Context, runID int64, completed int)
 		})
 	}
 	wg.Wait()
+	if context.Cause(ctx) == ErrInterrupt {
+		return true, ErrInterrupt
+	}
 	pace := false
 	for i, item := range items {
 		raw, key, depth := o.scheduler.queue.Pop()

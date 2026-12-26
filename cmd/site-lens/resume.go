@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/DiversioTeam/site-lens/internal/config"
@@ -32,9 +33,9 @@ func pauseAfter(flags map[string]string) (int, error) {
 	return n, nil
 }
 
-// Either signal requests a pause. A second signal cancels the run.
+// Cancel outstanding requests. The coordinator saves progress with a fresh context.
 func crawlContext(flags map[string]string) (context.Context, func(), <-chan struct{}) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
 	pause := make(chan struct{})
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
@@ -44,15 +45,10 @@ func crawlContext(flags map[string]string) (context.Context, func(), <-chan stru
 			return
 		case <-signals:
 			close(pause)
-			fmt.Fprintln(os.Stderr, "Pause requested. Finishing the current operation. Interrupt again to stop.")
-		}
-		select {
-		case <-ctx.Done():
-		case <-signals:
-			cancel()
+			cancel(crawl.ErrInterrupt)
 		}
 	}()
-	return ctx, func() { signal.Stop(signals); cancel() }, pause
+	return ctx, func() { signal.Stop(signals); cancel(nil) }, pause
 }
 
 // Bind both the effective snapshot (including CLI overrides) and the
@@ -192,8 +188,21 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	ctx, finish := watchCrawl(ctx)
 	defer finish()
 	progress := crawl.ProgressOptions{PauseAfter: chunk, PauseRequested: pause, ConfigHash: hash, Resume: cp, ClosedFrontier: true}
-	fmt.Printf("Resuming run %d after %d attempts\n", id, run.Attempted)
-	return executeCrawl(ctx, db, cfg, run, *settings, scheduler, renderer, priorities, progress, nil)
+	var audit *auditOptions
+	if settings.Audit {
+		_, u, _ := ensureHTTPURL(raw)
+		audit = &auditOptions{out: settings.AuditOut, host: strings.ReplaceAll(u.Hostname(), ":", "-")}
+	} else {
+		fmt.Printf("Resuming run %d after %d attempts\n", id, run.Attempted)
+	}
+	progress.ResumeCommand = resumeCommand(id, globalFlags, flags)
+	progress.RetrySetup = func(ctx context.Context) error {
+		if err := readSitemaps(ctx, scheduler, settings.SitemapURLs, *settings, raw); err != nil {
+			return err
+		}
+		return db.UpdateDiscovery(id, scheduler.Discovery())
+	}
+	return executeCrawl(ctx, db, cfg, run, *settings, scheduler, renderer, priorities, progress, audit)
 }
 
 func matchesSavedSeed(domain string, cfg seo.RuntimeConfig) bool {
@@ -206,4 +215,24 @@ func matchesSavedSeed(domain string, cfg seo.RuntimeConfig) bool {
 	}
 	_, original, err := ensureHTTPURL(cfg.OriginalSeedURL)
 	return err == nil && original.Host == domain && crawl.SeedPartner(original, u)
+}
+
+func resumeCommand(id int64, global, flags map[string]string) string {
+	quote := func(s string) string {
+		if strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-") == "" {
+			return s
+		}
+		return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
+	}
+	command := "site-lens"
+	for _, name := range []string{"db", "config"} {
+		if v := global[name]; v != "" {
+			command += " --" + name + " " + quote(v)
+		}
+	}
+	command += fmt.Sprintf(" crawl resume --run %d", id)
+	if worker := flags["render-worker"]; worker != "" {
+		command += " --render-worker " + quote(worker)
+	}
+	return command
 }

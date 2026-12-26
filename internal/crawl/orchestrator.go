@@ -243,6 +243,7 @@ type Orchestrator struct {
 	savedPages     int
 	failedAttempts int
 	maxDepth       int
+	finalizing     bool
 	lastProgress   time.Time
 	dispositions   map[string]string
 }
@@ -324,7 +325,14 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 	runCtx, cancel := context.WithDeadlineCause(ctx, o.scheduler.Deadline(), ErrRequestBudget)
 	defer cancel()
 	stats, err := o.crawlLoop(runCtx, runID)
-	if errors.Is(err, errPauseRequested) {
+	if err == nil && context.Cause(ctx) == ErrInterrupt {
+		err = ErrInterrupt
+	}
+	if errors.Is(err, errPauseRequested) || errors.Is(err, ErrInterrupt) {
+		// A signal can arrive just after the last page was committed.
+		if !o.progress.SetupPending && (stats.QueueLen == 0 || o.config.MaxURLs > 0 && o.attempted >= o.config.MaxURLs) {
+			o.finalizing = true
+		}
 		o.scheduler.omitSignInLinks()
 		stats = o.stats()
 		if pauseErr := o.saveProgress(context.WithoutCancel(ctx), runID, stats); pauseErr == nil {
@@ -381,6 +389,15 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 	}
 	if err == nil && o.finalize != nil {
 		if finalErr := o.finalize(ctx); finalErr != nil {
+			if context.Cause(ctx) == ErrInterrupt {
+				o.finalizing = true
+				o.scheduler.omitSignInLinks()
+				if e := o.saveProgress(finish, runID, stats); e != nil {
+					return stats, e
+				}
+				stats.CompletionReason = "paused"
+				return stats, nil
+			}
 			reason = "failed"
 			if ctx.Err() != nil {
 				reason = "stopped"
@@ -441,6 +458,21 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 	if err := o.flushMetrics(ctx, runID); err != nil {
 		return o.stats(), err
 	}
+	if o.progress.SetupPending {
+		if cause := context.Cause(ctx); cause != nil {
+			return o.stats(), cause
+		}
+		if o.progress.RetrySetup == nil {
+			return o.stats(), errors.New("missing sitemap setup on resume")
+		}
+		if err := o.progress.RetrySetup(ctx); err != nil {
+			if context.Cause(ctx) == ErrInterrupt {
+				return o.stats(), ErrInterrupt
+			}
+			return o.stats(), err
+		}
+		o.progress.SetupPending = false
+	}
 	o.lastProgress = time.Now()
 	startedAt := o.attempted
 	for {
@@ -474,6 +506,12 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 		}
 		item, err := o.scheduler.nextItem(ctx)
 		raw, key, depth := item.RawURL, item.NormURL, item.Depth
+		if context.Cause(ctx) == ErrInterrupt {
+			if key != "" {
+				o.scheduler.queue.putBack(item)
+			}
+			return o.stats(), ErrInterrupt
+		}
 		if errors.Is(err, ErrQueueDrained) {
 			return o.stats(), nil
 		}
@@ -492,6 +530,10 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 			return o.stats(), ErrRequestBudget
 		}
 		if cause := context.Cause(ctx); cause != nil {
+			if cause == ErrInterrupt && key != "" {
+				o.scheduler.queue.putBack(item)
+				return o.stats(), cause
+			}
 			if key != "" {
 				o.dispositions[key] = "unobserved"
 			}
@@ -508,11 +550,19 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 			domain := extractDomain(raw)
 			if wait := o.backoff.WaitUntil(domain); wait > 0 {
 				if err := waitWithNotice(ctx, wait, 0, "Retrying in"); err != nil {
+					if context.Cause(ctx) == ErrInterrupt {
+						o.scheduler.queue.putBack(item)
+						return o.stats(), ErrInterrupt
+					}
 					o.dispositions[key] = "unobserved"
 					return o.stats(), err
 				}
 			}
 			result, err = o.fetchCandidate(ctx, raw, key)
+			if context.Cause(ctx) == ErrInterrupt {
+				o.scheduler.queue.putBack(item)
+				return o.stats(), ErrInterrupt
+			}
 			if err != nil {
 				o.dispositions[key] = "unobserved"
 				return o.stats(), err

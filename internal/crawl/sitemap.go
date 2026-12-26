@@ -383,3 +383,22 @@ func (r *expandedBody) Read(p []byte) (int, error) {
 	r.policy.remainingBytes -= int64(n)
 	return n, err
 }
+
+// DiscoveryStep runs before page admission, with no concurrent producers.
+// On interruption replay discovery from the original seeds. Keep all network
+// charges, pacing and retry times, including those from partial downloads.
+func (s *Scheduler) DiscoveryStep(ctx context.Context, load func() error) error {
+	before := s.ResumeState()
+	original := s.discovery
+	err := load()
+	if context.Cause(ctx) == ErrInterrupt {
+		clear(s.manifestsSeen)
+		clear(s.skipped)
+		clear(s.discovered)
+		clear(s.seen)
+		s.discovery = original
+		s.RestoreState(before)
+		return ErrInterrupt
+	}
+	return err
+}

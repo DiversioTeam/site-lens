@@ -25,9 +25,10 @@ site-lens --db audit.db report generate --run 1 --read-only --out review
   current invocation. Failed requests and denials count. The original
   `--max-urls` is a ceiling across the entire run. Reaching it or draining
   the queue ends collection. Check `crawl status` before resuming.
-- The first Ctrl-C or SIGTERM asks the crawler to pause. Wait for discovery,
-  the current page, its browser observation or the current [batch](crawl-workers.md).
-  The command prints how to resume. A second signal cancels the run.
+- The first Ctrl-C or SIGTERM cancels waits and outstanding requests.
+  An unfinished page goes back in the queue. Interrupted sitemap setup
+  starts again with the remaining request allowance. Run the printed
+  command from the same folder. A resumed audit writes its original report.
   Older scripts can keep using `--pause-on-interrupt`.
 - A successful pause returns exit code zero and reports `paused` plus
   the remaining queue size. Reports mark incomplete coverage and withhold

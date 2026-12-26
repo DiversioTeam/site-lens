@@ -45,3 +45,29 @@ func TestVisibleBeforeNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPausedAuditReport(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("settings.json", []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".txt") {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, `<html><a href="/more">More</a></html>`)
+	}))
+	defer server.Close()
+	global := map[string]string{"db": "test.db", "config": "settings.json"}
+	out, err := captureStdout(t, func() error {
+		return cmdCrawlRun(map[string]string{"pause-after": "1", "delay": "0"}, []string{server.URL}, global, &auditOptions{out: "first"})
+	})
+	if err != nil || !strings.Contains(out, "site-lens --db test.db --config settings.json crawl resume --run 1") {
+		t.Errorf("%s %v", out, err)
+	}
+	out, err = captureStdout(t, func() error { return cmdCrawlResume(map[string]string{"run": "1"}, global) })
+	if err != nil || !strings.Contains(out, "first/stakeholder.html") || strings.Count(out, "\n") != 5 {
+		t.Errorf("%s %v", out, err)
+	}
+}

@@ -156,6 +156,8 @@ type RunMetrics struct {
 
 // RuntimeConfig holds per-run crawl configuration.
 type RuntimeConfig struct {
+	Audit                bool              `json:"audit,omitempty"`
+	AuditOut             string            `json:"audit_out,omitempty"`
 	SiteProfile          *SiteProfile      `json:"site_profile,omitempty"`
 	ValidatorVersion     string            `json:"validator_version,omitempty"`
 	CaptureValidators    bool              `json:"capture_validators,omitempty"`

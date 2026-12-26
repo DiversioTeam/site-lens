@@ -959,6 +959,10 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 			return err
 		}
 	}
+	if audit != nil {
+		runtimeCfg.Audit = true
+		runtimeCfg.AuditOut = audit.out
+	}
 	initial, err := storage.MarshalConfig(&runtimeCfg)
 	if err != nil {
 		return err
@@ -973,8 +977,8 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 			_ = db.SetRunState(run.ID, "failed")
 		}
 	}()
-	fmt.Fprintf(os.Stderr, "Run %d started (%s)\n", run.ID, db.Path())
 	ctx, stop, pause := crawlContext(flags)
+	fmt.Fprintf(os.Stderr, "Run %d started (%s)\n", run.ID, db.Path())
 	ctx, finish := watchCrawl(ctx)
 	defer finish()
 	defer stop()
@@ -1057,27 +1061,14 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	if err := cfg.ProviderPolicy.ValidateTargets(priorities); err != nil {
 		return err
 	}
-	var sitemapErr error
-	for _, sitemapURL := range sitemapURLs {
-		fmt.Printf("Loading sitemap: %s\n", normalize.Redact(sitemapURL))
-		if err := sched.AddSitemapContext(ctx, sitemapURL); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			sitemapErr = fmt.Errorf("could not read sitemap %q: %w", normalize.Redact(sitemapURL), err)
-			fmt.Fprintln(os.Stderr, sitemapErr)
+	progress.ResumeCommand = resumeCommand(run.ID, globalFlags, flags)
+	if err := readSitemaps(ctx, sched, sitemapURLs, runtimeCfg, rawURL); err != nil {
+		if context.Cause(ctx) != crawl.ErrInterrupt {
+			return err
 		}
-	}
-
-	if runtimeCfg.DiscoverSitemaps {
-		if err := sched.DiscoverSitemaps(ctx, rawURL); err != nil {
-			return fmt.Errorf("discover declared sitemaps: %w", err)
-		}
+		progress.SetupPending = true
 	}
 	discovery := sched.Discovery()
-	if sitemapErr != nil && sched.Metrics().Pending == 0 {
-		return fmt.Errorf("no addresses left to crawl: %w", sitemapErr)
-	}
 	if discovery != nil && discovery.Partial {
 		fmt.Fprintln(os.Stderr, "Some addresses may be missing. Check the sitemap details in the report.")
 	}
@@ -1223,7 +1214,11 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 		return fmt.Errorf("crawl stopped: %w", err)
 	}
 	for _, note := range stats.Notices {
-		fmt.Println(note)
+		if audit != nil {
+			fmt.Fprintln(os.Stderr, note)
+		} else {
+			fmt.Println(note)
+		}
 	}
 	if stats.SavedPages == 0 && stats.CompletionReason != "paused" {
 		attempts, err := db.ListAttempts(run.ID)
@@ -1244,7 +1239,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	}
 
 	if stats.CompletionReason == "paused" {
-		fmt.Printf("Crawl paused. %s. Resume with site-lens crawl resume --run %d and the original config and worker if used.\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled), run.ID)
+		fmt.Printf("Crawl paused. %s. Resume with %s\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled), progress.ResumeCommand)
 		return nil
 	}
 	if audit != nil {
@@ -1580,4 +1575,31 @@ func cmdCrawlList(flags map[string]string, globalFlags map[string]string) error 
 	}
 
 	return nil
+}
+
+func readSitemaps(ctx context.Context, sched *crawl.Scheduler, sitemapURLs []string, runtimeCfg seo.RuntimeConfig, rawURL string) error {
+	return sched.DiscoveryStep(ctx, func() error {
+		var sitemapErr error
+		for _, sitemapURL := range sitemapURLs {
+			fmt.Printf("Loading sitemap: %s\n", normalize.Redact(sitemapURL))
+			if err := sched.AddSitemapContext(ctx, sitemapURL); err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				sitemapErr = fmt.Errorf("could not read sitemap %q: %w", normalize.Redact(sitemapURL), err)
+				fmt.Fprintln(os.Stderr, sitemapErr)
+			}
+		}
+
+		if runtimeCfg.DiscoverSitemaps {
+			if err := sched.DiscoverSitemaps(ctx, rawURL); err != nil {
+				return fmt.Errorf("discover declared sitemaps: %w", err)
+			}
+		}
+
+		if sitemapErr != nil && sched.Metrics().Pending == 0 {
+			return fmt.Errorf("no addresses left to crawl: %w", sitemapErr)
+		}
+		return ctx.Err()
+	})
 }
