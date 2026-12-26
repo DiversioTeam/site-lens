@@ -305,6 +305,17 @@ func TestRunsOfOtherWriters(t *testing.T) {
 	if out, err := command(t, "report", "generate", "--run", "1", "--format", "markdown"); err != nil || !strings.Contains(out, "leaves out runs of a newer version of Site Lens (1)") {
 		t.Error(out, err)
 	}
+	// A new crawl compares itself with the latest run that can be read.
+	interruptRun(t)
+	if out, err := command(t, "audit", "https://harbour.example/", "--no-sitemaps", "--delay", "0", "--out", "latest"); err != nil {
+		t.Error(out, err)
+	}
+	if out, err := command(t, "report", "generate", "--run", "4", "--format", "json"); err != nil || !strings.Contains(out, "leaves out runs of a newer version of Site Lens (1)") || !strings.Contains(out, `"base_run_id": 1,`) {
+		t.Error(out[:min(3000, len(out))], err)
+	}
+	if out, err := command(t, "report", "generate", "--run", "4", "--compare", "2", "--format", "json"); err == nil || !strings.Contains(err.Error(), "Update Site Lens") {
+		t.Error(out, err)
+	}
 	if out, err := command(t, "report", "generate", "--run", "2", "--format", "markdown"); err == nil || !strings.Contains(err.Error(), "Update Site Lens") {
 		t.Error(out, err)
 	}

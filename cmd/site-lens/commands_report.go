@@ -885,6 +885,9 @@ func lookupSiteByRef(db *storage.DB, ref string) (*storage.Site, error) {
 	if partners == 1 {
 		return partner, nil // example.com for www.example.com
 	}
+	if partners > 1 {
+		return nil, fmt.Errorf("multiple sites match %q; use a numeric site ID", ref)
+	}
 	return nil, fmt.Errorf("site %q not found", ref)
 }
 
