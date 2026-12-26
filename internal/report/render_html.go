@@ -204,7 +204,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>HTML noindex / nosnippet</span><strong>{{.Coverage.NoindexPages}} / {{.Coverage.NoSnippetPages}}</strong></div>
       <div class="kv"><span>HTML header evidence</span><strong>{{.Coverage.HTMLWithHeaderEvidence}} / {{.Coverage.SavedHTMLPages}}</strong></div>
       {{if .Coverage.NonHTMLWithHeaderEvidence}}<div class="kv"><span>Non-HTML noindex / nosnippet</span><strong>{{.Coverage.NoindexNonHTML}} / {{.Coverage.NoSnippetNonHTML}}</strong></div>{{end}}
-      <div class="kv"><span>Median Word Count</span><strong>{{.Coverage.MedianWordCount}}</strong></div>
+      <div class="kv"><span>Median Word Count</span><strong>{{with .Coverage.MedianWordCount}}{{.}}{{else}}not counted{{end}}</strong></div>
     </div>
     <div class="card">
       <div class="mono muted" style="margin-bottom:8px">AI / GEO SIGNALS</div>

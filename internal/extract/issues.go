@@ -6,7 +6,9 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"unicode/utf8"
+	"unicode"
+
+	"golang.org/x/text/width"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -34,7 +36,7 @@ const (
 	// pages duplicate content just because their normalized token stream matches.
 	DefaultDuplicateContentMinWordCount = 50
 
-	// Metadata length thresholds use normalized text length in runes. Missing
+	// Metadata length thresholds use normalized display width. Missing
 	// fields are handled by their own rules and are not double-counted here.
 	DefaultTitleTooShortMin           = 12
 	DefaultTitleTooLongMax            = 60
@@ -1212,7 +1214,7 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	}
 	if threshold > 0 && (page.ContentSignals.EmptyBody && !noIndex || wordsKnown && page.hasTextSignal() && page.WordCount < threshold) {
 		issues = append(issues, e.issue(page, IssueCodeThinContent,
-			fmt.Sprintf("word_count=%d threshold=%d", page.WordCount, threshold)))
+			wordDetails(page.WordCount, threshold, wordsKnown)))
 	}
 
 	// Deterministic AI/GEO readiness controls.
@@ -1496,7 +1498,18 @@ func comparableContentHash(raw string) string {
 }
 
 func normalizedTextLength(raw string) int {
-	return utf8.RuneCountInString(strings.Join(strings.Fields(strings.TrimSpace(raw)), " "))
+	cells := 0
+	for _, r := range strings.Join(strings.Fields(raw), " ") {
+		if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) {
+			continue
+		}
+		cells++
+		switch width.LookupRune(r).Kind() {
+		case width.EastAsianWide, width.EastAsianFullwidth:
+			cells++
+		}
+	}
+	return cells
 }
 
 // duplicateGroups builds one map from comparable duplicate keys to pages. This
@@ -1769,4 +1782,11 @@ func detectRawMarkupPollution(mainText string, signals seo.ContentSignals) []str
 	}
 
 	return markers
+}
+
+func wordDetails(words, threshold int, known bool) string {
+	if !known {
+		return "Empty page body. Words not counted."
+	}
+	return fmt.Sprintf("word_count=%d threshold=%d", words, threshold)
 }

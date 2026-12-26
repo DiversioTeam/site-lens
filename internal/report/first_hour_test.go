@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -57,5 +58,15 @@ func TestTruthfulChecks(t *testing.T) {
 	diff.IssueCodeDeltas[11] = IssueCodeDelta{BaseCount: 1, TargetCount: 3, Delta: 2}
 	if !strings.Contains(RenderDiffMarkdown(diff), "and 2 more checks | 1 | 3 | +2") {
 		t.Error("hidden changes")
+	}
+}
+
+func TestUncountedWords(t *testing.T) {
+	run := sampledRun(1, "/a")
+	run.Pages[0].Lang = "ja"
+	data := Build(run, BuildOptions{})
+	body, _ := json.Marshal(data.Coverage)
+	if !strings.Contains(string(body), `"median_word_count":null`) || !strings.Contains(RenderMarkdown(data), "not counted") {
+		t.Fatal(string(body))
 	}
 }

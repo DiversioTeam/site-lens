@@ -393,7 +393,11 @@ check. A historical byte count alone cannot confirm a repair.
 
 ### Length checks
 
-Length rules use normalized text length in runes after whitespace cleanup. Empty
+Length rules use display width after whitespace cleanup. Wide and full-width
+letters count twice. Combining accents add no width. When spaces cannot
+identify words reliably, the report says words were not counted. The
+database stores a null word count for these pages. A mixed sample uses
+counted pages for its median. Empty
 fields are handled by `missing_title` / `missing_meta_description` and do not
 also emit length issues.
 

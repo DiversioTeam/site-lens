@@ -36,3 +36,16 @@ func TestSchemaTypes(t *testing.T) {
 		}
 	}
 }
+
+func TestDisplayWidthAndWordBoundaries(t *testing.T) {
+	for lang, body := range map[string]string{"ko": "한글로 쓴 안내입니다", "zh": "图书馆使用指南", "ja": "図書館の使い方", "th": "ห้องสมุด"} {
+		if DetectLocale(body, lang).Segmentation == "whitespace" {
+			t.Errorf("%s counted", lang)
+		}
+	}
+	for raw, want := range map[string]int{"図書館の使い方": 14, "한글": 4, "ＡB": 3, "a  b": 3, "e\u0301": 1} {
+		if got := normalizedTextLength(raw); got != want {
+			t.Errorf("%s = %d want %d", raw, got, want)
+		}
+	}
+}

@@ -15,8 +15,15 @@ func RenderMarkdown(data ReportData) string {
 	fmt.Fprintf(&b, "# Site Lens Audit Report — %s\n\n", data.Site.BaseDomain)
 	fmt.Fprintf(&b, "- **Project:** %s (`%s`)\n", data.Project.Name, data.Project.Slug)
 	fmt.Fprintf(&b, "- **Run:** `#%d` (%s) | Created: `%s`\n", data.Run.ID, data.Run.State, data.Run.CreatedAt)
-	fmt.Fprintf(&b, "- **Coverage:** %d HTML pages saved (%d attempted, %d broken URLs, median %d words/page)\n",
-		data.Coverage.SavedHTMLPages, data.Run.Attempted, data.Coverage.BrokenURLCount, data.Coverage.MedianWordCount)
+	words := "words not counted"
+	if n := data.Coverage.MedianWordCount; n != nil {
+		words = fmt.Sprintf("median %d words/page", *n)
+		if skipped := data.Coverage.UncountedPages; skipped > 0 {
+			words += fmt.Sprintf(", words not counted on %d pages", skipped)
+		}
+	}
+	fmt.Fprintf(&b, "- **Coverage:** %d HTML pages saved (%d attempted, %d broken URLs, %s)\n",
+		data.Coverage.SavedHTMLPages, data.Run.Attempted, data.Coverage.BrokenURLCount, words)
 	if n := data.Coverage.UnreadOmitted; n > 0 {
 		fmt.Fprintf(&b, "%d unread addresses left out of the report. See the database for the full list.\n\n", n)
 	}

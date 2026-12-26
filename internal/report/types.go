@@ -234,7 +234,8 @@ type CoverageSummary struct {
 	RedirectURLCount          int               `json:"redirect_url_count"`
 	NoindexPages              int               `json:"noindex_pages"`
 	NonCanonicalPages         int               `json:"non_canonical_pages"`
-	MedianWordCount           int               `json:"median_word_count"`
+	UncountedPages            int               `json:"words_not_counted_pages,omitempty"`
+	MedianWordCount           *int              `json:"median_word_count"`
 	AvgResponseTimeMs         int               `json:"avg_response_time_ms"`
 }
 

@@ -301,13 +301,16 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 	noindexCount := 0
 	noSnippetCount, headerCount := 0, 0
 	nonCanonicalCount := 0
+	uncounted := 0
 	var wordCounts []int
 	totalRespMs := 0
 	respSamples := 0
 
 	for _, p := range e.pages {
 		htmlCount++
-		if p.WordCount > 0 {
+		if extract.NeedsSegmentation(p.Lang) || e.noWordReview[p.URL] && p.WordCount == 0 {
+			uncounted++
+		} else if p.WordCount > 0 {
 			wordCounts = append(wordCounts, p.WordCount)
 		}
 		if p.NoIndex {
@@ -328,10 +331,12 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		}
 	}
 
-	medianWords := 0
+	medianWords := new(int)
 	if len(wordCounts) > 0 {
 		sort.Ints(wordCounts)
-		medianWords = wordCounts[len(wordCounts)/2]
+		medianWords = &wordCounts[len(wordCounts)/2]
+	} else if uncounted > 0 {
+		medianWords = nil
 	}
 	avgRespMs := 0
 	if respSamples > 0 {
@@ -354,8 +359,8 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		RedirectURLCount:          redirectCount,
 		NoindexPages:              noindexCount,
 		NonCanonicalPages:         nonCanonicalCount,
-		MedianWordCount:           medianWords,
-		AvgResponseTimeMs:         avgRespMs,
+		MedianWordCount:           medianWords, UncountedPages: uncounted,
+		AvgResponseTimeMs: avgRespMs,
 	}, broken
 }
 

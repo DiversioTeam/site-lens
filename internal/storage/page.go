@@ -230,7 +230,7 @@ func (db *DB) InsertPages(pages []SavedPage) (int, error) {
 			p.RunID, p.RawURL, p.NormalizedURL, nullStr(p.CanonicalURL),
 			p.StatusCode, nullStr(p.ContentType), p.ContentLength,
 			nullStr(p.Title), nullStr(p.MetaDescription),
-			nullStr(p.H1), p.H1Count, nullStr(h2JSON), nullStr(h3JSON), p.WordCount,
+			nullStr(p.H1), p.H1Count, nullStr(h2JSON), nullStr(h3JSON), storedWords(p),
 			nullStr(p.Lang), nullStr(p.Charset), nullStr(p.Viewport), nullStr(p.RobotsMeta),
 			nullStr(p.MetaTagsJSON), nullStr(p.OGTagsJSON), nullStr(p.TwitterTagsJSON),
 			nullStr(p.JSONLDJSON), nullStr(p.SchemaOrgJSON), nullStr(p.AnalyticsJSON),
@@ -523,4 +523,14 @@ func (db *DB) CountPagesByStatus(runID int64, minStatus, maxStatus int) (int, er
 		WHERE run_id = ? AND status_code >= ? AND status_code <= ?
 	`, runID, minStatus, maxStatus).Scan(&count)
 	return count, err
+}
+
+func storedWords(p *SavedPage) any {
+	if p.Indexing != nil && p.Indexing.Locale != nil {
+		mode := p.Indexing.Locale.Segmentation
+		if mode != "" && mode != "whitespace" {
+			return nil
+		}
+	}
+	return p.WordCount
 }
