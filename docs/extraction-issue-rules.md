@@ -322,10 +322,10 @@ Old captures without a recorded target keep their page checks.
 The table gives the default severity. The following checks use page evidence.
 
 - `template_variable_leak` is an error only in the title, description,
-  `og:title` or `og:description`. A heading or body match is a warning.
+  `og:title` or `og:description`. A match in a heading is a warning.
   A sign of a script template, such as `v-show`, `ng-model`, `x-data` or
-  an app root, suppresses `{{…}}` and `[[…]]` in headings and saved body
-  text. Metadata stays in view. Check visible text after scripts run.
+  an app root, suppresses `{{…}}` in headings. Metadata stays in view.
+  Body text is not checked, because a page may explain the syntax.
 - `main_landmark_missing` is informational without navigation. Look for
   a navigation element or role, header links, or a list with more than
   five links before the content starts.

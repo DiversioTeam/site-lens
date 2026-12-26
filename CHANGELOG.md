@@ -4,10 +4,10 @@
 
 - Rule version 26 follows HTML refreshes of up to ten seconds. Forwarding pages get one warning. The destination keeps its depth and starting path after a pause.
 - Score model `deterministic-v3` and version 26 findings count identical pages once. Reports show how many addresses share the page and which pages each check covers.
-- Script bindings in headings and page text no longer trigger template warnings. Only a title, description or their Open Graph counterparts can raise a template error.
+- Script bindings in headings no longer trigger template warnings. Only a title, description or their Open Graph counterparts can raise a template error.
 - A missing main area without navigation is a note. So is a search exclusion, unless it affects the starting page or a majority of pages.
 - Audits skip feed requests. A guide that opens a web page or redirects away from `llms.txt` counts as missing. Check the original HTTP status.
-- Terminal progress names robots.txt and sitemaps, keeps the page count during delays and ends before the next message. Word counts require reliable spaces between words.
+- Terminal progress stays on one line. It names robots.txt and sitemaps, keeps the page count during delays and is erased before the next message. Word counts require reliable spaces between words.
 - The owner report uses plain priority labels, readable dates and one short example when available. It explains the sample and what was left out. It follows the reader’s color preference and prints on a light background.
 - In `extraction-issues-v26`, short text and a missing preferred address are hints. An empty body still earns a warning. An unnamed link is a hint when another link names the same destination on that page. Length details explain wide characters. A median requires word counts on at least half the pages.
 - In `deterministic-v3`, a missing title, description or picture for shared links costs at most seven search points in total. The optional card setting costs none. Errors and warnings come before hints under scores. Missing image descriptions rank with unnamed links and fields.

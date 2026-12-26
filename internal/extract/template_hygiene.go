@@ -14,7 +14,7 @@ var (
 	// - Mustache / Handlebars / Liquid: {{title}}, {{ page.title }}
 	// - AIOSEO / RankMath named tokens: %title%, %sitename%, %post_title%, %site_title%
 	templateVariablePattern = regexp.MustCompile(
-		`(?i)(?:%%[a-z0-9_]+%%|\{\{[^{}]+\}\}|\[\[[^\[\]]+\]\]|%(?:title|sitename|site_title|post_title|page|sep|excerpt|tagline|currentyear)%)`,
+		`(?i)(?:%%[a-z0-9_]+%%|\{\{\s*[a-z_][a-z0-9_.]*\s*\}\}|%(?:title|sitename|site_title|post_title|page|sep|excerpt|tagline|currentyear)%)`,
 	)
 
 	// Unambiguous template-engine / SEO-plugin names that clearly indicate
@@ -185,9 +185,6 @@ func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
 		candidates = append(candidates, candidate{k, collectMetaValuesIgnoreCase(page.OGTags, k)})
 	}
 	client := page.Accessibility.ClientTemplate
-	if client != nil {
-		candidates = append(candidates, candidate{"text", []string{page.MainText}})
-	}
 	var fields []string
 	var tokens []string
 	seenToken := make(map[string]struct{})
@@ -196,10 +193,10 @@ func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
 		fieldMatched := false
 		for _, raw := range c.values {
 			matches := templateVariablePattern.FindAllString(raw, -1)
-			if client != nil && *client && (c.field == "heading" || c.field == "h1" || c.field == "text") {
+			if client != nil && *client && (c.field == "heading" || c.field == "h1") {
 				matches = slices.DeleteFunc(matches, func(m string) bool { return !strings.HasPrefix(m, "%") })
 			}
-			if c.field != "text" && c.field != "heading" && isDefaultText(raw) {
+			if c.field != "heading" && isDefaultText(raw) {
 				matches = []string{cleanText(raw)}
 			}
 			if len(matches) == 0 {

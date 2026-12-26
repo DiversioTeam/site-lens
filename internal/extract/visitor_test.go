@@ -35,11 +35,13 @@ func checkVisitorRule(t *testing.T, html, code, want string) {
 
 func TestClientBindings(t *testing.T) {
 	for _, attr := range []string{"v-show", ":src", "@click", "ng-model", "x-data", "x-show", "data-ng-app", "data-bind", "v-cloak", "id=app", "id=__next"} {
-		checkVisitorRule(t, "<h2>{{cart.item}}</h2><p>[[amount]]</p><div "+attr+">", IssueCodeTemplateVariableLeak, "")
+		checkVisitorRule(t, "<h2>{{cart.item}}</h2><p>{{amount}}</p><div "+attr+">", IssueCodeTemplateVariableLeak, "")
 	}
 	for html, want := range map[string]string{
-		"<h1>{{item}}</h1>": "warning", "<p>[[amount]]</p>": "warning",
-		"<title>[[name]]</title><div v-show>":                      "error",
+		"<h1>{{item}}</h1>": "warning", "<title>{{ title }}</title>": "error",
+		// Text can teach the syntax. It proves nothing.
+		"<p>Write {{ user.name }} or [[ -f file ]].</p>":           "",
+		"<title>{{name}}</title><div v-show>":                      "error",
 		"<meta property=og:title content='{{name}}'><div v-show>":  "error",
 		"<meta property=og:image content='{{image}}'><div v-show>": "warning",
 		"<h2 v-show>%%title%%</h2>":                                "warning",

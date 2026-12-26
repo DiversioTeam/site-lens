@@ -1028,6 +1028,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 				return err
 			}
 			// The starting host may still have pages listed in its sitemap.
+			status.clear()
 			fmt.Fprintf(os.Stderr, "%v\nKeeping the starting address for its sitemap.\n", err)
 			settled = rawURL
 		}
@@ -1110,6 +1111,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		progress.SetupPending = true
 	}
 	discovery := sched.Discovery()
+	status.clear()
 	if discovery != nil && discovery.SampleLimit > 0 {
 		sitemapLimitNotice(discovery.SampleLimit)
 	} else if discovery != nil && discovery.Partial && audit == nil {
@@ -1277,6 +1279,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	}
 	startTime := time.Now()
 	stats, err := orch.Run(ctx, run.ID)
+	status.stop()
 	for origin, wait := range sched.DeferredOrigins() {
 		fmt.Fprintf(os.Stderr, "Deferred remaining addresses at %s. The site asked for Retry-After %q. Try again later.\n", origin, wait)
 	}
@@ -1690,12 +1693,14 @@ func readSitemaps(ctx context.Context, sched *crawl.Scheduler, sitemapURLs []str
 	return sched.DiscoveryStep(ctx, func() error {
 		var sitemapErr error
 		for _, sitemapURL := range sitemapURLs {
+			status.clear()
 			fmt.Printf("Loading sitemap: %s\n", normalize.Redact(sitemapURL))
 			if err := sched.AddSitemapContext(ctx, sitemapURL); err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
 				sitemapErr = fmt.Errorf("could not read sitemap %q: %w", normalize.Redact(sitemapURL), err)
+				status.clear()
 				fmt.Fprintln(os.Stderr, sitemapErr)
 			}
 		}

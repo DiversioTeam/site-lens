@@ -197,6 +197,7 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 		_, u, _ := ensureHTTPURL(raw)
 		audit = &auditOptions{out: settings.AuditOut, host: strings.ReplaceAll(u.Hostname(), ":", "-")}
 	}
+	status.clear()
 	fmt.Printf("Resuming run %d for %s\n", id, normalize.Redact(raw))
 	progress.ResumeCommand = resumeCommand(id, globalFlags, flags)
 	progress.RetrySetup = func(ctx context.Context) error {
