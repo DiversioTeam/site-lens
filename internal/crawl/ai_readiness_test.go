@@ -312,3 +312,24 @@ func TestNamedCrawlerGroups(t *testing.T) {
 		}
 	}
 }
+
+// A rule for part of the site is as deliberate as a rule for all of it.
+func TestNamedBlockOfOneSection(t *testing.T) {
+	for robots, want := range map[string]bool{
+		"User-agent: OAI-SearchBot\nDisallow: /private/": true,
+		"User-agent: *\nDisallow: /private/":             false,
+	} {
+		s := NewScheduler(seo.RuntimeConfig{SeedURL: "https://site.test/"}, nil)
+		s.setAuxTransport(syntheticSite(t, map[string]string{"https://site.test/robots.txt": "200 " + robots}, map[string]int{}))
+		if _, err := s.RobotsSitemaps(t.Context(), "https://site.test/"); err != nil {
+			t.Fatal(err)
+		}
+		var check seo.SiteAIReadiness
+		s.CountPageAccess(&check, "https://site.test/", [][]string{{"https://site.test/"}, {"https://site.test/private/a"}})
+		for _, p := range check.Crawlers {
+			if p.UserAgent == "OAI-SearchBot" && (p.StartBlocked || p.BlockedPages != 1 || p.Named != want) {
+				t.Error(robots, p)
+			}
+		}
+	}
+}

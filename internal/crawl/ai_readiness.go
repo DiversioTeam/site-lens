@@ -138,7 +138,7 @@ func crawlerPolicies(rules *robotsRules, target string, web bool) []seo.AICrawle
 		}
 		allowed, matched := rules.decision(target, p.UserAgent)
 		p.Allowed, p.MatchedRule = allowed, redactedRule(matched, target)
-		p.Named = matched != "" && rules.selectRules(p.UserAgent).named
+		p.Named = rules.selectRules(p.UserAgent).named
 		switch {
 		case rules.allowAll:
 			p.Reason = "missing"
@@ -211,6 +211,7 @@ func (s *Scheduler) CountPageAccess(check *seo.SiteAIReadiness, start string, pa
 				check.Crawlers[i].UnknownPages++
 			case !decision.Allowed:
 				check.Crawlers[i].BlockedPages++
+				check.Crawlers[i].Named = decision.Named // The start may have no answer.
 			}
 		}
 	}
