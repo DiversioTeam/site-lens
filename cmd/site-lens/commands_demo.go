@@ -164,7 +164,7 @@ func runDemo(ctx context.Context, dir string) error {
 	if err := os.WriteFile(filepath.Join(dir, "diff.json"), append(diff, '\n'), 0600); err != nil {
 		return err
 	}
-	if _, err := report.WritePackage(data, filepath.Join(dir, "private"), false); err != nil {
+	if _, err := writePackage(db.Path(), data, filepath.Join(dir, "private"), false); err != nil {
 		return err
 	}
 	return report.WriteShareable(data, filepath.Join(dir, "summary"))

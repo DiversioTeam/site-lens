@@ -264,7 +264,7 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 }
 
 func saveBundle(db *storage.DB, data report.ReportData, outDir string, updateCurrent, readOnly bool) (*report.PackageManifest, error) {
-	manifest, err := report.WritePackage(data, outDir, updateCurrent)
+	manifest, err := writePackage(db.Path(), data, outDir, updateCurrent)
 	if err != nil {
 		return nil, err
 	}

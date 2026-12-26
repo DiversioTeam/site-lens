@@ -169,6 +169,12 @@ func run(args []string) error {
 		return nil
 	}
 
+	if err := checkOutput(globalFlags, rest); err != nil {
+		if command == "check" {
+			return emitCheckError(err)
+		}
+		return err
+	}
 	switch command {
 	case "audit":
 		return cmdAudit(rest, globalFlags)

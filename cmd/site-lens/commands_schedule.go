@@ -13,7 +13,6 @@ import (
 	"github.com/DiversioTeam/site-lens/internal/config"
 	"github.com/DiversioTeam/site-lens/internal/crawl"
 	"github.com/DiversioTeam/site-lens/internal/normalize"
-	"github.com/DiversioTeam/site-lens/internal/report"
 	"github.com/DiversioTeam/site-lens/internal/schedule"
 	"github.com/DiversioTeam/site-lens/internal/storage"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -164,7 +163,7 @@ func executeScheduled(ctx context.Context, job schedule.Job) (schedule.Result, e
 	if err := context.Cause(ctx); err != nil {
 		return result, err
 	}
-	if _, err := report.WritePackage(data, job.Output, false); err != nil {
+	if _, err := writePackage(db.Path(), data, job.Output, false); err != nil {
 		return result, err
 	}
 	result.Pages = data.Coverage.SavedHTMLPages
