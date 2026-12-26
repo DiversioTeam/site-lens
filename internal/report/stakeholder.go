@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -41,7 +42,7 @@ var explanations = map[string]explanation{
 	"missing_meta_description":          {"There is no short description for search results.", "People searching may see a less helpful excerpt."},
 	"meta_description_too_short":        {"The description is very short.", "People searching may miss what makes this page useful."},
 	"meta_description_too_long":         {"The description is long.", "The description may be cut in search results."},
-	"missing_h1":                        {"There is no main heading.", "Readers who scan headings may miss the topic."},
+	"missing_h1":                        {"There is no readable main heading.", "Readers who scan headings may miss the topic."},
 	"multiple_h1":                       {"The code has several main headings.", "Readers may struggle to find the start of the page. Styles can hide extra headings, so look at the page first."},
 	"html_lang_missing":                 {"The page does not say which language it uses.", "A screen reader may pronounce words incorrectly."},
 	"viewport_missing":                  {"The page does not tell phones how to fit it on screen.", "Phone users may need to zoom in to read."},
@@ -189,9 +190,9 @@ func plainFindings(data ReportData) []PlainFinding {
 				on = "all of them"
 			}
 			if g.templateOnly {
-				scope += ". The same element on " + on + ". One change to the shared layout may fix them all."
+				scope += ". The same element on " + on + ". One change may fix them all."
 			} else {
-				scope += ". One element repeats on " + on + ". Start with the shared layout, then check for others."
+				scope += ". One element repeats on " + on + ". Start with it, then check for others."
 			}
 		}
 		affected := g.Count
@@ -204,13 +205,13 @@ func plainFindings(data ReportData) []PlainFinding {
 		row := &rows[len(rows)-1]
 		for _, ex := range g.Examples {
 			if len(ex.Elements) > 0 && slices.Contains(row.Examples, ex.URL) {
-				element := ex.Elements[0]
+				element := g.commonElement(ex.Elements)
 				// Skips store the previous heading followed by the one that jumps.
 				if g.Code == "heading_level_skip" && len(ex.Elements) > 1 {
 					element = ex.Elements[1]
 				}
 				// Show the element that the scope talks about.
-				if strings.Contains(scope, "shared layout") {
+				if strings.Contains(scope, ". Start with it") || strings.Contains(scope, ". One change") {
 					if i := slices.IndexFunc(ex.Elements, func(s string) bool { return extract.SameElement(s, g.TemplateElement) }); i >= 0 {
 						element = ex.Elements[i]
 					} else {
@@ -228,6 +229,10 @@ func plainFindings(data ReportData) []PlainFinding {
 					row.Request, row.Term = "Give each field its own ID and its own label", "id, label"
 				}
 				r := []rune(element)
+				if len(r) > 120 {
+					// Generated class names say little and push out the rest.
+					r = []rune(classAttr.ReplaceAllString(element, ""))
+				}
 				if len(r) > 120 {
 					r = append(r[:119], '…')
 				}
@@ -408,8 +413,8 @@ var actions = map[string]string{
 	"og_image_missing":                  "Add an image for shared links",
 	"twitter_card_missing":              "Set how shared links should look",
 	"broken_internal_link":              "Fix links to broken pages",
-	"internal_link_to_redirect":         "Link directly to the final page",
-	"internal_link_to_noncanonical_url": "Link to the preferred page address",
+	"internal_link_to_redirect":         "Link directly to the final page. Keep a stop that is meant, such as a sign-in",
+	"internal_link_to_noncanonical_url": "Link to the preferred address if it shows the same content",
 	"missing_image_alt":                 "Add text descriptions for images",
 	"noindex_robots_meta":               "Check whether this page should stay out of search",
 	"x_robots_noindex":                  "Check why the server hides this page from search",
@@ -498,6 +503,8 @@ func webAddress(s string) bool {
 	u, err := url.Parse(s)
 	return err == nil && u.Hostname() != "" && u.User == nil && (u.Scheme == "http" || u.Scheme == "https")
 }
+
+var classAttr = regexp.MustCompile(` class="[^"]*"`)
 
 type crawlerGroup struct {
 	Name, State string

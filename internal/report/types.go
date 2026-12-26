@@ -196,6 +196,8 @@ type RunSummary struct {
 	Read             int                `json:"read"`
 	Notices          []string           `json:"notices,omitempty"`
 	Waiting          int                `json:"waiting"`
+	OtherForm        string             `json:"other_form,omitempty"` // the same host with or without www
+	OtherFormLinks   int                `json:"other_form_links,omitempty"`
 	Settings         *EffectiveSettings `json:"settings,omitempty"`
 	CompletionReason string             `json:"completion_reason,omitempty"`
 	ID               int64              `json:"id"`

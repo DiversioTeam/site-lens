@@ -298,6 +298,8 @@ func (s *Scheduler) enoughSitemaps() bool {
 	return true
 }
 
+var errWebPage = errors.New("a web page, not a sitemap")
+
 var errSampleLimit = errors.New("sitemap sample complete")
 
 func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited map[string]bool, depth int, optional bool) error {
@@ -362,6 +364,9 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 			endSample(&d.Manifests[id])
 			return nil
 		}
+		if errors.Is(err, errWebPage) {
+			return fail("web_page", err)
+		}
 		return fail("invalid_or_incomplete", err)
 	}
 	for _, child := range children {
@@ -394,6 +399,12 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 		// transport and the expanded XML, bounding both kinds of work.
 		reader = &expandedBody{reader: gz, policy: s.policy}
 	}
+	text := bufio.NewReader(reader)
+	start, _ := text.Peek(256)
+	if head := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(string(start), "\ufeff"))); strings.HasPrefix(head, "<!doctype html") || strings.HasPrefix(head, "<html") {
+		return nil, errWebPage
+	}
+	reader = text
 	d := &s.discovery
 	m := &d.Manifests[id]
 	var children []manifestRef

@@ -150,6 +150,26 @@ func (g IssueGroupSummary) firstDetails() string {
 	return g.Examples[0].Details
 }
 
+// commonElement picks the element that most of the example pages share.
+func (g IssueGroupSummary) commonElement(elements []string) string {
+	best, most := elements[0], 0
+	if g.Code == extract.IssueCodeHeadingLevelSkip {
+		return best // These come in pairs.
+	}
+	for _, s := range elements {
+		n := 0
+		for _, ex := range g.Examples {
+			if slices.Contains(ex.Elements, s) {
+				n++
+			}
+		}
+		if n > most {
+			best, most = s, n
+		}
+	}
+	return best
+}
+
 // templateExample finds the code of the shared element on another page.
 func (g IssueGroupSummary) templateExample() string {
 	for _, ex := range g.Examples {
@@ -173,9 +193,10 @@ func (g IssueGroupSummary) describeExamples(row *PlainFinding, examples []string
 		row.Request = "Move the tag into the head. Look for an element before it that ends the head early"
 	}
 	if g.Code == extract.IssueCodeCanonicalHostDiffers && !g.otherHost {
-		row.Problem = "This address opens, but the pages prefer the same address with or without www."
+		row.Problem = "This address opens, but the code prefers the same address with or without www."
 		row.Impact = "People and search engines can find two copies of the site."
-		row.Request = "Forward this address to the preferred one"
+		row.Request = "Set up a permanent redirect from this address to the preferred one"
+		row.Term = "HTTP 301"
 	}
 	if g.Code == extract.IssueCodeAISearchCrawlerBlocked && g.Severity == seo.IssueInfo {
 		row.Problem = "The site turns away some AI search services by name."

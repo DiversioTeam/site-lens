@@ -12,6 +12,9 @@
 - A title is long above 70 characters and a description above 180. The old limits, 60 and 160, asked people to rewrite good text for one character.
 - Style rules inside a page now count. If they hide every unnamed button, link or field, the finding is a note to check. Linked stylesheets are still not read, so the report says what the code shows. A label beside a field that the code does not connect gets its own note.
 - Examples show the cause first: a link that nothing else names, or the extra main area or main heading. Classes that a page builder puts on every element no longer count as a shared layout.
+- The owner report says how many addresses it opened beside the count of broken ones, and that it did not open every link. If most links lead to the other form of the address, with or without `www`, the score is a sample.
+- An `og:image` that is not one address counts as missing. A sitemap address that opens a web page is named as such. Slider arrows that a known library names get no finding.
+- The example is the element that most pages share. Long class names make room for the picture or the link.
 - A preferred address that differs only by `www` gets its own advice. The report names a page list that it skipped for that reason.
 - The owner report names page lists that did not open or could not be read to the end.
 - A logo marked as the main heading no longer hides a long menu.

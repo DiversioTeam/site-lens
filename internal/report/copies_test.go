@@ -681,3 +681,81 @@ func TestPreferredAddressWithWWW(t *testing.T) {
 		t.Error(f)
 	}
 }
+
+// Each statement must stay true when the review opened only a few addresses.
+func TestReliabilityNamesWhatWasOpened(t *testing.T) {
+	r := sampledRun(1, "https://site.test/", "https://site.test/a")
+	html := renderOwner(t, Build(r, BuildOptions{}))
+	for _, want := range []string{"Broken addresses: 0 of the 2 we opened", "We did not open every link", "share of pages it affects"} {
+		if !strings.Contains(html, want) {
+			t.Error(want)
+		}
+	}
+}
+
+func TestLinksToTheOtherFormOfTheAddress(t *testing.T) {
+	r := sampledRun(1, "https://www.site.test/")
+	for i := range 4 {
+		r.Links = append(r.Links, LinkFact{SourceURL: "https://www.site.test/", TargetURL: fmt.Sprintf("https://site.test/%d", i%3)})
+	}
+	r.Links = append(r.Links, LinkFact{SourceURL: "https://www.site.test/", TargetURL: "https://other.test/"})
+	d := Build(r, BuildOptions{})
+	if d.Run.OtherForm != "site.test" || d.Run.OtherFormLinks != 3 || d.Health.Overall != nil || d.SampleHealth.Overall == nil {
+		t.Error(d.Run, d.Health)
+	}
+	if html := renderOwner(t, d); !strings.Contains(html, "The pages link to 3 addresses at site.test") || !strings.Contains(html, "Score of the 1 page read.") {
+		t.Error("the owner is not told")
+	}
+	r.Links = r.Links[:1] // One stray link does not make a sample.
+	if d := Build(r, BuildOptions{}); d.Health.Overall == nil || d.Run.OtherFormLinks != 1 {
+		t.Error(d.Run, d.Health)
+	}
+}
+
+func TestExampleIsTheCommonCause(t *testing.T) {
+	r := sampledRun(1, "https://site.test/", "https://site.test/a", "https://site.test/b")
+	for i, p := range r.Pages {
+		body := `<footer><a href="/badge"><img></a></footer>`
+		if i == 0 {
+			body = `<a href="/rare"><img></a>` + body
+		}
+		doc, err := extract.NewHTMLExtractor().Extract(t.Context(), p.URL, []byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Pages[i].Accessible = doc.Accessibility
+		r.Issues = append(r.Issues, finding(p.URL, "unlabelled_link_element"))
+	}
+	if row := plainFindings(Build(r, BuildOptions{}))[0]; !strings.Contains(row.Element, "/badge") {
+		t.Error(row.Element)
+	}
+}
+
+func TestLongClassesLeaveTheExample(t *testing.T) {
+	r := sampledRun(1, "https://site.test/")
+	doc, err := extract.NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<img class="`+strings.Repeat("c1-1 ", 40)+`" src="/team/people-at-work.jpg">`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Pages[0].Accessible = doc.Accessibility
+	r.Issues = append(r.Issues, finding("https://site.test/", "missing_image_alt"))
+	if row := plainFindings(Build(r, BuildOptions{}))[0]; !strings.Contains(row.Element, "people-at-work.jpg") || strings.Contains(row.Element, "c1-1") {
+		t.Error(row.Element)
+	}
+}
+
+func TestSitemapThatIsAWebPage(t *testing.T) {
+	d := DiscoveryAudit{Manifests: []seo.Manifest{{URL: "https://site.test//sitemap.xml", PartialReason: "web_page"}}}
+	if f := d.Faults(); len(f) != 1 || !strings.Contains(f[0], "opens a web page, not a list") {
+		t.Error(f)
+	}
+}
+
+func renderOwner(t *testing.T, d ReportData) string {
+	t.Helper()
+	html, err := RenderStakeholderHTML(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return html
+}

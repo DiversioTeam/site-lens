@@ -1032,3 +1032,34 @@ func TestWarningLinksComeFirst(t *testing.T) {
 		}
 	}
 }
+
+func TestShareImageMustBeAnAddress(t *testing.T) {
+	for raw, bad := range map[string]bool{
+		"https://site.test/a.jpg": false, "/a.jpg": false, "https://site.test/my photo.jpg": false,
+		"https://site.test||": true, "https://site.test/a.jpg||https://site.test/b.jpg": true, "http://[bad": true,
+	} {
+		page := IssuePage{URL: "https://site.test/", StatusCode: 200, ContentType: "text/html", OGTags: map[string][]string{"og:image": {raw}}}
+		found := false
+		for _, i := range NewIssueRuleEngine().pageLocalIssues(page) {
+			found = found || i.Code == IssueCodeOGImageMissing
+		}
+		if found != bad {
+			t.Error(raw, found)
+		}
+	}
+	if brokenShareImage(map[string][]string{"og:image": {"a||b", "https://site.test/a.jpg"}}) != "" {
+		t.Error("one good picture is enough")
+	}
+}
+
+func TestSliderArrowsNameThemselves(t *testing.T) {
+	for class, want := range map[string]int{"splide__arrow splide__arrow--next": 0, "swiper-button-prev": 0, "arrow next": 1} {
+		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<button class="`+class+`"><svg></svg></button>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Accessibility.Controls.UnnamedButtons; got != want {
+			t.Error(class, got)
+		}
+	}
+}

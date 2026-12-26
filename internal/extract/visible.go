@@ -153,6 +153,12 @@ func nameUnsure(n *html.Node) bool {
 	if n.Data == "input" {
 		return menuSwitch(n)
 	}
+	// These slider libraries name their own arrows when they start.
+	if slices.ContainsFunc(classes, func(c string) bool {
+		return strings.HasPrefix(c, "splide__arrow") || strings.HasPrefix(c, "swiper-button-")
+	}) {
+		return true
+	}
 	if n.Data != "button" && n.Data != "a" {
 		return false
 	}

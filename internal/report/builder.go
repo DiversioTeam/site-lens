@@ -119,6 +119,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			}
 		}
 	}
+	otherForm, otherFormLinks := currentEvidence.otherForm()
 	data := ReportData{
 		SampleHealth:   sample,
 		Rendering:      current.Rendering,
@@ -147,6 +148,8 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 		},
 		Run: RunSummary{
 			StartURL:         normalize.Redact(runtime.SeedURL),
+			OtherForm:        otherForm,
+			OtherFormLinks:   otherFormLinks,
 			Notices:          progress.Notices,
 			ID:               current.RunID,
 			State:            current.State,
@@ -413,7 +416,7 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		middle := len(wordCounts) / 2
 		*medianWords = wordCounts[middle]
 		if len(wordCounts)%2 == 0 {
-			*medianWords = (wordCounts[middle-1] + wordCounts[middle]) / 2
+			*medianWords = (wordCounts[middle-1] + wordCounts[middle] + 1) / 2
 		}
 	} else if htmlCount == 0 && len(e.forward) > 0 {
 		medianWords = nil

@@ -1311,6 +1311,8 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	}
 	if !hasComparableMetaValue(page.OGTags, "og:image") {
 		issues = append(issues, e.issue(page, IssueCodeOGImageMissing, "og:image is empty"))
+	} else if raw := brokenShareImage(page.OGTags); raw != "" {
+		issues = append(issues, e.issue(page, IssueCodeOGImageMissing, fmt.Sprintf("og:image is not one address: %q", raw)))
 	}
 	if !hasComparableMetaValue(page.TwitterTags, "twitter:card") {
 		issues = append(issues, e.issue(page, IssueCodeTwitterCardMissing, "twitter:card is empty"))
@@ -1715,6 +1717,31 @@ func comparableText(raw string) string {
 //   - social payloads are stored as map[string][]string, not one scalar field
 //   - callers should not repeat trim/lower/empty logic in every rule
 //   - rules should stay focused on semantics, not payload plumbing
+//
+// brokenShareImage returns the first value when none of them is one address.
+// Leftover separators, such as "||", join two addresses or end one.
+func brokenShareImage(values map[string][]string) string {
+	first := ""
+	for key, list := range values {
+		if !strings.EqualFold(strings.TrimSpace(key), "og:image") {
+			continue
+		}
+		for _, raw := range list {
+			raw = strings.TrimSpace(raw)
+			if raw == "" {
+				continue
+			}
+			if _, err := url.Parse(raw); err == nil && !strings.Contains(raw, "||") {
+				return ""
+			}
+			if first == "" {
+				first = normalize.Redact(raw)
+			}
+		}
+	}
+	return first
+}
+
 func hasComparableMetaValue(values map[string][]string, key string) bool {
 	wantedKey := strings.ToLower(strings.TrimSpace(key))
 	for candidateKey, candidateValues := range values {
