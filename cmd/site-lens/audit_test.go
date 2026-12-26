@@ -199,3 +199,20 @@ func TestBudgetProgress(t *testing.T) {
 		}
 	}
 }
+
+func TestRevisionRedirectResponse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			fmt.Fprint(w, "User-agent: *\nDisallow: /private")
+			return
+		}
+		http.Redirect(w, r, "/private", 302)
+	}))
+	defer srv.Close()
+	for _, path := range []string{"/", "/private"} {
+		err := run([]string{"--db", filepath.Join(t.TempDir(), "crawl.db"), "crawl", "run", srv.URL + path, "--revision", "candidate", "--delay", "0"})
+		if (err == nil) != (path == "/") {
+			t.Error(path, err)
+		}
+	}
+}

@@ -53,6 +53,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1189,7 +1190,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 		reason := fmt.Errorf("run %d saved no page of %s, so there is nothing to report\n%s", run.ID, runtimeCfg.SeedURL, why)
 		if runtimeCfg.SourceRevision != "" && audit == nil {
 			for _, a := range attempts {
-				if a.StatusCode != nil && *a.StatusCode >= 100 {
+				if a.StatusCode != nil && *a.StatusCode >= 100 || slices.ContainsFunc(a.Hops, func(h seo.ResponseHop) bool { return h.StatusCode >= 100 }) {
 					fmt.Fprintln(os.Stderr, reason)
 					return nil
 				}
