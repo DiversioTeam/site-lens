@@ -587,8 +587,8 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 	aiGeoScore := clampScore(scores["ai_geo"])
 	overall := clampScore(0.35*float64(seoScore) + 0.25*float64(techScore) + 0.20*float64(a11yScore) + 0.20*float64(aiGeoScore))
 
-	// Rank overall causes by the weighted points recovered if that
-	// finding alone were fixed. Combine both effects of broken addresses.
+	// Share out the points each part lost among its findings. A part with many
+	// faults then outranks a small one. Combine both effects of broken addresses.
 	causes := map[string][]string{}
 	for _, key := range []string{"seo", "technical", "accessibility", "ai_geo", "overall"} {
 		if cov.noSearch && key != "technical" && key != "accessibility" {
@@ -596,8 +596,8 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		}
 		var codes []string
 		for code, loss := range losses[key] {
-			if key != "overall" {
-				losses["overall"][code] += weights[key] * scores[key] * loss / (100 - loss)
+			if key != "overall" && scores[key] < 100 {
+				losses["overall"][code] += weights[key] * (100 - scores[key]) * math.Log1p(-loss/100) / math.Log(scores[key]/100)
 			}
 			if explanations[code].Problem != "" {
 				codes = append(codes, code)

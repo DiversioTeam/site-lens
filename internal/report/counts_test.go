@@ -74,3 +74,18 @@ func TestScoreCountsAllSavedPages(t *testing.T) {
 		t.Fatal(one, all, site)
 	}
 }
+
+// The weakest part must supply the reasons for the overall score, even when
+// several findings share its loss.
+func TestOverallCausesNameTheWeakestPart(t *testing.T) {
+	groups := []IssueGroupSummary{{Code: "title_too_long", Category: seo.IssueCategorySEO, Severity: seo.IssueInfo, Count: 10, EligibleCount: 14}}
+	for _, code := range []string{"html_lang_missing", "main_landmark_missing", "heading_level_skip", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element"} {
+		groups = append(groups, IssueGroupSummary{Code: code, Category: seo.IssueCategoryAccessibility, Severity: seo.IssueWarning, Count: 14, EligibleCount: 14})
+	}
+	got := computeHealthScores(CoverageSummary{SavedHTMLPages: 14}, groups, "")
+	for _, cause := range got.Causes["overall"] {
+		if cause == explanations["title_too_long"].Problem {
+			t.Fatal(got.Causes)
+		}
+	}
+}

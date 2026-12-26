@@ -94,7 +94,7 @@ The third score model starts each part at 100. For each penalty,
 including broken addresses, multiply by (1 − penalty / 100). Round
 only the final part. Five warnings on every page give 37. The report
 names up to two leading causes under each score. The overall list
-ranks the weighted gain from removing one cause. The comparison and
+shares out the points each part lost among its findings. The comparison and
 trend builders rescore each saved run with this model.
 
 Error, warning and informational control weights are 35, 18 and 7. The
