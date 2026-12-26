@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 func catalogTable() string {
@@ -412,5 +414,35 @@ func TestHiddenButtonAndStoredLocators(t *testing.T) {
 	}
 	if l := d.Accessibility.Locators; len(l[IssueCodeMultipleMainLandmarks])+len(l[IssueCodeMultipleH1]) != 0 {
 		t.Error(l)
+	}
+}
+
+func TestNamedLinkCoversOnlyItsOwnDestination(t *testing.T) {
+	for links, want := range map[string]seo.IssueSeverity{
+		`<a href="/shop">Shop</a><a href="/shop"></a>`:                              seo.IssueInfo,
+		`<a href="/shop#new">New</a><a href="/shop#new"></a>`:                       seo.IssueInfo,
+		`<a href="/">Home</a><a href="#"></a>`:                                      seo.IssueWarning,
+		`<a href="#">Top</a><a href="#"></a>`:                                       seo.IssueWarning,
+		`<a href="#main">Skip</a><a href="#pricing"></a>`:                           seo.IssueWarning,
+		`<a href="/">Home</a><a href="#pricing"></a>`:                               seo.IssueWarning,
+		`<a href="javascript:void(0)">Menu</a><a href="JavaScript:void(0)"></a>`:    seo.IssueWarning,
+		`<a href="javascript:void(0)">Menu</a><a href="javascript:void(0)"></a>`:    seo.IssueWarning,
+		`<a href="mailto:hi@site.test">Write</a><a href="mailto:hi@site.test"></a>`: seo.IssueInfo,
+	} {
+		d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte("<main>"+links+"</main>"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := completeIssuePage(1, "https://site.test/", "Chairs and tables made by hand", "A workshop that makes chairs and tables by hand")
+		p.Accessibility = d.Accessibility
+		var got seo.IssueSeverity
+		for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{p}) {
+			if i.Code == IssueCodeUnlabelledLink {
+				got = i.Severity
+			}
+		}
+		if got != want {
+			t.Error(links, got, d.Accessibility.NamedTargets, d.Accessibility.UnnamedTargets)
+		}
 	}
 }

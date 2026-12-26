@@ -1373,7 +1373,7 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 			for _, u := range a.NamedTargets {
 				named[u] = true
 			}
-			if !slices.ContainsFunc(a.UnnamedTargets, func(u string) bool { return u == "" || !named[u] }) {
+			if !slices.ContainsFunc(a.UnnamedTargets, func(u string) bool { return scriptTarget(u) || !named[u] }) {
 				issue.Severity = seo.IssueInfo
 			}
 		}
@@ -1673,6 +1673,11 @@ func textLengths(raw string) (int, int) {
 // duplicateGroups builds one map from comparable duplicate keys to pages. This
 // is the intentional first duplicate heuristic: cheap O(n) grouping before we
 // ever add heavier similarity algorithms.
+// Scripts give each such link a purpose of its own.
+func scriptTarget(u string) bool {
+	return u == "" || strings.HasSuffix(u, "#") || strings.HasPrefix(strings.ToLower(u), "javascript:")
+}
+
 func duplicateGroups(pages []IssuePage, keyFunc func(IssuePage) string) map[string][]IssuePage {
 	groups := make(map[string][]IssuePage)
 	for _, page := range pages {
