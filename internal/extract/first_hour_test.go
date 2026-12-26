@@ -44,7 +44,7 @@ func TestDisplayWidthAndWordBoundaries(t *testing.T) {
 		}
 	}
 	for raw, want := range map[string]int{"図書館の使い方": 14, "한글": 4, "ＡB": 3, "a  b": 3, "e\u0301": 1} {
-		if got := normalizedTextLength(raw); got != want {
+		if got, _ := textLengths(raw); got != want {
 			t.Errorf("%s = %d want %d", raw, got, want)
 		}
 	}
@@ -146,7 +146,7 @@ func TestReportedHeadings(t *testing.T) {
 }
 func TestGraphemeWidths(t *testing.T) {
 	for s, n := range map[string]int{"👨‍👩‍👧‍👦": 2, "도서관": 6, "a‍b": 2, "👩🏽‍🔧": 2} {
-		if got := normalizedTextLength(s); got != n {
+		if got, _ := textLengths(s); got != n {
 			t.Error(s, got, n)
 		}
 	}
@@ -311,6 +311,48 @@ func TestOutlineRoleFallback(t *testing.T) {
 		}
 		if (len(p.H3) > 0) != want || (len(p.Accessibility.HeadingLevelSkips) > 0) != want || strings.Join(p.H2, "") != "More" {
 			t.Error(role, p.H2, p.H3, p.Accessibility.HeadingLevelSkips)
+		}
+	}
+}
+
+func TestAdviceUsesPageEvidence(t *testing.T) {
+	wide := strings.Repeat("本", 119) + "abcdefghij"
+	p := completeIssuePage(1, "https://site.test/", wide, wide)
+	p.CanonicalURL = ""
+	p.WordCount = 12
+	for _, tc := range []struct {
+		body       string
+		empty      bool
+		link, thin string
+	}{
+		{`<a href="/a"></a><a href="https://site.test/a">Read</a>`, false, "info", "info"},
+		{`<a href="/a"></a><a href="/a">Read</a><a href="/b"></a>`, false, "warning", "info"},
+		{"", true, "warning", "warning"},
+	} {
+		doc, err := NewHTMLExtractor().Extract(t.Context(), p.URL, []byte(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Accessibility = doc.Accessibility
+		if tc.empty {
+			p.Accessibility.LinkTargetsObserved = false
+			p.Accessibility.UnlabelledLinksCount = 1
+		}
+		p.ContentSignals.EmptyBody = tc.empty
+		want := map[string]string{"canonical_missing": "info", "thin_content": tc.thin, "unlabelled_link_element": tc.link, "title_too_long": "info", "meta_description_too_long": "info"}
+		for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{p}) {
+			if w, ok := want[i.Code]; ok {
+				if string(i.Severity) != w {
+					t.Errorf("%s: %s want %s", i.Code, i.Severity, w)
+				}
+				if strings.HasSuffix(i.Code, "too_long") && !strings.Contains(i.Details, "length 248 (129 characters, wide ones count double)") {
+					t.Error(i.Details)
+				}
+				delete(want, i.Code)
+			}
+		}
+		if len(want) > 0 {
+			t.Error(want)
 		}
 	}
 }

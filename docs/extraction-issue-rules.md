@@ -369,12 +369,12 @@ Rule version `extraction-issues-v26`
 | `canonical_target_return` | SEO | warning | The preferred address redirects back to this page |
 | `canonical_target_broken` | SEO | warning | Broken canonical destination |
 | `invalid_hreflang` | SEO | warning | Invalid language tag |
-| `canonical_missing` | SEO | warning | Missing canonical URL |
+| `canonical_missing` | SEO | info | Missing canonical URL |
 | `canonical_invalid` | SEO | warning | Invalid canonical URL |
 | `canonical_conflict` | SEO | warning | Conflicting canonical destinations |
 | `canonical_points_to_different_url` | SEO | info | Canonical URL points to a different page URL |
 | `canonical_host_differs` | SEO | info | Canonical URL uses a different host |
-| `thin_content` | Content | warning | Thin content |
+| `thin_content` | Content | info | Thin content |
 | `page_alias` | SEO | warning | The same page has two addresses |
 | `duplicate_title` | Content | warning | Duplicate title |
 | `duplicate_meta_description` | Content | warning | Duplicate meta description |
@@ -395,7 +395,17 @@ Rule version `extraction-issues-v26`
 | `ai_training_crawler_blocked` | AI/GEO | info | AI training crawler blocked by robots.txt |
 | `llms_txt_missing` | AI/GEO | info | /llms.txt file is missing |
 
-### Check a successful response for HTML fallbacks
+### Check a successful response
+
+Short text and a missing preferred address are hints. An observed empty
+body still earns a warning. When identical pages have different addresses,
+`page_alias` already covers them. An unnamed link is a hint if another
+link on the page names the same destination. All unnamed links on that
+page must have a named alternative. Missing target evidence keeps the
+warning. Wide characters count twice for title and description limits.
+These changes share the unreleased `extraction-issues-v26` revision.
+Saved findings keep their original severities until re-evaluation.
+ for HTML fallbacks
 
 Run `site-lens crawl ai-readiness https://example.org/ --format json`
 with an authorized origin. An application may send the home page for

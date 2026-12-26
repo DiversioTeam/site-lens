@@ -18,6 +18,16 @@ files and results outside the repository.
 
 ## Version 26
 
+Short text and a missing preferred address are hints. An observed empty
+body still earns a warning. When identical pages have different addresses,
+`page_alias` already covers them. An unnamed link is a hint if another
+link on the page names the same destination. All unnamed links on that
+page must have a named alternative. Missing target evidence keeps the
+warning. Wide characters count twice for title and description limits.
+These changes share the unreleased `extraction-issues-v26` revision.
+Saved findings keep their original severities until re-evaluation.
+
+
 One revision covers the changes below. No codes were retired. The local
 fixtures check the examples, not precision on a representative sample.
 The new preferred address warnings distinguish a redirect back
