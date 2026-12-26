@@ -21,7 +21,7 @@ func TestActivityWhileWaiting(t *testing.T) {
 		done()
 		phase(ctx, "1 of 15 pages read", 14)
 		defer announceWait(ctx, 30*time.Second, 30*time.Second, "")()
-		if len(lines) != 4 || lines[0] != "Reading sitemaps, 12 of 78" || lines[1] != "The site asked us to wait 60 seconds" || lines[2] != lines[1] || lines[3] != "This site asks for 30 seconds between pages: about 7 minutes to go" {
+		if len(lines) != 4 || lines[0] != "Reading sitemaps, 12 of 78" || lines[1] != "The site asked us to wait 60 seconds" || lines[2] != lines[1] || lines[3] != "This site asks for 30 seconds between pages: about 420 seconds to go" {
 			t.Fatal(lines)
 		}
 	})
@@ -77,4 +77,35 @@ func TestRetryCountdown(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestLogWaitOnceInSeconds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var lines []string
+		ctx, stop := WithActivityOutput(t.Context(), func(s string) { lines = append(lines, s) }, false)
+		for _, left := range []int{15, 14} {
+			phase(ctx, "Reading", left)
+			if err := waitWithNotice(ctx, 5*time.Second, 5*time.Second, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stop()
+		got := strings.Join(lines, " ")
+		if strings.Count(got, "about") != 2 || !strings.Contains(got, "about 75 seconds") || !strings.Contains(got, "about 70 seconds") {
+			t.Fatal(lines)
+		}
+	})
+}
+
+func TestPausedRobotsAccess(t *testing.T) {
+	const seed = "https://site.test/"
+	o, store := testBatch(t, []string{seed, seed + "later"}, func(r *http.Request) (*http.Response, error) { return batchResponse(r, 200), nil })
+	o.progress.PauseAfter = 1
+	if _, err := o.Run(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	got := PausedAccess(store.checkpoint, seed, []string{seed})
+	if len(got) == 0 || got[0].Pages != 1 || got[0].UnknownPages != 0 || got[0].BlockedPages != 0 {
+		t.Fatal(got)
+	}
 }

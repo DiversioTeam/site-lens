@@ -29,7 +29,8 @@ The accessibility score covers only the static checks that ran. It cannot prove 
 ## 10-Second Quick Start
 
 Try the tool offline. It starts its own temporary site, checks two repairs
-and stops the server. Open the printed `stakeholder.html` path.
+and stops the server. It keeps the reports, comparison and demo.db in a new
+`site-lens-demo-*` folder in the system temporary directory. Open the printed `stakeholder.html` path.
 
 ```sh
 site-lens demo
@@ -39,6 +40,13 @@ Replace the sample address with a site you own or one whose owner has given you 
 
 ```sh
 site-lens audit example.org
+```
+
+To keep the audit database in this folder, use the same `--db` path
+for the audit, resume and comparison commands.
+
+```sh
+site-lens --db ./site-lens.db audit example.org
 ```
 
 By default, an audit tries up to 100 addresses and waits one second

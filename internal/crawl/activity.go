@@ -26,6 +26,16 @@ func WithActivity(ctx context.Context, write func(string)) (context.Context, fun
 // WithActivityOutput writes one notice per wait to a log. A terminal can
 // replace that line in place as the remaining time changes.
 func WithActivityOutput(ctx context.Context, write func(string), live bool) (context.Context, func()) {
+	if !live {
+		logLine := write
+		seen := map[string]bool{}
+		write = func(line string) {
+			if !seen[line] {
+				seen[line] = true
+				logLine(line)
+			}
+		}
+	}
 	a := &activity{live: live, write: write, phase: "Checking the starting address"}
 	done, closed := make(chan struct{}), make(chan struct{})
 	tick := time.NewTicker(5 * time.Second)
@@ -84,11 +94,7 @@ func announceWait(ctx context.Context, d, spacing time.Duration, reason string) 
 		line = "This site asks for " + duration(spacing.Seconds()) + " between pages"
 		if a.remaining > 0 {
 			seconds := math.Ceil(d.Seconds() + spacing.Seconds()*float64(a.remaining-1))
-			if seconds <= 60 {
-				line += ": about " + duration(seconds) + " to go"
-			} else {
-				line += fmt.Sprintf(": about %.0f minutes to go", math.Ceil(seconds/60))
-			}
+			line += ": about " + duration(seconds) + " to go"
 		}
 	}
 	a.wait = line

@@ -641,6 +641,7 @@ func buildAIGEOSummary(e evidence, codeCounts map[string]int) AIGEOSummary {
 		RawMarkupPollutionPages: codeCounts[extract.IssueCodeRawMarkupPollution],
 		WeakAnswerReadiness:     codeCounts[extract.IssueCodeAnswerReadinessWeak],
 		SiteCheck:               e.run.SiteAIReadiness,
+		PausedAccess:            e.run.PausedAccess,
 	}
 }
 

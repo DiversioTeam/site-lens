@@ -19,6 +19,7 @@ var htmlFuncs = template.FuncMap{
 		}
 		return code
 	},
+	"containsGuide":  func(note string) bool { return strings.Contains(note, "/llms.txt") },
 	"findings":       plainFindings,
 	"siteProfile":    ProfileHTML,
 	"overlap":        OverlapHTML,
@@ -255,7 +256,10 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>{{.Name}}</span>{{if .State}}<strong>{{.State}}</strong>{{end}}</div>
       {{if not .State}}{{range .Members}}<div class="kv"><span>{{.UserAgent}}</span><strong>{{crawlerState .}}</strong></div>{{end}}{{end}}
       {{end}}
-      {{if .DocumentNotes}}<p>Ask the site team to check the instructions for automated services.</p>{{end}}
+      {{if .RobotsHasHTML}}<p>robots.txt includes part of a web page. Ask the site team to serve only crawler instructions there.</p>{{end}}
+      {{if eq .LLMSTxtKind "html"}}<p>The optional guide at /llms.txt opens a web page. Check that address if you meant to publish a text guide.</p>{{else if .DocumentNotes}}{{range .DocumentNotes}}{{if containsGuide .}}<p>{{.}}</p>{{end}}{{end}}{{end}}
+      {{else with .AIGEO.PausedAccess}}<p>Access in robots.txt for the pages saved so far</p>
+      {{range groupCrawlers .}}<div>{{.Name}} — {{if .State}}{{.State}}{{else}}{{range .Members}}{{.UserAgent}} {{crawlerState .}} {{end}}{{end}}</div>{{end}}
       {{else}}{{if eq .Run.State "paused"}}<p>We have not checked access yet. Resume the crawl to check it.</p>{{else}}<p>We could not check access for these services.</p>{{end}}{{end}}
     </div>
   </section>

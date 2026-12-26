@@ -132,7 +132,7 @@ func TestSearchDenominator(t *testing.T) {
 	r.Pages[1].NoIndex = true
 	r.Issues = []seo.DetectedIssue{finding("/", "canonical_missing")}
 	data := Build(r, BuildOptions{})
-	if data.IssueGroups[0].EligibleCount != 1 || plainFindings(data)[0].Scope != "1 of 1 page" {
+	if data.IssueGroups[0].EligibleCount != 1 || plainFindings(data)[0].Scope != "1 of 1 page open to search" {
 		t.Error(data.IssueGroups)
 	}
 	r.Issues = []seo.DetectedIssue{finding("/cart", "noindex_robots_meta"), finding("/", "noindex_robots_meta")}

@@ -125,6 +125,9 @@ func plainFindings(data ReportData) []PlainFinding {
 		} else if g.EligibleCount == 1 {
 			scope = "1 of 1 page"
 		}
+		if g.Scope != "site" && g.EligibleCount != data.Coverage.SavedHTMLPages {
+			scope += eligiblePages(g.Code)
+		}
 		var examples []string
 		for _, ex := range g.Examples {
 			if ex.URL != "" {
@@ -171,6 +174,9 @@ func plainFindings(data ReportData) []PlainFinding {
 			if previewEligible == 1 {
 				scope = "1 of 1 page"
 			}
+		}
+		if previewEligible != data.Coverage.SavedHTMLPages {
+			scope += " open to search"
 		}
 		add("previews", previewPriority, scope, previewURLs, n)
 	}
@@ -309,4 +315,46 @@ func waitingSentence(n int) string {
 		return "One address is still waiting."
 	}
 	return fmt.Sprintf("%d addresses are still waiting.", n)
+}
+
+func eligiblePages(code string) string {
+	switch code {
+	case "unlabelled_form_field", "placeholder_only_field":
+		return " with forms"
+	case "unnamed_button":
+		return " with buttons"
+	case "missing_image_alt":
+		return " with images"
+	case "title_too_long", "title_too_short", "duplicate_title", "stale_year_in_title":
+		return " with titles"
+	case "meta_description_too_long", "meta_description_too_short", "duplicate_meta_description":
+		return " with descriptions"
+	case "broken_internal_link", "internal_link_to_redirect", "internal_link_to_noncanonical_url", "empty_anchor_text":
+		return " with checked internal links"
+	case "multiple_h1":
+		return " with a main heading"
+	case "canonical_target_chain", "canonical_target_redirect", "canonical_target_return", "canonical_target_broken":
+		return " with a checked preferred address"
+	case "canonical_conflict", "canonical_invalid", "canonical_cycle", "canonical_host_differs", "canonical_points_to_different_url":
+		return " with preferred addresses"
+	case "invalid_hreflang":
+		return " with language links"
+	case "page_alias", "duplicate_content_normalized":
+		return " with comparable text"
+	case "jsonld_invalid":
+		return " with structured data"
+	case "heading_level_skip":
+		return " checked for heading order"
+	case "unlabelled_link_element":
+		return " checked for link names"
+	case "main_landmark_missing", "multiple_main_landmarks":
+		return " checked for main areas"
+	case "x_robots_noindex":
+		return " with response instructions"
+	case "answer_readiness_weak":
+		return " with longer text open to search"
+	case "thin_content":
+		return " with a word count"
+	}
+	return " open to search"
 }

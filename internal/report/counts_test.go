@@ -51,3 +51,14 @@ func TestFiveWarningsLeaveThirtySeven(t *testing.T) {
 		t.Fatal(*got.Accessibility)
 	}
 }
+
+func TestScopesAndPausedAccess(t *testing.T) {
+	d := ReportData{Coverage: CoverageSummary{SavedHTMLPages: 10}, AIGEO: AIGEOSummary{PausedAccess: []seo.AICrawlerPolicy{{Role: seo.CrawlerRoleWeb, Pages: 1}}}, IssueGroups: []IssueGroupSummary{{Code: "unlabelled_form_field", Count: 7, EligibleCount: 9}, {Code: "unnamed_button", Count: 1, EligibleCount: 1}}}
+	d.Run.State = "paused"
+	html, err := RenderStakeholderHTML(d)
+	for _, s := range []string{"7 of 9 pages with forms", "1 of 1 page with buttons", "Web search crawlers", "allowed"} {
+		if err != nil || !strings.Contains(html, s) {
+			t.Error(s, err)
+		}
+	}
+}

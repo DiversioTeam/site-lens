@@ -55,6 +55,7 @@ type RunSnapshot struct {
 	Links                []LinkFact
 	Issues               []seo.DetectedIssue
 	SiteAIReadiness      *seo.SiteAIReadiness
+	PausedAccess         []seo.AICrawlerPolicy
 }
 
 // PageFact is the minimal saved-page projection needed for reporting and diffs.
@@ -304,13 +305,14 @@ type PriorityFix struct {
 
 // AIGEOSummary distills deterministic AI/GEO readiness facts for the run.
 type AIGEOSummary struct {
-	PagesWithValidJSONLD    int                  `json:"pages_with_valid_json_ld"`
-	StructuredDataCoverage  float64              `json:"structured_data_coverage_pct"`
-	MissingStructuredData   int                  `json:"missing_structured_data"`
-	InvalidJSONLDPages      int                  `json:"invalid_json_ld_pages"`
-	RawMarkupPollutionPages int                  `json:"raw_markup_pollution_pages"`
-	WeakAnswerReadiness     int                  `json:"weak_answer_readiness_pages"`
-	SiteCheck               *seo.SiteAIReadiness `json:"site_check,omitempty"`
+	PausedAccess            []seo.AICrawlerPolicy `json:"paused_access,omitempty"`
+	PagesWithValidJSONLD    int                   `json:"pages_with_valid_json_ld"`
+	StructuredDataCoverage  float64               `json:"structured_data_coverage_pct"`
+	MissingStructuredData   int                   `json:"missing_structured_data"`
+	InvalidJSONLDPages      int                   `json:"invalid_json_ld_pages"`
+	RawMarkupPollutionPages int                   `json:"raw_markup_pollution_pages"`
+	WeakAnswerReadiness     int                   `json:"weak_answer_readiness_pages"`
+	SiteCheck               *seo.SiteAIReadiness  `json:"site_check,omitempty"`
 }
 
 // AccessibilitySummary distills deterministic HTML accessibility counts.
