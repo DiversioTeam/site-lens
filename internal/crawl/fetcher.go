@@ -396,6 +396,9 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 				hop.Termination = "not_followed"
 			case locErr != nil:
 				result.Status = seo.AttemptInvalidRedirect
+			case req.URL.Scheme == "https" && location.Scheme == "http":
+				result.Status = seo.AttemptOutOfScope
+				result.ErrorMessage = "The redirect leaves HTTPS. Check the destination."
 			case seen[destination+"\x00"+policy.cookies.state(location)]:
 				result.Status = seo.AttemptRedirectLoop
 			case len(result.RedirectChain) >= f.maxRedirects:

@@ -219,3 +219,14 @@ func TestSeedLookupUsesLastRequest(t *testing.T) {
 		t.Fatal(stats, err)
 	}
 }
+
+func TestUpgradeDoesNotAllowDowngrade(t *testing.T) {
+	const seed = "http://a.test/"
+	hits := map[string]int{}
+	f := NewFetcher(FetcherConfig{})
+	f.client.Transport = syntheticSite(t, map[string]string{seed: "301 https://a.test/home", "https://a.test/home": "301 http://a.test/plain", "http://a.test/plain": "200 x"}, hits)
+	result := f.Fetch(t.Context(), seed)
+	if hits["http://a.test/plain"] != 0 || result.Status != seo.AttemptOutOfScope {
+		t.Fatal(hits, result.Status)
+	}
+}
