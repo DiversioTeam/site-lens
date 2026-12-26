@@ -217,6 +217,9 @@ func subjectScope(code string) string {
 // eligible checks that the rule's inputs were present. A smaller denominator
 // avoids diluting a finding with unrelated page templates or skipped checks.
 func (e evidence) eligible(p PageFact, code string) bool {
+	if p.NoIndex && extract.SearchOnly(code) && e.ruleVersion() == extract.DefaultIssueRuleVersion {
+		return false
+	}
 	switch code {
 	case extract.IssueCodeTitleTooShort, extract.IssueCodeTitleTooLong, extract.IssueCodeDuplicateTitle, extract.IssueCodeStaleYearInTitle:
 		return strings.TrimSpace(p.Title) != ""

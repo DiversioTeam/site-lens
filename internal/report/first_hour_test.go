@@ -126,3 +126,19 @@ func TestLeftOutReasons(t *testing.T) {
 		}
 	}
 }
+
+func TestSearchDenominator(t *testing.T) {
+	r := sampledRun(1, "/", "/cart")
+	r.Pages[1].NoIndex = true
+	r.Issues = []seo.DetectedIssue{finding("/", "canonical_missing")}
+	data := Build(r, BuildOptions{})
+	if data.IssueGroups[0].EligibleCount != 1 || plainFindings(data)[0].Scope != "1 of 1 page" {
+		t.Error(data.IssueGroups)
+	}
+	r.Issues = []seo.DetectedIssue{finding("/cart", "noindex_robots_meta"), finding("/", "noindex_robots_meta")}
+	r.Pages[0].NoIndex = true
+	data = Build(r, BuildOptions{})
+	if data.Health.Overall == nil || data.Coverage.NoindexPages != 2 || data.IssueGroups[0].EligibleCount != 2 {
+		t.Error(data.Health)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -964,14 +965,23 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	// That keeps the first deterministic duplicate pass O(n). The content key
 	// comes from stored ContentSignals, not MainText, so issue analysis can rerun
 	// without reparsing HTML or scanning full body text.
-	titleGroups := duplicateGroups(eligible, func(page IssuePage) string { return comparableText(page.Title) })
-	metaDescriptionGroups := duplicateGroups(eligible, func(page IssuePage) string { return comparableText(page.MetaDescription) })
-	contentGroups := duplicateGroups(eligible, func(page IssuePage) string {
+	var searchable []IssuePage
+	excluded := make(map[string]bool)
+	for _, page := range eligible {
+		if page.RobotsHeader.NoIndex != "" || RobotsMetaDirectives(page.RobotsMeta, page.MetaTags).NoIndex != "" {
+			excluded[page.URL] = true
+			continue
+		}
+		searchable = append(searchable, page)
+	}
+	titleGroups := duplicateGroups(searchable, func(page IssuePage) string { return comparableText(page.Title) })
+	metaDescriptionGroups := duplicateGroups(searchable, func(page IssuePage) string { return comparableText(page.MetaDescription) })
+	contentGroups := duplicateGroups(searchable, func(page IssuePage) string {
 		return page.normalizedContentDuplicateKey(e.DuplicateContentMinWordCount)
 	})
 
 	edges := map[string]string{}
-	for _, p := range eligible {
+	for _, p := range searchable {
 		target := p.CanonicalURL
 		if len(p.Canonicals) > 0 {
 			target, _ = UniqueCanonical(p.Canonicals)
@@ -983,6 +993,11 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	cycles := CanonicalCycles(edges)
 	issues := make([]seo.DetectedIssue, 0)
 	for _, page := range eligible {
+		if excluded[page.URL] {
+			local := slices.DeleteFunc(e.pageLocalIssues(page), func(i seo.DetectedIssue) bool { return SearchOnly(i.Code) })
+			issues = append(issues, local...)
+			continue
+		}
 		if cycles[page.URL] {
 			issues = append(issues, e.issue(page, IssueCodeCanonicalCycle, "canonical_url="+edges[page.URL]))
 		}
@@ -1018,6 +1033,23 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	}
 
 	return filterIssuesByOptions(issues, options)
+}
+
+// SearchOnly keeps evaluation and report denominators in sync. A missing
+// document title also affects navigation. Explicit restrictions remain facts.
+func SearchOnly(code string) bool {
+	switch code {
+	case IssueCodeTitleTooLong, IssueCodeTitleTooShort, IssueCodeStaleYearInTitle,
+		IssueCodeMissingMetaDescription, IssueCodeMetaDescriptionTooShort, IssueCodeMetaDescriptionTooLong,
+		IssueCodeDuplicateTitle, IssueCodeDuplicateMetaDescription, IssueCodeDuplicateContentNormalized,
+		IssueCodeCanonicalCycle, IssueCodeCanonicalTargetBroken, IssueCodeCanonicalMissing, IssueCodeCanonicalInvalid,
+		IssueCodeCanonicalConflict, IssueCodeCanonicalDiffers, IssueCodeCanonicalHostDiffers,
+		IssueCodeInternalLinkToNoncanonical, IssueCodeInvalidHreflang, IssueCodeThinContent, IssueCodeAnswerReadinessWeak,
+		IssueCodeStructuredDataMissing, IssueCodeJSONLDInvalid, IssueCodeOGTitleMissing, IssueCodeOGDescriptionMissing,
+		IssueCodeOGImageMissing, IssueCodeTwitterCardMissing:
+		return true
+	}
+	return false
 }
 
 func filterIssuesByOptions(issues []seo.DetectedIssue, options IssueAnalysisOptions) []seo.DetectedIssue {

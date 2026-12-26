@@ -89,10 +89,10 @@ func plainFindings(data ReportData) []plainFinding {
 		}
 	}
 	for _, g := range data.IssueGroups {
-		scope := fmt.Sprintf("%d of %d pages", g.Count, data.Coverage.SavedHTMLPages)
+		scope := fmt.Sprintf("%d of %d pages", g.Count, g.EligibleCount)
 		if g.Scope == "site" {
 			scope = "Site policy"
-		} else if data.Coverage.SavedHTMLPages == 1 {
+		} else if g.EligibleCount == 1 {
 			scope = "1 of 1 page"
 		}
 		var examples []string

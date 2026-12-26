@@ -59,3 +59,29 @@ func TestSpokenHeadings(t *testing.T) {
 		t.Error(err, p.H1, p.H1Count, p.H2, p.H3, p.Accessibility)
 	}
 }
+
+func TestNoindexPeers(t *testing.T) {
+	a := completeIssuePage(1, "https://site.test/", "Short", "Short")
+	b := a
+	b.URL += "private"
+	b.RobotsHeader = ParseRobotsDirectives("noindex")
+	b.H1 = ""
+	b.CanonicalURL = ""
+	b.JSONLD = nil
+	b.OGTags = nil
+	b.TwitterTags = nil
+	for _, pages := range [][]IssuePage{{a, b}, {b}} {
+		var flagged []string
+		for _, i := range NewIssueRuleEngine().AnalyzePages(pages) {
+			if i.Code == "duplicate_title" || i.Code == "duplicate_meta_description" {
+				t.Error(i.Code)
+			}
+			if i.URL == b.URL {
+				flagged = append(flagged, i.Code)
+			}
+		}
+		if fmt.Sprint(flagged) != "[missing_h1 x_robots_noindex]" {
+			t.Error(flagged)
+		}
+	}
+}

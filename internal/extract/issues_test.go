@@ -64,19 +64,11 @@ func TestIssueRuleEngine_PageLocalRules(t *testing.T) {
 
 	wantCodes := []string{
 		IssueCodeMissingTitle,
-		IssueCodeMissingMetaDescription,
 		IssueCodeMissingH1,
 		IssueCodeHTMLLangMissing,
 		IssueCodeViewportMissing,
 		IssueCodeCharsetMissing,
-		IssueCodeOGTitleMissing,
-		IssueCodeOGDescriptionMissing,
-		IssueCodeOGImageMissing,
-		IssueCodeTwitterCardMissing,
 		IssueCodeNoindexRobotsMeta,
-		IssueCodeCanonicalMissing,
-		IssueCodeThinContent,
-		IssueCodeStructuredDataMissing,
 	}
 	if got := issueCodes(issues); !reflect.DeepEqual(got, wantCodes) {
 		t.Fatalf("issue codes = %#v, want %#v", got, wantCodes)
@@ -442,12 +434,7 @@ func TestIssueRuleEngine_HTMLFixtures(t *testing.T) {
 			url:  "https://example.com/noindex",
 			codes: []string{
 				IssueCodeViewportMissing,
-				IssueCodeOGTitleMissing,
-				IssueCodeOGDescriptionMissing,
-				IssueCodeOGImageMissing,
-				IssueCodeTwitterCardMissing,
 				IssueCodeNoindexRobotsMeta,
-				IssueCodeStructuredDataMissing,
 				IssueCodeMainLandmarkMissing,
 			},
 		},
