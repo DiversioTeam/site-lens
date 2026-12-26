@@ -42,7 +42,7 @@ var (
 
 func validatorURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || strings.Contains(raw, "#") || normalize.Redact(raw) != raw {
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || strings.Contains(raw, "#") || normalize.RedactURL(raw) != raw {
 		return nil, errors.New("invalid validator URL")
 	}
 	return u, nil

@@ -1,6 +1,8 @@
 package analytics
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -95,7 +97,7 @@ func TestParseSnapshotJSONAndLongitudinalSummary(t *testing.T) {
 	if summary == nil || summary.SnapshotCount != 2 || summary.Deltas == nil {
 		t.Fatalf("summary = %+v, want 2 snapshots with deltas", summary)
 	}
-	if summary.Deltas.Clicks != 350 || summary.Deltas.AIReferralSessions != 60 || summary.Deltas.AIReferralEvents != 2 {
+	if *summary.Deltas.Clicks != 350 || *summary.Deltas.AIReferralSessions != 60 || *summary.Deltas.AIReferralEvents != 2 {
 		t.Fatalf("deltas = %+v, unexpected values", summary.Deltas)
 	}
 }
@@ -111,5 +113,48 @@ func TestRejectInvalidSnapshotValues(t *testing.T) {
 		if _, err := ParseSnapshotJSON([]byte("{"+fields+"}"), "gsc"); err == nil {
 			t.Error(fields)
 		}
+	}
+}
+
+func TestImpossibleNumbers(t *testing.T) {
+	for metrics, ok := range map[string]bool{
+		`"clicks":5,"impressions":5`: true, `"clicks":5`: true, `"average_ctr":0.03,"average_position":4.5`: true, `"key_events":9,"sessions":2`: true,
+		`"clicks":6,"impressions":5`: false, `"clicks":6,"impressions":0`: false, `"average_ctr":3`: false, `"average_ctr":-0.1`: false, `"average_position":-1`: false, `"average_position":0.5`: false, `"average_position":1`: true, `"organic_conversion_rate":-1`: false,
+	} {
+		if _, err := ParseSnapshotJSON([]byte(`{"source":"gsc","period_start":"2026-08-01","period_end":"2026-08-31","metrics":{`+metrics+`}}`), ""); (err == nil) != ok {
+			t.Error(metrics, err)
+		}
+	}
+	for page, ok := range map[string]bool{`"clicks":2,"impressions":3`: true, `"clicks":4,"impressions":3`: false, `"clicks":4,"impressions":0`: false, `"clicks":4`: true, `"average_position":-2`: false} {
+		if _, err := ParseSnapshotJSON([]byte(`{"source":"gsc","period_start":"2026-08-01","period_end":"2026-08-31","metrics":{},"top_pages":[{"url":"/","`+page[1:]+`}]}`), ""); (err == nil) != ok {
+			t.Error(page, err)
+		}
+	}
+}
+
+func TestTrendStaysWithinOneProperty(t *testing.T) {
+	month := func(property, m string) seo.AnalyticsSnapshot {
+		return seo.AnalyticsSnapshot{Source: "gsc", PropertyID: property, PeriodStart: m + "-01", PeriodEnd: m + "-28", Metrics: seo.AnalyticsSnapshotMetrics{Clicks: 10}}
+	}
+	a, other, b := month("one", "2026-01"), month("two", "2026-02"), month("one", "2026-03")
+	if s := SummarizeLongitudinal([]seo.AnalyticsSnapshot{a, other}); s.Deltas != nil {
+		t.Error("compared two properties")
+	}
+	if s := SummarizeLongitudinal([]seo.AnalyticsSnapshot{a, other, b}); s.Previous == nil || s.Previous.PropertyID != "one" {
+		t.Error("lost the trend of the property")
+	}
+}
+
+func TestMeasuredZeroIsWritten(t *testing.T) {
+	s, err := ParseSnapshotJSON([]byte(`{"source":"gsc","period_start":"2026-03-01","period_end":"2026-03-31","metrics":{"clicks":0,"impressions":7}}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(s)
+	if err != nil || !strings.Contains(string(raw), `"impressions":7,"clicks":0}`) || strings.Contains(string(raw), "views") {
+		t.Fatal(string(raw), err)
+	}
+	if again, err := ParseSnapshotJSON(raw, ""); err != nil || !again.Metrics.Has("clicks") || again.Metrics.Has("views") {
+		t.Fatal(again, err)
 	}
 }

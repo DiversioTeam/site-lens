@@ -118,7 +118,7 @@ func ValidHTTPSOrigin(raw string) bool {
 // Paths use the same escaped bytes as the crawler's URL identity. Prefixes
 // never include queries. Exact paths preserve query order and trailing slash.
 func profilePath(raw string, prefix bool) (string, error) {
-	if len(raw) > 2048 || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.ContainsAny(raw, "# \\<>*\t\r\n") || prefix && strings.Contains(raw, "?") || normalize.Redact(raw) != raw {
+	if len(raw) > 2048 || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.ContainsAny(raw, "# \\<>*\t\r\n") || prefix && strings.Contains(raw, "?") || normalize.RedactURL(raw) != raw {
 		return "", fmt.Errorf("expected a non-sensitive root-relative literal path")
 	}
 	u, err := url.ParseRequestURI(raw)

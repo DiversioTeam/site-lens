@@ -516,10 +516,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 	}
 	o.lastProgress = time.Now()
 	startedAt := o.attempted
-	lastRecovery := startedAt
-	if o.progress.Recovered { // Keep the charged requests if this fails again.
-		lastRecovery = -recoveryPages
-	}
+	lastRecovery, lastWait := startedAt, o.scheduler.longestWait()
 	for {
 		phase(ctx, FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, o.scheduler.Metrics().Pending, o.failedAttempts, o.notFailed), max(0, o.config.MaxURLs-o.attempted))
 		if err := context.Cause(ctx); err != nil {
@@ -533,9 +530,11 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 		}
 		if o.scheduler.queue.Len() > 0 {
 			// Only snapshot between batches. Keep large queues out of the per-page write path.
-			if o.progress.RecoveryPoint != nil && (lastRecovery == 0 && o.attempted > 0 || o.attempted-lastRecovery >= recoveryPages ||
+			// A site that asks for a long pause must get it, even after a crash.
+			wait := o.scheduler.longestWait()
+			if o.progress.RecoveryPoint != nil && (wait.After(lastWait) || lastRecovery == 0 && o.attempted > 0 || o.attempted-lastRecovery >= recoveryPages ||
 				o.attempted-lastRecovery >= 10 && o.scheduler.queue.Len() < 5000) {
-				lastRecovery = o.attempted
+				lastRecovery, lastWait = o.attempted, wait
 				if err := o.saveProgress(ctx, runID, nil); err != nil && !errors.Is(err, errQueueTooLong) {
 					return o.stats(), err
 				}
@@ -728,7 +727,7 @@ func FormatProgress(attempted, limit, saved, waiting, failed int, not seo.NotFai
 	for _, part := range []struct {
 		n    int
 		text string
-	}{{not.Denied, "not allowed"}, {not.Elsewhere, "on another site"}, {not.Limited, "cut short by a limit"}} {
+	}{{not.Denied, "not allowed"}, {not.Elsewhere, "on another site"}, {not.Limited, "cut short by a limit"}, {not.Later, "asked us to come later"}} {
 		if part.n > 0 {
 			failure += fmt.Sprintf(", %d %s", part.n, part.text)
 		}
@@ -927,7 +926,7 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 	o.attempted++
 	if r.Status != seo.AttemptSuccess && r.Status != seo.AttemptRedirect {
 		o.failedAttempts++
-		o.notFailed.Add(r.Status, r.RawURL, r.Hops)
+		o.notFailed.Add(r.Status, r.StatusCode, r.RawURL, r.Hops)
 	}
 	disposition := "failed"
 	switch r.Status {

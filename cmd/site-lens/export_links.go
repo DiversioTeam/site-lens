@@ -54,7 +54,7 @@ func cmdExportLinks(args []string, globalFlags map[string]string) error {
 	if err != nil {
 		return fmt.Errorf("report export-links: %w", err)
 	}
-	fmt.Printf("Private link export for run %d · %d link rows · %d unique edges · %s\n", id, summary.Rows, summary.Edges, summary.State)
+	printf("Private link export for run %d · %d link rows · %d unique edges · %s\n", id, summary.Rows, summary.Edges, summary.State)
 	return nil
 }
 

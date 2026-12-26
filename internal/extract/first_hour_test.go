@@ -543,14 +543,17 @@ func TestClosedCopiesAreHints(t *testing.T) {
 
 func TestFrameworkTemplatesInScripts(t *testing.T) {
 	for markup, leaks := range map[string]bool{
-		`<h1>Offers for {{ customer }}</h1>`:                                                            true,
-		`<h1>Offers for {{ customer }}</h1><script type="text/x-template"><p>x</p></script>`:            false,
-		`<h1>Offers for {{ customer }}</h1><script type="text/template"><p>x</p></script>`:              false,
-		`<h1>Offers for {{ customer }}</h1><script type="text/mustache"><p>x</p></script>`:              false,
-		`<h1>Offers for {{ customer }}</h1><script type="text/x-handlebars-template"><p>x</p></script>`: false,
-		`<h1>Offers for {{ customer }}</h1><script type="text/ng-template"><p>x</p></script>`:           false,
-		`<h1>Offers for {{ customer }}</h1><script type="text/javascript">run()</script>`:               true,
-		`<title>Offers for {{ customer }}</title><script type="text/x-template"><p>x</p></script>`:      true,
+		`<h1>Offers for {{ customer }}</h1>`:                                                                   true,
+		`<div id="app"><h1>Offers for {{ customer }}</h1></div><script src="/app.js"></script>`:                false,
+		`<div id="app"><h1>Offers for {{ customer }}</h1></div>`:                                               true,
+		`<div id="app" data-reactroot><h1>Offers for {{ customer }}</h1></div><script src="/app.js"></script>`: true,
+		`<h1>Offers for {{ customer }}</h1><script type="text/x-template"><p>x</p></script>`:                   false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/template"><p>x</p></script>`:                     false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/mustache"><p>x</p></script>`:                     false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/x-handlebars-template"><p>x</p></script>`:        false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/ng-template"><p>x</p></script>`:                  false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/javascript">run()</script>`:                      true,
+		`<title>Offers for {{ customer }}</title><script type="text/x-template"><p>x</p></script>`:             true,
 	} {
 		d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(markup))
 		if err != nil {
@@ -1066,6 +1069,27 @@ func TestSliderArrowsNameThemselves(t *testing.T) {
 	}
 }
 
+// Two lessons can share every word and differ only in what they show.
+func TestCopiesShowTheSameMedia(t *testing.T) {
+	identity := func(path, body string) PageIdentity {
+		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test"+path, []byte("<title>Lesson</title><main><h1>Lesson</h1>"+strings.Repeat("<p>Watch the lesson and try it at home.</p>", 6)+body+"</main>"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return PageIdentity{URL: "https://site.test" + path, TextHash: p.TextHash, Title: p.Title, TextUnits: 60, Images: p.Images, Media: p.ContentSignals.Media}
+	}
+	for a, b := range map[string]string{
+		`<iframe src="/v/1"></iframe>`: `<iframe src="/v/2"></iframe>`, `<video><source src="1.mp4"></video>`: `<video><source src="2.mp4"></video>`,
+		`<object data="1.pdf"></object>`: `<object data="2.pdf"></object>`, `<svg><path d="M0 0"/></svg>`: `<svg><path d="M1 1"/></svg>`,
+		`<img src="data:image/png;base64,AAAA" alt="Step">`: `<img src="data:image/png;base64,BBBB" alt="Step">`,
+	} {
+		one, two, same := identity("/a", a), identity("/b", b), identity("/c", a)
+		if keys := PageKeys([]PageIdentity{one, two, same}); keys[one.URL] == keys[two.URL] || keys[one.URL] != keys[same.URL] {
+			t.Error(a, keys)
+		}
+	}
+}
+
 // A space in the source of a page does not end an address.
 func TestKeyBeforeASpace(t *testing.T) {
 	page, err := (&HTMLExtractor{}).Extract(context.Background(), "https://site.test/", []byte(`<link rel="canonical" href="/x?token=part1 secret"><link rel="alternate" hreflang="de" href="/de?token=part1 secret"><main><a href="/y?token=part1 secret"></a><a href="/y?token=part1 secret">Go</a><img src="/z.png?token=part1 secret"></main>`))
@@ -1073,5 +1097,17 @@ func TestKeyBeforeASpace(t *testing.T) {
 	raw, _ := json.Marshal(page)
 	if err != nil || strings.Contains(string(raw), "secret") {
 		t.Fatal(err, string(raw))
+	}
+}
+
+// Editors wrap long lines, also inside an address. Browsers join it again.
+func TestLineBreakInAnAddress(t *testing.T) {
+	page, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte("<main><a href=\"/guide/\n\tstart\">Guide</a><a href=\"/x?to\tken=secret\"></a><img src=\"/a\nb.png\"></main>"))
+	if err != nil || len(page.Links) != 2 || page.Links[0].URL != "https://site.test/guide/start" || len(page.Images) != 1 || page.Images[0].URL != "https://site.test/ab.png" {
+		t.Fatal(err, page.Links, page.Images)
+	}
+	page.Links, page.Images = nil, nil
+	if raw, _ := json.Marshal(page); strings.Contains(string(raw), "secret") {
+		t.Fatal(string(raw))
 	}
 }

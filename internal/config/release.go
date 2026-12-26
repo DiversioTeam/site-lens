@@ -220,7 +220,7 @@ func releaseLabel(s string, max int) bool {
 }
 
 func validRoutePath(path string) bool {
-	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || len(path) > 8192 || strings.ContainsAny(path, "\r\n\t #\\") || normalize.Redact(path) != path {
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || len(path) > 8192 || strings.ContainsAny(path, "\r\n\t #\\") || normalize.RedactURL(path) != path {
 		return false
 	}
 	u, err := url.ParseRequestURI(path)

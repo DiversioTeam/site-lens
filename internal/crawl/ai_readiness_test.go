@@ -361,3 +361,18 @@ func TestWildcardBlockIsNotHiddenByNamedBlock(t *testing.T) {
 		}
 	}
 }
+
+// A crawler that may not open an address on the way never reaches the start.
+func TestBlockedStepOnTheWay(t *testing.T) {
+	s := NewScheduler(seo.RuntimeConfig{}, nil)
+	s.robots.rules["https://site.test"] = parseRobotsTxt([]byte("User-agent: OAI-SearchBot\nDisallow: /gate"), time.Time{})
+	for via, want := range map[string]bool{"https://site.test/gate": true, "https://site.test/open": false, "https://unread.test/": false} {
+		var check seo.SiteAIReadiness
+		s.CountPageAccess(&check, "https://site.test/home", [][]string{{"https://site.test/home"}}, via)
+		for _, p := range check.Crawlers {
+			if p.StartBlocked != (want && p.UserAgent == "OAI-SearchBot") || p.Unknown || p.BlockedPages != 0 {
+				t.Error(via, p)
+			}
+		}
+	}
+}

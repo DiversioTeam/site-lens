@@ -196,14 +196,14 @@ func RenderMarkdown(data ReportData) string {
 	}
 	b.WriteString("## Accessibility Snapshot\n\n")
 	if n := data.Accessibility.UnnamedButtons; n != nil {
-		fmt.Fprintf(&b, "- **%d** unnamed buttons\n", *n)
+		fmt.Fprintf(&b, "- **%d** unnamed buttons on all pages\n", *n)
 	}
 	if n := data.Accessibility.UnlabelledFields; n != nil {
-		fmt.Fprintf(&b, "- **%d** fields without a label\n", *n)
+		fmt.Fprintf(&b, "- **%d** fields without a label on all pages\n", *n)
 	}
-	fmt.Fprintf(&b, "- Missing `<h1>`: **%d** | Multiple `<h1>`: **%d** | Missing `<html lang>`: **%d**\n",
+	fmt.Fprintf(&b, "The numbers below count pages.\n\n- Missing `<h1>`: **%d** | Multiple `<h1>`: **%d** | Missing `<html lang>`: **%d**\n",
 		data.Accessibility.MissingH1, data.Accessibility.MultipleH1, data.Accessibility.MissingHTMLLang)
-	fmt.Fprintf(&b, "- Images missing `alt`: **%d** | Empty anchor text: **%d** | Unlabelled links: **%d**\n",
+	fmt.Fprintf(&b, "- With images missing `alt`: **%d** | With empty anchor text: **%d** | With unlabelled links: **%d**\n",
 		data.Accessibility.MissingImageAlt, data.Accessibility.EmptyAnchorText, data.Accessibility.UnlabelledLinks)
 	fmt.Fprintf(&b, "- Missing `<main>`: **%d** | Multiple `<main>`: **%d** | Heading skips: **%d**\n\n",
 		data.Accessibility.MissingMainLandmark, data.Accessibility.MultipleMainLandmarks, data.Accessibility.HeadingLevelSkips)
@@ -222,26 +222,11 @@ func RenderMarkdown(data ReportData) string {
 
 	if data.Analytics != nil && data.Analytics.Latest != nil {
 		latest := data.Analytics.Latest
-		m := latest.Metrics
 		b.WriteString("## Search, Web & AI Referral Analytics\n\n")
 		fmt.Fprintf(&b, "- **Window:** `%s` to `%s` (source: `%s`, %d snapshots recorded)\n",
 			latest.PeriodStart, latest.PeriodEnd, latest.Source, data.Analytics.SnapshotCount)
-		if m.Clicks > 0 || m.Impressions > 0 || m.ExternalBacklinks > 0 {
-			fmt.Fprintf(&b, "- **Search Console:** %d clicks | %d impressions | %d external backlinks (%d referring domains)\n",
-				m.Clicks, m.Impressions, m.ExternalBacklinks, m.ReferringDomains)
-		}
-		if m.Views > 0 || m.Sessions > 0 || m.KeyEvents > 0 {
-			fmt.Fprintf(&b, "- **Web Analytics:** %d views | %d sessions | %d key events\n",
-				m.Views, m.Sessions, m.KeyEvents)
-		}
-		if m.AIReferralSessions > 0 || len(latest.AIEngines) > 0 {
-			fmt.Fprintf(&b, "- **AI / LLM Referrals:** %d sessions | %d key events (%.2f%% CVR) across %d landing URLs\n",
-				m.AIReferralSessions, m.AIReferralKeyEvents, m.AIReferralConvRate*100.0, m.AIUniqueLandingURLs)
-		}
-		if data.Analytics.Deltas != nil {
-			d := data.Analytics.Deltas
-			fmt.Fprintf(&b, "- **Period-over-Period Deltas:** Clicks %s | Views %s | AI Referral Sessions %s\n",
-				signedDelta(int(d.Clicks)), signedDelta(int(d.Views)), signedDelta(int(d.AIReferralSessions)))
+		for _, line := range data.Analytics.Lines() {
+			fmt.Fprintf(&b, "- **%s:** %s\n", line.Name, line.Text)
 		}
 		b.WriteString("\n")
 	}
@@ -298,8 +283,13 @@ func RenderDiffMarkdown(diff RunDiff) string {
 	}
 	fmt.Fprintf(&b, "\n- Change in broken addresses %s\n", signedDelta(diff.BrokenURLsDelta))
 	if diff.ScoreUnavailableReason != "" {
-		fmt.Fprintf(&b, "- Score changes unavailable. %s.\n", diff.ScoreUnavailableReason)
-	} else {
+		what := "Score changes unavailable"
+		if diff.TechnicalScoreDelta != nil || diff.A11yScoreDelta != nil {
+			what = "Some score changes unavailable"
+		}
+		fmt.Fprintf(&b, "- %s. %s.\n", what, diff.ScoreUnavailableReason)
+	}
+	if diff.ScoreUnavailableReason == "" || diff.TechnicalScoreDelta != nil || diff.A11yScoreDelta != nil {
 		fmt.Fprintf(&b, "- **Score changes** · Overall %s | SEO %s | Technical %s | Accessibility %s | AI/GEO %s\n",
 			scoreDelta(diff.OverallScoreDelta), scoreDelta(diff.SEOScoreDelta), scoreDelta(diff.TechnicalScoreDelta),
 			scoreDelta(diff.A11yScoreDelta), scoreDelta(diff.AIGEOScoreDelta))

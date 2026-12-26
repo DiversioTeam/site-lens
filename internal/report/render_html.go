@@ -40,7 +40,6 @@ var htmlFuncs = template.FuncMap{
 	"policySummary":  policyView,
 	"routeReasons":   func(reasons []string) string { return strings.ReplaceAll(strings.Join(reasons, ", "), "_", " ") },
 	"signedDelta":    signedDelta,
-	"subtract":       func(a, b int) int { return max(0, a-b) },
 	"outsideStart":   outsideStart,
 	"closedPages":    closedPages,
 	"emptyPages":     func(d ReportData) bool { return d.SampleHealth.UnavailableReason == scriptOnlyReason },
@@ -205,7 +204,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     <div class="card">
       <div class="mono muted">SEARCH</div>
       <div class="score-val" style="color:var(--{{scoreTone $scores.SEO}})">{{score $scores.SEO}}</div>
-      {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.SEOScoreDelta}}</div>{{end}}
+      {{if and .Diff .Diff.SEOScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.SEOScoreDelta}}</div>{{end}}
       <p>We checked what search engines can read about each page.</p>
       {{range index $scores.Causes "seo"}}<div>{{.}}</div>{{end}}
       {{if $scores.SEO}}<div class="bar"><span style="width:{{$scores.SEO}}%;background:var(--{{scoreTone $scores.SEO}})"></span></div>{{end}}
@@ -213,7 +212,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     <div class="card">
       <div class="mono muted">SITE RELIABILITY</div>
       <div class="score-val" style="color:var(--{{scoreTone $scores.Technical}})">{{score $scores.Technical}}</div>
-      {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.TechnicalScoreDelta}}</div>{{end}}
+      {{if and .Diff .Diff.TechnicalScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.TechnicalScoreDelta}}</div>{{end}}
       <div>Broken addresses: {{.Coverage.BrokenURLCount}} of the {{.Coverage.ObservedURLs}} we opened</div>
       <p>We checked these addresses and the settings for phone screens. We did not open every link on the pages.</p>
       {{range index $scores.Causes "technical"}}<div>{{.}}</div>{{end}}
@@ -222,7 +221,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     <div class="card">
       <div class="mono muted">ACCESSIBILITY</div>
       <div class="score-val" style="color:var(--{{scoreTone $scores.Accessibility}})">{{score $scores.Accessibility}}</div>
-      {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.A11yScoreDelta}}</div>{{end}}
+      {{if and .Diff .Diff.A11yScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.A11yScoreDelta}}</div>{{end}}
       <p>We checked for barriers such as buttons that a screen reader cannot name.</p>
       {{range index $scores.Causes "accessibility"}}<div>{{.}}</div>{{end}}
       {{if $scores.Accessibility}}<div class="bar"><span style="width:{{$scores.Accessibility}}%;background:var(--{{scoreTone $scores.Accessibility}})"></span></div>{{end}}
@@ -230,7 +229,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     <div class="card">
       <div class="mono muted">AI SEARCH</div>
       <div class="score-val" style="color:var(--{{scoreTone $scores.AIGEO}})">{{score $scores.AIGEO}}</div>
-      {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.AIGEOScoreDelta}}</div>{{end}}
+      {{if and .Diff .Diff.AIGEOScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.AIGEOScoreDelta}}</div>{{end}}
       <p>We checked which assistants the site lets in and how it labels key details.</p>
       {{range index $scores.Causes "ai_geo"}}<div>{{.}}</div>{{end}}
       {{if $scores.AIGEO}}<div class="bar"><span style="width:{{$scores.AIGEO}}%;background:var(--{{scoreTone $scores.AIGEO}})"></span></div>{{end}}
@@ -239,10 +238,10 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   {{else}}<div class="card">No score. {{if eq .Run.State "paused"}}The review is paused. Resume it to finish the checks.{{else if not .Coverage.SavedHTMLPages}}There were no pages to check.{{else}}{{or .SampleHealth.UnavailableReason .Health.UnavailableReason}}.{{end}}</div>{{end}}
 
 
-  {{with .Diff}}{{if .OverallScoreDelta}}{{with changeLines .}}
+  {{with .Diff}}{{with changeLines .}}
   <section class="card"><h2>What changed</h2>
   {{range .}}<p>{{.}}</p>{{end}}
-  </section>{{end}}{{end}}{{if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews differ in their pages, settings or checks, or one is unfinished.</p>{{end}}{{end}}
+  </section>{{end}}{{if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews differ in their pages, settings or checks, or one is unfinished.</p>{{end}}{{end}}
  <h2>What we checked</h2>
   <p>We read each page as the server sent it, before any scripts ran. We did not test speed, forms, payments or how the pages look.</p>
   <section class="grid grid-3">
@@ -250,7 +249,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="mono muted">PAGES AND LINKS</div>
       <div class="kv"><span>Addresses read</span><strong>{{.Run.Read}}</strong></div>
       <div class="kv"><span>Pages reviewed</span><strong>{{.Coverage.PageCount}}</strong></div>
-      <div class="kv"><span>Addresses that failed</span><strong>{{subtract .Run.Failed .Run.Refused}}</strong></div>
+      <div class="kv"><span>Addresses that failed</span><strong>{{.Run.Failed}}</strong></div>
       {{with .Run.Elsewhere}}<div class="kv"><span>Addresses that lead to another site</span><strong>{{.}}</strong></div>{{end}}{{with .Run.Limited}}<div class="kv"><span>Addresses that our own limit cut short</span><strong>{{.}}</strong></div>{{end}}
       {{with .Run.ReadLater}}<div class="kv"><span>Addresses the site asked us to read later</span><strong>{{.}}</strong></div>{{end}}
       <div class="kv"><span>Addresses the site asked us to skip</span><strong>{{.Run.NotAllowed}}</strong></div>
@@ -507,13 +506,13 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
     </div>
     <div class="card">
       <div class="mono muted" style="margin-bottom:8px">ACCESSIBILITY SIGNALS</div>
-      <div class="kv"><span>Missing H1 / Multiple H1</span><strong>{{.Accessibility.MissingH1}} / {{.Accessibility.MultipleH1}}</strong></div>
-      <div class="kv"><span>Missing &lt;html lang&gt;</span><strong>{{.Accessibility.MissingHTMLLang}}</strong></div>
-      <div class="kv"><span>Images Missing alt</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
-      {{with .Accessibility.UnnamedButtons}}<div class="kv"><span>Unnamed buttons</span><strong>{{.}}</strong></div>{{end}}
-      {{with .Accessibility.UnlabelledFields}}<div class="kv"><span>Fields without a label</span><strong>{{.}}</strong></div>{{end}}
-      <div class="kv"><span>Empty / Unlabelled Links</span><strong>{{.Accessibility.EmptyAnchorText}} / {{.Accessibility.UnlabelledLinks}}</strong></div>
-      <div class="kv"><span>Missing &lt;main&gt; / Heading Skips</span><strong>{{.Accessibility.MissingMainLandmark}} / {{.Accessibility.HeadingLevelSkips}}</strong></div>
+      <div class="kv"><span>Pages missing H1 / with several H1</span><strong>{{.Accessibility.MissingH1}} / {{.Accessibility.MultipleH1}}</strong></div>
+      <div class="kv"><span>Pages missing &lt;html lang&gt;</span><strong>{{.Accessibility.MissingHTMLLang}}</strong></div>
+      <div class="kv"><span>Pages with images missing alt</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
+      {{with .Accessibility.UnnamedButtons}}<div class="kv"><span>Unnamed buttons, on all pages</span><strong>{{.}}</strong></div>{{end}}
+      {{with .Accessibility.UnlabelledFields}}<div class="kv"><span>Fields without a label, on all pages</span><strong>{{.}}</strong></div>{{end}}
+      <div class="kv"><span>Pages with empty / unlabelled links</span><strong>{{.Accessibility.EmptyAnchorText}} / {{.Accessibility.UnlabelledLinks}}</strong></div>
+      <div class="kv"><span>Pages missing &lt;main&gt; / with heading skips</span><strong>{{.Accessibility.MissingMainLandmark}} / {{.Accessibility.HeadingLevelSkips}}</strong></div>
     </div>
   </section>
 
@@ -553,11 +552,11 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   <div class="card">
     <div class="mono muted" style="margin-bottom:10px">Window: {{.Analytics.Latest.PeriodStart}} to {{.Analytics.Latest.PeriodEnd}} &middot; Source: {{.Analytics.Latest.Source}} &middot; {{.Analytics.SnapshotCount}} snapshots tracked</div>
     <div class="grid grid-5">
-      {{if or .Analytics.Latest.Metrics.Clicks .Analytics.Latest.Metrics.Impressions (eq .Analytics.Latest.Source "gsc" "combined")}}<div><div class="mono muted">GSC CLICKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Clicks}}</div></div>{{end}}
-      {{if or .Analytics.Latest.Metrics.Clicks .Analytics.Latest.Metrics.Impressions (eq .Analytics.Latest.Source "gsc" "combined")}}<div><div class="mono muted">GSC IMPRESSIONS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Impressions}}</div></div>{{end}}
-      {{if or .Analytics.Latest.Metrics.ExternalBacklinks (eq .Analytics.Latest.Source "gsc" "combined")}}<div><div class="mono muted">EXT. BACKLINKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.ExternalBacklinks}}</div></div>{{end}}
-      {{if or .Analytics.Latest.Metrics.Views .Analytics.Latest.Metrics.KeyEvents (eq .Analytics.Latest.Source "ga4" "combined")}}<div><div class="mono muted">WEB VIEWS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Views}}</div></div>{{end}}
-      {{if or .Analytics.Latest.Metrics.AIReferralSessions .Analytics.Latest.Metrics.Views (eq .Analytics.Latest.Source "ga4" "ai_referrals" "combined")}}<div><div class="mono muted">AI REFERRAL SESSIONS</div><div class="score-val" style="font-size:24px;color:#d8b4fe">{{.Analytics.Latest.Metrics.AIReferralSessions}}</div><div class="mono muted">Key Events: {{.Analytics.Latest.Metrics.AIReferralKeyEvents}} ({{pct2 .Analytics.Latest.Metrics.AIReferralConvRate}})</div></div>{{end}}
+      {{if .Analytics.Latest.Metrics.Has "clicks"}}<div><div class="mono muted">GSC CLICKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Clicks}}</div></div>{{end}}
+      {{if .Analytics.Latest.Metrics.Has "impressions"}}<div><div class="mono muted">GSC IMPRESSIONS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Impressions}}</div></div>{{end}}
+      {{if .Analytics.Latest.Metrics.Has "external_backlinks"}}<div><div class="mono muted">EXT. BACKLINKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.ExternalBacklinks}}</div></div>{{end}}
+      {{if .Analytics.Latest.Metrics.Has "views"}}<div><div class="mono muted">WEB VIEWS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Views}}</div></div>{{end}}
+      {{if .Analytics.Latest.Metrics.Has "ai_referral_sessions"}}<div><div class="mono muted">AI REFERRAL SESSIONS</div><div class="score-val" style="font-size:24px;color:#d8b4fe">{{.Analytics.Latest.Metrics.AIReferralSessions}}</div>{{if .Analytics.Latest.Metrics.Has "ai_referral_key_events"}}<div class="mono muted">Key Events: {{.Analytics.Latest.Metrics.AIReferralKeyEvents}} ({{pct2 .Analytics.Latest.Metrics.AIReferralConvRate}})</div>{{end}}</div>{{end}}
     </div>
   </div>
   {{end}}

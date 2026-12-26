@@ -119,6 +119,9 @@ func (o *Orchestrator) runBatch(ctx context.Context, runID int64, completed int)
 	}
 	work, cancel := context.WithTimeout(ctx, o.fetcher.client.Timeout)
 	defer cancel()
+	if o.scheduler.seedResult != nil {
+		return false, nil // The first answer is here already.
+	}
 	items := o.batchPrefix(completed)
 	select {
 	case <-o.progress.PauseRequested:

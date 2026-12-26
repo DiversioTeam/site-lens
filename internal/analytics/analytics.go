@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -248,7 +249,22 @@ func ParseSnapshotJSON(data []byte, fallbackSource seo.AnalyticsSource) (seo.Ana
 	if min(m.Clicks, m.Impressions, m.ExternalBacklinks, m.ReferringDomains, m.Views, m.Sessions, m.ActiveUsers, m.KeyEvents, m.OrganicSessions, m.OrganicKeyEvents, m.AIReferralSessions, m.AIReferralKeyEvents, m.AIUniqueLandingURLs) < 0 {
 		return seo.AnalyticsSnapshot{}, fmt.Errorf("use counts of zero or more in metrics")
 	}
+	if m.OrganicConvRate < 0 || m.AIReferralConvRate < 0 {
+		return seo.AnalyticsSnapshot{}, fmt.Errorf("use rates of zero or more in metrics")
+	}
+	var given struct {
+		Metrics map[string]json.RawMessage
+		Pages   []struct{ Impressions *int64 } `json:"top_pages"`
+	}
+	_ = json.Unmarshal(data, &given)
 	for i, p := range snap.TopPages {
+		var impressions *int64
+		if i < len(given.Pages) && given.Pages[i].Impressions != nil {
+			impressions = &p.Impressions
+		}
+		if err := searchRange(&p.Clicks, impressions, nil, &p.AveragePosition); err != nil {
+			return seo.AnalyticsSnapshot{}, fmt.Errorf("top_pages entry %d: %w", i+1, err)
+		}
 		if min(p.Clicks, p.Impressions, p.ExternalBacklinks, p.ReferringDomains, p.Views, p.Sessions, p.KeyEvents, p.AIReferralSessions, p.AIKeyEvents) < 0 {
 			return seo.AnalyticsSnapshot{}, fmt.Errorf("use counts of zero or more in top_pages entry %d", i+1)
 		}
@@ -257,6 +273,21 @@ func ParseSnapshotJSON(data []byte, fallbackSource seo.AnalyticsSource) (seo.Ana
 		if min(e.Sessions, e.Users, e.KeyEvents) < 0 {
 			return seo.AnalyticsSnapshot{}, fmt.Errorf("use counts of zero or more in ai_engines entry %d", i+1)
 		}
+	}
+	snap.Metrics.Measured = nil
+	for name, value := range given.Metrics {
+		name = strings.ToLower(name)
+		if string(value) != "null" && slices.Contains(metricNames, name) && !slices.Contains(snap.Metrics.Measured, name) {
+			snap.Metrics.Measured = append(snap.Metrics.Measured, name)
+		}
+	}
+	slices.Sort(snap.Metrics.Measured)
+	var impressions *int64
+	if snap.Metrics.Has("impressions") {
+		impressions = &m.Impressions
+	}
+	if err := searchRange(&m.Clicks, impressions, &m.AverageCTR, &m.AveragePosition); err != nil {
+		return seo.AnalyticsSnapshot{}, fmt.Errorf("metrics: %w", err)
 	}
 	if snap.Metrics.AIReferralSessions > 0 && snap.Metrics.AIReferralConvRate == 0 && snap.Metrics.AIReferralKeyEvents > 0 {
 		snap.Metrics.AIReferralConvRate = float64(snap.Metrics.AIReferralKeyEvents) / float64(snap.Metrics.AIReferralSessions)
@@ -278,15 +309,75 @@ type LongitudinalSummary struct {
 	Timeline      []seo.AnalyticsSnapshot `json:"timeline,omitempty"`
 }
 
-// AnalyticsMetricDeltas captures change from previous to latest snapshot.
+// AnalyticsMetricDeltas captures change from previous to latest snapshot. A
+// number that one of them lacks has no delta.
 type AnalyticsMetricDeltas struct {
-	Clicks             int64 `json:"clicks_delta"`
-	Impressions        int64 `json:"impressions_delta"`
-	ExternalBacklinks  int64 `json:"external_backlinks_delta"`
-	Views              int64 `json:"views_delta"`
-	KeyEvents          int64 `json:"key_events_delta"`
-	AIReferralSessions int64 `json:"ai_referral_sessions_delta"`
-	AIReferralEvents   int64 `json:"ai_referral_key_events_delta"`
+	Clicks             *int64 `json:"clicks_delta,omitempty"`
+	Impressions        *int64 `json:"impressions_delta,omitempty"`
+	ExternalBacklinks  *int64 `json:"external_backlinks_delta,omitempty"`
+	Views              *int64 `json:"views_delta,omitempty"`
+	KeyEvents          *int64 `json:"key_events_delta,omitempty"`
+	AIReferralSessions *int64 `json:"ai_referral_sessions_delta,omitempty"`
+	AIReferralEvents   *int64 `json:"ai_referral_key_events_delta,omitempty"`
+}
+
+// Line is one line of a summary in words.
+type Line struct{ Name, Text string }
+
+// Lines describes only what the latest period measured.
+func (s *LongitudinalSummary) Lines() (lines []Line) {
+	m := s.Latest.Metrics
+	add := func(name string, parts ...string) {
+		if parts = slices.DeleteFunc(parts, func(p string) bool { return p == "" }); len(parts) > 0 {
+			lines = append(lines, Line{name, strings.Join(parts, " | ")})
+		}
+	}
+	count := func(name string, n int64, label string) string {
+		if !m.Has(name) {
+			return ""
+		}
+		return fmt.Sprintf("%d %s", n, label)
+	}
+	add("Search Console", count("clicks", m.Clicks, "clicks"), count("impressions", m.Impressions, "impressions"),
+		count("external_backlinks", m.ExternalBacklinks, "external backlinks"), count("referring_domains", m.ReferringDomains, "referring domains"))
+	add("Web analytics", count("views", m.Views, "views"), count("sessions", m.Sessions, "sessions"), count("key_events", m.KeyEvents, "key events"))
+	rate := ""
+	if m.AIReferralSessions > 0 && m.Has("ai_referral_key_events") {
+		rate = fmt.Sprintf("%.2f%% conversion rate", m.AIReferralConvRate*100)
+	}
+	add("AI referrals", count("ai_referral_sessions", m.AIReferralSessions, "sessions"), count("ai_referral_key_events", m.AIReferralKeyEvents, "key events"), rate,
+		count("ai_unique_landing_urls", m.AIUniqueLandingURLs, "landing URLs"))
+	if d := s.Deltas; d != nil {
+		change := func(label string, n *int64) string {
+			if n == nil {
+				return ""
+			}
+			return fmt.Sprintf("%s %+d", label, *n)
+		}
+		add("Change since "+s.Previous.PeriodEnd, change("Clicks", d.Clicks), change("Impressions", d.Impressions), change("Views", d.Views), change("AI referral sessions", d.AIReferralSessions))
+	}
+	return lines
+}
+
+var metricNames = func() (names []string) {
+	for _, field := range reflect.VisibleFields(reflect.TypeFor[seo.AnalyticsSnapshotMetrics]()) {
+		if name, _, _ := strings.Cut(field.Tag.Get("json"), ","); name != "measured" {
+			names = append(names, name)
+		}
+	}
+	return names
+}()
+
+// similarLength keeps a week from being compared with a month. Months differ by
+// up to three days.
+func similarLength(a, b seo.AnalyticsSnapshot) bool {
+	days := func(s seo.AnalyticsSnapshot) float64 {
+		start, _ := time.Parse(time.DateOnly, s.PeriodStart)
+		end, _ := time.Parse(time.DateOnly, s.PeriodEnd)
+		return end.Sub(start).Hours() / 24
+	}
+	x, y := days(a), days(b)
+	return x == y || min(x, y) > 14 && max(x, y)-min(x, y) <= 3
 }
 
 // SummarizeLongitudinal merges snapshots ordered by period_end ascending into
@@ -310,20 +401,27 @@ func SummarizeLongitudinal(snapshots []seo.AnalyticsSnapshot) *LongitudinalSumma
 		Latest:        &latest,
 		Timeline:      ordered,
 	}
-	// Compare only periods of one source. Another source lacks these numbers.
+	// Compare only periods of one source and property. Others count something else.
 	for _, prev := range slices.Backward(ordered[:len(ordered)-1]) {
-		if prev.Source != latest.Source || prev.PeriodEnd == latest.PeriodEnd {
+		if prev.Source != latest.Source || prev.PropertyID != "" && latest.PropertyID != "" && prev.PropertyID != latest.PropertyID || prev.PeriodEnd == latest.PeriodEnd || !similarLength(prev, latest) {
 			continue
+		}
+		a, b := prev.Metrics, latest.Metrics
+		change := func(name string, from, to int64) *int64 {
+			if !a.Has(name) || !b.Has(name) {
+				return nil
+			}
+			return new(to - from)
 		}
 		summary.Previous = &prev
 		summary.Deltas = &AnalyticsMetricDeltas{
-			Clicks:             latest.Metrics.Clicks - prev.Metrics.Clicks,
-			Impressions:        latest.Metrics.Impressions - prev.Metrics.Impressions,
-			ExternalBacklinks:  latest.Metrics.ExternalBacklinks - prev.Metrics.ExternalBacklinks,
-			Views:              latest.Metrics.Views - prev.Metrics.Views,
-			KeyEvents:          latest.Metrics.KeyEvents - prev.Metrics.KeyEvents,
-			AIReferralSessions: latest.Metrics.AIReferralSessions - prev.Metrics.AIReferralSessions,
-			AIReferralEvents:   latest.Metrics.AIReferralKeyEvents - prev.Metrics.AIReferralKeyEvents,
+			Clicks:             change("clicks", a.Clicks, b.Clicks),
+			Impressions:        change("impressions", a.Impressions, b.Impressions),
+			ExternalBacklinks:  change("external_backlinks", a.ExternalBacklinks, b.ExternalBacklinks),
+			Views:              change("views", a.Views, b.Views),
+			KeyEvents:          change("key_events", a.KeyEvents, b.KeyEvents),
+			AIReferralSessions: change("ai_referral_sessions", a.AIReferralSessions, b.AIReferralSessions),
+			AIReferralEvents:   change("ai_referral_key_events", a.AIReferralKeyEvents, b.AIReferralKeyEvents),
 		}
 		break
 	}

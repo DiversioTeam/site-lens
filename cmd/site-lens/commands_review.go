@@ -183,7 +183,7 @@ func cmdReview(args []string, globalFlags map[string]string) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(v.Data)
 	case "markdown", "md":
-		_, err = fmt.Print(v.Summary)
+		err = printAll(v.Summary)
 		return err
 	case "html":
 		return reviewDocument.Execute(os.Stdout, v)
@@ -249,7 +249,7 @@ func writeReviewBundle(path string, v reviewOutput, raw []byte) error {
 	if err = write("manifest.json", manifest); err != nil {
 		return err
 	}
-	fmt.Printf("Private %s review for run %d · %s\n", v.Kind, v.Run, path)
+	printf("Private %s review for run %d · %s\n", v.Kind, v.Run, path)
 	return nil
 }
 

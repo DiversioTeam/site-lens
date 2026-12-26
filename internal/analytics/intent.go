@@ -76,7 +76,7 @@ func intentText(s string) bool {
 }
 
 func intentURL(raw, origin string) (string, bool) {
-	if len(raw) > 4096 || raw == "" || strings.ContainsAny(raw, "# \\\t\r\n") || strings.HasPrefix(raw, "//") || normalize.Redact(raw) != raw {
+	if len(raw) > 4096 || raw == "" || strings.ContainsAny(raw, "# \\\t\r\n") || strings.HasPrefix(raw, "//") || normalize.RedactURL(raw) != raw {
 		return "", false
 	}
 	if strings.HasPrefix(raw, "/") {

@@ -450,11 +450,25 @@ func (s *Scheduler) ChargeRequests(urls []string) (charged int) {
 			continue
 		}
 		origin, err := p.check(u, false)
+		if err != nil {
+			continue
+		}
+		cost := 1
+		if s.config.RespectRobots {
+			s.robots.mu.Lock()
+			r := s.robots.rules[origin]
+			if r == nil || r.failure == "expired" || robotsRulesExpired(s.robots.currentTime(), r.fetchedAt, min(r.maxAge, s.robots.ttl)) {
+				cost = 2 // The site wants robots.txt read again each time.
+			}
+			s.robots.mu.Unlock()
+		}
 		p.mu.Lock()
-		if err == nil && p.remaining > 0 && p.requests[origin] < p.perOrigin {
-			p.requests[origin]++
-			p.remaining--
-			charged++
+		if n := min(cost, p.remaining, p.perOrigin-p.requests[origin]); n > 0 {
+			p.requests[origin] += n
+			p.remaining -= n
+			if n == cost {
+				charged++
+			}
 		}
 		p.mu.Unlock()
 	}

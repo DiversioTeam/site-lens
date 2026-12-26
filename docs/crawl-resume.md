@@ -23,7 +23,7 @@ shows the next try. After two such refusals in a row on the same host,
 the audit pauses only if it can still read another address. An audit tries a
 refused address once more. A crawl uses its `retries` setting. Give the site
 time before resuming. The two
-refused addresses count as failed. Resume continues with the waiting list.
+refused addresses have their own count beside the failed ones. Resume continues with the waiting list.
 Use a new audit to check those two addresses again.
 After a redirect, a robots.txt refusal counts against the destination. A successful redirect clears the earlier host’s error count.
 
@@ -99,7 +99,11 @@ A killed process, power failure, stopped or failed run may lack a
 recovery point. Its saved pages stay in the database until a resume passes
 every check. Then the pages after the recovery point are read again, and
 the command says how many. If the request limit leaves no room for that,
-the resume is refused and the pages stay. When the recorded process on this computer is gone,
+the resume is refused and the pages stay. Going back and starting again are
+one step in the database, so a full disk cannot leave half of it. Requests
+that were open when the process ended count as sent, one for each worker at
+most. If a sitemap address holds a key, an interrupted preparation cannot
+continue, because the key is never saved. Start a new crawl. When the recorded process on this computer is gone,
 list and status show the run as stopped. They leave the database unchanged.
 Older runs and runs from other computers may lack this evidence.
 Use the original executable and settings to resume an older checkpoint.

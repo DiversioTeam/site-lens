@@ -47,6 +47,6 @@ func cmdReportExport(flags, globalFlags map[string]string) error {
 	if err := report.WriteShareable(data, out); err != nil {
 		return fmt.Errorf("report export: %w", err)
 	}
-	fmt.Println("Created a redacted summary in index.html, summary.md and summary.json. Review the aggregate counts before sharing.")
+	println("Created a redacted summary in index.html, summary.md and summary.json. Review the aggregate counts before sharing.")
 	return nil
 }

@@ -1704,6 +1704,12 @@ func canonicalHostDiffers(pageURL, canonicalURL string) bool {
 	return !strings.EqualFold(pageParsed.Host, canonicalParsed.Host)
 }
 
+// CanonicalOnOwnHost is false for an address that is no address too.
+func CanonicalOnOwnHost(pageURL, canonicalURL string) bool {
+	_, err := normalize.Normalize(strings.TrimSpace(canonicalURL))
+	return err == nil && validHTTPCanonicalURL(canonicalURL) && !canonicalHostDiffers(pageURL, canonicalURL)
+}
+
 func comparableText(raw string) string {
 	return strings.ToLower(strings.Join(strings.Fields(raw), " "))
 }

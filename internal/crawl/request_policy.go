@@ -488,7 +488,7 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			if t.renderAsset && errors.Is(err, errRobotsDenied) {
 				return fail(ErrOutOfScope)
 			}
-			if !t.lookup && errors.Is(err, errRobotsDenied) {
+			if errors.Is(err, errRobotsDenied) {
 				t.s.rememberPrivateAccess(req.URL.String())
 			}
 			return fail(err)
@@ -601,6 +601,17 @@ func (b *budgetBody) Close() error {
 }
 
 // DeferredOrigins returns the requested waits after the crawl has stopped.
+func (s *Scheduler) longestWait() (last time.Time) {
+	s.policy.mu.Lock()
+	defer s.policy.mu.Unlock()
+	for origin := range s.policy.deferred {
+		if until := s.policy.retryAt[origin]; until.After(last) {
+			last = until
+		}
+	}
+	return last
+}
+
 func (s *Scheduler) DeferredOrigins() map[string]string {
 	s.policy.mu.Lock()
 	defer s.policy.mu.Unlock()

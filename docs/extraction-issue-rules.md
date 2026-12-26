@@ -238,10 +238,10 @@ Deterministic issue analysis for run 1
 Inspect stored rows directly while developing:
 
 ```bash
-sqlite3 /tmp/site-lens.db \
+sqlite3 ~/.site-lens/site-lens.db \
   "select url, issue_code, severity, category, rule_version from issues where run_id = 1 order by id;"
 
-sqlite3 /tmp/site-lens.db \
+sqlite3 ~/.site-lens/site-lens.db \
   "select rule_version, count(*) from issues where run_id = 1 group by rule_version order by rule_version;"
 ```
 
@@ -617,10 +617,10 @@ not:
 Quick inspection commands:
 
 ```bash
-sqlite3 /tmp/site-lens.db \
+sqlite3 ~/.site-lens/site-lens.db \
   "select normalized_url, lang, charset, viewport, og_tags_json, twitter_tags_json from saved_pages where run_id = 1 order by id;"
 
-sqlite3 /tmp/site-lens.db \
+sqlite3 ~/.site-lens/site-lens.db \
   "select url, issue_code, severity, details from issues where run_id = 1 and issue_code in ('html_lang_missing','viewport_missing','charset_missing','og_title_missing','og_description_missing','og_image_missing','twitter_card_missing') order by id;"
 ```
 
@@ -666,13 +666,13 @@ Important fail-closed semantics:
 Quick inspection commands:
 
 ```bash
-sqlite3 /tmp/site-lens.db \
+sqlite3 ~/.site-lens/site-lens.db \
   "select source_url, target_url, anchor_text, placement, is_internal from links where run_id = 1 order by id;"
 
-sqlite3 /tmp/site-lens.db \
+sqlite3 ~/.site-lens/site-lens.db \
   "select normalized_url, status_code, error_type, redirect_chain_json from url_attempts where run_id = 1 order by id;"
 
-sqlite3 /tmp/site-lens.db \
+sqlite3 ~/.site-lens/site-lens.db \
   "select url, issue_code, severity, details from issues where run_id = 1 and issue_code in ('broken_internal_link','internal_link_to_redirect','empty_anchor_text','internal_link_to_noncanonical_url') order by id;"
 ```
 
@@ -720,10 +720,10 @@ image payloads without alt-presence metadata also fail closed and are skipped.
 Quick inspection commands:
 
 ```bash
-sqlite3 /tmp/site-lens.db \
+sqlite3 ~/.site-lens/site-lens.db \
   "select normalized_url, images_json from saved_pages where run_id = 1 order by id;"
 
-sqlite3 /tmp/site-lens.db \
+sqlite3 ~/.site-lens/site-lens.db \
   "select url, issue_code, details from issues where run_id = 1 and issue_code = 'missing_image_alt' order by id;"
 ```
 
@@ -785,10 +785,10 @@ That separation makes future reporting and prioritization clearer.
 Quick inspection commands:
 
 ```bash
-sqlite3 /tmp/site-lens.db \
+sqlite3 ~/.site-lens/site-lens.db \
   "select normalized_url, canonical_url from saved_pages where run_id = 1 order by id;"
 
-sqlite3 /tmp/site-lens.db \
+sqlite3 ~/.site-lens/site-lens.db \
   "select url, issue_code, severity, details from issues where run_id = 1 and issue_code = 'canonical_points_to_different_url' order by id;"
 ```
 
@@ -824,10 +824,10 @@ Debugging H1 findings is intentionally simple because the rule uses scalar
 stored facts:
 
 ```bash
-sqlite3 /tmp/site-lens.db \
+sqlite3 ~/.site-lens/site-lens.db \
   "select normalized_url, h1, h1_count from saved_pages where run_id = 1 order by id;"
 
-sqlite3 /tmp/site-lens.db \
+sqlite3 ~/.site-lens/site-lens.db \
   "select url, issue_code, details from issues where run_id = 1 and issue_code in ('missing_h1', 'multiple_h1') order by id;"
 ```
 
@@ -939,10 +939,10 @@ The finding details include the fingerprint and a few example URLs. If you need
 to reproduce a group, inspect the stored page facts directly:
 
 ```bash
-sqlite3 /tmp/site-lens.db \
+sqlite3 ~/.site-lens/site-lens.db \
   "select normalized_url, word_count, text_hash != '', content_signals_json from saved_pages where run_id = 1 order by id;"
 
-sqlite3 /tmp/site-lens.db \
+sqlite3 ~/.site-lens/site-lens.db \
   "select url, details from issues where run_id = 1 and issue_code = 'duplicate_content_normalized' order by id;"
 ```
 

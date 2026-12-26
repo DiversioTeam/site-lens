@@ -14,7 +14,14 @@ import (
 // scriptOnly reports a page whose content appears only after scripts run.
 // A notice such as "Loading…" counts when it sits in a framework's root.
 func scriptOnly(root *html.Node, out *seo.PageExtraction) bool {
-	if len(out.Links) > 0 || len(out.Images) > 0 || out.H1Count+len(out.H2)+len(out.H3) > 0 {
+	if len(out.Links) > 0 || len(out.Images) > 0 || out.H1Count > 1 {
+		return false
+	}
+	headings := slices.Concat(out.H2, out.H3)
+	if out.H1Count > 0 {
+		headings = append(headings, out.H1)
+	}
+	if slices.ContainsFunc(headings, func(s string) bool { return s == "" || !loadingText(s) }) {
 		return false
 	}
 	scripts, mount := false, false
@@ -75,7 +82,7 @@ func executable(n *html.Node) bool {
 }
 
 // loadingText accepts only words that ask to wait, with at most two more, as in
-// "Loading your dashboard". "Loading dock open today" is content.
+// "Loading your dashboard" or "Loading photos…". "Loading dock open" is content.
 func loadingText(text string) bool {
 	text = strings.ToLower(strings.TrimSpace(text))
 	if utf8.RuneCountInString(text) > 40 {
@@ -86,7 +93,14 @@ func loadingText(text string) bool {
 	}
 	for _, wait := range []string{"loading", "please wait", "wird geladen", "lädt", "chargement", "cargando", "caricamento", "carregando", "laden...", "laden…", "ładowanie", "読み込み", "加载", "로딩", "загрузка", "جارٍ التحميل", "جاري التحميل", "טוען"} {
 		if before, after, ok := strings.Cut(text, wait); ok {
+			if last, _ := utf8.DecodeLastRuneInString(before); wait == "loading" && unicode.IsLetter(last) {
+				continue // Downloading is content.
+			}
 			rest := strings.FieldsFunc(strings.ReplaceAll(before+" "+after, "please wait", " "), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsMark(r) })
+			if wait == "loading" && len(rest) > 0 && !strings.Contains(text, "please wait") && !strings.Contains(text, "...") && !strings.Contains(text, "…") &&
+				!slices.Contains([]string{"your", "the", "this", "app", "application", "page", "content", "data", "site"}, rest[0]) {
+				return false
+			}
 			return len(rest) <= 2
 		}
 	}

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"golang.org/x/net/html"
+
 	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -95,6 +97,7 @@ type PageIdentity struct {
 	URL, TextHash, Title, Description, Canonical string
 	TextUnits                                    int // Zero means the length was not recorded.
 	Images                                       []seo.ImageReference
+	Media                                        string // Frames, players and drawings. Their content is not read.
 }
 
 // A script-only page often saves the same short notice at every address.
@@ -111,7 +114,7 @@ func TextUnits(words int, text string) int {
 // Identity returns the facts that show whether two addresses are copies.
 func (p IssuePage) Identity() PageIdentity {
 	return PageIdentity{URL: p.URL, TextHash: p.TextHash, Title: p.Title, Description: p.MetaDescription,
-		Canonical: p.CanonicalURL, TextUnits: TextUnits(p.WordCount, p.MainText), Images: p.Images}
+		Canonical: p.CanonicalURL, TextUnits: TextUnits(p.WordCount, p.MainText), Images: p.Images, Media: p.ContentSignals.Media}
 }
 
 func (p PageIdentity) content() string {
@@ -124,11 +127,61 @@ func (p PageIdentity) content() string {
 	add(text)
 	add(comparableText(normalize.Redact(p.Title)))
 	add(comparableText(normalize.Redact(p.Description)))
+	add(p.Media)
 	for _, i := range p.Images {
 		add(imageKey(i.URL))
 		add(i.Alt)
 	}
 	return "page:" + hex.EncodeToString(sum.Sum(nil))
+}
+
+// mediaHash covers what a page shows beside its text and ordinary images. Two
+// lessons can differ only in their video or drawing.
+func mediaHash(root *html.Node, base string) string {
+	sum, any := sha256.New(), false
+	add := func(parts ...string) {
+		any = true
+		for _, s := range parts {
+			fmt.Fprintf(sum, "%d:%s", len(s), s)
+		}
+	}
+	for n := range root.Descendants() {
+		if n.Type == html.TextNode && n.Parent != nil && n.Parent.Namespace == "svg" && cleanText(n.Data) != "" && n.Parent.Data != "style" {
+			add(cleanText(n.Data))
+		}
+		if n.Type != html.ElementNode {
+			continue
+		}
+		if n.Namespace == "svg" {
+			// IDs and references to them can change with every request.
+			for _, a := range n.Attr {
+				switch a.Key {
+				case "d", "points", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "width", "height", "transform":
+					add(a.Key, a.Val)
+				}
+			}
+			continue
+		}
+		switch n.Data {
+		case "iframe", "frame", "embed", "object", "video", "audio", "source", "track":
+			for _, key := range []string{"src", "data-src", "data", "srcdoc"} {
+				if v := attr(n, key); v != "" {
+					if u, _, ok := resolveHTTPLinkMustParse(base, v); ok && key != "srcdoc" {
+						v = imageKey(u)
+					}
+					add(n.Data, v)
+				}
+			}
+		case "img":
+			if src := strings.TrimSpace(attr(n, "src")); strings.HasPrefix(strings.ToLower(src), "data:") && imageSource(base, n) == "data:image" {
+				add("img", src)
+			}
+		}
+	}
+	if !any {
+		return ""
+	}
+	return hex.EncodeToString(sum.Sum(nil)[:16])
 }
 
 // imageKey drops the parts of a query that change how an image is delivered.

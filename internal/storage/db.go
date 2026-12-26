@@ -63,6 +63,7 @@ var savedPagesAdditiveColumns = []savedPagesAdditiveColumn{
 type DB struct {
 	conn *sql.DB
 	path string
+	plan *recoveryPlan
 }
 
 // Keep a filesystem name separate from SQLite's URI options. In particular,
@@ -91,6 +92,17 @@ func Open(path string) (*DB, error) {
 		}
 		time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
 	}
+}
+
+const damagedText = "this Site Lens database is damaged or incomplete, restore a backup or choose a new path"
+
+// Explain replaces SQLite's words for a broken file. Any other error stays.
+func Explain(err error) error {
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) && (sqliteErr.Code()&255 == 11 || sqliteErr.Code()&255 == 26) {
+		return errors.New(damagedText)
+	}
+	return err
 }
 
 func openOnce(path string) (*DB, error) {
@@ -305,7 +317,9 @@ func checkDatabase(path, uri string, create bool) error {
 		}
 	}
 	if head := make([]byte, 100); readHead(path, head) && string(head[:16]) == "SQLite format 3\x00" && binary.BigEndian.Uint32(head[68:]) == applicationID {
-		return fmt.Errorf("this Site Lens database is damaged or incomplete, restore a backup or choose a new path")
+		return errors.New(damagedText)
+	} else if string(head[:16]) == "SQLite format 3\x00" { // 0.3.0 left no mark in the file.
+		return fmt.Errorf("this file is not a Site Lens database, or it is damaged. Restore a backup, or choose a Site Lens database or a new path")
 	}
 	return fmt.Errorf("this file is not a Site Lens database, choose a Site Lens database or a new path")
 }

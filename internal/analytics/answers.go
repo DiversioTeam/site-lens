@@ -152,7 +152,7 @@ func validateAnswerTrial(t *seo.AnswerTrial, at time.Time, worker bool) error {
 	for i := range t.Citations {
 		citation := &t.Citations[i]
 		u, ok := httpURL(citation.URL)
-		if !ok || len(citation.URL) > 4096 || normalize.Redact(citation.URL) != citation.URL || strings.ContainsAny(citation.URL, " #\\\t\r\n") || strings.HasSuffix(u.Host, ":") {
+		if !ok || len(citation.URL) > 4096 || normalize.RedactURL(citation.URL) != citation.URL || strings.ContainsAny(citation.URL, " #\\\t\r\n") || strings.HasSuffix(u.Host, ":") {
 			return fmt.Errorf("citation %d requires an absolute credential-free HTTP(S) document URL", i+1)
 		}
 		if port := u.Port(); port != "" {

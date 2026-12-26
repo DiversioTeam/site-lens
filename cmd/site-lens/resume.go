@@ -173,40 +173,51 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	if err = cfg.ProviderPolicy.ValidateTargets(priorities); err != nil {
 		return err
 	}
-	accept := func(c seo.CrawlCheckpoint, r storage.Recovery) error {
+	sameSettings := func(c seo.CrawlCheckpoint) error {
 		if c.ConfigHash != hash {
 			return fmt.Errorf("run %d has different crawl settings, versions or worker; supply the original --config and --render-worker when applicable", id)
 		}
-		again := r.Requests
-		if r.Pages == 0 {
-			again = nil
+		return nil
+	}
+	accept := func(c seo.CrawlCheckpoint, r storage.Recovery) (seo.CrawlCheckpoint, error) {
+		if err := sameSettings(c); err != nil {
+			return c, err
 		}
-		err := crawl.CheckCheckpoint(*settings, filters, c, again)
+		next, err := crawl.ChargeCheckpoint(*settings, filters, c, r.Requests, r.Pages+r.Errors > 0)
 		if errors.Is(err, crawl.ErrNoRequestsLeft) {
-			return fmt.Errorf("run %d cannot continue: %w. Its pages are kept. Make a report with %s --db=%s report generate --run %d", id, err, programName(), shellQuote(db.Path()), id)
+			return c, fmt.Errorf("run %d cannot continue: %w. Its pages are kept. Make a report with %s --db=%s report generate --run %d", id, err, programName(), shellQuote(db.Path()), id)
 		}
-		return err
+		return next, err
 	}
 	// Every check comes first. Going back to a recovery point removes the pages
 	// after it, so a rejected resume must leave them alone.
+	// The step back happens together with the start of the resumed crawl.
 	var recovered *storage.Recovery
+	var cp *seo.CrawlCheckpoint
 	if ended {
-		recovered, err = db.RecoverRun(id, accept)
+		cp, recovered, err = db.PlanRecovery(id, accept)
 		if err != nil {
 			return err
+		}
+		if recovered == nil && run.SavedPages == 0 {
+			return fmt.Errorf("crawl resume: run %d ended before it read a page. Start a new crawl", id)
 		}
 		if recovered == nil {
 			return fmt.Errorf("crawl resume: run %d must be paused. This run kept no place to continue from. Its saved pages are still there, so make a report with %s --db=%s report generate --run %d", id, programName(), shellQuote(db.Path()), id)
 		}
 	}
-	cp, err := db.LoadCheckpoint(id)
-	if err != nil {
-		return err
+	if cp == nil {
+		if cp, err = db.LoadCheckpoint(id); err != nil {
+			return err
+		}
 	}
 	if cp == nil {
 		return fmt.Errorf("run %d has no durable checkpoint", id)
 	}
-	if err := accept(*cp, storage.Recovery{}); err != nil {
+	if err := sameSettings(*cp); err != nil {
+		return err
+	}
+	if err := crawl.CheckCheckpoint(*settings, filters, *cp); err != nil {
 		return err
 	}
 	ctx, stop, pause := crawlContext(flags)
@@ -220,13 +231,10 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 		audit = &auditOptions{resumed: true, out: settings.AuditOut, host: strings.ReplaceAll(u.Hostname(), ":", "-")}
 	}
 	status.clear()
-	fmt.Printf("Resuming run %d for %s\n", id, normalize.RedactURL(raw))
+	printf("Resuming run %d for %s\n", id, normalize.RedactURL(raw))
 	progress.ResumeCommand = resumeCommand(id, globalFlags, flags)
-	if recovered != nil {
-		progress.Recovered, progress.Charge = true, recovered.Requests
-		if recovered.Pages > 0 {
-			fmt.Printf("The run ended without a pause. The last %s will be read again.\n", pageCount(recovered.Pages))
-		}
+	if recovered != nil && recovered.Pages > 0 {
+		printf("The run ended without a pause. The last %s will be read again.\n", pageCount(recovered.Pages))
 	}
 	progress.RetrySetup = func(ctx context.Context) error {
 		if err := readSitemaps(ctx, scheduler, settings.SitemapURLs, *settings, raw); err != nil {

@@ -61,14 +61,17 @@ type NotFailed struct {
 	Denied    int // robots.txt asks to stay away
 	Elsewhere int // forwards to another site, which the crawl did not open
 	Limited   int // cut short by a limit of the crawl itself
+	Later     int // the site asked for the request to come later
 }
 
-// Add counts one attempt by its error.
-func (n *NotFailed) Add(status AttemptStatus, address string, hops []ResponseHop) {
+// Add counts one attempt by its error and its HTTP status.
+func (n *NotFailed) Add(status AttemptStatus, code int, address string, hops []ResponseHop) {
 	switch {
+	case RetryLater(code, string(status)):
+		n.Later++
 	case status == AttemptRobotsDenied:
 		n.Denied++
-	case status == AttemptBudgetExceeded:
+	case status == AttemptBudgetExceeded, status == AttemptFileTooLarge:
 		n.Limited++
 	case LeavesSite(status, address, hops):
 		n.Elsewhere++
@@ -76,7 +79,10 @@ func (n *NotFailed) Add(status AttemptStatus, address string, hops []ResponseHop
 }
 
 // Failed returns the rest of all attempts without a page.
-func (n NotFailed) Failed(all int) int { return max(0, all-n.Denied-n.Elsewhere-n.Limited) }
+func (n NotFailed) Failed(all int) int { return max(0, all-n.Sum()) }
+
+// Sum returns all attempts that count here.
+func (n NotFailed) Sum() int { return n.Denied + n.Elsewhere + n.Limited + n.Later }
 
 // LeavesSite reports a redirect to another host that the crawl did not open.
 // A move from HTTPS to HTTP has the same error, but stays on its host.

@@ -1,6 +1,14 @@
 // Package seo defines shared domain types for Site Lens.
 package seo
 
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+)
+
 import "time"
 
 // RunState represents the explicit lifecycle states of a crawl run.
@@ -256,6 +264,7 @@ type ContentSignals struct {
 	ScriptOnly          bool               `json:"script_only,omitempty"`
 	ContentWords        *int               `json:"content_words,omitempty"` // words outside menus, site header and footer
 	Titles              []string           `json:"titles,omitempty"`        // head titles, only when they differ
+	Media               string             `json:"media,omitempty"`         // hash of frames, players and drawings
 	NormalizedTokenHash string             `json:"normalized_token_hash,omitempty"`
 	TopTerms            []ContentFrequency `json:"top_terms,omitempty"`
 	TopBigrams          []ContentFrequency `json:"top_bigrams,omitempty"`
@@ -460,6 +469,10 @@ const (
 // a reporting window so Site Lens can track search, engagement, and AI/LLM
 // referral performance longitudinally across the year.
 type AnalyticsSnapshotMetrics struct {
+	// Measured names the fields that the source supplied, zeros included. Older
+	// snapshots lack it, so a zero there may also be a missing number.
+	Measured []string `json:"measured,omitempty"`
+
 	// Search Console metrics
 	Clicks            int64   `json:"clicks,omitempty"`
 	Impressions       int64   `json:"impressions,omitempty"`
@@ -480,6 +493,38 @@ type AnalyticsSnapshotMetrics struct {
 	AIReferralKeyEvents int64   `json:"ai_referral_key_events,omitempty"`
 	AIReferralConvRate  float64 `json:"ai_referral_conversion_rate,omitempty"`
 	AIUniqueLandingURLs int64   `json:"ai_unique_landing_urls,omitempty"`
+}
+
+// MarshalJSON writes a measured zero. Without it, a reader cannot tell the
+// zero from a number that nobody measured.
+func (m AnalyticsSnapshotMetrics) MarshalJSON() ([]byte, error) {
+	type plain AnalyticsSnapshotMetrics
+	data, err := json.Marshal(plain(m))
+	if err != nil {
+		return nil, err
+	}
+	v := reflect.ValueOf(m)
+	for i := range v.NumField() {
+		key, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("json"), ",")
+		if slices.Contains(m.Measured, key) && v.Field(i).IsZero() {
+			data = append(data[:len(data)-1], fmt.Sprintf(",%q:0}", key)...)
+		}
+	}
+	return data, nil
+}
+
+// Has reports whether the field with this JSON name holds a measurement.
+func (m AnalyticsSnapshotMetrics) Has(name string) bool {
+	if slices.Contains(m.Measured, name) {
+		return true
+	}
+	v := reflect.ValueOf(m)
+	for i := range v.NumField() {
+		if key, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("json"), ","); key == name && name != "measured" {
+			return !v.Field(i).IsZero()
+		}
+	}
+	return false
 }
 
 // AnalyticsPageMetric records page-level search, traffic, backlink, or AI

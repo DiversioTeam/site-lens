@@ -21,6 +21,7 @@ type passageWriter struct {
 	remaining int
 	base      string
 	text      strings.Builder
+	last      *html.Node // the last text in this passage
 	current   seo.Passage
 }
 
@@ -83,13 +84,36 @@ func (w *passageWriter) flush() {
 	}
 }
 
+// runsOn reports text without a space in front of the next one, as in 8<b>9</b>.
+// Two elements side by side can still be apart on the screen.
+func runsOn(a, b *html.Node) bool {
+	inline := func(n *html.Node) bool {
+		switch n.Data {
+		case "span", "b", "i", "em", "strong", "small", "u", "mark", "abbr", "font":
+			return n.Type == html.ElementNode
+		}
+		return false
+	}
+	if a == nil || strings.TrimRight(a.Data, " \t\r\n\f") != a.Data || strings.TrimLeft(b.Data, " \t\r\n\f") != b.Data {
+		return false
+	}
+	for a.NextSibling == nil && a.Parent != nil && inline(a.Parent) {
+		a = a.Parent
+	}
+	for b.PrevSibling == nil && b.Parent != nil && inline(b.Parent) {
+		b = b.Parent
+	}
+	return a.NextSibling == b && (a.Type == html.TextNode || b.Type == html.TextNode)
+}
+
 func (w *passageWriter) walk(n *html.Node) {
 	if n.Type == html.TextNode {
 		if part := cleanText(n.Data); part != "" {
-			if w.text.Len() > 0 {
+			if w.text.Len() > 0 && !runsOn(w.last, n) {
 				w.text.WriteByte(' ')
 			}
 			w.text.WriteString(part)
+			w.last = n
 		}
 		return
 	}
@@ -100,7 +124,7 @@ func (w *passageWriter) walk(n *html.Node) {
 	if skipTextElement(n) || name == "header" && n.Parent != nil && n.Parent.Data == "body" || name == "nav" || name == "footer" {
 		return
 	}
-	kind, locale, excluded := w.current.Kind, w.current.Locale, w.current.Excluded
+	kind, locale, excluded, wasHidden := w.current.Kind, w.current.Locale, w.current.Excluded, w.current.Hidden
 	block := false
 	switch name {
 	case "p", "li", "dt", "dd", "blockquote", "pre", "h1", "h2", "h3", "h4", "h5", "h6", "div", "section", "article", "main", "caption", "tr", "table", "figcaption":
@@ -111,7 +135,8 @@ func (w *passageWriter) walk(n *html.Node) {
 		block = false
 	}
 	language := firstAttr(n, "lang", "xml:lang")
-	boundary := block || hasAttr(n, "data-nosnippet") || language != "" && !strings.EqualFold(language, locale)
+	hidden := w.current.Hidden || isConcealed(n) || visuallyHidden(n)
+	boundary := block || hidden != w.current.Hidden || hasAttr(n, "data-nosnippet") || language != "" && !strings.EqualFold(language, locale)
 	if boundary {
 		w.flush()
 	}
@@ -128,6 +153,7 @@ func (w *passageWriter) walk(n *html.Node) {
 	if language != "" {
 		w.current.Locale = truncateUTF8(language, 64)
 	}
+	w.current.Hidden = hidden
 	w.current.Excluded = excluded || hasAttr(n, "data-nosnippet")
 	if name == "a" && !w.current.Excluded && len(w.current.Links) < 12 {
 		if u, _, ok := resolveHTTPLinkMustParse(w.base, attr(n, "href")); ok && len(u) <= 2048 {
@@ -143,5 +169,5 @@ func (w *passageWriter) walk(n *html.Node) {
 	if name == "table" {
 		w.current.TableHeader = previousHeader
 	}
-	w.current.Kind, w.current.Locale, w.current.Excluded = kind, locale, excluded
+	w.current.Kind, w.current.Locale, w.current.Excluded, w.current.Hidden = kind, locale, excluded, wasHidden
 }

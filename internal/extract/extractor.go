@@ -163,6 +163,7 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 		}
 		body = active.Bytes()
 	}
+	markConcealed(root)
 	baseURL := effectiveBaseURL(root, pageURL)
 
 	indexing.Locale = &seo.LocaleEvidence{}
@@ -179,6 +180,7 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 	extractDocumentText(root, limit, &out)
 	out.ContentSignals.ScriptOnly = scriptOnly(root, &out)
 	out.ContentSignals.Titles = headTitles(root)
+	out.ContentSignals.Media = mediaHash(root, baseURL)
 	out.ContentSignals.RefreshURL = refreshTarget(root, pageURL, baseURL)
 	out.Passages = extractPassages(root, baseURL, out.Lang, out.MetaTags, limit)
 	return out, nil
@@ -547,17 +549,46 @@ func visuallyHidden(n *html.Node) bool {
 	if hasAttr(n, "inert") {
 		return true
 	}
+	if n.Data == "html" || n.Data == "body" {
+		return false // Some pages stay blank until a script is ready.
+	}
+	if styleAttr(n, "display") == "none" {
+		return true
+	}
 	visibility := styleAttr(n, "visibility")
-	return styleAttr(n, "display") == "none" || visibility == "hidden" || visibility == "collapse"
+	for _, name := range []string{"animation", "animation-name"} {
+		if v := styleAttr(n, name); v != "" && v != "none" {
+			return false // It may show the element at the end.
+		}
+	}
+	return (visibility == "hidden" || visibility == "collapse") && !visibleInside(n)
+}
+
+// visibleInside finds a part that takes back the hidden visibility around it.
+func visibleInside(n *html.Node) bool {
+	left := 2000
+	for d := range n.Descendants() {
+		if left--; left < 0 {
+			return false
+		}
+		if d.Type == html.ElementNode && hasAttr(d, "style") && styleAttr(d, "visibility") == "visible" {
+			return true
+		}
+	}
+	return false
 }
 
 // styleAttr reads one property of a style attribute. The last value wins,
 // unless an earlier one is important.
-func styleAttr(n *html.Node, name string) (value string) {
-	important := false
+func styleAttr(n *html.Node, name string) string {
+	value, _ := styleValue(n, name)
+	return value
+}
+
+func styleValue(n *html.Node, name string) (value string, important bool) {
 	for decl := range strings.SplitSeq(strings.ToLower(attr(n, "style")), ";") {
 		k, v, _ := strings.Cut(decl, ":")
-		if v = strings.TrimSpace(v); strings.TrimSpace(k) != name || v == "" {
+		if v, k = strings.TrimSpace(v), strings.TrimSpace(k); k != name && k != "all" || v == "" {
 			continue
 		}
 		v, strong := strings.CutSuffix(v, "important")
@@ -568,7 +599,7 @@ func styleAttr(n *html.Node, name string) (value string) {
 			value, important = v, strong
 		}
 	}
-	return value
+	return value, important
 }
 
 // ARIA affects the accessibility tree. It does not hide visible text.
@@ -658,10 +689,10 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	var unnamed []unnamedLink
 	unlabelledExamples := make([]string, 0, maxStoredUnlabelledLinks)
 	hiddenLinks := 0
-	styles, hiddenH1 := readStyles(root), ""
+	hiddenH1 := ""
 	later := map[string][]*html.Node{} // hidden causes, used only without a visible one
 	remember := func(code string, n *html.Node) bool {
-		if styles.hides(n) {
+		if isConcealed(n) || concealedWords(n) {
 			later[code] = append(later[code], n)
 			return true
 		}
@@ -733,19 +764,22 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 					}
 				}
 			}
-			if tag == "main" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "main") {
+			if isMain(n) && !isConcealed(n) {
 				mainCount++
 				if mainCount > 1 { // The first one is usually right.
 					rememberElement(out, IssueCodeMultipleMainLandmarks, n, labels)
 				}
 			}
 			if level := headingLevel(n); level > 0 {
-				if styles.hides(n) {
+				if name := accessibleName(n, labels); isConcealed(n) || name == "" {
 					// A heading in a closed popup counts only when it is alone.
 					if level == 1 && hiddenH1 == "" {
-						hiddenH1 = accessibleName(n, labels)
+						hiddenH1 = name
+						if name == "" && concealedWords(n) {
+							hiddenH1 = cleanText(rawTextContent(n))
+						}
 					}
-				} else if name := accessibleName(n, labels); name != "" {
+				} else {
 					low = low || level >= 4
 					switch level {
 					case 1:
@@ -941,7 +975,7 @@ func sameWord(a, b *html.Node) bool {
 }
 
 // Drawing programs wrap the name of an icon in groups.
-var drawingGroups = []string{"svg", "g", "a", "switch"}
+var drawingGroups = []string{"svg", "g", "a", "switch", "path", "use", "rect", "circle", "ellipse", "line", "polyline", "polygon", "image"}
 
 func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 	if inLabel && n.Type == html.ElementNode {
@@ -983,7 +1017,7 @@ func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 	var parts []string
 	var last *html.Node
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if hiddenUpTo(c, n, true) {
+		if hiddenUpTo(c, n, true) || isConcealed(c) && !isConcealed(n) {
 			continue
 		}
 		if n.Namespace == "svg" && slices.Contains(drawingGroups, n.Data) && c.Data != "title" && c.Data != "text" && !slices.Contains(drawingGroups, c.Data) {
@@ -1231,9 +1265,15 @@ func firstAttr(n *html.Node, names ...string) string {
 	return ""
 }
 
+// Browsers remove these from an address, wherever they stand.
+var lineBreaks = strings.NewReplacer("\t", "", "\n", "", "\r", "")
+
 func attr(n *html.Node, name string) string {
 	for _, a := range n.Attr {
 		if strings.EqualFold(a.Key, name) {
+			if name == "href" || strings.HasSuffix(name, "src") {
+				return lineBreaks.Replace(a.Val)
+			}
 			return a.Val
 		}
 	}
@@ -1467,12 +1507,35 @@ func scriptTemplate(n *html.Node) bool {
 // clientBinding finds frameworks that fill in {{ name }} inside the page. React,
 // Alpine and pages built on a server never do.
 func clientBinding(n *html.Node) bool {
+	var root *html.Node
 	for _, a := range n.Attr {
 		switch a.Key {
 		case "id":
 			switch strings.ToLower(a.Val) {
-			case "app":
-				return true
+			case "app": // The usual place for Vue. It needs a script, and React leaves a mark.
+				for root = n; root.Parent != nil; root = root.Parent {
+				}
+				scripts := false
+				for d := range root.Descendants() {
+					if d.Type != html.ElementNode {
+						continue
+					}
+					if hasAttr(d, "data-reactroot") {
+						return false
+					}
+					scripts = scripts || executable(d)
+					// The framework never fills in text outside its own element.
+					if text := attr(d, "alt"); headingLevel(d) > 0 && strings.Contains(rawTextContent(d), "{{") || strings.Contains(text, "{{") {
+						p := d
+						for p != nil && p != n {
+							p = p.Parent
+						}
+						if p == nil {
+							return false
+						}
+					}
+				}
+				return scripts
 			}
 		case "data-bind":
 			return true

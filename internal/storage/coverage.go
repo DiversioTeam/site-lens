@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -99,6 +100,31 @@ func (db *DB) SavedAddress(runID int64, typed string) (string, error) {
 	return found[0], nil
 }
 
+// HiddenAddress finds the one saved page whose address reads like shown once
+// its keys are hidden.
+func (db *DB) HiddenAddress(runID int64, shown string) (string, error) {
+	pages, err := db.conn.Query("SELECT normalized_url,raw_url FROM saved_pages WHERE run_id=? ORDER BY id", runID)
+	if err != nil {
+		return "", err
+	}
+	defer pages.Close()
+	found := ""
+	for pages.Next() {
+		var key, raw string
+		if err := pages.Scan(&key, &raw); err != nil {
+			return "", err
+		}
+		if normalize.RedactURL(key) != shown && normalize.RedactURL(raw) != shown {
+			continue
+		}
+		if found != "" && found != key {
+			return "", nil
+		}
+		found = key
+	}
+	return found, pages.Err()
+}
+
 // NotFailed splits the attempts of a run by the definition that reports use.
 func (db *DB) NotFailed(runID int64) (seo.NotFailed, error) {
 	var n seo.NotFailed
@@ -110,16 +136,17 @@ func (db *DB) NotFailed(runID int64) (seo.NotFailed, error) {
 	if join != "" {
 		hops = "COALESCE(h.hops_json,'')"
 	}
-	rows, err := db.conn.Query("SELECT error_type,raw_url,"+hops+" FROM url_attempts "+join+` WHERE run_id=? AND error_type IN (?,?,?)`,
-		runID, seo.AttemptRobotsDenied, seo.AttemptBudgetExceeded, seo.AttemptOutOfScope)
+	rows, err := db.conn.Query("SELECT COALESCE(error_type,''),COALESCE(status_code,0),raw_url,"+hops+" FROM url_attempts "+join+` WHERE run_id=? AND (status_code=429 OR error_type IN (?,?,?,?,?))`,
+		runID, seo.AttemptRobotsDenied, seo.AttemptBudgetExceeded, seo.AttemptOutOfScope, seo.AttemptFileTooLarge, seo.AttemptRateLimited)
 	if err != nil {
 		return n, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var status seo.AttemptStatus
+		var code int
 		var address, raw string
-		if err := rows.Scan(&status, &address, &raw); err != nil {
+		if err := rows.Scan(&status, &code, &address, &raw); err != nil {
 			return n, err
 		}
 		var list []seo.ResponseHop
@@ -128,7 +155,7 @@ func (db *DB) NotFailed(runID int64) (seo.NotFailed, error) {
 				return n, fmt.Errorf("decode redirects of run %d: %w", runID, err)
 			}
 		}
-		n.Add(status, address, list)
+		n.Add(status, code, address, list)
 	}
 	return n, rows.Err()
 }

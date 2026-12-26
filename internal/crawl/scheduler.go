@@ -381,7 +381,13 @@ func (s *Scheduler) nextItem(ctx context.Context) (queueItem, error) {
 			}
 		}
 		s.policy.mu.Unlock()
-		item := s.queue.popReady(blocked)
+		var item queueItem
+		if a := s.seedResult; a != nil && len(blocked) > 0 {
+			item = s.queue.take(a.RawURL) // Its answer is here already.
+		}
+		if item.RawURL == "" {
+			item = s.queue.popReady(blocked)
+		}
 		if item.RawURL == "" && len(blocked) > 0 && s.queue.Len() > 0 {
 			// No other site is ready. Let the transport wait for the retry.
 			item = s.queue.popReady(s.DeferredOrigins())

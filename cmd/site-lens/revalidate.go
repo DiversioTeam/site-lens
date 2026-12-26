@@ -40,7 +40,8 @@ func configureValidation(db *storage.DB, runtime *seo.RuntimeConfig, flags map[s
 }
 
 // settledBefore returns the address where the source of a validation began, so
-// nobody downloads the page to find out. It is empty for any other address.
+// nobody downloads the page to find out. It is empty for any other address. One
+// that forwarded then has to be asked again, because it may not forward today.
 func settledBefore(db *storage.DB, id int64, raw string) (string, error) {
 	if id == 0 {
 		return "", nil
@@ -50,17 +51,15 @@ func settledBefore(db *storage.DB, id int64, raw string) (string, error) {
 		return "", err
 	}
 	previous, err := storage.UnmarshalConfig(base.ConfigJSON)
-	if err != nil || raw != normalize.Redact(raw) {
+	if err != nil || raw != normalize.RedactURL(raw) {
 		return "", nil
 	}
 	key, err := normalize.Normalize(raw)
 	if err != nil {
 		return "", nil
 	}
-	for _, start := range []string{previous.SeedURL, previous.OriginalSeedURL} {
-		if known, err := normalize.Normalize(start); err == nil && known == key {
-			return previous.SeedURL, nil
-		}
+	if known, err := normalize.Normalize(previous.SeedURL); err == nil && known == key {
+		return previous.SeedURL, nil
 	}
 	return "", nil
 }

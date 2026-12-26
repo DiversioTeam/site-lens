@@ -362,6 +362,12 @@ func (d *ReleaseDecision) checkNewIssues(base, target releaseRouteEvidence) {
 		if code != extract.IssueCodeBrokenInternalLink || target.eligible(target.pages[target.key], code) {
 			d.Eligible = append(d.Eligible, code)
 		}
+		if base.deliveredWithout(code) {
+			before = append(slices.Clone(before), "")
+		}
+		if len(after) == 0 && target.deliveredWithout(code) {
+			after = []string{""}
+		}
 		previous := map[string]bool{}
 		for _, v := range before {
 			previous[v] = true
@@ -389,6 +395,23 @@ func (d *ReleaseDecision) checkNewIssues(base, target releaseRouteEvidence) {
 			}
 		}
 	}
+}
+
+// deliveredWithout looks at the title itself where the rules leave the finding
+// out. A script may still set the title, and a second title may be a good one,
+// but a release must not pass while the delivered title is empty or a template.
+func (e releaseRouteEvidence) deliveredWithout(code string) bool {
+	p, ok := e.pages[e.key]
+	if !ok {
+		return false
+	}
+	switch code {
+	case extract.IssueCodeMissingTitle:
+		return strings.TrimSpace(p.Title) == "" && (p.ScriptOnly || len(e.findings[e.key][extract.IssueCodeMultipleTitles]) > 0)
+	case extract.IssueCodeTemplateVariableLeak:
+		return p.ScriptOnly && extract.LeaksTemplate(p.Title, p.MetaDescription)
+	}
+	return false
 }
 
 // Provider evidence retains only a digest of the query, including for URLs

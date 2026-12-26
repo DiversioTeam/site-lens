@@ -184,13 +184,22 @@ func (s *Scheduler) pageAccess(raw string) []seo.AICrawlerPolicy {
 	return crawlerPolicies(s.robots.rules[origin], target, true)
 }
 
-// CountPageAccess checks the starting response independently of the saved
+// CountPageAccess checks the starting response, and each address in via that
+// forwards to it, independently of the saved
 // page count. Any allowed copy makes the page available. A refusal is
 // conclusive only when all addresses are known to be blocked.
-func (s *Scheduler) CountPageAccess(check *seo.SiteAIReadiness, start string, pages [][]string) {
+func (s *Scheduler) CountPageAccess(check *seo.SiteAIReadiness, start string, pages [][]string, via ...string) {
 	s.robots.mu.Lock()
 	defer s.robots.mu.Unlock()
 	check.Crawlers = slices.Clone(s.pageAccess(start))
+	for _, address := range via {
+		// A crawler that may not open one of them never learns where it leads.
+		for i, d := range s.pageAccess(address) {
+			if d.Blocked() && !check.Crawlers[i].Blocked() {
+				check.Crawlers[i] = d
+			}
+		}
+	}
 	for i := range check.Crawlers {
 		p := &check.Crawlers[i]
 		p.StartBlocked = p.Blocked()
@@ -223,7 +232,7 @@ func (s *Scheduler) CountPageAccess(check *seo.SiteAIReadiness, start string, pa
 
 func redactedTarget(target string) string {
 	if path, _, query := strings.Cut(target, "?"); query {
-		return normalize.Redact(path) + "?[redacted]"
+		return normalize.RedactURL(path) + "?[redacted]"
 	}
 	return normalize.RedactURL(target)
 }

@@ -75,7 +75,7 @@ func validRender(o seo.RenderObservation) error {
 		return fmt.Errorf("unsupported render observation version %d", o.Version)
 	}
 	u, err := url.Parse(o.URL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || strings.Contains(o.URL, "#") || normalize.Redact(o.URL) != o.URL {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || strings.Contains(o.URL, "#") || normalize.RedactURL(o.URL) != o.URL {
 		return fmt.Errorf("expected a redacted HTTP(S) render URL")
 	}
 	if o.Status != "unknown" && o.Status != "observed" || !renderIdentifier.MatchString(o.Reason) {

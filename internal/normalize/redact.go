@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -17,13 +18,18 @@ var (
 	// sort_key are ordinary.
 	credentialKey = regexp.MustCompile(`(?:^|[-_.])(?:auth|authorization|bearer|credential|jwt|password|passwd|secret|csrf|xsrf|session|sessionid|jsessionid|phpsessid|sid|sig|signature|token)(?:$|[-_.])` +
 		`|(?:token|secret|password|passwd)$` +
-		`|^(?:code|key|pass|pw|pwd|magic[-_.]?link|otp|passcode|awsaccesskeyid|googleaccessid)$` +
+		`|^(?:tokenid|oauth[-_.]?verifier|saml(?:request|response)|assertion|credentials|hmac|pin|code|key|pass|pw|pwd|magic[-_.]?link|otp|passcode|awsaccesskeyid|googleaccessid)$` +
 		`|(?:^|[-_.])(?:auth|access|reset|recovery|verify|verification|confirm|confirmation|activation|login|invite|invitation|security|otp|pass)[-_.]?code$` +
 		`|(?:^|[-_.])(?:api|auth|access|private|secret|signing|encryption|client|consumer|license|reset|activation|share|sharing)[-_.]?key(?:[-_.]?id)?$`)
-	jsonName    = regexp.MustCompile(`"([^"]+)"[\s+]*:[\s+]*"[^"]`)
-	digests     = regexp.MustCompile(`redacted-[a-f0-9]{32}`)
-	digestValue = regexp.MustCompile(`^redacted-[a-f0-9]{32}$`)
+	// These describe a secret, as in token_type=bearer.
+	describesKey = regexp.MustCompile(`[-_.](?:type|kind|method|mode|status|count|title|format|expires|expiry)$`)
+	jsonName     = regexp.MustCompile(`"([^"]+)"[\s+]*:[\s+]*("[^"]|[^\s+",}\]]+)`)
+	digests      = regexp.MustCompile(`redacted-[a-f0-9]{32}`)
+	digestValue  = regexp.MustCompile(`^redacted-[a-f0-9]{32}$`)
 	// One address and nothing else. In text, a quote or a space ends an address.
+	// What stands before the last @ of the host. Browsers read \\ as // and
+	// accept one slash.
+	loginPart   = regexp.MustCompile(`^((?:[A-Za-z][A-Za-z0-9+.-]*:)?[/\\]{2,}|(?i:https?):[/\\]?)[^/?#\\]*@`)
 	oneAddress  = regexp.MustCompile(`^(?:(?:[A-Za-z][A-Za-z0-9+.-]*:)?//|[/?])\S*$`)
 	hostAndPort = regexp.MustCompile(`^(?:localhost|[^:()\[\],']+\.[^:()\[\],']+):[0-9]+[()\[\],]`)
 )
@@ -37,16 +43,16 @@ func Redact(s string) string {
 		return s
 	}
 	if oneAddress.MatchString(s) {
-		return RedactURL(s)
+		return hideAll(s, false)
 	}
-	s = hideUserInfo(s)
+	s = hideUserInfo(s, false)
 	var out strings.Builder
 	for s != "" {
 		end := strings.IndexAny(s, " \t\r\n\f\"<>")
 		if end < 0 {
 			end = len(s)
 		}
-		word, _ := hideFields(s[:end])
+		word, _ := hideFields(s[:end], false)
 		out.WriteString(word)
 		if end < len(s) {
 			end++
@@ -59,9 +65,18 @@ func Redact(s string) string {
 
 // RedactURL is Redact for one address. A quote or a space belongs to it here.
 func RedactURL(s string) string {
+	return hideAll(s, true)
+}
+
+// With one, nothing but the address is in s, so an email address beside it is
+// a name and password.
+func hideAll(s string, one bool) string {
+	if one {
+		s = loginPart.ReplaceAllString(s, "$1")
+	}
 	// What is left after one pass can read like a name and password.
 	for range 4 {
-		next, _ := hideFields(hideUserInfo(s))
+		next, _ := hideFields(hideUserInfo(s, one), one)
 		if next == s {
 			break
 		}
@@ -73,17 +88,17 @@ func RedactURL(s string) string {
 // SecretName reports an address with a parameter that is meant for a secret,
 // also when it is empty or hidden already.
 func SecretName(s string) bool {
-	_, found := hideFields(s)
+	_, found := hideFields(s, true)
 	return found
 }
 
-func hideUserInfo(s string) string {
+func hideUserInfo(s string, one bool) string {
 	if !strings.Contains(s, "@") {
 		return s
 	}
 	return userInfo.ReplaceAllStringFunc(s, func(match string) string {
 		start := strings.Index(match, "//") + 2
-		if besideEmail(match[start : len(match)-1]) {
+		if besideEmail(match[start:len(match)-1], one) {
 			return match
 		}
 		return match[:start]
@@ -91,10 +106,11 @@ func hideUserInfo(s string) string {
 }
 
 // besideEmail reports text such as site.test(info in site.test(info@mail.test).
-// A name with a password always has a colon.
-func besideEmail(user string) bool {
+// A name with a password always has a colon. So does a host with a port, which
+// only text can have in front of an email address.
+func besideEmail(user string, one bool) bool {
 	user = strings.ReplaceAll(user, "mailto:", "")
-	if hostAndPort.MatchString(user) {
+	if !one && hostAndPort.MatchString(user) {
 		_, user, _ = strings.Cut(user, ":")
 	}
 	return strings.ContainsAny(user, "()[],'") && !strings.Contains(user, ":")
@@ -102,7 +118,7 @@ func besideEmail(user string) bool {
 
 // hideFields replaces the secrets in the parameters of one address. Everything
 // that asks for secrets uses it, so that no two answers can differ.
-func hideFields(s string) (hidden string, found bool) {
+func hideFields(s string, one bool) (hidden string, found bool) {
 	var out strings.Builder
 	query := strings.IndexAny(s, "?#&")
 	if query < 0 {
@@ -114,7 +130,7 @@ func hideFields(s string) (hidden string, found bool) {
 			out.WriteByte(';')
 		}
 		name, value, ok := strings.Cut(part, "=")
-		if i == 0 || !ok || strings.Contains(name, "/") || !secretName(name, value) && !encodedSecret(value) {
+		if i == 0 || !ok || strings.Contains(name, "/") || !secretName(name, value) && !encodedSecret(value, one) {
 			out.WriteString(part)
 			continue
 		}
@@ -139,7 +155,7 @@ func hideFields(s string) (hidden string, found bool) {
 		s = s[end:]
 		// A second question mark can belong to the value. Without a secret in
 		// front of it, it starts the query of a nested address.
-		for encoded := encodedSecret(field); ; {
+		for encoded := encodedSecret(field, one); ; {
 			part, _, more := strings.Cut(field, "?")
 			if start := secretStart(part, encoded); start > 0 {
 				found = true
@@ -196,28 +212,18 @@ const maxNestedAddresses = 4
 // encodedSecret looks for a secret in the decoded layers of a value. Escaped
 // quotes, spaces and plus signs belong to the value here, so nothing ends early.
 // The caller hides the whole value. Deeper layers than anyone needs count as one.
-func encodedSecret(value string) bool {
+func encodedSecret(value string, one bool) bool {
+	if secretLogin(value, one) || secretJSON(value) {
+		return true
+	}
 	for range maxNestedAddresses {
 		next := unescape(value)
 		if next == value {
 			return false
 		}
 		value = next
-		for rest := value; ; {
-			_, after, ok := strings.Cut(rest, "//")
-			if !ok {
-				break
-			}
-			host := after
-			if i := strings.IndexAny(after, "/?#"); i >= 0 {
-				host = after[:i]
-			}
-			// Words between an address and an email address are a sentence.
-			at := strings.LastIndexByte(host, '@')
-			if user := host[:max(at, 0)]; at >= 0 && !besideEmail(user) && (strings.Contains(user, ":") || !strings.ContainsAny(user, " \t\r\n")) {
-				return true
-			}
-			rest = after
+		if secretLogin(value, one) || secretJSON(value) {
+			return true
 		}
 		for _, field := range strings.FieldsFunc(value, func(r rune) bool { return strings.ContainsRune("&;#", r) }) {
 			for more := true; more; {
@@ -236,13 +242,40 @@ func encodedSecret(value string) bool {
 				field = field[min(len(field), len(part)+1):]
 			}
 		}
-		for _, match := range jsonName.FindAllStringSubmatch(value, -1) {
-			if credential(match[1], "") {
-				return true
-			}
-		}
 	}
 	return unescape(value) != value
+}
+
+// secretLogin finds a name and password in an address inside a value.
+func secretLogin(value string, one bool) bool {
+	for {
+		_, after, ok := strings.Cut(value, "//")
+		if !ok {
+			return false
+		}
+		host := after
+		if i := strings.IndexAny(after, "/?#"); i >= 0 {
+			host = after[:i]
+		}
+		// Words between an address and an email address are a sentence.
+		at := strings.LastIndexByte(host, '@')
+		if user := host[:max(at, 0)]; at >= 0 && !besideEmail(user, one) && (strings.Contains(user, ":") || !strings.ContainsAny(user, " \t\r\n")) {
+			return true
+		}
+		value = after
+	}
+}
+
+func secretJSON(value string) bool {
+	if !strings.Contains(value, `"`) {
+		return false
+	}
+	for _, match := range jsonName.FindAllStringSubmatch(strings.ReplaceAll(value, `\`, ""), -1) {
+		if !slices.Contains([]string{"null", "true", "false"}, match[2]) && credential(match[1], "") {
+			return true
+		}
+	}
+	return false
 }
 
 // unescape skips a broken escape, which must not protect the rest.
@@ -292,5 +325,5 @@ var brackets = strings.NewReplacer("[", ".", "]", "")
 // uses of that word, as in policy=shipping, are short.
 func credential(key, value string) bool {
 	key = strings.ToLower(brackets.Replace(key))
-	return credentialKey.MatchString(key) || key == "policy" && longPolicy(value)
+	return credentialKey.MatchString(key) && !describesKey.MatchString(key) || key == "policy" && longPolicy(value)
 }

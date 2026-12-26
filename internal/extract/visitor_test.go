@@ -35,7 +35,7 @@ func checkVisitorRule(t *testing.T, html, code, want string) {
 
 func TestClientBindings(t *testing.T) {
 	for _, attr := range []string{"v-show", ":src", "@click", "ng-model", "data-ng-app", "data-bind", "v-cloak", "id=app"} {
-		checkVisitorRule(t, "<h2>{{cart.item}}</h2><p>{{amount}}</p><div "+attr+">", IssueCodeTemplateVariableLeak, "")
+		checkVisitorRule(t, "<div "+attr+"><h2>{{cart.item}}</h2><p>{{amount}}</p></div><script src=/app.js></script>", IssueCodeTemplateVariableLeak, "")
 	}
 	for html, want := range map[string]string{
 		// These never fill in such a name in the browser.

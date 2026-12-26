@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 )
 
@@ -200,6 +199,6 @@ func printCommandHelp(command string) bool {
 	if !ok {
 		return false
 	}
-	fmt.Print(text)
+	print(text)
 	return true
 }

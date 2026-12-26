@@ -323,3 +323,45 @@ func TestRunsOfOtherWriters(t *testing.T) {
 		t.Error(run, err)
 	}
 }
+
+// Whatever the first request brought is the answer. Asking again can lose it.
+func TestStartIsAskedOnce(t *testing.T) {
+	for name, c := range map[string]struct {
+		address string
+		answer  func(http.ResponseWriter)
+		status  string
+	}{
+		"key":      {"https://site.test/?token=DEMO", func(w http.ResponseWriter) { fmt.Fprint(w, "<title>Once</title>") }, "200"},
+		"later":    {"https://site.test/", func(w http.ResponseWriter) { w.Header().Set("Retry-After", "7200"); w.WriteHeader(503) }, "503"},
+		"encoding": {"https://site.test/", func(w http.ResponseWriter) { w.Header().Set("Content-Encoding", "br"); fmt.Fprint(w, "x") }, "connection_error"},
+		"redirect": {"https://site.test/", func(w http.ResponseWriter) { w.Header().Set("Location", "://bad"); w.WriteHeader(302) }, "302"},
+		"large":    {"https://site.test/", func(w http.ResponseWriter) { fmt.Fprint(w, "<title>Large</title>", strings.Repeat("x", 11<<20)) }, "200"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			hits := 0
+			fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/" {
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "text/html")
+				if hits++; hits > 1 {
+					w.WriteHeader(410)
+					return
+				}
+				c.answer(w)
+			})
+			if err := os.WriteFile("c.json", []byte(`{"crawl":{"retries":0,"delay":0}}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = captureStdout(t, func() error {
+				return run([]string{"--db", "run.db", "--config", "c.json", "crawl", "run", c.address})
+			})
+			out, err := captureStdout(t, func() error { return run([]string{"--db", "run.db", "query", "--run", "1", "--status", "all"}) })
+			if err != nil || hits != 1 || !strings.Contains(out, c.status) || strings.Contains(out, "410") || strings.Contains(out, "DEMO") {
+				t.Error(hits, out, err)
+			}
+		})
+	}
+}

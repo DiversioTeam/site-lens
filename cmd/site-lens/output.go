@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"github.com/DiversioTeam/site-lens/internal/config"
 	"github.com/DiversioTeam/site-lens/internal/report"
@@ -116,6 +118,11 @@ func checkReportFolder(dir string, data report.ReportData) error {
 	if st, err := os.Lstat(file); err == nil && st.Mode().IsRegular() && st.Size() <= 1<<20 {
 		var m report.PackageManifest
 		if b, err := os.ReadFile(file); err == nil && json.Unmarshal(b, &m) == nil && m.RunID == data.Run.ID && m.RunKey != "" && m.RunKey == data.RunKey {
+			for name, sum := range m.Checksums {
+				if b, err := os.ReadFile(filepath.Join(dir, filepath.Base(name))); err == nil && fmt.Sprintf("%x", sha256.Sum256(b)) != sum {
+					return fmt.Errorf("%s was changed after this report was written. Choose a new folder with --out", filepath.Join(dir, name))
+				}
+			}
 			return nil
 		}
 	}
@@ -169,6 +176,31 @@ func claimReportFolder(dir string, data report.ReportData) (func(), error) {
 		return keep, err
 	}
 	return undo, nil
+}
+
+// outputErr is the first text that did not arrive. The command then fails.
+var outputErr error
+
+func outputFailed(err error) {
+	// A reader such as head may close the pipe when it has enough.
+	if err != nil && outputErr == nil && !errors.Is(err, syscall.EPIPE) {
+		outputErr = fmt.Errorf("the output is incomplete: %w", err)
+	}
+}
+
+func printf(format string, args ...any) {
+	_, err := fmt.Printf(format, args...)
+	outputFailed(err)
+}
+
+func println(args ...any) {
+	_, err := fmt.Println(args...)
+	outputFailed(err)
+}
+
+func print(args ...any) {
+	_, err := fmt.Print(args...)
+	outputFailed(err)
 }
 
 // printAll reports output that did not arrive. Programs read these formats, so

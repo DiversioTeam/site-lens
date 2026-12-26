@@ -5,32 +5,46 @@
 ### Upgrading from 0.3.0
 
 - Back up the database first. Version 0.4.0 reads old databases, but 0.3.0 cannot read new runs. Its reports on the same site can fail after the first new crawl.
-- Addresses are compared by new rules (`url-v3` became `url-v6`). A paused crawl of 0.3.0 cannot continue, `--revalidate` cannot use its runs and old and new runs cannot be compared. Start with a fresh crawl. In automation, `check` ends with exit code 3 until its base run is new.
+- Addresses are compared by new rules (`url-v3` became `url-v6`). A paused crawl of 0.3.0 cannot continue, `--revalidate` cannot use its runs and old and new runs cannot be compared. Start with a fresh crawl. In automation, `check` ends with exit code 3 until its base run is new, or with 2 when it finds a regression.
 - Import observation sets (`analytics import-observations`) again. Sets from 0.3.0 do not match new runs.
 - The score model changed from `deterministic-v2` to `deterministic-v3`. A new report on an old run shows another score than before.
-- `crawl status` and other commands that only read no longer update the shape of the database. The first command that writes does.
+- `crawl status`, `crawl list` and commands with `--read-only` leave the shape of the database alone. Any other command updates it.
+- `audit --out` needs a folder that does not exist yet. `report generate --out` takes a new or empty folder, or an earlier report of the same run that nobody edited.
+- In JSON, `analytics summary` leaves out a number or a trend that was not measured. It used to be 0. Each metric lists its numbers in `measured`.
 
 ### Changes
 
-- Reports hide more keys in addresses, such as `reset_code`, `client_key`, `auth[token]` and `AWSAccessKeyId`, also inside an encoded address like `next=%2Fcb%3Ftoken%3D…`. An email address after a link no longer makes the link disappear from a title or a `Link` header.
+- Reports hide more keys in addresses, such as `reset_code`, `client_key`, `auth[token]` and `AWSAccessKeyId`, also inside an encoded address like `next=%2Fcb%3Ftoken%3D…`, in JSON inside an address, and passwords with a space or a quote. An email address after a link no longer makes the link disappear from a title or a `Link` header.
 - An audit asks for the starting page once and saves that answer, also when it is an error. `retries: 0` counts for it as well. `--revalidate` no longer downloads the page before it asks whether the page changed.
 - The report names a blocked search robot when the starting page forwards more than once before it reaches a closed address.
-- `audit`, `crawl status` and `crawl list` count failed addresses in the same way. An address on another site, or one that a limit of the crawl cut short, is no failure.
-- `example.com` and `www.example.com` share one project and one site after a redirect. `--site` accepts both names.
+- `audit`, `crawl status` and `crawl list` count failed addresses in the same way. An address on another site, one that a limit of the crawl cut short and one that the site asked to read later are no failures.
+- `example.com` and `www.example.com` share one project and one site after a redirect. `--site` accepts both names. If each has a project already, new crawls go to the one with the address that opens.
 - A site that asks for a wait of more than an hour gets it, up to seven days. `query --status 503` finds pages that the site asked to read later.
 - Clearer messages for a private network, a robots.txt that forwards in circles and a damaged database. A crawl killed during its preparation shows as stopped. A space in the query of a starting address works.
 - The history of a report leaves out runs that a newer version saved, and says so.
-- A resume checks everything before it goes back to a recovery point, so a rejected resume keeps every saved page. It says how many pages it reads again, and those requests count towards the limits.
+- A resume checks everything before it goes back to a recovery point, so a rejected resume keeps every saved page. It says how many pages it reads again, and those requests count towards the limits. Requests that were still open when the program died count too, and links that did not open stay in the report.
 - A crawl with a very long waiting list can pause. If the list is too long even then, the crawl keeps its pages and says so. A key in a sitemap address no longer prevents a pause.
+- A report never replaces a file that you edited. Each `manifest.json` has the checksums to tell.
+- Search and web numbers appear only if they were measured. A trend needs two periods of similar length from one property. `analytics import` refuses numbers that cannot be, such as more clicks than impressions.
+- `check` fails when the delivered title is empty or a template, also on a page that needs scripts and when a second title follows.
+- A comparison calls a title or a preferred address repaired only when the new one works. If nobody read the other address again, the finding stays open. The owner report shows what changed even when one score cannot be compared.
+- The check of prices and stock against the page skips hidden text, reads `8<span>.99</span>` as one number and leaves "not in stock" for a person to decide.
+- A link or image address with a line break inside is followed, as browsers do.
+- `query --status broken` also lists pages that could not be read, which `audit` counts as failed.
+- A name that a style rule of the page hides is no name, and a hidden main area is not a second one. Such a finding is a note.
+- Pages that differ only in a video, a frame, a drawing or an embedded picture are no longer copies.
+- The technical report says which numbers count pages and which count buttons and fields.
+- `project list` and `crawl list` work before anything was saved.
+- If the starting page forwards through an address that is closed to a search robot, the report names that robot.
+- Keys that version 0.3.0 saved in a database stay out of every list, report and export.
 - Reports without `--out` never replace files of another run or your own files. Two reports cannot share one folder, and a full disk leaves the earlier report whole. `audit --out` finds out before the crawl whether it can create the folder.
 - A report or query that cannot be written completely to the output is an error. A report cannot replace the `-journal` file of the database.
 - `crawl issues --url` picks exactly the page you name in a run that an older version saved.
-- Style rules in a page can no longer use up the memory. Rules inside `@layer` count. A part that an animation reveals counts as visible, and a style attribute counts with its last value.
+- Style rules in a page can no longer use up the memory. Rules inside `@layer` count, and a page with thousands of rules takes a moment instead of seconds. A part that an animation reveals counts as visible, and a style attribute counts with its last value.
 - Leftover template text in headings is a finding again on pages built with React, Next.js and similar tools. A second vocabulary beside schema.org no longer hides the structured data.
 - The name of an icon counts when a drawing program put it inside a group. A main heading in a closed popup is no longer a second one.
 - "Loading dock open today" is content. A spinner with "Loading…" is not.
 - The owner report leaves out an empty "What changed", counts the pages of each change and names addresses that no longer open.
-- Search and web numbers from different sources are no longer compared with each other.
 - Portuguese, Italian and Dutch text is no longer taken for Spanish.
 - Switches such as `--read-only` can stand before the subcommand.
 - Images that load late count when they lack a description. A description that is only template text, such as `{{ title }}`, is a finding.
@@ -98,7 +112,7 @@ New crawls need a fresh baseline because the rules and URL comparisons changed, 
 ### Pauses and reports
 
 - Run the command again if you interrupt the first lookup. Resume can now finish the final checks without repeating page requests. Revalidation checks the address after redirects.
-- Audits show how long until the next try. Two addresses in a row that still return HTTP 429 pause the audit only if it can read more. Refusals count as failures. The new `run.read` field excludes them.
+- Audits show how long until the next try. Two addresses in a row that still return HTTP 429 pause the audit only if it can read more. The new `run.read` field counts neither refusals nor failures.
 - A paused audit with saved pages writes an unfinished report. Resume updates those files if they are unchanged and writable. Otherwise it prints a new path. A sitemap that exactly fills its allowance is complete.
 - Rule version 23 counts protected email links, uses accessible names for headings and leaves pages marked `noindex` out of search checks.
 - See short element examples in `technical.html`, `report.json` and `crawl issues`. The printable stakeholder report starts with one request and groups link previews and crawler access.

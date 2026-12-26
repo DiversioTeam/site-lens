@@ -20,6 +20,7 @@ type Passage struct {
 	Links       []string `json:"links,omitempty"`
 	TableHeader string   `json:"table_header,omitempty"`
 	Excluded    bool     `json:"excluded,omitempty"`
+	Hidden      bool     `json:"hidden,omitempty"` // Styles hide it when the page opens.
 }
 
 // A panel's labels are supplied by a reviewer and never participate in ranking.

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"unicode/utf8"
 
@@ -189,6 +190,12 @@ func (db *DB) ResumeRun(id int64, expected seo.CrawlCheckpoint) error {
 		return err
 	}
 	defer tx.Rollback()
+	// Going back and going on are one step. If it fails, every page stays.
+	if p := db.plan; p != nil && p.id == id {
+		if _, err := recoverRun(tx, id, p.accept); err != nil {
+			return fmt.Errorf("resume run %d: %w", id, err)
+		}
+	}
 	actual, err := readCheckpoint(tx, id)
 	if err != nil {
 		return err
@@ -216,7 +223,11 @@ func (db *DB) ResumeRun(id int64, expected seo.CrawlCheckpoint) error {
 	if err := recordOwner(tx, id); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	db.plan = nil
+	return nil
 }
 
 // RecoveryPoint keeps one validated attempt boundary separate from live metrics.
@@ -249,6 +260,7 @@ func (db *DB) Recoverable(id int64) (ok bool, err error) {
 // Recovery describes the work after the last recovery point.
 type Recovery struct {
 	Pages    int      // saved pages that will be read again
+	Errors   int      // recorded error answers that will be asked for again
 	Requests []string // each address the crawl had already asked for
 }
 
@@ -262,18 +274,17 @@ func withoutRequest(outcome string) bool {
 	return false
 }
 
-func tailRequests(tx *sql.Tx, id int64) ([]string, error) {
+func (r *Recovery) readRequests(tx *sql.Tx, id int64) error {
 	rows, err := tx.Query(`SELECT a.raw_url,coalesce(h.hops_json,''),coalesce(a.error_type,'') FROM url_attempts a LEFT JOIN attempt_history h ON h.attempt_id=a.id
  WHERE a.run_id=?1 ORDER BY a.id LIMIT -1 OFFSET (SELECT attempted FROM crawl_recovery WHERE run_id=?1)`, id)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
-	var out []string
 	for rows.Next() {
 		var raw, history, outcome string
 		if err := rows.Scan(&raw, &history, &outcome); err != nil {
-			return nil, err
+			return err
 		}
 		var hops []seo.ResponseHop
 		if json.Unmarshal([]byte(history), &hops) != nil || len(hops) == 0 {
@@ -281,25 +292,73 @@ func tailRequests(tx *sql.Tx, id int64) ([]string, error) {
 		}
 		for _, h := range hops {
 			if h.StatusCode > 0 || !withoutRequest(h.Termination) {
-				out = append(out, h.RequestURL)
+				r.Requests = append(r.Requests, h.RequestURL)
 			}
 		}
+		if hops[len(hops)-1].StatusCode >= 400 {
+			r.Errors++
+		}
 	}
-	return out, rows.Err()
+	return rows.Err()
 }
 
-// RecoverRun discards only the unfinished tail. Verify the restored checkpoint
-// against the stored row counts and digest before making the pause visible.
-// Call accept with that checkpoint before anything is final. If it returns an
-// error, every saved page stays. The result lists each request of the tail.
-func (db *DB) RecoverRun(id int64, accept func(seo.CrawlCheckpoint, Recovery) error) (*Recovery, error) {
+// acceptRecovery sees the restored checkpoint before anything is final. An
+// error keeps every saved page. The checkpoint it returns replaces the old one.
+type acceptRecovery func(seo.CrawlCheckpoint, Recovery) (seo.CrawlCheckpoint, error)
+
+// recoveryPlan repeats an accepted recovery inside the write that resumes a run.
+type recoveryPlan struct {
+	id     int64
+	accept acceptRecovery
+}
+
+// RecoverRun turns a run that ended early into a paused one. It discards only
+// the unfinished tail.
+func (db *DB) RecoverRun(id int64, accept acceptRecovery) (*Recovery, error) {
 	tx, err := db.conn.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
+	out, err := recoverRun(tx, id, accept)
+	if out == nil || err != nil {
+		return nil, err
+	}
+	return out, tx.Commit()
+}
+
+// PlanRecovery returns the checkpoint that RecoverRun would leave, without a
+// change to the database. ResumeRun carries the plan out.
+func (db *DB) PlanRecovery(id int64, accept acceptRecovery) (*seo.CrawlCheckpoint, *Recovery, error) {
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer tx.Rollback()
+	var from, next seo.CrawlCheckpoint
+	out, err := recoverRun(tx, id, func(c seo.CrawlCheckpoint, r Recovery) (seo.CrawlCheckpoint, error) {
+		from = c
+		var err error
+		next, err = accept(c, r)
+		return next, err
+	})
+	if out == nil || err != nil {
+		return nil, nil, err
+	}
+	db.plan = &recoveryPlan{id, func(c seo.CrawlCheckpoint, r Recovery) (seo.CrawlCheckpoint, error) {
+		if c.ConfigHash != from.ConfigHash || !bytes.Equal(c.Payload, from.Payload) || !reflect.DeepEqual(r, *out) {
+			return c, errors.New("the run changed in the meantime. Try again")
+		}
+		return next, nil
+	}}
+	return &next, out, nil
+}
+
+// recoverRun verifies the restored checkpoint against the stored row counts and
+// digest. It returns nil for a run that has nothing to recover.
+func recoverRun(tx *sql.Tx, id int64, accept acceptRecovery) (*Recovery, error) {
 	var state string
-	err = tx.QueryRow(`SELECT state FROM runs JOIN crawl_recovery ON id=run_id WHERE id=?`, id).Scan(&state)
+	err := tx.QueryRow(`SELECT state FROM runs JOIN crawl_recovery ON id=run_id WHERE id=?`, id).Scan(&state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -317,7 +376,7 @@ func (db *DB) RecoverRun(id int64, accept func(seo.CrawlCheckpoint, Recovery) er
 	if err := tx.QueryRow(`SELECT (SELECT count(*) FROM saved_pages WHERE run_id=?1)-saved FROM crawl_recovery WHERE run_id=?1`, id).Scan(&out.Pages); err != nil {
 		return nil, err
 	}
-	if out.Requests, err = tailRequests(tx, id); err != nil {
+	if err := out.readRequests(tx, id); err != nil {
 		return nil, err
 	}
 	for _, q := range []string{
@@ -344,8 +403,22 @@ func (db *DB) RecoverRun(id int64, accept func(seo.CrawlCheckpoint, Recovery) er
 	if cp == nil {
 		return nil, fmt.Errorf("run %d has no durable checkpoint", id)
 	}
-	if err = accept(*cp, *out); err != nil {
+	next, err := accept(*cp, *out)
+	if err != nil {
 		return nil, err
 	}
-	return out, tx.Commit()
+	if err := validateCheckpoint(next); err != nil {
+		return nil, err
+	}
+	var m seo.RunMetrics
+	var config, normalization string
+	var coverage []byte
+	if err := tx.QueryRow(`SELECT config_json,discovered,scheduled,attempted,saved_pages,failed_attempts,depth_reached,normalization_version,dispositions_json
+ FROM runs JOIN crawl_coverage ON run_id=id WHERE id=?`, id).Scan(&config, &m.Discovered, &m.Scheduled, &m.Attempted, &m.SavedPages, &m.FailedAttempts, &m.DepthReached, &normalization, &coverage); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec("UPDATE crawl_checkpoints SET payload_json=?,digest=? WHERE run_id=?", string(next.Payload), checkpointDigest(id, next, m, config, normalization, coverage), id); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

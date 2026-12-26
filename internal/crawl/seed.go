@@ -4,11 +4,13 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"golang.org/x/net/publicsuffix"
 
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -120,10 +122,14 @@ func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.Ro
 			}
 		}
 	}
-	// This was the first request for the page. Nobody has to ask again.
+	// This was the first request for the page. Nobody has to ask again, unless
+	// the last answer never came and the settings allow another try.
+	lost := result.Status.IsNetworkError() && result.Status != seo.AttemptFileTooLarge
+	answered := slices.ContainsFunc(result.Hops, func(h seo.ResponseHop) bool { return h.StatusCode > 0 })
 	switch result.Status {
-	case seo.AttemptSuccess, seo.AttemptClientError, seo.AttemptServerError, seo.AttemptRateLimited, seo.AttemptRedirectLoop, seo.AttemptRedirectLimit:
-		if cfg.RevalidateRunID == 0 && !result.BodyTruncated {
+	case seo.AttemptOutOfScope, seo.AttemptBudgetExceeded, seo.AttemptFilteredOut:
+	default:
+		if cfg.RevalidateRunID == 0 && ctx.Err() == nil && (lost && cfg.Retries == 0 || !lost && answered) {
 			look.seedResult = result
 		}
 	}
@@ -143,13 +149,13 @@ func (s *Scheduler) BindSeed(cfg seo.RuntimeConfig) error {
 	if a := s.seedResult; a != nil {
 		if cfg.RevalidateRunID != 0 {
 			s.seedResult = nil
-		} else if cfg.SeedURL == a.FinalURL && a.RawURL != a.FinalURL {
+		} else if cfg.SeedURL == normalize.RedactURL(a.FinalURL) && a.RawURL != a.FinalURL {
 			a.RawURL = a.FinalURL
 			a.RedirectChain = nil
 			last := a.Hops[len(a.Hops)-1]
 			last.Sequence, last.Parent, last.Try = 1, 0, 1
 			a.Hops = []seo.ResponseHop{last}
-		} else if cfg.SeedURL != a.RawURL {
+		} else if cfg.SeedURL != normalize.RedactURL(a.RawURL) {
 			s.seedResult = nil
 		}
 	}

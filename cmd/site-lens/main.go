@@ -41,12 +41,14 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"math"
 	"net/http"
@@ -115,11 +117,15 @@ func buildVersion(release string, read func() (*debug.BuildInfo, bool)) string {
 
 func main() {
 	signal.Ignore(syscall.SIGPIPE)
-	if err := run(os.Args[1:]); err != nil {
+	err := run(os.Args[1:])
+	if err == nil {
+		err = outputErr
+	}
+	if err != nil {
 		if exit, ok := err.(checkExit); ok {
 			os.Exit(int(exit))
 		}
-		fmt.Fprintf(os.Stderr, "site-lens: %s\n", normalize.Redact(err.Error()))
+		fmt.Fprintf(os.Stderr, "site-lens: %s\n", normalize.Redact(storage.Explain(err).Error()))
 		os.Exit(1)
 	}
 }
@@ -164,7 +170,7 @@ func run(args []string) error {
 			printCommandHelp("version")
 			return nil
 		}
-		fmt.Printf("site-lens %s\n", buildVersion(version, debug.ReadBuildInfo))
+		printf("site-lens %s\n", buildVersion(version, debug.ReadBuildInfo))
 		return nil
 	}
 
@@ -322,7 +328,7 @@ func setCommandFlag(flags map[string]string, key, value string) {
 // ────────────────────────────────────────────────────────────────
 
 func printUsage() {
-	fmt.Print(`site-lens — Site Lens
+	print(`site-lens — Site Lens
 
 Usage:
   site-lens [--db <path>] [--config <path>] <command> [args...]
@@ -560,6 +566,25 @@ func resolveProject(db *storage.DB, flags map[string]string, domain string) (*st
 	return proj, nil
 }
 
+// ownerProject finds the project that has the other form of the address
+// already. An earlier version could give each form a project of its own.
+func ownerProject(db *storage.DB, proj *storage.Project, typed, settled string) (*storage.Project, error) {
+	if settled != otherName(typed) {
+		return proj, nil
+	}
+	if known, err := hasSite(db, proj.ID, settled); err != nil || known {
+		return proj, err
+	}
+	owner, err := db.GetProjectBySlug(strings.ReplaceAll(settled, ".", "-"))
+	if err != nil || owner == nil {
+		return proj, err
+	}
+	if known, err := hasSite(db, owner.ID, settled); err != nil || !known {
+		return proj, err
+	}
+	return owner, nil
+}
+
 func otherName(domain string) string {
 	if bare, ok := strings.CutPrefix(domain, "www."); ok {
 		return bare
@@ -662,21 +687,27 @@ func cmdProjectInit(flags map[string]string, globalFlags map[string]string) erro
 	if err != nil {
 		return fmt.Errorf("create project: %w", err)
 	}
-	fmt.Printf("Created project %q (id=%d, name=%q)\n", proj.Slug, proj.ID, proj.Name)
+	printf("Created project %q (id=%d, name=%q)\n", proj.Slug, proj.ID, proj.Name)
 
 	if u != nil {
 		site, err := db.CreateSite(proj.ID, normalize.RedactURL(normalizedURL), u.Host, "")
 		if err != nil {
 			return fmt.Errorf("create site: %w", err)
 		}
-		fmt.Printf("Created site %s (id=%d) in project %q\n", site.BaseDomain, site.ID, proj.Slug)
+		printf("Created site %s (id=%d) in project %q\n", site.BaseDomain, site.ID, proj.Slug)
 	}
 
 	return nil
 }
 
+const noProjects = "No projects. Create one with: site-lens project init --slug <name>"
+
 func cmdProjectList(flags map[string]string, globalFlags map[string]string) error {
 	db, _, err := openDBMode(globalFlags, true)
+	if errors.Is(err, fs.ErrNotExist) {
+		println(noProjects) // Nothing was saved yet.
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -688,13 +719,13 @@ func cmdProjectList(flags map[string]string, globalFlags map[string]string) erro
 	}
 
 	if len(projects) == 0 {
-		fmt.Println("No projects. Create one with: site-lens project init --slug <name>")
+		println(noProjects)
 		return nil
 	}
 
-	fmt.Printf("%-4s %-20s %-20s %s\n", "ID", "Slug", "Name", "Created")
+	printf("%-4s %-20s %-20s %s\n", "ID", "Slug", "Name", "Created")
 	for _, p := range projects {
-		fmt.Printf("%-4d %-20s %-20s %s\n", p.ID, p.Slug, p.Name, p.CreatedAt)
+		printf("%-4d %-20s %-20s %s\n", p.ID, p.Slug, p.Name, p.CreatedAt)
 	}
 	return nil
 }
@@ -810,30 +841,30 @@ func cmdCrawlRules(flags map[string]string) error {
 	}
 
 	definitions := extract.IssueRuleDefinitions()
-	fmt.Println("Deterministic extraction rules")
-	fmt.Println("Use `site-lens crawl rules --rule <code>` to see remediation guidance.")
-	fmt.Println()
-	fmt.Printf("%-34s %-12s %-15s %s\n", "Code", "Severity", "Category", "Title")
+	println("Deterministic extraction rules")
+	println("Use `site-lens crawl rules --rule <code>` to see remediation guidance.")
+	println()
+	printf("%-34s %-12s %-15s %s\n", "Code", "Severity", "Category", "Title")
 	for _, definition := range definitions {
-		fmt.Printf("%-34s %-12s %-15s %s\n", definition.Code, definition.Severity, definition.Category, definition.Title)
+		printf("%-34s %-12s %-15s %s\n", definition.Code, definition.Severity, definition.Category, definition.Title)
 	}
 	return nil
 }
 
 func printIssueRuleDefinition(definition seo.IssueRuleDefinition) {
-	fmt.Printf("Rule:        %s\n", definition.Code)
-	fmt.Printf("Title:       %s\n", definition.Title)
-	fmt.Printf("Severity:    %s\n", definition.Severity)
-	fmt.Printf("Category:    %s\n", definition.Category)
-	fmt.Printf("Summary:     %s\n", definition.Summary)
-	fmt.Printf("Why:         %s\n", definition.WhyItMatters)
+	printf("Rule:        %s\n", definition.Code)
+	printf("Title:       %s\n", definition.Title)
+	printf("Severity:    %s\n", definition.Severity)
+	printf("Category:    %s\n", definition.Category)
+	printf("Summary:     %s\n", definition.Summary)
+	printf("Why:         %s\n", definition.WhyItMatters)
 	if len(definition.EvidenceFields) > 0 {
-		fmt.Printf("Evidence:    %s\n", strings.Join(definition.EvidenceFields, ", "))
+		printf("Evidence:    %s\n", strings.Join(definition.EvidenceFields, ", "))
 	}
 	if len(definition.HowToFix) > 0 {
-		fmt.Println("How to fix:")
+		println("How to fix:")
 		for _, step := range definition.HowToFix {
-			fmt.Printf("  - %s\n", step)
+			printf("  - %s\n", step)
 		}
 	}
 }
@@ -1028,10 +1059,14 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	if err != nil {
 		return err
 	}
-	ready := false
+	ready, interrupted := false, false
 	defer func() {
 		if !ready {
-			_ = db.SetRunState(run.ID, "failed")
+			state := "failed"
+			if interrupted {
+				state = "stopped"
+			}
+			_ = db.SetRunState(run.ID, state)
 		}
 	}()
 	ctx, stop, pause := crawlContext(flags)
@@ -1039,6 +1074,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	ctx, finish := watchCrawl(ctx)
 	defer finish()
 	defer stop()
+	defer func() { interrupted = ctx.Err() != nil }()
 	sched := crawl.NewScheduler(runtimeCfg, filters)
 	originalSeed := rawURL
 	settled := rawURL
@@ -1047,11 +1083,9 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		keepSeed = keepSeed || sameOrigin(m, rawURL)
 	}
 	if !runtimeCfg.CrawlExternal {
-		lookup := ""
-		if runtimeCfg.FollowRedirects {
-			if lookup, err = settledBefore(db, runtimeCfg.RevalidateRunID, rawURL); err != nil {
-				return err
-			}
+		lookup, err := settledBefore(db, runtimeCfg.RevalidateRunID, rawURL)
+		if err != nil {
+			return err
 		}
 		if lookup == "" {
 			lookup = sched.LookupSeed(ctx, rawURL, nil)
@@ -1083,7 +1117,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		}
 		if audit == nil {
 			status.clear()
-			fmt.Printf("%s forwards to %s, so that one is crawled.\n", normalize.RedactURL(rawURL), normalize.RedactURL(settled))
+			printf("%s forwards to %s, so that one is crawled.\n", normalize.RedactURL(rawURL), normalize.RedactURL(settled))
 		}
 		for i := range sitemapURLs {
 			sitemapURLs[i] = crawl.MoveSitemap(sitemapURLs[i], rawURL, settled)
@@ -1091,6 +1125,11 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		}
 		if rawURL, parsedURL, err = ensureHTTPURL(settled); err != nil {
 			return fmt.Errorf("invalid URL %q: %w", settled, err)
+		}
+		if flags["project"] == "" && runtimeCfg.RevalidateRunID == 0 {
+			if proj, err = ownerProject(db, proj, domain, parsedURL.Host); err != nil {
+				return err
+			}
 		}
 		site, err = resolveSite(db, proj.ID, normalize.RedactURL(rawURL), parsedURL.Host)
 		if err != nil {
@@ -1153,6 +1192,9 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		if context.Cause(ctx) != crawl.ErrInterrupt {
 			return err
 		}
+		if !slices.Equal(sitemapURLs, runtimeCfg.SitemapURLs) {
+			return errors.New("the crawl stopped before it had read the sitemaps. A sitemap address holds a key. Site Lens never saves keys, so this run cannot continue. Start the crawl again")
+		}
 		progress.SetupPending = true
 	}
 	discovery := sched.Discovery()
@@ -1163,38 +1205,38 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		fmt.Fprintln(os.Stderr, "Some addresses may be missing. Check the sitemap addresses in robots.txt.")
 	}
 	if discovery != nil && audit == nil {
-		fmt.Printf("Discovery: %d expected routes, %d manifests, %d entries, partial=%t\n", len(discovery.Inventory), len(discovery.Manifests), len(discovery.Memberships), discovery.Partial)
+		printf("Discovery: %d expected routes, %d manifests, %d entries, partial=%t\n", len(discovery.Inventory), len(discovery.Manifests), len(discovery.Memberships), discovery.Partial)
 	}
 	metrics := sched.Metrics()
 
 	if audit == nil {
-		fmt.Printf("Crawl starting...\n")
-		fmt.Printf("  Project: %s (id=%d)\n", proj.Slug, proj.ID)
-		fmt.Printf("  Site:    %s (id=%d)\n", site.BaseDomain, site.ID)
-		fmt.Printf("  URL:     %s\n", runtimeCfg.SeedURL)
+		printf("Crawl starting...\n")
+		printf("  Project: %s (id=%d)\n", proj.Slug, proj.ID)
+		printf("  Site:    %s (id=%d)\n", site.BaseDomain, site.ID)
+		printf("  URL:     %s\n", runtimeCfg.SeedURL)
 		if runtimeCfg.LocaleProfile != "" {
-			fmt.Printf("  Locale profile: %s (%s)\n", runtimeCfg.LocaleProfile, runtimeCfg.AcceptLanguage)
+			printf("  Locale profile: %s (%s)\n", runtimeCfg.LocaleProfile, runtimeCfg.AcceptLanguage)
 		}
 		if runtimeCfg.SourceRevision != "" {
-			fmt.Printf("  Revision: %s\n", runtimeCfg.SourceRevision)
+			printf("  Revision: %s\n", runtimeCfg.SourceRevision)
 		}
 		if runtimeCfg.FilterDigest != "" {
-			fmt.Printf("  Filters: %d include, %d exclude, digest %s\n", runtimeCfg.IncludeRules, runtimeCfg.ExcludeRules, runtimeCfg.FilterDigest)
+			printf("  Filters: %d include, %d exclude, digest %s\n", runtimeCfg.IncludeRules, runtimeCfg.ExcludeRules, runtimeCfg.FilterDigest)
 		}
 		if len(sitemapURLs) > 0 {
-			fmt.Printf("  Sitemaps: %s\n", strings.Join(runtimeCfg.SitemapURLs, ", "))
+			printf("  Sitemaps: %s\n", strings.Join(runtimeCfg.SitemapURLs, ", "))
 		}
-		fmt.Printf("  Config:  max_urls=%d, max_depth=%d, delay=%.1fs\n",
+		printf("  Config:  max_urls=%d, max_depth=%d, delay=%.1fs\n",
 			runtimeCfg.MaxURLs, runtimeCfg.MaxDepth, runtimeCfg.Delay)
 		if p := runtimeCfg.SiteProfile; p != nil {
-			fmt.Printf("  Site profile: %s (%s)\n", p.ID, p.Revision)
+			printf("  Site profile: %s (%s)\n", p.ID, p.Revision)
 		}
 
 		if runtimeCfg.RevalidateRunID > 0 {
-			fmt.Printf("  Conditional GET source: run %d\n", runtimeCfg.RevalidateRunID)
+			printf("  Conditional GET source: run %d\n", runtimeCfg.RevalidateRunID)
 		}
-		fmt.Println(" ", crawl.FormatProgress(0, runtimeCfg.MaxURLs, 0, metrics.Scheduled, 0, seo.NotFailed{}))
-		fmt.Println()
+		println(" ", crawl.FormatProgress(0, runtimeCfg.MaxURLs, 0, metrics.Scheduled, 0, seo.NotFailed{}))
+		println()
 
 	}
 	configJSON, err := storage.MarshalConfig(&runtimeCfg)
@@ -1216,7 +1258,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	}
 	run.ConfigJSON = configJSON
 	if audit == nil {
-		fmt.Printf("Created run %d\n", run.ID)
+		printf("Created run %d\n", run.ID)
 
 	}
 	return executeCrawl(ctx, db, cfg, run, runtimeCfg, sched, renderer, priorities, progress, audit)
@@ -1260,14 +1302,11 @@ func crawlPipeline(db *storage.DB, cfg *config.Config, run *storage.Run, runtime
 			if err != nil {
 				return err
 			}
-			start, urls, err := adapter.PageAccessURLs(db, run.ID, seedKey)
+			access, err := adapter.PageAccessURLs(db, run.ID, seedKey)
 			if err != nil {
 				return err
 			}
-			if start == "" {
-				start = priorities[0]
-			}
-			sched.CountPageAccess(&aiCheck, start, urls)
+			sched.CountPageAccess(&aiCheck, cmp.Or(access.Start, priorities[0]), access.Pages, access.Via...)
 			aiCheck.SiteID = run.SiteID
 			aiCheck.RunID = &run.ID
 			if _, err := db.SaveSiteAIReadiness(aiCheck); err != nil {
@@ -1328,7 +1367,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	}
 	orch := crawl.NewOrchestrator(pipeline)
 	if audit == nil && progress.Resume == nil {
-		fmt.Println(orch.StartingConcurrency())
+		println(orch.StartingConcurrency())
 	}
 	startTime := time.Now()
 	stats, err := orch.Run(ctx, run.ID)
@@ -1346,11 +1385,11 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 			// Pause if nothing happened since the recovery point. Otherwise keep
 			// everything as it is. Only a resume that passed its checks may read
 			// pages again, and it counts the requests that were already sent.
-			got, recoveryErr := db.RecoverRun(run.ID, func(_ seo.CrawlCheckpoint, r storage.Recovery) error {
+			got, recoveryErr := db.RecoverRun(run.ID, func(c seo.CrawlCheckpoint, r storage.Recovery) (seo.CrawlCheckpoint, error) {
 				if r.Pages > 0 || len(r.Requests) > 0 {
-					return errWorkAtStake
+					return c, errWorkAtStake
 				}
-				return nil
+				return c, nil
 			})
 			if recoveryErr == nil && got != nil {
 				return fmt.Errorf("crawl run %d paused: %w. Fix the write error and try %s", run.ID, err, progress.ResumeCommand)
@@ -1366,7 +1405,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	}
 	for _, note := range stats.Notices {
 		if audit == nil || stats.CompletionReason == "paused" {
-			fmt.Println(note)
+			println(note)
 		}
 	}
 	if stats.SavedPages == 0 && stats.CompletionReason != "paused" {
@@ -1392,16 +1431,16 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 
 	if stats.CompletionReason == "paused" {
 		if at := sched.ResumeAfter(); !at.IsZero() {
-			fmt.Println("The site limited requests. Resume after", at.Add(time.Second-1).UTC().Format("2006-01-02 15:04:05 UTC"))
+			println("The site limited requests. Resume after", at.Add(time.Second-1).UTC().Format("2006-01-02 15:04:05 UTC"))
 		}
 		if stats.RatePaused {
 			status := ""
 			if stats.RefusalStatus > 0 {
 				status = fmt.Sprintf(" (HTTP %d)", stats.RefusalStatus)
 			}
-			fmt.Printf("The site refused two addresses in a row%s. We stopped asking. Try again later.\n", status)
+			printf("The site refused two addresses in a row%s. We stopped asking. Try again later.\n", status)
 		}
-		fmt.Printf("Crawl paused. %s. Resume with %s\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.QueueLen, stats.FailedAttempts, stats.NotFailed), progress.ResumeCommand)
+		printf("Crawl paused. %s. Resume with %s\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.QueueLen, stats.FailedAttempts, stats.NotFailed), progress.ResumeCommand)
 		if audit != nil && stats.SavedPages > 0 {
 			return audit.write(db, run.ID, stats, runtimeCfg, sched.RemainingPageRequests(), sched.PageDelay())
 		}
@@ -1410,21 +1449,21 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	if audit != nil {
 		return audit.write(db, run.ID, stats, runtimeCfg, sched.RemainingPageRequests(), sched.PageDelay())
 	}
-	fmt.Printf("Crawl completed (%s)\n", stats.CompletionReason)
+	printf("Crawl completed (%s)\n", stats.CompletionReason)
 
-	fmt.Println()
-	fmt.Printf("Results for run %d:\n", run.ID)
-	fmt.Printf("  Duration:       %s\n", elapsed.Round(time.Second))
-	fmt.Println(" ", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.QueueLen, stats.FailedAttempts, stats.NotFailed))
-	fmt.Printf("  Max depth:      %d\n", stats.MaxDepth)
+	println()
+	printf("Results for run %d:\n", run.ID)
+	printf("  Duration:       %s\n", elapsed.Round(time.Second))
+	println(" ", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.QueueLen, stats.FailedAttempts, stats.NotFailed))
+	printf("  Max depth:      %d\n", stats.MaxDepth)
 
 	if stats.Attempted > 0 {
 		speed := float64(stats.Attempted-run.Attempted) / elapsed.Seconds()
-		fmt.Printf("  Speed:          %.1f pages/sec\n", speed)
+		printf("  Speed:          %.1f pages/sec\n", speed)
 	}
 
-	fmt.Println()
-	fmt.Println("Deterministic issue analysis:")
+	println()
+	println("Deterministic issue analysis:")
 	printIssueAnalysisResult(*issueResult)
 	if runtimeCfg.Render != nil {
 		results, err := db.ListRenders(run.ID)
@@ -1437,7 +1476,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 				unknown++
 			}
 		}
-		fmt.Printf("Browser comparison: %d selected, %d observed, %d unknown. Inspect query --run %d --render.\n", len(results), len(results)-unknown, unknown, run.ID)
+		printf("Browser comparison: %d selected, %d observed, %d unknown. Inspect query --run %d --render.\n", len(results), len(results)-unknown, unknown, run.ID)
 	}
 
 	return nil
@@ -1511,16 +1550,16 @@ func cmdCrawlIssues(flags map[string]string, globalFlags map[string]string) erro
 		return fmt.Errorf("analyze issues for run %d: %w", runID, err)
 	}
 
-	fmt.Printf("Deterministic issue analysis for run %d\n", runID)
-	fmt.Printf("  State:          %s\n", run.State)
+	printf("Deterministic issue analysis for run %d\n", runID)
+	printf("  State:          %s\n", run.State)
 	if len(options.RuleCodes) > 0 || len(options.PageURLs) > 0 {
-		fmt.Printf("  Scope:          %s\n", issueScopeLabel(options))
+		printf("  Scope:          %s\n", issueScopeLabel(options))
 	}
 	printIssueAnalysisResult(result)
 	for _, ex := range result.Examples {
-		fmt.Println(ex.Code, normalize.RedactURL(ex.URL))
+		println(ex.Code, normalize.RedactURL(ex.URL))
 		for _, element := range ex.Elements {
-			fmt.Println(" ", element)
+			println(" ", element)
 		}
 	}
 	return nil
@@ -1585,6 +1624,10 @@ func savedAddresses(db *storage.DB, run *storage.Run, typed string, options *ada
 	if full, _, urlErr := ensureHTTPURL(typed); err == nil && key == "" && urlErr == nil {
 		key, err = db.SavedAddress(runID, full)
 	}
+	if err == nil && key == "" && strings.Contains(typed, "redacted-") {
+		// The lists show a hidden key, and this run still has the key itself.
+		key, err = db.HiddenAddress(runID, typed)
+	}
 	if err != nil {
 		return err
 	}
@@ -1601,7 +1644,7 @@ func issueScopeLabel(options adapter.IssueRunOptions) string {
 		parts = append(parts, "rule="+strings.Join(options.RuleCodes, ","))
 	}
 	if len(options.PageURLs) > 0 {
-		parts = append(parts, "url="+strings.Join(options.PageURLs, ","))
+		parts = append(parts, "url="+normalize.Redact(strings.Join(options.PageURLs, ",")))
 	}
 	return strings.Join(parts, " ")
 }
@@ -1622,26 +1665,26 @@ func requiredRunID(command string, flags map[string]string) (int64, error) {
 // post-crawl summary: enough to know what happened, while detailed per-page
 // findings remain queryable from the issues table and future reports.
 func printIssueAnalysisResult(result adapter.IssueAnalysisResult) {
-	fmt.Printf("  Rule version:   %s\n", result.RuleVersion)
-	fmt.Printf("  Pages scanned:  %d\n", result.SavedPagesScanned)
-	fmt.Printf("  Issues found:   %d\n", result.IssuesFound)
+	printf("  Rule version:   %s\n", result.RuleVersion)
+	printf("  Pages scanned:  %d\n", result.SavedPagesScanned)
+	printf("  Issues found:   %d\n", result.IssuesFound)
 
 	if result.IssuesFound == 0 {
-		fmt.Println("  No deterministic issues found.")
+		println("  No deterministic issues found.")
 		return
 	}
 
-	fmt.Println("  By severity:")
+	println("  By severity:")
 	for _, severity := range issueSeverityPrintOrder {
 		if count := result.SeverityCounts[severity]; count > 0 {
-			fmt.Printf("    %-8s %d\n", severity, count)
+			printf("    %-8s %d\n", severity, count)
 		}
 	}
 
-	fmt.Println("  By category:")
+	println("  By category:")
 	for _, category := range issueCategoryPrintOrder {
 		if count := result.CategoryCounts[category]; count > 0 {
-			fmt.Printf("    %-15s %d\n", category, count)
+			printf("    %-15s %d\n", category, count)
 		}
 	}
 
@@ -1649,9 +1692,9 @@ func printIssueAnalysisResult(result adapter.IssueAnalysisResult) {
 	if len(codes) == 0 {
 		return
 	}
-	fmt.Println("  By issue code:")
+	println("  By issue code:")
 	for _, code := range codes {
-		fmt.Printf("    %-32s %d\n", code, result.CodeCounts[code])
+		printf("    %-32s %d\n", code, result.CodeCounts[code])
 	}
 }
 
@@ -1700,44 +1743,50 @@ func cmdCrawlStatus(flags map[string]string, globalFlags map[string]string) erro
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Run %d\n", run.ID)
-	fmt.Printf("  State:          %s\n", run.State)
+	printf("Run %d\n", run.ID)
+	printf("  State:          %s\n", run.State)
 	progress := seo.SummarizeCrawl(run.Scheduled, run.Attempted, run.SavedPages, coverage.CompletionReason, coverage.Dispositions)
 	for _, note := range progress.Notices {
-		fmt.Println(note)
+		println(note)
 	}
 	if progress.Reason != "" {
-		fmt.Printf("  Completion:     %s\n", progress.Reason)
+		printf("  Completion:     %s\n", progress.Reason)
 	}
-	fmt.Printf("  Site ID:        %d\n", run.SiteID)
-	fmt.Println()
-	fmt.Printf("  Failed: %d\n", not.Failed(run.FailedAttempts))
-	fmt.Println(" ", crawl.FormatProgress(run.Attempted, settings.MaxURLs, run.SavedPages, progress.Waiting, run.FailedAttempts, not))
-	fmt.Println()
+	printf("  Site ID:        %d\n", run.SiteID)
+	println()
+	printf("  Failed: %d\n", not.Failed(run.FailedAttempts))
+	println(" ", crawl.FormatProgress(run.Attempted, settings.MaxURLs, run.SavedPages, progress.Waiting, run.FailedAttempts, not))
+	println()
 	if run.StartedAt != nil {
-		fmt.Printf("  Started:        %s\n", *run.StartedAt)
+		printf("  Started:        %s\n", *run.StartedAt)
 	}
 	if run.PausedAt != nil {
-		fmt.Printf("  Last pause:     %s\n", *run.PausedAt)
+		printf("  Last pause:     %s\n", *run.PausedAt)
 	}
 	if run.ResumedAt != nil {
-		fmt.Printf("  Last resume:    %s\n", *run.ResumedAt)
+		printf("  Last resume:    %s\n", *run.ResumedAt)
 	}
 	if run.CompletedAt != nil {
-		fmt.Printf("  Completed:      %s\n", *run.CompletedAt)
+		printf("  Completed:      %s\n", *run.CompletedAt)
 	}
 	if run.FailedAt != nil {
-		fmt.Printf("  Failed:         %s\n", *run.FailedAt)
+		printf("  Failed:         %s\n", *run.FailedAt)
 	}
 	if run.StoppedAt != nil {
-		fmt.Printf("  Stopped:        %s\n", *run.StoppedAt)
+		printf("  Stopped:        %s\n", *run.StoppedAt)
 	}
 
 	return nil
 }
 
+const noRuns = "No runs found.\nStart one with: site-lens audit <url>"
+
 func cmdCrawlList(flags map[string]string, globalFlags map[string]string) error {
 	db, _, err := openDBMode(globalFlags, true)
+	if errors.Is(err, fs.ErrNotExist) && flags["project"] == "" {
+		println(noRuns)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -1777,24 +1826,24 @@ func cmdCrawlList(flags map[string]string, globalFlags map[string]string) error 
 			continue
 		}
 		found = true
-		fmt.Printf("Site: %s (id=%d)\n", site.BaseDomain, site.ID)
-		fmt.Printf("  %-6s %-12s %-8s %-8s %-8s %s\n", "RunID", "State", "Attempt", "Saved", "Failed", "Created")
+		printf("Site: %s (id=%d)\n", site.BaseDomain, site.ID)
+		printf("  %-6s %-12s %-8s %-8s %-8s %s\n", "RunID", "State", "Attempt", "Saved", "Failed", "Created")
 		for _, r := range runs {
 			not, err := db.NotFailed(r.ID)
 			if err != nil {
 				return err
 			}
-			fmt.Printf("  %-6d %-12s %-8d %-8d %-8d %s\n",
+			printf("  %-6d %-12s %-8d %-8d %-8d %s\n",
 				r.ID, r.State, r.Attempted, r.SavedPages, not.Failed(r.FailedAttempts), r.CreatedAt)
 		}
-		fmt.Println()
+		println()
 	}
 
 	if !found && projectSlug == "" {
-		fmt.Println("No runs found.\nStart one with: site-lens audit <url>")
+		println(noRuns)
 	} else if !found {
-		fmt.Printf("No runs found for project %q.\n", projectSlug)
-		fmt.Printf("Start one with: site-lens crawl run --project %s <url>\n", projectSlug)
+		printf("No runs found for project %q.\n", projectSlug)
+		printf("Start one with: site-lens crawl run --project %s <url>\n", projectSlug)
 	}
 
 	return nil
@@ -1805,7 +1854,7 @@ func readSitemaps(ctx context.Context, sched *crawl.Scheduler, sitemapURLs []str
 		var sitemapErr error
 		for _, sitemapURL := range sitemapURLs {
 			status.clear()
-			fmt.Printf("Loading sitemap: %s\n", normalize.RedactURL(sitemapURL))
+			printf("Loading sitemap: %s\n", normalize.RedactURL(sitemapURL))
 			if err := sched.AddSitemapContext(ctx, sitemapURL); err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
