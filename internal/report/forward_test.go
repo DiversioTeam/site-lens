@@ -128,7 +128,11 @@ func TestStakeholderContrast(t *testing.T) {
 		}
 		for _, bg := range []string{"bg", "surface", "raised"} {
 			for _, fg := range []string{"text", "muted", "link", "warn", "err", "ok"} {
-				a, b := colors[bg], colors[fg]
+				a, hasBG := colors[bg]
+				b, hasFG := colors[fg]
+				if !hasBG || !hasFG {
+					t.Fatalf("missing theme colors %s/%s", fg, bg)
+				}
 				if j == 1 {
 					a, b = b, a
 				}
@@ -137,5 +141,18 @@ func TestStakeholderContrast(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The loader can supply the original sample separately for scoring when
+// one page is excluded from search. Keep the public count filtered.
+func TestPreviewScoreKeepsSample(t *testing.T) {
+	r := sampledRun(1, "/", "/private")
+	r.Pages[1].NoIndex = true
+	r.Issues = []seo.DetectedIssue{finding("/", "og_title_missing")}
+	r.ScoreIssues = []seo.DetectedIssue{r.Issues[0], finding("/private", "og_image_missing")}
+	d := Build(r, BuildOptions{})
+	if *d.Health.SEO != 93 || d.Coverage.IncompletePreviews != 1 || plainFindings(d)[0].Request != "Add a title for shared links" {
+		t.Error(*d.Health.SEO, d.Coverage.IncompletePreviews)
 	}
 }

@@ -95,13 +95,14 @@ func TestPlainStakeholderReport(t *testing.T) {
 	}
 }
 
-func TestNavigationRequiresLinks(t *testing.T) {
+func TestNavigationCountsStayTechnical(t *testing.T) {
 	d := Build(sampledRun(1, "/a", "/b"), BuildOptions{})
 	d.Graph = &seo.GraphAudit{Reachable: 2, Pages: 2}
 	for depth := range 2 {
 		d.Run.DepthReached = depth
 		body, err := RenderStakeholderHTML(d)
-		if err != nil || strings.Contains(body, "Reachable from the starting page") {
+		tech, techErr := RenderTechnicalHTML(d)
+		if err != nil || techErr != nil || !strings.Contains(tech, "Addresses checked") || !strings.Contains(tech, "Reachable from the starting page") || strings.Contains(body, "Reachable from the starting page") {
 			t.Error(depth, err)
 		}
 	}
@@ -159,7 +160,7 @@ func TestForwardReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	header, _, _ := strings.Cut(body, "</header>")
-	if !strings.Contains(header, "We saved 2 pages.") || !strings.Contains(header, "Give each button a name") {
+	if !strings.Contains(header, "We reviewed 2 pages.") || !strings.Contains(header, "Give each button a name") {
 		t.Error(header[len(header)-min(380, len(header)):])
 	}
 	for _, v := range []string{"Assistants that answer questions", "Collectors of training text", "@media print", "Your choice, no fault.", `rel="noreferrer noopener"`, `href="https://site.test/a"`, `href="http://site.test/b"`, "The site has at least 25 more addresses", "Higher scores", "Link previews are incomplete.</strong><div>1 of 2 pages"} {
@@ -196,7 +197,7 @@ func TestPausedAddressCounts(t *testing.T) {
 		t.Errorf("unexpected attempt counts %s", raw)
 	}
 	page, _ := RenderStakeholderHTML(data)
-	for _, s := range []string{"We saved 1 page.", "Addresses read</span><strong>2", "not allowed</span><strong>1", "failed</span><strong>1", "No score. The crawl is paused", "We have not checked access yet"} {
+	for _, s := range []string{"We reviewed 1 page.", "Addresses read</span><strong>2", "asked us to skip</span><strong>1", "failed</span><strong>1", "No score. The review is paused", "We have not checked access yet"} {
 		if !strings.Contains(page, s) {
 			t.Error(s)
 		}

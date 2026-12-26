@@ -216,13 +216,17 @@ func (t *TrendBuilder) Add(run RunSnapshot) {
 	})
 }
 
-func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
+func incompletePreviews(issues []seo.DetectedIssue) int {
 	previews := map[string]bool{}
-	for _, i := range e.run.Issues {
+	for _, i := range issues {
 		if previewRule(i.Code) {
 			previews[i.URL] = true
 		}
 	}
+	return len(previews)
+}
+
+func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 	buckets := map[string]int{
 		"2xx":           0,
 		"3xx":           0,
@@ -382,7 +386,8 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		RedirectURLCount:          redirectCount,
 		NoindexPages:              noindexCount,
 		NonCanonicalPages:         nonCanonicalCount,
-		IncompletePreviews:        len(previews), MedianWordCount: medianWords, UncountedPages: uncounted,
+		IncompletePreviews:        incompletePreviews(e.run.Issues),
+		MedianWordCount:           medianWords, UncountedPages: uncounted,
 		AvgResponseTimeMs: avgRespMs,
 	}, broken
 }
@@ -502,17 +507,21 @@ func buildIssueGroups(e evidence) (
 }
 
 func (e evidence) scoreGroups(groups []IssueGroupSummary) []IssueGroupSummary {
-	if e.run.ScoreIssues == nil {
-		return groups
+	if e.run.ScoreIssues != nil {
+		e.run.Issues = e.run.ScoreIssues
+		e.pages = maps.Clone(e.pages)
+		for url, page := range e.pages {
+			page.NoIndex = false
+			e.pages[url] = page
+		}
+		_, _, _, groups = buildIssueGroups(e)
 	}
-	e.run.Issues = e.run.ScoreIssues
-	e.pages = maps.Clone(e.pages)
-	for url, page := range e.pages {
-		page.NoIndex = false
-		e.pages[url] = page
+	// Count the union before examples are capped. The scoring sample can
+	// include pages excluded from search and therefore absent from the table.
+	if count := incompletePreviews(e.run.Issues); count > 0 {
+		groups = append(slices.Clip(groups), IssueGroupSummary{Code: "previews", Category: seo.IssueCategorySocial, Severity: seo.IssueInfo, Count: count, EligibleCount: max(count, len(e.pages))})
 	}
-	_, _, _, out := buildIssueGroups(e)
-	return out
+	return groups
 }
 
 // Never report missing evidence as a clean bill of health.
@@ -533,9 +542,6 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		losses[part][code] = penalty
 	}
 	urgent := map[string]bool{"broken_urls": true}
-	if cov.IncompletePreviews > 0 {
-		apply("seo", "previews", 7*float64(cov.IncompletePreviews)/float64(max(cov.SavedHTMLPages, cov.IncompletePreviews)))
-	}
 	for _, g := range groups {
 		if previewRule(g.Code) || g.Code == extract.IssueCodeTwitterCardMissing {
 			continue

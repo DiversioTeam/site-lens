@@ -36,6 +36,14 @@ func TestDemoProducesPrivateReplayAndIsolatedSummary(t *testing.T) {
 		t.Fatalf("demo wrote to normal home: %v, %v", entries, err)
 	}
 	body := string(read("private/stakeholder.html"))
+	for _, bad := range []string{"Fixed — The page has no title", "pages fit on phones", "vs Run #", "#ZgotmplZ"} {
+		if strings.Contains(body, bad) {
+			t.Error(bad)
+		}
+	}
+	if !strings.Contains(body, "The page now has a title.") {
+		t.Error("missing title repair")
+	}
 	if !strings.Contains(out, fmt.Sprintf("%d findings in the report", strings.Count(body, "<tr>")-1)) || strings.Contains(body, "Findings 10") {
 		t.Error(out)
 	}

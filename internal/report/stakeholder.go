@@ -16,7 +16,7 @@ type explanation struct{ Problem, Impact string }
 // Keep the repair request in the same vocabulary as the command line.
 var explanations = map[string]explanation{
 	"search_crawler_blocked":            {"The site blocks a search crawler.", "People may miss these pages in search results."},
-	"previews":                          {"Link previews are incomplete.", "People sharing a link may see the wrong picture or an unclear description."},
+	"previews":                          {"Link previews are incomplete.", "People who receive a link may see a preview that leaves out key details."},
 	"canonical_cycle":                   {"Preferred addresses point in a circle.", "Search engines cannot tell which page to show."},
 	"canonical_target_chain":            {"The preferred address names another page.", "Search engines may choose the wrong page."},
 	"canonical_target_redirect":         {"The preferred address redirects elsewhere.", "Search engines may choose the wrong page."},
@@ -52,7 +52,7 @@ var explanations = map[string]explanation{
 	"noindex_robots_meta":               {"The page asks to stay out of search.", "People searching may miss it. This may be intentional."},
 	"x_robots_noindex":                  {"The site asks search engines to leave this page out.", "People searching may miss it. This may be intentional."},
 	"nosnippet":                         {"The site limits previews in search results.", "People searching may see less detail. This may be intentional."},
-	"canonical_missing":                 {"The page gives no preferred address.", "This matters only when the same page opens at more than one address."},
+	"canonical_missing":                 {"The page does not say which address search engines should use.", "This matters only when the same page opens at more than one address."},
 	"canonical_invalid":                 {"The preferred address is unclear or invalid.", "Search engines may pick the wrong page."},
 	"canonical_conflict":                {"The page gives several preferred addresses.", "Search engines may show the wrong version."},
 	"canonical_points_to_different_url": {"The page names another address as the preferred one.", "People searching may see that page instead."},
@@ -62,7 +62,7 @@ var explanations = map[string]explanation{
 	"duplicate_title":                   {"Several pages share a title.", "Readers may confuse them in search results."},
 	"duplicate_meta_description":        {"Several pages share a description.", "People searching may struggle to choose the right page."},
 	"duplicate_content_normalized":      {"Several pages have the same wording.", "Readers may be unsure which copy to trust."},
-	"structured_data_missing":           {"We found no extra details for search engines.", "Search services may have less information about the page."},
+	"structured_data_missing":           {"The page does not label key details for search engines.", "Search engines may miss details such as prices or opening hours."},
 	"jsonld_invalid":                    {"Some details for search engines are unreadable.", "People searching may miss useful details about the page."},
 	"raw_markup_pollution":              {"Code appears in the page text.", "Readers may see unfinished content."},
 	"answer_readiness_weak":             {"A long page has no subheadings or extra details for search services.", "Readers may struggle to find a specific answer."},
@@ -164,19 +164,24 @@ func plainFindings(data ReportData) []PlainFinding {
 			continue
 		}
 		if g.TemplatePages > 0 {
-			scope += fmt.Sprintf(". The same element on %d of %d pages. Probably one change in the template.", g.TemplatePages, g.Count)
+			scope += fmt.Sprintf(". The same element on %d of %d pages. One change to the shared layout may fix them all.", g.TemplatePages, g.Count)
 		}
 		affected := g.Count
 		if g.InfoPages > 0 && priority == "P1" {
 			affected -= g.InfoPages
 			examples = examples[:min(len(examples), affected)]
-			scope += fmt.Sprintf(" %d need a fix. %d are for review.", affected, g.InfoPages)
+			scope = strings.TrimSuffix(scope, ".") + fmt.Sprintf(". Fix %d and review the other %d.", affected, g.InfoPages)
 		}
 		add(g.Code, priority, scope, examples, affected)
 		row := &rows[len(rows)-1]
 		for _, ex := range g.Examples[:min(len(examples), 3)] {
 			if len(ex.Elements) > 0 {
-				r := []rune(ex.Elements[0])
+				element := ex.Elements[0]
+				// Skips store the previous heading followed by the one that jumps.
+				if g.Code == "heading_level_skip" && len(ex.Elements) > 1 {
+					element = ex.Elements[1]
+				}
+				r := []rune(element)
 				if len(r) > 120 {
 					r = append(r[:119], '…')
 				}
@@ -185,7 +190,11 @@ func plainFindings(data ReportData) []PlainFinding {
 			}
 		}
 		if g.Code == "unlabelled_link_element" && g.InfoPages > 0 {
-			row.Impact += fmt.Sprintf(" On %d of these pages, another link names each destination.", g.InfoPages)
+			if priority == "P2" {
+				row.Impact += " Another link on the page names the same destination."
+			} else {
+				row.Impact += " On the pages for review, another link names each destination."
+			}
 		}
 	}
 	if previewPriority != "" {
@@ -247,15 +256,14 @@ func FirstRequests(data ReportData, n int) []PlainFinding {
 
 var actions = map[string]string{
 	"search_crawler_blocked":            "Allow search crawlers to read public pages in robots.txt",
-	"previews":                          "Set the title, description and picture for shared links",
 	"ai_search_crawler_blocked":         "Confirm which search services should have access",
 	"ai_training_crawler_blocked":       "Confirm the policy for training on this material",
 	"llms_txt_missing":                  "Decide whether a guide would help people find key pages",
 	"canonical_cycle":                   "Choose one preferred address for these pages",
-	"canonical_target_broken":           "Correct the canonical tag",
-	"canonical_target_return":           "Correct the canonical tag",
-	"canonical_target_redirect":         "Correct the canonical tag",
-	"canonical_target_chain":            "Correct the canonical tag",
+	"canonical_target_broken":           "Correct the preferred page address",
+	"canonical_target_return":           "Correct the preferred page address",
+	"canonical_target_redirect":         "Correct the preferred page address",
+	"canonical_target_chain":            "Correct the preferred page address",
 	"invalid_hreflang":                  "Check the language listed for each translation",
 	"unnamed_button":                    "Give each button a name",
 	"unlabelled_form_field":             "Label each form field",
@@ -296,7 +304,7 @@ var actions = map[string]string{
 	"page_alias":                        "Redirect the extra address or set a preferred address",
 	"duplicate_meta_description":        "Give each page a distinct description",
 	"duplicate_content_normalized":      "Check for repeated page content",
-	"structured_data_missing":           "Add page details that search engines can read",
+	"structured_data_missing":           "Label important details in the page code where useful",
 	"jsonld_invalid":                    "Fix the page details supplied to search engines",
 	"raw_markup_pollution":              "Remove stray code from the page text",
 	"answer_readiness_weak":             "Make the main answer easier to find",
@@ -315,6 +323,33 @@ func previewRule(code string) bool {
 	return false
 }
 
+func changeText(f FindingChange) string {
+	if f.Code == "twitter_card_missing" {
+		return ""
+	}
+	problem := explanations[f.Code].Problem
+	if problem == "" {
+		return ""
+	}
+	switch f.Change {
+	case "introduced":
+		return "New — " + problem
+	case "fixed":
+		switch f.Code {
+		case "missing_title":
+			return "The page now has a title."
+		case "missing_meta_description":
+			return "The page now has a short description for search results."
+		case "canonical_missing":
+			return "The page now tells search engines which address to use."
+		case "broken_internal_link":
+			return "A link that failed before now works."
+		}
+		return "Resolved since the last review — “" + problem + "”"
+	}
+	return ""
+}
+
 func webAddress(s string) bool {
 	u, err := url.Parse(s)
 	return err == nil && u.Hostname() != "" && u.User == nil && (u.Scheme == "http" || u.Scheme == "https")
@@ -326,7 +361,7 @@ type crawlerGroup struct {
 }
 
 func groupCrawlers(policies []seo.AICrawlerPolicy) []crawlerGroup {
-	groups := []crawlerGroup{{Name: "Assistants that answer questions"}, {Name: "Collectors of training text"}, {Name: "Web search crawlers"}}
+	groups := []crawlerGroup{{Name: "Assistants that answer questions"}, {Name: "Collectors of training text"}, {Name: "Web search services"}}
 	for _, p := range policies {
 		i := 0
 		if p.Role == seo.CrawlerRoleWeb {

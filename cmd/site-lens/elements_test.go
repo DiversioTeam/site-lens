@@ -38,7 +38,7 @@ func TestElementEvidence(t *testing.T) {
 	}
 	tech, _ := os.ReadFile("review/technical.html")
 	plain, _ := os.ReadFile("review/stakeholder.html")
-	if !strings.Contains(string(tech), "&lt;script&gt;") || !strings.Contains(string(tech), "&lt;input") || strings.Contains(string(plain), "&lt;input") || strings.Contains(out+string(tech)+string(raw), "PRIVATE") {
+	if !strings.Contains(string(tech), "&lt;script&gt;") || !strings.Contains(string(tech), "&lt;input") || !strings.Contains(string(plain), "&lt;input") || !strings.Contains(string(plain), "&lt;h3&gt;") || strings.Contains(out+string(plain)+string(tech)+string(raw), "PRIVATE") {
 		t.Error("escaping or secret")
 	}
 	want := map[string]string{"multiple_h1": "<h1>", "heading_level_skip": "<h3>", "multiple_main_landmarks": "<main", "unlabelled_link_element": "<a ", "broken_internal_link": "Lost & found", "missing_image_alt": "<img", "unnamed_button": "<button", "unlabelled_form_field": `<input id="query"> no name`}

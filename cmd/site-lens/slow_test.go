@@ -41,7 +41,7 @@ func TestSlowAudit(t *testing.T) {
 		if !strings.Contains(status, "1 of 100 read, 1 saved, 2 failed, 1 waiting") {
 			t.Error(status)
 		}
-		for file, words := range map[string][]string{"report.json": {`"read": 1`, `"attempted": 3`, `"failed_attempts": 2`, `"waiting": 1`}, "stakeholder.html": {"failed</span><strong>2", "saved</span><strong>1"}} {
+		for file, words := range map[string][]string{"report.json": {`"read": 1`, `"attempted": 3`, `"failed_attempts": 2`, `"waiting": 1`}, "stakeholder.html": {"failed</span><strong>2", "reviewed</span><strong>1"}} {
 			b, err := os.ReadFile("review/" + file)
 			for _, word := range words {
 				if err != nil || !strings.Contains(string(b), word) {
