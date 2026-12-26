@@ -49,3 +49,13 @@ func TestDisplayWidthAndWordBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestSpokenHeadings(t *testing.T) {
+	body := `<h1 aria-hidden="true">Ignore</h1><h1><a href="/"><img alt="Site"></a><span hidden>Secret</span><span style="display: none">Hidden</span></h1>
+<h3 aria-label="Jump">Other</h3><h1 aria-labelledby="a b">Fallback</h1><p id="a">One</p><span id="b"><img alt="Two"></span>
+<h2 aria-labelledby="a b"></h2><h1><img src="empty"></h1><a href="/go" aria-labelledby="b"></a><button><span aria-label="Go"></span></button>`
+	p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(body))
+	if err != nil || p.H1 != "Site" || p.H1Count != 2 || fmt.Sprint(p.H2) != "[One Two]" || fmt.Sprint(p.H3) != "[Jump]" || fmt.Sprint(p.Accessibility.HeadingLevelSkips) != "[h1->h3]" || p.Accessibility.UnlabelledLinksCount != 0 || p.Accessibility.Controls.UnnamedButtons != 0 {
+		t.Error(err, p.H1, p.H1Count, p.H2, p.H3, p.Accessibility)
+	}
+}

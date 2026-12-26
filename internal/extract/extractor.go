@@ -275,40 +275,8 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 						Title:  strings.TrimSpace(attr(n, "title")),
 					})
 				}
-			case "h1":
-				if hiddenUpTo(n, nil, false) {
-					break
-				}
-				// H1 is both a display fact and a rule fact:
-				//
-				//	<h1>Pricing</h1><h1>FAQ</h1>
-				//	        │              │
-				//	        ├─ first text ─┘  -> out.H1 = "Pricing"
-				//	        └─ count both    -> out.H1Count = 2
-				//
-				// Reports can show one simple heading, while issue rules can still
-				// detect multiple primary headings later from stored facts only.
-				if h := cleanText(textContent(n)); h != "" {
-					out.H1Count++
-					if out.H1 == "" {
-						out.H1 = h
-					}
-				}
-			case "h2":
-				if hiddenUpTo(n, nil, false) {
-					break
-				}
-				if h := cleanText(textContent(n)); h != "" && len(out.H2) < MaxStoredHeadings {
-					out.H2 = append(out.H2, h)
-				}
-			case "h3":
-				if hiddenUpTo(n, nil, false) {
-					break
-				}
-				if h := cleanText(textContent(n)); h != "" && len(out.H3) < MaxStoredHeadings {
-					out.H3 = append(out.H3, h)
-				}
 			}
+
 		}
 
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
@@ -537,25 +505,35 @@ func hasDescendantElement(n *html.Node, tag string) bool {
 	return false
 }
 
-// ARIA affects the accessibility tree. It does not hide visible text.
-func hiddenUpTo(n, stop *html.Node, accessible bool) bool {
-	for ; n != nil && n != stop; n = n.Parent {
-		if n.Type == html.ElementNode && (hasAttr(n, "hidden") || accessible && strings.EqualFold(strings.TrimSpace(attr(n, "aria-hidden")), "true")) {
+func hiddenFromReader(n *html.Node) bool {
+	if hasAttr(n, "inert") || strings.EqualFold(strings.TrimSpace(attr(n, "aria-hidden")), "true") {
+		return true
+	}
+	for decl := range strings.SplitSeq(strings.ToLower(attr(n, "style")), ";") {
+		k, v, _ := strings.Cut(decl, ":")
+		v = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(v), "!important"))
+		if strings.TrimSpace(k) == "display" && v == "none" || strings.TrimSpace(k) == "visibility" && v == "hidden" {
 			return true
 		}
 	}
 	return false
 }
 
-func linkTextContent(n *html.Node) string { return nameText(n, false) }
-func nameText(n *html.Node, accessible bool) string {
+// ARIA affects the accessibility tree. It does not hide visible text.
+func hiddenUpTo(n, stop *html.Node, accessible bool) bool {
+	for ; n != nil && n != stop; n = n.Parent {
+		if n.Type == html.ElementNode && (hasAttr(n, "hidden") || accessible && hiddenFromReader(n)) {
+			return true
+		}
+	}
+	return false
+}
+
+func linkTextContent(n *html.Node) string {
 	var b strings.Builder
 	var walk func(*html.Node)
 	walk = func(node *html.Node) {
-		if accessible && n.Data == "label" && node.Type == html.ElementNode && (node.Data == "select" || node.Data == "textarea" || node.Data == "button" || node.Data == "input") {
-			return
-		}
-		if node != n && hiddenUpTo(node, node.Parent, accessible) {
+		if node != n && hiddenUpTo(node, node.Parent, false) {
 			return
 		}
 		if node.Type == html.ElementNode && skippedTextElements[strings.ToLower(node.Data)] {
@@ -626,7 +604,22 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 				mainCount++
 			}
 			if level := headingLevel(tag); level > 0 {
-				if cleanText(nameText(n, true)) != "" {
+				if name := accessibleName(n, labels); name != "" {
+					switch level {
+					case 1:
+						out.H1Count++
+						if out.H1 == "" {
+							out.H1 = name
+						}
+					case 2:
+						if len(out.H2) < MaxStoredHeadings {
+							out.H2 = append(out.H2, name)
+						}
+					case 3:
+						if len(out.H3) < MaxStoredHeadings {
+							out.H3 = append(out.H3, name)
+						}
+					}
 					if prevHeadingLevel > 0 && level > prevHeadingLevel+1 {
 						skip := fmt.Sprintf("h%d->h%d", prevHeadingLevel, level)
 						if !seenSkips[skip] && len(headingSkips) < maxStoredHeadingSkips {
@@ -646,7 +639,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 							target = key
 						}
 					}
-					if anchorHasAccessibleName(n, labels) {
+					if accessibleName(n, labels) != "" {
 						named = append(named, target)
 					} else {
 						unlabelledCount++
@@ -697,53 +690,51 @@ func headingLevel(tag string) int {
 	}
 }
 
-func referencedName(n *html.Node) bool {
-	if strings.TrimSpace(attr(n, "aria-label")) != "" || cleanText(nameText(n, true)) != "" {
-		return true
+// Follow explicit references once. Referenced labels can be hidden, but
+// their own labelledby references cannot start another traversal.
+func accessibleName(n *html.Node, ids map[string]*html.Node) string {
+	if n.Type == html.TextNode {
+		return n.Data
 	}
-	if n.Data == "svg" {
-		for c := range n.Descendants() {
-			if (c.Data == "title" || c.Data == "text") && cleanText(nameText(c, true)) != "" {
-				return true
+	if n.Type != html.ElementNode || skippedTextElements[n.Data] && n.Data != "svg" {
+		return ""
+	}
+	if ids != nil {
+		var names []string
+		for _, id := range strings.Fields(attr(n, "aria-labelledby")) {
+			if label := ids[id]; label != nil {
+				names = append(names, accessibleName(label, nil))
 			}
 		}
-	}
-	return false
-}
-
-func hasLabel(n *html.Node, labels map[string]*html.Node) bool {
-	if strings.TrimSpace(attr(n, "aria-label")) != "" || strings.TrimSpace(attr(n, "title")) != "" {
-		return true
-	}
-	for _, id := range strings.Fields(attr(n, "aria-labelledby")) {
-		if label := labels[id]; label != nil && referencedName(label) {
-			return true
+		if name := cleanText(strings.Join(names, " ")); name != "" {
+			return name
 		}
 	}
-	return false
-}
-
-func anchorHasAccessibleName(n *html.Node, labels map[string]*html.Node) bool {
-	if n.Data == "area" && strings.TrimSpace(attr(n, "alt")) != "" || cleanText(nameText(n, true)) != "" || hasLabel(n, labels) {
-		return true
+	if name := cleanText(attr(n, "aria-label")); name != "" {
+		return name
 	}
-	for c := range n.Descendants() {
-		if c.Type == html.ElementNode && !hiddenUpTo(c, n, true) && (hasLabel(c, labels) || c.Data == "svg" && svgHasTitle(c)) {
-			return true
+	switch n.Data {
+	case "img", "area":
+		return cleanText(attr(n, "alt"))
+	case "input", "textarea", "select":
+		return cleanText(attr(n, "title"))
+	}
+	var parts []string
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if hiddenUpTo(c, n, true) {
+			continue
+		}
+		if n.Data == "svg" && c.Data != "title" && c.Data != "text" {
+			continue
+		}
+		if part := accessibleName(c, ids); part != "" {
+			parts = append(parts, part)
 		}
 	}
-	return false
-}
-
-func svgHasTitle(svg *html.Node) bool {
-	for c := svg.FirstChild; c != nil; c = c.NextSibling {
-		if c.Type == html.ElementNode && strings.EqualFold(c.Data, "title") {
-			if cleanText(textContent(c)) != "" {
-				return true
-			}
-		}
+	if name := cleanText(strings.Join(parts, " ")); name != "" {
+		return name
 	}
-	return false
+	return cleanText(attr(n, "title"))
 }
 
 // extractDocumentText produces bounded text signals. Word count and text hash
