@@ -10,25 +10,32 @@ Optional inputs are described in the guide linked below each example.
 ## First audit
 
 ```sh
-site-lens audit http://127.0.0.1:8000/ --max-urls 150 --out first-report
+site-lens demo
+site-lens audit example.org --max-urls 150 --out first-report
 ```
 
+The demo starts its own site. Open the printed report. For the second
+command, replace the sample address with a site you may check.
 Open `first-report/stakeholder.html`. Choose a new folder each time.
 Without `--out`, the command creates `./site-lens-report-<host>-<date>`
-using the UTC date and adds a number if needed. It uses the same delays,
-robots rules and exit codes as `crawl run` and checks declared sitemaps.
-Use `--delay 2` to wait two seconds between pages. The default limit is 100 attempts unless you set `crawl.max_urls`. Failed requests count too. Sitemap
-pages can use up the limit before the crawler follows links. If the limit
-leaves pages waiting, there is no score. The suggested limit covers known
-pages only. More links may turn up. The summary shows up to three page
-fixes. See the full report for checks that apply to the whole site.
+using the UTC date and adds a number if needed.
+
+Use `--delay 2` to wait two seconds between pages. The default limit is
+100 attempts unless you set `crawl.max_urls`. Failed requests count too.
+The audit follows links first. Use `--no-sitemaps` to leave out sitemaps.
+The sample score covers only the pages read. The strict score stays empty
+when coverage is incomplete. Press Ctrl+C once to pause. Use the printed
+command to resume and write the report.
+
+Use `--user-agent "SiteReview/1.0"` only on your own sites. Both `audit`
+and `crawl run` send this name and follow the site rules for it.
 
 ## Capabilities
 
 - **Deterministic crawler**: URL normalization, sitemap and sitemap-index expansion, shared request budgets, robots.txt handling with crawl-delay, redirect and retry traces, backoff and per-URL coverage.
 - **Versioned issue rule engine**: Deterministic SEO, Technical, Accessibility, Content, Mobile, Social, and AI/GEO checks with severity, evidence fields, and remediation guidance (`site-lens crawl rules`).
 - **AI/GEO readiness checks**: Live `robots.txt` simulation for the supplied path and optional `/llms.txt` inspection (`site-lens crawl ai-readiness`).
-- **Offline report packages**: Dated report bundles containing `manifest.json`, `report.json`, `summary.md`, `stakeholder.html` (with inline SVG longitudinal trend charts), and `technical.html` (filterable action plan).
+- **Offline report packages**: Dated report bundles containing `manifest.json`, `report.json`, `summary.md`, `stakeholder.html` (plain findings and examples), and `technical.html` (filterable action plan).
 - **Longitudinal tracking**: Run-over-run comparisons (`site-lens compare`) and multi-run health scoring across SEO, Technical, Accessibility, and AI/GEO dimensions.
 - **Provider-agnostic analytics ingestion**: Import normalized GSC, GA4, and AI/LLM referral snapshots (`site-lens analytics import`) and correlate them with crawl health.
 - **Read-only automation contract**: `--read-only` (SQLite `mode=ro`) and `--re-eval` (in-memory rule re-evaluation) support for CI pipelines, scheduled jobs, and AI assistants (`site-lens query`).

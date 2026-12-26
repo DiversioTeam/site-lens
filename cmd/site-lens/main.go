@@ -352,8 +352,8 @@ Project commands:
 Crawl commands:
   schedule --file <plan.json> --dir <root> (--once | --foreground) [--dry-run [--at <RFC3339>]]
   profile validate    --file <profile.json> [--as-of <YYYY-MM-DD>]
-  audit               <url> [--max-urls <n>] [--delay <s>] [--out <new-folder>]
-  crawl run           <url> [--profile <profile.json>] [--workers <n>] [--capture-validators] [--revalidate <run-id>] [--pause-after <n>] [--pause-on-interrupt] [--project <slug>] [--max-urls <n>] [--depth <n>] [--delay <s>] [--sitemap <url>[,<url>...]] [--discover-sitemaps] [--inventory <file.json>] [--revision <id>] [--locale-profile <name>] [--render-plan <file.json> --render-worker <trusted-worker.mjs>]
+  audit               <url> [--no-sitemaps] [--user-agent <name>] [--max-urls <n>] [--delay <s>] [--out <new-folder>]
+  crawl run           <url> [--user-agent <name>] [--profile <profile.json>] [--workers <n>] [--capture-validators] [--revalidate <run-id>] [--pause-after <n>] [--pause-on-interrupt] [--project <slug>] [--max-urls <n>] [--depth <n>] [--delay <s>] [--sitemap <url>[,<url>...]] [--discover-sitemaps] [--inventory <file.json>] [--revision <id>] [--locale-profile <name>] [--render-plan <file.json> --render-worker <trusted-worker.mjs>]
   crawl resume        --run <id> [--pause-after <n>] [--pause-on-interrupt] [--revision <expected>] [--render-worker <trusted-worker.mjs>]
   crawl ai-readiness  <url> [--format text|json]
   crawl issues        --run <id> [--rule <code>] [--url <page-url>]
@@ -690,7 +690,7 @@ func cmdCrawl(args []string, globalFlags map[string]string) error {
 		}
 		return cmdCrawlResume(fl, globalFlags)
 	case "run":
-		if err := validateFlags(args, "profile workers revalidate pause-after revision render-plan render-worker locale-profile inventory sitemap name project max-urls depth delay", "discover-sitemaps pause-on-interrupt capture-validators", 2); err != nil {
+		if err := validateFlags(args, "user-agent profile workers revalidate pause-after revision render-plan render-worker locale-profile inventory sitemap name project max-urls depth delay", "discover-sitemaps pause-on-interrupt capture-validators", 2); err != nil {
 			return fmt.Errorf("crawl run: %w", err)
 		}
 		return cmdCrawlRun(fl, positional[1:], globalFlags, nil)
@@ -919,6 +919,12 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	if runtimeCfg.Timeout <= 0 || int64(runtimeCfg.Timeout) > math.MaxInt64/int64(time.Second) || runtimeCfg.Retries < 0 ||
 		runtimeCfg.MaxURLs < 0 || runtimeCfg.MaxDepth < 0 || runtimeCfg.Delay < 0 || runtimeCfg.Delay >= float64(math.MaxInt64)/float64(time.Second) {
 		return fmt.Errorf("invalid crawl configuration: check timeout, retries, page limits and delay")
+	}
+	if value, ok := flags["user-agent"]; ok {
+		if strings.ContainsFunc(value, func(r rune) bool { return r < 32 || r == 127 }) {
+			return fmt.Errorf("--user-agent needs a name without control characters")
+		}
+		runtimeCfg.UserAgent = strings.TrimSpace(value)
 	}
 	if strings.TrimSpace(runtimeCfg.UserAgent) == "" {
 		runtimeCfg.UserAgent = config.Default().Crawl.UserAgent

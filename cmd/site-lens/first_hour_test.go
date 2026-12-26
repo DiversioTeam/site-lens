@@ -176,3 +176,41 @@ func TestWarnExistingDB(t *testing.T) {
 		t.Error(string(log), st)
 	}
 }
+
+func TestFirstCommands(t *testing.T) {
+	data, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	_, body, _ := strings.Cut(string(data), "## 10-Second Quick Start")
+	if !strings.Contains(body, "site-lens audit example.org") || !strings.HasPrefix(strings.Split(body, "```sh\n")[1], "site-lens demo\n") {
+		t.Error("quick start")
+	}
+	out, err := captureStdout(t, func() error { return run([]string{"demo", "--out", "demo"}) })
+	if err != nil || !strings.Contains(out, "private/stakeholder.html") {
+		t.Error(err, out)
+	}
+	const agent = "OwnerReview/1.0 (test)"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.UserAgent() != agent {
+			t.Errorf("%s sent %q", r.URL, r.UserAgent())
+		}
+		switch r.URL.Path {
+		case "/robots.txt":
+			fmt.Fprintf(w, "User-agent: *\nSitemap: http://%s/map.xml\n", r.Host)
+		case "/map.xml":
+			fmt.Fprint(w, "<urlset></urlset>")
+		case "/":
+			fmt.Fprint(w, "<html>Test</html>")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	for _, args := range [][]string{{"audit", srv.URL}, {"crawl", "run", srv.URL, "--discover-sitemaps"}} {
+		if err := run(append(args, "--db", "run.db", "--user-agent", agent)); err != nil {
+			t.Error(err)
+		}
+	}
+}
