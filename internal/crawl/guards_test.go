@@ -148,6 +148,11 @@ func TestRepeatedRobotsRateLimitKeepsPending(t *testing.T) {
 		f.client.Transport = rt
 		store := newTestStore()
 		stats, err := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: store, Progress: ProgressOptions{ClosedFrontier: true}}).Run(t.Context(), 1)
+		for _, a := range store.attempts {
+			if a.NormalizedURL == cfg.SeedURL && (a.RobotsAllowed != nil || a.ErrorType != "robots_unavailable" || store.coverage.Dispositions[cfg.SeedURL] != "rate_limited") {
+				t.Errorf("busy robots file must leave permission unknown: %+v", a)
+			}
+		}
 		if err != nil || hits != 2 || stats.SavedPages != 1 || len(s.PendingURLs()) != 2 || store.coverage.Dispositions[checkpointOrigin+"/two"] != "rate_limited" {
 			t.Error(err, stats, hits, s.PendingURLs(), store.coverage)
 		}
