@@ -83,6 +83,10 @@ func (c entityContext) with(ctx any, depth int) entityContext {
 			return entityContext{vocab: "unsupported"}
 		}
 		for _, item := range v {
+			// A second vocabulary extends schema.org. It does not replace it.
+			if name, ok := item.(string); ok && c.vocab == "schema.org" && !schemaIRI(name) {
+				continue
+			}
 			c = c.with(item, depth+1)
 		}
 	case map[string]any:

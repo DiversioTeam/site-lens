@@ -3,11 +3,29 @@
 ## Unreleased
 
 - Reports hide more keys in addresses, such as `reset_code`, `client_key`, `auth[token]` and `AWSAccessKeyId`, also inside an encoded address like `next=%2Fcb%3Ftoken%3D…`. An email address after a link no longer makes the link disappear from a title or a `Link` header.
+### Upgrading from 0.3.0
+
+- Back up the database first. Version 0.4.0 reads old databases, but 0.3.0 cannot read new runs. Its reports on the same site can fail after the first new crawl.
+- Addresses are compared by new rules (`url-v3` became `url-v6`). A paused crawl of 0.3.0 cannot continue, `--revalidate` cannot use its runs and old and new runs cannot be compared. Start with a fresh crawl. In automation, `check` ends with exit code 3 until its base run is new.
+- Import observation sets (`analytics import-observations`) again. Sets from 0.3.0 do not match new runs.
+- The score model changed from `deterministic-v2` to `deterministic-v3`. A new report on an old run shows another score than before.
+- `crawl status` and other commands that only read no longer update the shape of the database. The first command that writes does.
+
+### Changes
+
 - A resume checks everything before it goes back to a recovery point, so a rejected resume keeps every saved page. It says how many pages it reads again, and those requests count towards the limits.
 - A crawl with a very long waiting list can pause. If the list is too long even then, the crawl keeps its pages and says so. A key in a sitemap address no longer prevents a pause.
 - Reports without `--out` never replace files of another run or your own files. Two reports cannot share one folder, and a full disk leaves the earlier report whole. `audit --out` finds out before the crawl whether it can create the folder.
 - A report or query that cannot be written completely to the output is an error. A report cannot replace the `-journal` file of the database.
 - `crawl issues --url` picks exactly the page you name in a run that an older version saved.
+- Style rules in a page can no longer use up the memory. Rules inside `@layer` count. A part that an animation reveals counts as visible, and a style attribute counts with its last value.
+- Leftover template text in headings is a finding again on pages built with React, Next.js and similar tools. A second vocabulary beside schema.org no longer hides the structured data.
+- The name of an icon counts when a drawing program put it inside a group. A main heading in a closed popup is no longer a second one.
+- "Loading dock open today" is content. A spinner with "Loading…" is not.
+- The owner report leaves out an empty "What changed", counts the pages of each change and names addresses that no longer open.
+- Search and web numbers from different sources are no longer compared with each other.
+- Portuguese, Italian and Dutch text is no longer taken for Spanish.
+- Switches such as `--read-only` can stand before the subcommand.
 - Images that load late count when they lack a description. A description that is only template text, such as `{{ title }}`, is a finding.
 - A block in robots.txt that names each AI search service is a choice. It becomes a note, names the services and costs no points. A block for every robot is still a warning.
 - An address that forwards to another site no longer counts as failed. The report has a line for it.

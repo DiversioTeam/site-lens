@@ -68,9 +68,18 @@ func directoryAddress(raw string) string {
 }
 
 func joinedAddresses(group []IssuePage) bool {
-	addresses := map[string]bool{}
+	addresses, preferred := map[string]bool{}, map[string]bool{}
 	for _, p := range group {
 		addresses[directoryAddress(p.URL)] = true
+		target, err := normalize.Normalize(p.CanonicalURL)
+		if err != nil {
+			target = ""
+		}
+		preferred[target] = true
+	}
+	// They all name one other page. Nothing is left to choose.
+	if len(preferred) == 1 && !preferred[""] {
+		return true
 	}
 	for _, p := range group {
 		if target, err := normalize.Normalize(p.CanonicalURL); err == nil && addresses[directoryAddress(target)] && directoryAddress(target) != directoryAddress(p.URL) {

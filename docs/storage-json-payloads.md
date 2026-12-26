@@ -441,9 +441,10 @@ A practical migration-debug loop looks like this:
 sqlite3 ./site-lens.db "pragma table_info(saved_pages);"
 
 # 2. Open the DB through any normal Site Lens command.
-# `|| true` is only there so the example still works if run 1 does not exist;
+# Commands that only read, such as `crawl status`, leave the shape alone.
+# `|| true` is only there so the example still works without this site;
 # the point is to force the Open() + migrate() path to run.
-go run ./cmd/site-lens --db ./site-lens.db crawl status --run 1 || true
+go run ./cmd/site-lens --db ./site-lens.db analytics summary --site example.com || true
 
 # 3. Inspect the shape again.
 sqlite3 ./site-lens.db "pragma table_info(saved_pages);"

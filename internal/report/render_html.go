@@ -26,7 +26,7 @@ var htmlFuncs = template.FuncMap{
 		}
 		return d.Format("2 January 2006")
 	},
-	"changeText":     changeText,
+	"changeLines":    changeLines,
 	"containsGuide":  func(note string) bool { return strings.Contains(note, "/llms.txt") },
 	"findings":       plainFindings,
 	"siteProfile":    ProfileHTML,
@@ -239,11 +239,10 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   {{else}}<div class="card">No score. {{if eq .Run.State "paused"}}The review is paused. Resume it to finish the checks.{{else if not .Coverage.SavedHTMLPages}}There were no pages to check.{{else}}{{or .SampleHealth.UnavailableReason .Health.UnavailableReason}}.{{end}}</div>{{end}}
 
 
-  {{with .Diff}}{{if .OverallScoreDelta}}
+  {{with .Diff}}{{if .OverallScoreDelta}}{{with changeLines .}}
   <section class="card"><h2>What changed</h2>
-  {{range .FixedBrokenURLs}}<p>Works again — {{.}}</p>{{end}}
-  {{range .FindingChanges}}{{with changeText .}}<p>{{.}}</p>{{end}}{{end}}
-  </section>{{end}}{{if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews differ in their pages, settings or checks, or one is unfinished.</p>{{end}}{{end}}
+  {{range .}}<p>{{.}}</p>{{end}}
+  </section>{{end}}{{end}}{{if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews differ in their pages, settings or checks, or one is unfinished.</p>{{end}}{{end}}
  <h2>What we checked</h2>
   <p>We read each page as the server sent it, before any scripts ran. We did not test speed, forms, payments or how the pages look.</p>
   <section class="grid grid-3">
@@ -554,11 +553,11 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   <div class="card">
     <div class="mono muted" style="margin-bottom:10px">Window: {{.Analytics.Latest.PeriodStart}} to {{.Analytics.Latest.PeriodEnd}} &middot; Source: {{.Analytics.Latest.Source}} &middot; {{.Analytics.SnapshotCount}} snapshots tracked</div>
     <div class="grid grid-5">
-      <div><div class="mono muted">GSC CLICKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Clicks}}</div></div>
-      <div><div class="mono muted">GSC IMPRESSIONS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Impressions}}</div></div>
-      <div><div class="mono muted">EXT. BACKLINKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.ExternalBacklinks}}</div></div>
-      <div><div class="mono muted">WEB VIEWS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Views}}</div></div>
-      <div><div class="mono muted">AI REFERRAL SESSIONS</div><div class="score-val" style="font-size:24px;color:#d8b4fe">{{.Analytics.Latest.Metrics.AIReferralSessions}}</div><div class="mono muted">Key Events: {{.Analytics.Latest.Metrics.AIReferralKeyEvents}} ({{pct2 .Analytics.Latest.Metrics.AIReferralConvRate}})</div></div>
+      {{if or .Analytics.Latest.Metrics.Clicks .Analytics.Latest.Metrics.Impressions (eq .Analytics.Latest.Source "gsc" "combined")}}<div><div class="mono muted">GSC CLICKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Clicks}}</div></div>{{end}}
+      {{if or .Analytics.Latest.Metrics.Clicks .Analytics.Latest.Metrics.Impressions (eq .Analytics.Latest.Source "gsc" "combined")}}<div><div class="mono muted">GSC IMPRESSIONS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Impressions}}</div></div>{{end}}
+      {{if or .Analytics.Latest.Metrics.ExternalBacklinks (eq .Analytics.Latest.Source "gsc" "combined")}}<div><div class="mono muted">EXT. BACKLINKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.ExternalBacklinks}}</div></div>{{end}}
+      {{if or .Analytics.Latest.Metrics.Views .Analytics.Latest.Metrics.KeyEvents (eq .Analytics.Latest.Source "ga4" "combined")}}<div><div class="mono muted">WEB VIEWS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Views}}</div></div>{{end}}
+      {{if or .Analytics.Latest.Metrics.AIReferralSessions .Analytics.Latest.Metrics.Views (eq .Analytics.Latest.Source "ga4" "ai_referrals" "combined")}}<div><div class="mono muted">AI REFERRAL SESSIONS</div><div class="score-val" style="font-size:24px;color:#d8b4fe">{{.Analytics.Latest.Metrics.AIReferralSessions}}</div><div class="mono muted">Key Events: {{.Analytics.Latest.Metrics.AIReferralKeyEvents}} ({{pct2 .Analytics.Latest.Metrics.AIReferralConvRate}})</div></div>{{end}}
     </div>
   </div>
   {{end}}
