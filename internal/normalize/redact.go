@@ -12,8 +12,6 @@ var (
 	// A name and password end before a bracket, a quote or a sign such as a long
 	// dash. Text can hold an address and an email address side by side.
 	userInfo = regexp.MustCompile(`(?i)((?:[a-z][a-z0-9+.-]*:|^|[\s"'(<=,;])//)(?:[!$-.0-;=@A-Z\[-~]|\p{L}|\p{M}|\p{N})+@`)
-	// In a path, a parameter after a semicolon ends at the next segment.
-	queryField = regexp.MustCompile(`(?:[?&#][^?&;#=\s"<>]*|;[^/?&;#=\s"<>]+)=[^?&;#\s"'<>]*`)
 	// Words that name a secret wherever they stand in a parameter name. "code" and
 	// "key" do so only alone or beside a word such as api: country_code and
 	// sort_key are ordinary.
@@ -22,8 +20,11 @@ var (
 		`|^(?:code|key|pass|pw|pwd|magic[-_.]?link|otp|passcode|awsaccesskeyid|googleaccessid)$` +
 		`|(?:^|[-_.])(?:auth|access|reset|recovery|verify|verification|confirm|confirmation|activation|login|invite|invitation|security|otp|pass)[-_.]?code$` +
 		`|(?:^|[-_.])(?:api|auth|access|private|secret|signing|encryption|client|consumer|license|reset|activation|share|sharing)[-_.]?key(?:[-_.]?id)?$`)
-	jsonName    = regexp.MustCompile(`"([^"]+)"\s*:\s*"[^"]`)
+	jsonName    = regexp.MustCompile(`"([^"]+)"[\s+]*:[\s+]*"[^"]`)
 	digestValue = regexp.MustCompile(`^redacted-[a-f0-9]{32}$`)
+	// One address and nothing else. In text, a quote or a space ends an address.
+	oneAddress  = regexp.MustCompile(`^(?:(?:[A-Za-z][A-Za-z0-9+.-]*:)?//|[/?])\S*$`)
+	hostAndPort = regexp.MustCompile(`^[^:()\[\],']+:[0-9]+[()\[\],']`)
 )
 
 // Redact removes URL userinfo and replaces known credential parameters with
@@ -31,64 +32,132 @@ var (
 // Intended for URL fields and URL examples in human-readable text, never
 // for requests or as a general-purpose scrubber for arbitrary page content.
 func Redact(s string) string {
-	if strings.Contains(s, "@") {
-		s = userInfo.ReplaceAllString(s, "$1")
-	}
-	if !strings.ContainsAny(s, "?&;#") {
+	if !strings.ContainsAny(s, "@?&;#") {
 		return s
 	}
+	if oneAddress.MatchString(s) {
+		return RedactURL(s)
+	}
+	s = hideUserInfo(s)
 	var out strings.Builder
-	written := 0
-	for _, match := range queryField.FindAllStringIndex(s, -1) {
-		start, end := match[0], match[1]
-		if start < written {
-			continue
+	for s != "" {
+		end := strings.IndexAny(s, " \t\r\n\f\"<>")
+		if end < 0 {
+			end = len(s)
 		}
-		name, value, _ := strings.Cut(s[start:end], "=")
-		key, err := url.QueryUnescape(name[1:])
-		// A second question mark can belong to the value. Scan past it
-		// only for a secret, so nested links in plain values are still checked.
-		tail := ""
-		if name[0] != ';' && end < len(s) && s[end] == '?' {
-			tail = s[end:]
-			if i := strings.IndexAny(tail, "&;# \t\r\n\f\"'<>"); i >= 0 {
-				tail = tail[:i]
-			}
+		word, _ := hideFields(s[:end])
+		out.WriteString(word)
+		if end < len(s) {
+			end++
+			out.WriteByte(s[end-1])
 		}
-		if err == nil && !credential(key, value) && !encodedSecret(value+tail) {
-			continue
-		}
-		value += tail
-		end += len(tail)
-		if name[0] == ';' {
-			// A session ID in a path ends at the next segment.
-			switch strings.ToLower(key) {
-			case "jsessionid", "phpsessid", "sessionid", "sid":
-				if i := strings.IndexByte(value, '/'); i >= 0 {
-					end -= len(value) - i
-					value = value[:i]
-				}
-			}
-		}
-		if value == "" || digestValue.MatchString(value) {
-			continue
-		}
-		out.WriteString(s[written : start+len(name)+1])
-		out.WriteString(opaque(value))
-		written = end
+		s = s[end:]
 	}
-	if written == 0 {
-		return s
-	}
-	out.WriteString(s[written:])
 	return out.String()
 }
 
-// SecretField reports whether a raw query field holds a credential, by its name
-// or inside its value. It reads the whole field, also behind a quote or a space.
-func SecretField(name, value string) bool {
+// RedactURL is Redact for one address. A quote or a space belongs to it here.
+func RedactURL(s string) string {
+	s, _ = hideFields(hideUserInfo(s))
+	return s
+}
+
+// SecretName reports an address with a parameter that is meant for a secret,
+// also when it is empty or hidden already.
+func SecretName(s string) bool {
+	_, found := hideFields(s)
+	return found
+}
+
+func hideUserInfo(s string) string {
+	if !strings.Contains(s, "@") {
+		return s
+	}
+	return userInfo.ReplaceAllStringFunc(s, func(match string) string {
+		start := strings.Index(match, "//") + 2
+		if besideEmail(match[start : len(match)-1]) {
+			return match
+		}
+		return match[:start]
+	})
+}
+
+// besideEmail reports text such as site.test(info in site.test(info@mail.test).
+// A name with a password always has a colon.
+func besideEmail(user string) bool {
+	user = strings.ReplaceAll(user, "mailto:", "")
+	if hostAndPort.MatchString(user) {
+		_, user, _ = strings.Cut(user, ":")
+	}
+	return strings.ContainsAny(user, "()[],'") && !strings.Contains(user, ":")
+}
+
+// hideFields replaces the secrets in the parameters of one address. Everything
+// that asks for secrets uses it, so that no two answers can differ.
+func hideFields(s string) (hidden string, found bool) {
+	var out strings.Builder
+	query := strings.IndexAny(s, "?#&")
+	if query < 0 {
+		query = len(s)
+	}
+	// In a path, only a parameter after a semicolon counts.
+	for i, part := range strings.Split(s[:query], ";") {
+		if i > 0 {
+			out.WriteByte(';')
+		}
+		name, value, ok := strings.Cut(part, "=")
+		if i == 0 || !ok || strings.Contains(name, "/") || !secretName(name, value) && !encodedSecret(value) {
+			out.WriteString(part)
+			continue
+		}
+		found = true
+		rest := ""
+		// A session ID in a path ends at the next segment.
+		switch key, _ := url.QueryUnescape(name); strings.ToLower(key) {
+		case "jsessionid", "phpsessid", "sessionid", "sid":
+			if end := strings.IndexByte(value, '/'); end >= 0 {
+				value, rest = value[:end], value[end:]
+			}
+		}
+		out.WriteString(name + "=" + opaque(value) + rest)
+	}
+	for s = s[query:]; s != ""; {
+		out.WriteByte(s[0])
+		end := strings.IndexAny(s[1:], "&;#") + 1
+		if end == 0 {
+			end = len(s)
+		}
+		field := s[1:end]
+		s = s[end:]
+		// A second question mark can belong to the value. Without a secret in
+		// front of it, it starts the query of a nested address.
+		for encoded := encodedSecret(field); ; {
+			part, _, more := strings.Cut(field, "?")
+			name, value, ok := strings.Cut(part, "=")
+			if ok && (encoded || secretName(name, value)) {
+				found = true
+				out.WriteString(name + "=" + opaque(field[len(name)+1:]))
+				break
+			}
+			if encoded { // The equals sign can be encoded too.
+				found = true
+				out.WriteString(opaque(field))
+				break
+			}
+			out.WriteString(part)
+			if !more {
+				break
+			}
+			out.WriteByte('?')
+			field = field[len(part)+1:]
+		}
+	}
+	return out.String(), found
+}
+
+func secretName(name, value string) bool {
 	key, err := url.QueryUnescape(name)
-	return err != nil || credential(key, value) || encodedSecret(value)
+	return err != nil || credential(key, value)
 }
 
 // A parameter can hold a whole address, encoded once more at each level.
@@ -115,15 +184,20 @@ func encodedSecret(value string) bool {
 			}
 			// Words between an address and an email address are a sentence.
 			user, _, ok := strings.Cut(host, "@")
-			if ok && (strings.Contains(user, ":") || !strings.ContainsAny(user, " \t\r\n")) {
+			if ok && !besideEmail(user) && (strings.Contains(user, ":") || !strings.ContainsAny(user, " \t\r\n")) {
 				return true
 			}
 			rest = after
 		}
-		for _, field := range strings.FieldsFunc(value, func(r rune) bool { return strings.ContainsRune("?&;#", r) }) {
-			key, v, ok := strings.Cut(field, "=")
-			if ok && v != "" && !digestValue.MatchString(v) && credential(key, v) {
-				return true
+		for _, field := range strings.FieldsFunc(value, func(r rune) bool { return strings.ContainsRune("&;#", r) }) {
+			for more := true; more; {
+				var part string
+				part, _, more = strings.Cut(field, "?")
+				key, v, ok := strings.Cut(part, "=")
+				if whole := field[min(len(field), len(key)+1):]; ok && credential(key, v) && whole != opaque(whole) {
+					return true
+				}
+				field = field[min(len(field), len(part)+1):]
 			}
 		}
 		for _, match := range jsonName.FindAllStringSubmatch(value, -1) {
@@ -154,14 +228,25 @@ func unescape(s string) string {
 	return out.String()
 }
 
+// opaque keeps an empty value and one that is hidden already. A closing quote
+// belongs to the text around the address.
 func opaque(value string) string {
-	digest := sha256.Sum256([]byte(value))
-	return "redacted-" + hex.EncodeToString(digest[:16])
+	end := len(value)
+	if i := strings.LastIndexByte(value, '\''); i >= 0 && strings.Trim(value[i:], "'),.]}") == "" {
+		end = i
+	}
+	if end == 0 || digestValue.MatchString(value[:end]) {
+		return value
+	}
+	digest := sha256.Sum256([]byte(value[:end]))
+	return "redacted-" + hex.EncodeToString(digest[:16]) + value[end:]
 }
+
+var brackets = strings.NewReplacer("[", ".", "]", "")
 
 // credential reads auth[token] like auth.token. A signed policy is long. Other
 // uses of that word, as in policy=shipping, are short.
 func credential(key, value string) bool {
-	key = strings.ToLower(strings.NewReplacer("[", ".", "]", "").Replace(key))
-	return credentialKey.MatchString(key) || key == "policy" && len(value) >= 40
+	key = strings.ToLower(brackets.Replace(key))
+	return credentialKey.MatchString(key) || key == "policy" && len(value) >= 40 && !strings.Contains(value, "redacted-")
 }

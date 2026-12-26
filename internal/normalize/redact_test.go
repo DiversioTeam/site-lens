@@ -58,13 +58,15 @@ func TestAddressBesideAnEmail(t *testing.T) {
 	for _, s := range []string{
 		`<https://site.test>;rel="canonical",<mailto:ops@site.test>;rel="author"`,
 		"Visit https://site.test—info@mail.test", "公式サイトhttps://site.test（連絡先info@mail.test）", `"https://site.test" "info@mail.test"`,
+		"See https://site.test(info@mail.test)", "[https://site.test](mailto:ops@site.test)", "https://site.test:8080(info@mail.test)", "https://site.test,info@mail.test",
+		"fetch('https://site.test/?page=2', 'x')", "https://site.test/docs/token=1?page=2",
 	} {
 		if got := Redact(s); got != s {
 			t.Errorf("%q became %q", s, got)
 		}
 	}
 	for _, s := range []string{
-		"https://user:pw-secret@site.test/", "ftp://user:pw-secret@site.test/", "https://user:pre@pw-secret@site.test/", "https://me@mail.test:pw-secret@site.test/", "//user:pw-secret@site.test/", "5;url=//user:pw-secret@site.test/", "https://user:p!$&'()*+,;=pw-secret@site.test/", "https://üser:pw-secret@site.test/",
+		"https://user:pw-secret@site.test/", "ftp://user:pw-secret@site.test/", "https://user:pre@pw-secret@site.test/", "https://me@mail.test:pw-secret@site.test/", "//user:pw-secret@site.test/", "5;url=//user:pw-secret@site.test/", "https://user,x:pw-secret@site.test/", "https://user:p!$&'()*+,;=pw-secret@site.test/", "https://üser:pw-secret@site.test/",
 		"/?next=https%3A%2F%2Fuser%3Apw-secret%40site.test%2F",
 	} {
 		if got := Redact(s); strings.Contains(got, "pw-secret") || Redact(got) != got {
@@ -99,7 +101,7 @@ func TestEncodedAddressInAParameter(t *testing.T) {
 	}
 	for _, value := range []string{
 		"%2Fcb%3Ftoken%3Dpart1+secret%26x%3D1", "%2Fcb%3Ftoken%3D+secret%26x%3D1", "%2Fcb%3Ftoken%3Dpart1%27secret", "%2Fcb%3Ftoken%3Dpart1%20secret", "%2Fcb%3Ftoken%3Dsecret%zz",
-		"https%3A%2F%2Fuser%3Apass+secret%40site.test%2F", "https%3A%2F%2Fuser%3A%22secret%40site.test", "%252Fcb%253Ftoken%253Dsecret", "https%253A%252F%252Fuser%253Asecret%2540site.test%252F", "%2Fcb%3Fauth%255Btoken%255D%3Dsecret", "/cb?token%3Dsecret", "%7B%22token%22%3A%22secret%22%7D", "ftp%3A%2F%2Fuser%3Asecret%40site.test%2F", "%2Fcb%3Ftoken%3Dpart1?secret",
+		"https%3A%2F%2Fuser%3Apass+secret%40site.test%2F", "https%3A%2F%2Fuser%3A%22secret%40site.test", "%252Fcb%253Ftoken%253Dsecret", "https%253A%252F%252Fuser%253Asecret%2540site.test%252F", "%2Fcb%3Fauth%255Btoken%255D%3Dsecret", "/cb?token%3Dsecret", "%7B%22token%22%3A%22secret%22%7D", "ftp%3A%2F%2Fuser%3Asecret%40site.test%2F", "%2Fcb%3Ftoken%3Dpart1?secret", "%7B%22token%22%3A+%22secret%22%7D",
 	} {
 		got := Redact("/login?next=" + value + "&lang=en")
 		if strings.Contains(got, "secret") || !strings.HasSuffix(got, "&lang=en") || Redact(got) != got {
@@ -109,6 +111,19 @@ func TestEncodedAddressInAParameter(t *testing.T) {
 	for _, value := range []string{"%252Fshop%253Fpage%253D2", "https%3A%2F%2Fsite.test%2F%40name", "50%25", "a%20b%27c", "%zz", "%7B%22page%22%3A%222%22%7D", "Look%3A%20https%3A%2F%2Fsite.test%20-%20mail%20info%40mail.test"} {
 		if s := "/login?next=" + value; Redact(s) != s {
 			t.Error(s, Redact(s))
+		}
+	}
+}
+
+// In text, a closing quote stays outside. In an address it belongs to the value.
+func TestQuotesAroundAnAddress(t *testing.T) {
+	got := Redact("fetch('https://site.test/?token=secret', 'x') and \"https://site.test/?key=secret\", <https://site.test/;token=secret>")
+	if strings.Contains(got, "secret") || strings.Count(got, "redacted-") != 3 || !strings.Contains(got, "', 'x') and \"https") || !strings.HasSuffix(got, ">") || Redact(got) != got {
+		t.Error(got)
+	}
+	for _, s := range []string{"/?token=abc'secret", "/?token=\"secret\"", "/?token='secret'", "/?a=1;token=secret?secret", "/?a=1;x/token=secret", "/?token%3Dsecret", "/?page&token%3D?secret", "/?next=%2Fcb%3Ftoken%3D%3Fsecret", "/p;token='secret"} {
+		if got := Redact(s); strings.Contains(got, "secret") || Redact(got) != got {
+			t.Error(s, got)
 		}
 	}
 }
