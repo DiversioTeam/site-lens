@@ -367,7 +367,7 @@ func TestCheckpointNonRequestCredentialsRemainDeduplicated(t *testing.T) {
 
 func TestCheckpointRejectsPartialRedactions(t *testing.T) {
 	for _, suffix := range []string{
-		`?token="private-value"`, `?%74oken=secret?private-value`,
+		`?token="private-value"`, `?%74oken=secret'private-value`,
 		normalize.Redact("?key=sample") + "'private-value",
 	} {
 		s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin + "/"}, nil)

@@ -325,6 +325,8 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 	defer cancel()
 	stats, err := o.crawlLoop(runCtx, runID)
 	if errors.Is(err, errPauseRequested) {
+		o.scheduler.omitSignInLinks()
+		stats = o.stats()
 		if pauseErr := o.saveProgress(context.WithoutCancel(ctx), runID, stats); pauseErr == nil {
 			stats.CompletionReason = "paused"
 			return stats, nil
@@ -344,6 +346,9 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 	}
 	reason := "exhausted"
 	switch {
+	case errors.Is(err, errUnsafeFrontier):
+		reason = "stopped"
+		err = errors.New("This crawl stopped because some addresses could not be saved safely. Start a new crawl with public links.")
 	case ctx.Err() != nil:
 		reason = "stopped"
 		err = ctx.Err()
@@ -472,7 +477,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 			continue
 		}
 		if errors.Is(err, ErrOriginBudget) {
-			o.scheduler.skipExhausted(key)
+			o.scheduler.unschedule(key, "budget")
 			continue
 		}
 		if errors.Is(err, ErrRequestBudget) {

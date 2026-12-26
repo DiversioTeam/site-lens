@@ -43,3 +43,12 @@ func TestCompoundCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestQuestionMarkInCredential(t *testing.T) {
+	for _, raw := range []string{"/?%74oken=secret?private-value&x=1", "/?next=/path?code=private-value&x=1", "/?sid=secret?key=private-value&x=1", "/path;sid=secret/page?token=private-value&x=1"} {
+		got := Redact(raw)
+		if strings.Contains(got, "secret") || strings.Contains(got, "private-value") || !strings.HasSuffix(got, "&x=1") || Redact(got) != got {
+			t.Fatal(got)
+		}
+	}
+}

@@ -166,6 +166,24 @@ func (s *Scheduler) snapshotPolicies() map[string]checkpointPolicy {
 	return out
 }
 
+const signInSkip = "sign_in"
+
+// At a pause boundary no worker can add or remove requests. Keep only
+// redacted identities for omitted links so rediscovery cannot queue them.
+func (s *Scheduler) omitSignInLinks() {
+	items := s.queue.Snapshot()
+	safe := slices.DeleteFunc(items, func(q queueItem) bool {
+		if !unsafeCheckpointValue(q.RawURL) {
+			return false
+		}
+		s.unschedule(q.NormURL, signInSkip)
+		return true
+	})
+	if len(safe) != len(items) {
+		s.queue.Restore(safe)
+	}
+}
+
 // Snapshot must run at a quiescent attempt boundary after the document,
 // links and any browser resources have completed. It performs no I/O.
 func (s *Scheduler) Snapshot() (json.RawMessage, error) {
@@ -263,13 +281,19 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 	seen := make(map[string]bool, len(f.Seen))
 	for _, key := range f.Seen {
 		norm, err := normalize.Normalize(key)
-		if err != nil || key != norm || unsafeCheckpointReference(key) || limits.checkURL(key, false) != nil {
+		if unsafeCheckpointReference(key) {
+			return errUnsafeFrontier
+		}
+		if err != nil || key != norm || limits.checkURL(key, false) != nil {
 			return errInvalidFrontier
 		}
 		seen[key] = true
 	}
 	for key, reason := range f.Skipped {
-		if seen[key] || unsafeCheckpointReference(key) || (reason != "budget" && reason != "evaluated" && reason != "scope" && reason != "filter" && reason != "depth" && !growthSkipped(reason)) {
+		if unsafeCheckpointReference(key) {
+			return errUnsafeFrontier
+		}
+		if seen[key] || (reason != signInSkip && reason != "budget" && reason != "evaluated" && reason != "scope" && reason != "filter" && reason != "depth" && !growthSkipped(reason)) {
 			return errInvalidFrontier
 		}
 	}

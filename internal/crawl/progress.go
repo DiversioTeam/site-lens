@@ -129,7 +129,20 @@ func (o *Orchestrator) restoreProgress(ctx context.Context, id int64) error {
 		return fmt.Errorf("restore frontier: %w", err)
 	}
 	m := o.scheduler.Metrics()
-	if m.Pending == 0 || m.Scheduled-m.Pending-m.BudgetSkipped != state.Attempted {
+	// The last waiting links may all have been left out at the pause.
+	if m.Pending == 0 {
+		omitted := false
+		for _, reason := range o.scheduler.SkippedURLs() {
+			if reason == signInSkip {
+				omitted = true
+				break
+			}
+		}
+		if !omitted {
+			return errors.New("empty checkpoint queue")
+		}
+	}
+	if m.Scheduled-m.Pending-m.BudgetSkipped != state.Attempted {
 		return errors.New("checkpoint frontier does not reconcile with attempts")
 	}
 	for domain, b := range state.Backoff {

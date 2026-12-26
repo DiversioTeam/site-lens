@@ -68,6 +68,14 @@ func SummarizeCrawl(scheduled, read, saved int, reason string, dispositions map[
 			p.Notices = append(p.Notices, fmt.Sprintf("%d %s left out by the limit on %s (crawl.growth.%s). Raise the limit and start a new crawl to include more.", n, noun, limit.name, limit.setting))
 		}
 	}
+	if n := counts["sign_in"]; n > 0 {
+		limited = true
+		note := fmt.Sprintf("%d addresses with sign-in parameters were left out. Start a new crawl to read them.", n)
+		if n == 1 {
+			note = "1 address with sign-in parameters was left out. Start a new crawl to read it."
+		}
+		p.Notices = append(p.Notices, note)
+	}
 	if reason == "exhausted" && limited {
 		p.Reason = "budget"
 	}

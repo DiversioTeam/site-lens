@@ -88,3 +88,50 @@ func TestDefaultPathAndCalendarLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestPauseWithSignInLinks(t *testing.T) {
+	for _, chunk := range []string{"2", "6", "7"} {
+		t.Run(chunk, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/robots.txt" || r.URL.Path == "/llms.txt" {
+					http.NotFound(w, r)
+					return
+				}
+				fmt.Fprint(w, "<html>")
+				if r.URL.Path == "/" {
+					for _, path := range []string{"/a", "/b", "/c", "/d", "/e", "/products?code=SKU-1001", "/forum/viewtopic.php?t=5&sid=0123456789abcdef"} {
+						fmt.Fprintf(w, `<a href="%s">Go</a>`, path)
+					}
+				}
+				if r.URL.Path == "/e" {
+					fmt.Fprint(w, `<a href="/products?code=SKU-1001">Again</a>`)
+				}
+			}))
+			defer srv.Close()
+			out := ordinaryCLI(t, "crawl", "run", srv.URL, "--delay", "0", "--pause-after", chunk)
+			if !strings.Contains(out, "Crawl paused") {
+				t.Fatal(out)
+			}
+			for _, file := range []string{"run.db", "run.db-wal"} {
+				data, err := os.ReadFile(file)
+				if err != nil && !(file == "run.db-wal" && os.IsNotExist(err)) {
+					t.Fatal(err)
+				}
+				for _, secret := range []string{"SKU-1001", "0123456789abcdef"} {
+					if strings.Contains(string(data), secret) {
+						t.Fatal("saved a sign-in value")
+					}
+				}
+			}
+			resumed := ordinaryCLI(t, "crawl", "resume", "--run", "1")
+			want := "2 addresses with sign-in parameters were left out. Start a new crawl to read them."
+			if chunk == "7" {
+				want = "1 address with sign-in parameters was left out. Start a new crawl to read it."
+			}
+			if !strings.Contains(out, want) || !strings.Contains(resumed, want) || !strings.Contains(resumed, "(budget)") || !strings.Contains(resumed, "0 waiting") {
+				t.Fatal("missing sign-in warning or incorrect completion")
+			}
+		})
+	}
+}

@@ -32,27 +32,50 @@ func Redact(s string) string {
 	if !strings.ContainsAny(s, "?&;#") {
 		return s
 	}
-	return queryField.ReplaceAllStringFunc(s, func(field string) string {
-		name, value, _ := strings.Cut(field, "=")
+	var out strings.Builder
+	written := 0
+	for _, match := range queryField.FindAllStringIndex(s, -1) {
+		start, end := match[0], match[1]
+		if start < written {
+			continue
+		}
+		name, value, _ := strings.Cut(s[start:end], "=")
 		key, err := url.QueryUnescape(name[1:])
 		if err == nil && !credentialKey.MatchString(strings.ToLower(key)) {
-			return field
+			continue
 		}
-		// A path parameter ends at the next path segment. A query
-		// credential can contain slashes and must be hidden in full.
-		suffix := ""
+		// A second question mark can belong to the value. Scan past it
+		// only for credentials, so nested links in plain values are still checked.
+		if name[0] != ';' && end < len(s) && s[end] == '?' {
+			tail := s[end:]
+			if i := strings.IndexAny(tail, "&;# \t\r\n\f\"'<>"); i >= 0 {
+				tail = tail[:i]
+			}
+			value += tail
+			end += len(tail)
+		}
 		if name[0] == ';' {
+			// A session ID in a path ends at the next segment.
 			switch strings.ToLower(key) {
 			case "jsessionid", "phpsessid", "sessionid", "sid":
 				if i := strings.IndexByte(value, '/'); i >= 0 {
-					value, suffix = value[:i], value[i:]
+					end -= len(value) - i
+					value = value[:i]
 				}
 			}
 		}
 		if value == "" || digestValue.MatchString(value) {
-			return field
+			continue
 		}
 		digest := sha256.Sum256([]byte(value))
-		return name + "=redacted-" + hex.EncodeToString(digest[:16]) + suffix
-	})
+		out.WriteString(s[written : start+len(name)+1])
+		out.WriteString("redacted-")
+		out.WriteString(hex.EncodeToString(digest[:16]))
+		written = end
+	}
+	if written == 0 {
+		return s
+	}
+	out.WriteString(s[written:])
+	return out.String()
 }

@@ -1180,6 +1180,9 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	}
 	elapsed := time.Since(startTime)
 
+	if err != nil && stats != nil && stats.CompletionReason == "stopped" && err != context.Canceled {
+		return err
+	}
 	if err != nil && err != context.Canceled {
 		return fmt.Errorf("crawl run %d failed: %w", run.ID, err)
 	}

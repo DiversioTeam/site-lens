@@ -81,9 +81,11 @@ Older runs and runs from other computers may lack this evidence.
 Use the original executable and settings to resume an older checkpoint.
 
 The scheduler snapshot is limited to 60 MiB, the enclosing checkpoint
-and paused coverage to 64 MiB each. Recognized credentials, redacted
-request placeholders, invalid queue records and oversize state can prevent
-a safe pause. Prefer a limited inventory of public URLs and a private
+and paused coverage to 64 MiB each. Waiting addresses with sign-in parameters such as `code`, `key`, `sid`
+or `token` are left out. Only a masked address stays in the list of skipped links.
+Pause and resume show the count. The run ends with `budget` even if all
+other pages were read. Start a new crawl to read those links.
+Invalid records and large queues can still prevent a safe pause. Prefer a limited inventory of public URLs and a private
 working directory. A checkpoint failure is reported as an error. See the
 [checkpoint measurements](checkpoint-scale.md) and [SQLite storage
 benchmark](crawl-scale.md) before choosing a large sample.
