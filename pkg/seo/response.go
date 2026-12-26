@@ -81,3 +81,7 @@ func SummarizeCrawl(scheduled, read, saved int, reason string, dispositions map[
 	}
 	return p
 }
+
+// ReadCount excludes refused and failed requests. A successful response
+// need not produce a new HTML page (for example, a PDF).
+func ReadCount(attempted, failed int) int { return max(0, attempted-failed) }

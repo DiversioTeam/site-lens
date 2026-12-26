@@ -83,7 +83,7 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 	for _, notice := range stats.Notices {
 		fmt.Print(notice, " ")
 	}
-	fmt.Printf("%d checked, %s saved, %d waiting.", stats.Attempted, pageCount(stats.SavedPages), stats.QueueLen)
+	fmt.Printf("%d read, %s saved, %d failed, %d waiting.", data.Run.Read, pageCount(stats.SavedPages), stats.FailedAttempts, stats.QueueLen)
 	if data.Health.Overall == nil {
 		fmt.Print(" No score for the whole site.")
 		switch data.Health.UnavailableReason {

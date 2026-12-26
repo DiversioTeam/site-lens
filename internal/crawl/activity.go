@@ -14,11 +14,19 @@ type activity struct {
 	write       func(string)
 	phase, wait string
 	remaining   int
+	countdown   bool
+	live        bool
 }
 
 // WithActivity keeps long requests visible, even when no page has finished.
 func WithActivity(ctx context.Context, write func(string)) (context.Context, func()) {
-	a := &activity{write: write, phase: "Checking the starting address"}
+	return WithActivityOutput(ctx, write, true)
+}
+
+// WithActivityOutput writes one notice per wait to a log. A terminal can
+// replace that line in place as the remaining time changes.
+func WithActivityOutput(ctx context.Context, write func(string), live bool) (context.Context, func()) {
+	a := &activity{live: live, write: write, phase: "Checking the starting address"}
 	done, closed := make(chan struct{}), make(chan struct{})
 	tick := time.NewTicker(5 * time.Second)
 	go func() {
@@ -30,6 +38,10 @@ func WithActivity(ctx context.Context, write func(string)) (context.Context, fun
 				return
 			case <-tick.C:
 				a.Lock()
+				if a.countdown {
+					a.Unlock()
+					continue
+				}
 				line := a.phase
 				if a.wait != "" {
 					line = a.wait
@@ -87,4 +99,38 @@ func announceWait(ctx context.Context, d, spacing time.Duration, reason string) 
 func waitWithNotice(ctx context.Context, d, spacing time.Duration, reason string) error {
 	defer announceWait(ctx, d, spacing, reason)()
 	return waitForRequest(ctx, d)
+}
+
+// Use the absolute deadline so slow writes and delayed ticks never extend the wait.
+func retryCountdown(ctx context.Context, until time.Time, next, total int) error {
+	a, _ := ctx.Value(activityKey{}).(*activity)
+	if a == nil {
+		return waitForRequest(ctx, time.Until(until))
+	}
+	defer func() { a.Lock(); a.countdown = false; a.Unlock() }()
+	for {
+		d := time.Until(until)
+		if d <= 0 {
+			return context.Cause(ctx)
+		}
+		seconds := int(math.Ceil(d.Seconds()))
+		unit := "seconds"
+		if seconds == 1 {
+			unit = "second"
+		}
+		a.Lock()
+		a.countdown = true
+		if next > 0 {
+			a.write(fmt.Sprintf("The site asked us to slow down. Next try in %d %s, %d of %d", seconds, unit, next, total))
+		} else {
+			a.write(fmt.Sprintf("The site asked us to slow down. Next request in %d %s", seconds, unit))
+		}
+		a.Unlock()
+		if !a.live {
+			return waitForRequest(ctx, time.Until(until))
+		}
+		if err := waitForRequest(ctx, time.Until(until)-time.Duration(seconds-1)*time.Second); err != nil {
+			return err
+		}
+	}
 }

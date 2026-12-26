@@ -350,7 +350,8 @@ func (p *requestPolicy) reserve(ctx context.Context, origin string, robots *robo
 			p.mu.Unlock()
 			return err
 		}
-		wait := time.Until(p.retryAt[origin])
+		until := p.retryAt[origin]
+		wait := time.Until(until)
 		spacing := time.Duration(0)
 		if wait <= 0 && delay > 0 {
 			spacing = delay
@@ -363,7 +364,15 @@ func (p *requestPolicy) reserve(ctx context.Context, origin string, robots *robo
 			return nil
 		}
 		p.mu.Unlock()
-		if err := waitWithNotice(ctx, wait, spacing, "The site asked us to wait"); err != nil {
+		// A previous address on this host can still be under Retry-After.
+		// This is a new request, not another retry of the previous address.
+		if spacing == 0 {
+			if err := retryCountdown(ctx, until, 0, 0); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := waitWithNotice(ctx, wait, spacing, "Waiting"); err != nil {
 			return err
 		}
 	}

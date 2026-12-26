@@ -40,17 +40,18 @@ type savedBackoff struct {
 }
 
 type progressState struct {
-	Segments     map[string]int          `json:"segments,omitempty"`
-	SetupPending bool                    `json:"setup_pending,omitempty"`
-	Finalizing   bool                    `json:"finalizing,omitempty"`
-	Frontier     json.RawMessage         `json:"frontier"`
-	Dispositions map[string]string       `json:"dispositions"`
-	Attempted    int                     `json:"attempted"`
-	Saved        int                     `json:"saved"`
-	Failed       int                     `json:"failed"`
-	Depth        int                     `json:"depth"`
-	NotBefore    time.Time               `json:"not_before"`
-	Backoff      map[string]savedBackoff `json:"backoff,omitempty"`
+	LastLimitedHost string                  `json:"last_limited_host,omitempty"`
+	Segments        map[string]int          `json:"segments,omitempty"`
+	SetupPending    bool                    `json:"setup_pending,omitempty"`
+	Finalizing      bool                    `json:"finalizing,omitempty"`
+	Frontier        json.RawMessage         `json:"frontier"`
+	Dispositions    map[string]string       `json:"dispositions"`
+	Attempted       int                     `json:"attempted"`
+	Saved           int                     `json:"saved"`
+	Failed          int                     `json:"failed"`
+	Depth           int                     `json:"depth"`
+	NotBefore       time.Time               `json:"not_before"`
+	Backoff         map[string]savedBackoff `json:"backoff,omitempty"`
 }
 
 // A chunk ends between attempts. A signal also interrupts network I/O.
@@ -84,10 +85,11 @@ func (o *Orchestrator) saveProgress(ctx context.Context, id int64, stats *Orches
 		return err
 	}
 	state := progressState{
-		Segments:     o.scheduler.queue.segments,
-		SetupPending: o.progress.SetupPending,
-		Finalizing:   o.finalizing,
-		Frontier:     frontier, Dispositions: o.dispositions, Attempted: o.attempted,
+		LastLimitedHost: o.lastLimitedHost,
+		Segments:        o.scheduler.queue.segments,
+		SetupPending:    o.progress.SetupPending,
+		Finalizing:      o.finalizing,
+		Frontier:        frontier, Dispositions: o.dispositions, Attempted: o.attempted,
 		Saved: o.savedPages, Failed: o.failedAttempts, Depth: o.maxDepth, NotBefore: o.notBefore,
 		Backoff: make(map[string]savedBackoff),
 	}
@@ -144,6 +146,7 @@ func (o *Orchestrator) restoreProgress(ctx context.Context, id int64) error {
 		o.scheduler.queue.segments = state.Segments
 	}
 	o.finalizing = state.Finalizing
+	o.lastLimitedHost = state.LastLimitedHost
 	o.progress.SetupPending = state.SetupPending
 	if m.Pending == 0 && !state.Finalizing && !state.SetupPending {
 		omitted := false

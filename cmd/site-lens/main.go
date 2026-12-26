@@ -1121,7 +1121,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		if runtimeCfg.RevalidateRunID > 0 {
 			fmt.Printf("  Conditional GET source: run %d\n", runtimeCfg.RevalidateRunID)
 		}
-		fmt.Println(" ", crawl.FormatProgress(0, runtimeCfg.MaxURLs, 0, metrics.Scheduled))
+		fmt.Println(" ", crawl.FormatProgress(0, runtimeCfg.MaxURLs, 0, metrics.Scheduled, 0))
 		fmt.Println()
 
 	}
@@ -1271,7 +1271,13 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	}
 
 	if stats.CompletionReason == "paused" {
-		fmt.Printf("Crawl paused. %s. Resume with %s\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled), progress.ResumeCommand)
+		if stats.RatePaused {
+			fmt.Println("The site refused two addresses in a row (HTTP 429). We stopped asking. Try again later.")
+		}
+		fmt.Printf("Crawl paused. %s. Resume with %s\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled, stats.FailedAttempts), progress.ResumeCommand)
+		if stats.RatePaused && audit != nil && stats.SavedPages > 0 {
+			return audit.write(db, run.ID, stats, runtimeCfg, sched.RemainingPageRequests())
+		}
 		return nil
 	}
 	if audit != nil {
@@ -1282,7 +1288,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	fmt.Println()
 	fmt.Printf("Results for run %d:\n", run.ID)
 	fmt.Printf("  Duration:       %s\n", elapsed.Round(time.Second))
-	fmt.Println(" ", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled))
+	fmt.Println(" ", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled, stats.FailedAttempts))
 	fmt.Printf("  Failed:         %d\n", stats.FailedAttempts)
 	fmt.Printf("  Max depth:      %d\n", stats.MaxDepth)
 
@@ -1533,7 +1539,7 @@ func cmdCrawlStatus(flags map[string]string, globalFlags map[string]string) erro
 	fmt.Printf("  Site ID:        %d\n", run.SiteID)
 	fmt.Println()
 	fmt.Printf("  Failed: %d\n", run.FailedAttempts)
-	fmt.Println(" ", crawl.FormatProgress(run.Attempted, settings.MaxURLs, run.SavedPages, run.Scheduled))
+	fmt.Println(" ", crawl.FormatProgress(run.Attempted, settings.MaxURLs, run.SavedPages, run.Scheduled, run.FailedAttempts))
 	fmt.Println()
 	if run.StartedAt != nil {
 		fmt.Printf("  Started:        %s\n", *run.StartedAt)

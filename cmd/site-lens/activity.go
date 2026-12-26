@@ -13,14 +13,14 @@ func watchCrawl(ctx context.Context) (context.Context, func()) {
 	info, err := out.Stat()
 	terminal := err == nil && info.Mode()&os.ModeCharDevice != 0
 	shown := false
-	ctx, stop := crawl.WithActivity(ctx, func(line string) {
+	ctx, stop := crawl.WithActivityOutput(ctx, func(line string) {
 		if terminal {
 			fmt.Fprintf(out, "\r\033[2K%s", line)
 			shown = true
 		} else {
 			fmt.Fprintln(out, line)
 		}
-	})
+	}, terminal)
 	return ctx, func() {
 		stop()
 		if shown {

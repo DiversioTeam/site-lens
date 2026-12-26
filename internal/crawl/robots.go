@@ -296,6 +296,14 @@ func (c *robotsCache) rulesForRequest(ctx context.Context, rawURL string, yield 
 		rules.failure, rules.cause = "retry_pending", errRetryRobots
 		rules.maxAge = defaultRobotsTTL
 	} else if !retrying && (rules.failure == "partial_response" || retryRate) && ctx.Err() == nil {
+		if retryRate && c.policy != nil {
+			c.policy.mu.Lock()
+			until := c.policy.retryAt[origin]
+			c.policy.mu.Unlock()
+			if err := retryCountdown(ctx, until, 2, 2); err != nil {
+				return rules, target
+			}
+		}
 		rules = c.fetchRulesLocked(ctx, robotsURL, c.currentTime())
 	}
 	if rules.failure == "rate_limited" {

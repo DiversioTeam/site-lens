@@ -240,13 +240,14 @@ type Orchestrator struct {
 
 	// Running counters — incremented in the crawl loop, flushed periodically.
 	// These are the orchestrator's "working memory" of the run's progress.
-	attempted      int
-	savedPages     int
-	failedAttempts int
-	maxDepth       int
-	finalizing     bool
-	lastProgress   time.Time
-	dispositions   map[string]string
+	attempted       int
+	savedPages      int
+	failedAttempts  int
+	maxDepth        int
+	finalizing      bool
+	lastLimitedHost string
+	lastProgress    time.Time
+	dispositions    map[string]string
 }
 
 // PageRenderer can observe a stored document without altering its extraction.
@@ -335,7 +336,9 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 			o.finalizing = true
 		}
 		o.scheduler.omitSignInLinks()
+		ratePaused := stats.RatePaused
 		stats = o.stats()
+		stats.RatePaused = ratePaused
 		if pauseErr := o.saveProgress(context.WithoutCancel(ctx), runID, stats); pauseErr == nil {
 			stats.CompletionReason = "paused"
 			return stats, nil
@@ -409,6 +412,7 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 			err = fmt.Errorf("finalize run %d: %w", runID, finalErr)
 		}
 	}
+	o.dispositions = terminal
 	stats.CompletionReason = reason
 	if saveErr := o.store.SaveCoverage(finish, runID, seo.CrawlCoverage{CompletionReason: reason, NormalizationVersion: normalize.Version, Dispositions: terminal}); saveErr != nil {
 		err = errors.Join(err, fmt.Errorf("save crawl coverage: %w", saveErr))
@@ -483,11 +487,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 	o.lastProgress = time.Now()
 	startedAt := o.attempted
 	for {
-		if o.config.MaxURLs > 0 {
-			phase(ctx, fmt.Sprintf("%d of %d pages read", o.attempted, o.config.MaxURLs), o.config.MaxURLs-o.attempted)
-		} else {
-			phase(ctx, fmt.Sprintf("%d pages read", o.attempted), 0)
-		}
+		phase(ctx, FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, o.scheduler.Metrics().Scheduled, o.failedAttempts), max(0, o.config.MaxURLs-o.attempted))
 		if err := context.Cause(ctx); err != nil {
 			return o.stats(), err
 		}
@@ -589,6 +589,19 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 		if err := o.commitResult(ctx, runID, key, depth, result); err != nil {
 			return o.stats(), err
 		}
+		if o.config.Audit {
+			host := ""
+			if result.StatusCode == 429 {
+				host = extractDomain(result.FinalURL)
+			}
+			if host != "" && host == o.lastLimitedHost {
+				o.lastLimitedHost = ""
+				stats := o.stats()
+				stats.RatePaused = true
+				return stats, errPauseRequested
+			}
+			o.lastLimitedHost = host
+		}
 		if o.config.Delay > 0 && len(result.Hops) > 0 && result.Status != seo.AttemptRobotsDenied && result.Status != seo.AttemptRobotsUnavailable && (o.config.MaxURLs == 0 || o.attempted < o.config.MaxURLs) {
 			o.notBefore = time.Now().Add(time.Duration(o.config.Delay * float64(time.Second)))
 		}
@@ -636,7 +649,7 @@ func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string
 	if ctx.Value(activityKey{}) == nil && (o.attempted == 1 || o.attempted%50 == 0 || time.Since(o.lastProgress) >= 5*time.Second) {
 		m := o.scheduler.Metrics()
 		if m.Pending > 0 && (o.config.MaxURLs == 0 || o.attempted < o.config.MaxURLs) {
-			o.logger.Print(FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, m.Scheduled))
+			o.logger.Print(FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, m.Scheduled, o.failedAttempts))
 		}
 		o.lastProgress = time.Now()
 	}
@@ -645,12 +658,16 @@ func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string
 
 // FormatProgress counts attempts against the limit. Waiting includes
 // discovered work beyond this run's limit and unfinished parallel requests.
-func FormatProgress(read, limit, saved, scheduled int) string {
+func FormatProgress(attempted, limit, saved, scheduled, failed int) string {
 	capText := ""
 	if limit > 0 {
 		capText = fmt.Sprintf(" of %d", limit)
 	}
-	return fmt.Sprintf("%d%s read, %d saved, %d waiting", read, capText, saved, seo.SummarizeCrawl(scheduled, read, saved, "", nil).Waiting)
+	failure := ""
+	if failed > 0 {
+		failure = fmt.Sprintf(", %d failed", failed)
+	}
+	return fmt.Sprintf("%d%s read, %d saved%s, %d waiting", seo.ReadCount(attempted, failed), capText, saved, failure, max(0, scheduled-attempted))
 }
 
 // Save document facts and resolve relative links at the final response URL.
@@ -898,6 +915,7 @@ func (o *Orchestrator) stats() *OrchestratorStats {
 // These are the same counters stored in the runs table.
 type OrchestratorStats struct {
 	Notices          []string
+	RatePaused       bool
 	CompletionReason string
 	Discovered       int // total unique URLs found (before filtering)
 	Scheduled        int // URLs that passed filter + dedup

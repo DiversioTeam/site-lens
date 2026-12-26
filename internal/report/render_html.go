@@ -186,7 +186,9 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     <div class="card">
       <div class="mono muted">PAGES AND LINKS</div>
       <div class="kv"><span>Addresses checked</span><strong>{{.Run.Attempted}}</strong></div>
-      <div class="kv"><span>Addresses that failed</span><strong>{{.Coverage.BrokenURLCount}}</strong></div>
+      <div class="kv"><span>Addresses read</span><strong>{{.Run.Read}}</strong></div>
+      <div class="kv"><span>Pages saved</span><strong>{{.Run.SavedPages}}</strong></div>
+      <div class="kv"><span>Addresses that failed</span><strong>{{.Run.FailedAttempts}}</strong></div>
       <div class="kv"><span>Addresses still waiting</span><strong>{{.Run.Waiting}}</strong></div>
       {{if and .Graph (gt .Run.DepthReached 0) (gt .Graph.Reachable 1)}}<div class="kv"><span>Reachable from the starting page</span><strong>{{.Graph.Reachable}} of {{.Graph.Pages}} pages</strong></div>{{end}}
       {{with .Coverage.UnreadOmitted}}<p>We left {{.}} unread addresses out of this report.</p>{{end}}

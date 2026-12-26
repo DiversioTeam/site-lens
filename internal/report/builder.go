@@ -105,7 +105,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			CompletedAt:      current.CompletedAt,
 			Discovered:       current.Discovered,
 			Scheduled:        current.Scheduled,
-			Attempted:        progress.Read, Waiting: progress.Waiting,
+			Read:             seo.ReadCount(current.Attempted, current.FailedAttempts), Attempted: current.Attempted, Waiting: progress.Waiting,
 			SavedPages:     progress.Saved,
 			FailedAttempts: current.FailedAttempts,
 			DepthReached:   current.DepthReached,

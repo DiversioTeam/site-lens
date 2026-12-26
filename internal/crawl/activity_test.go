@@ -3,6 +3,7 @@ package crawl
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -47,6 +48,33 @@ func TestCancelWait(t *testing.T) {
 		go func() { time.Sleep(time.Second); cancel(ErrInterrupt) }()
 		if err := waitWithNotice(ctx, time.Minute, 0, "Retrying in"); err != ErrInterrupt || time.Since(start) != time.Second {
 			t.Fatal(err, time.Since(start))
+		}
+	})
+}
+
+func TestRetryCountdown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var lines []string
+		ctx, stop := WithActivity(t.Context(), func(s string) { lines = append(lines, s) })
+		o, _ := testBatch(t, []string{"https://site.test/", "https://site.test/more"}, func(r *http.Request) (*http.Response, error) {
+			resp := batchResponse(r, 429)
+			resp.Header.Set("Retry-After", "45")
+			return resp, nil
+		})
+		o.fetcher.retries = 3
+		if _, err := o.Run(ctx, 1); err != nil {
+			t.Error(err)
+		}
+		stop()
+		for _, line := range lines {
+			if strings.Contains(line, "asked us to wait") {
+				t.Fatal("fixed wait notice after 429", line)
+			}
+		}
+		for _, word := range []string{"The site asked us to slow down. Next try in 45 seconds, 2 of 4", "Next try in 40 seconds, 2 of 4", "Next try in 5 seconds, 4 of 4"} {
+			if !strings.Contains(strings.Join(lines, "\n"), word) {
+				t.Error(word)
+			}
 		}
 	})
 }
