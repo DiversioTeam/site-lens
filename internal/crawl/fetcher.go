@@ -388,6 +388,9 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 				destination, locErr = normalize.Normalize(next)
 			}
 			switch {
+			case policy.lookup && locErr == nil && (!SeedPartner(req.URL, location) || !SeedPartner(ctx.Value(lookupOrigin{}).(*url.URL), location)):
+				hop.Termination = "not_followed"
+				result.FinalURL = next
 			case f.stopAtRedirect:
 				hop.Termination = "not_followed"
 			case locErr != nil:

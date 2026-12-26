@@ -131,7 +131,7 @@ func (p *requestPolicy) check(u *url.URL, seed bool) (string, error) {
 		return origin, nil
 	}
 	upgrade := u.Scheme == "https" && (u.Port() == "" || u.Port() == "443") && p.origin == "http://"+strings.TrimPrefix(origin, "https://")
-	if p.origin != "" && !local && (p.external || upgrade) {
+	if p.origin != "" && (!local && p.external || upgrade) {
 		return origin, nil
 	}
 	return "", ErrOutOfScope
@@ -388,6 +388,9 @@ func retryAfter(header string, now time.Time) time.Duration {
 func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	p := t.s.policy
 	if (t.renderAsset || t.lookup) && (req.Method != http.MethodGet || !t.s.filterMatch(req.URL.String(), req.URL.String())) {
+		return nil, ErrOutOfScope
+	}
+	if seed, ok := req.Context().Value(lookupOrigin{}).(*url.URL); ok && !SeedPartner(seed, req.URL) {
 		return nil, ErrOutOfScope
 	}
 	origin, err := p.check(req.URL, false)

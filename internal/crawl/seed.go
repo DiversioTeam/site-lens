@@ -4,10 +4,42 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
+
+	"golang.org/x/net/publicsuffix"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
+
+// SeedPartner permits a change of scheme to HTTPS and a single www prefix
+// on a registered name. It never grants access to an arbitrary subdomain.
+func SeedPartner(from, to *url.URL) bool {
+	a, err := requestOrigin(from)
+	if err != nil {
+		return false
+	}
+	b, err := requestOrigin(to)
+	if err != nil {
+		return false
+	}
+	x, _ := url.Parse(a)
+	y, _ := url.Parse(b)
+	if x.Scheme != y.Scheme && (x.Scheme != "http" || x.Port() != "" || y.Port() != "") {
+		return false
+	}
+	if x.Port() != y.Port() {
+		return false
+	}
+	if x.Hostname() == y.Hostname() {
+		return true
+	}
+	bare := strings.TrimPrefix(x.Hostname(), "www.")
+	owner, err := publicsuffix.EffectiveTLDPlusOne(bare)
+	return err == nil && owner == bare && bare == strings.TrimPrefix(y.Hostname(), "www.")
+}
+
+type lookupOrigin struct{}
 
 // ResolveSeed returns the address that a public seed ends at after its
 // redirects, or the seed itself when that cannot be told. People type
@@ -25,8 +57,8 @@ func ResolveSeed(ctx context.Context, cfg seo.RuntimeConfig, seed string, base h
 	return look.LookupSeed(ctx, seed, base)
 }
 
-// LookupSeed runs before scheduling. Only this lookup may follow public
-// redirects beyond the original site. Keep counters and robots observations.
+// LookupSeed follows only verified partners. For any other destination it
+// returns the proposed address without making a request there.
 func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.RoundTripper) string {
 	cfg := look.config
 	u, err := url.Parse(seed)
@@ -39,24 +71,18 @@ func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.Ro
 	}
 	look.policy.external = true
 	defer func() { look.policy.external = cfg.CrawlExternal }()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, seed, nil)
-	if err != nil {
+	ctx = context.WithValue(ctx, lookupOrigin{}, u)
+	fc := DefaultFetcherConfig()
+	fc.Timeout = timeout
+	fc.UserAgent = cfg.UserAgent
+	fc.AcceptLanguage = cfg.AcceptLanguage
+	f := NewFetcher(fc)
+	transport := &policyTransport{s: look, base: boundedTransport(base), lookup: true}
+	result := f.fetchOnce(ctx, transport, seed, 1, nil, nil)
+	if result.StatusCode == 0 || result.StatusCode >= 500 || result.Status == seo.AttemptRedirectLoop || result.Status == seo.AttemptRedirectLimit {
 		return seed
 	}
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
-	if cfg.AcceptLanguage != "" {
-		req.Header.Set("Accept-Language", cfg.AcceptLanguage)
-	}
-	client := http.Client{Transport: &policyTransport{s: look, base: boundedTransport(base), cookies: &redirectCookies{}, lookup: true, timeout: timeout}}
-	resp, err := client.Do(req)
-	if err != nil {
-		return seed
-	}
-	resp.Body.Close()
-	if resp.StatusCode >= 500 {
-		return seed
-	}
-	return resp.Request.URL.String()
+	return result.FinalURL
 }
 
 // BindSeed updates the origin after the caller accepts a redirect.

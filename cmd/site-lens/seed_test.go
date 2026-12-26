@@ -18,7 +18,7 @@ func TestSettleSeed(t *testing.T) {
 		{"https://example.test/a?b=1", "https://www.example.test/en/", "https://www.example.test/en/", ""},
 		{"https://www.example.test/", "https://example.test/", "https://example.test/", ""},
 		{"http://example.test/", "https://www.example.test/", "https://www.example.test/", ""},
-		{"http://example.test/", "https://example.test/", "http://example.test/", ""},
+		{"http://example.test/", "https://example.test/", "https://example.test/", ""},
 		{"https://example.test/", "https://example.test/login", "https://example.test/", ""},
 		{"https://example.test/", "https://shop.example.test/x?session=1", "", "site-lens crawl run https://shop.example.test/x\n"},
 		{"https://example.test/", "https://elsewhere.test/", "", "forwards to another host, port or scheme (elsewhere.test)"},

@@ -2,10 +2,10 @@ package main
 
 import (
 	"fmt"
-	"golang.org/x/net/publicsuffix"
 	"net/url"
 	"strings"
 
+	"github.com/DiversioTeam/site-lens/internal/crawl"
 	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/internal/storage"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -26,14 +26,11 @@ func settleSeed(seed, final string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	compatible := from.Scheme == to.Scheme && from.Port() == to.Port() || from.Scheme == "http" && to.Scheme == "https" && from.Port() == "" && to.Port() == ""
-	if compatible && from.Hostname() == to.Hostname() {
+	if from.Host == to.Host && from.Scheme == to.Scheme {
 		return seed, nil
 	}
-	bare := strings.TrimPrefix(from.Hostname(), "www.")
-	owner, err := publicsuffix.EffectiveTLDPlusOne(bare)
 	to.Fragment = ""
-	if compatible && err == nil && bare == owner && bare == strings.TrimPrefix(to.Hostname(), "www.") {
+	if crawl.SeedPartner(from, to) {
 		return to.String(), nil
 	}
 	to.RawQuery = ""

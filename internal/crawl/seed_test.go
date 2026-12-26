@@ -122,7 +122,7 @@ func TestResolveSeed(t *testing.T) {
 		"elsewhere":            {www, map[string]string{www: "301 https://elsewhere.test/x", "https://elsewhere.test/x": "200 x"}, "https://elsewhere.test/x"},
 		"refused by its rules": {bare, map[string]string{"https://example.test/robots.txt": "200 User-agent: *\nDisallow: /\n"}, bare},
 		"no answer":            {bare, map[string]string{bare: "500 "}, bare},
-		"to a private network": {bare, map[string]string{bare: "301 http://192.168.0.1/"}, bare},
+		"to a private network": {bare, map[string]string{bare: "301 http://192.168.0.1/"}, "http://192.168.0.1/"},
 		"loop":                 {bare, map[string]string{bare: "301 " + bare}, bare},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -158,5 +158,20 @@ func TestSeedRequestBudget(t *testing.T) {
 	got := ResolveSeed(t.Context(), seo.RuntimeConfig{RespectRobots: true, FollowRedirects: true, MaxRequests: 1}, seed, syntheticSite(t, map[string]string{seed + "robots.txt": "404 "}, hits))
 	if got != seed || hits[seed] != 0 {
 		t.Fatal(got, hits)
+	}
+}
+
+func TestSeedStopsBeforeLeavingSite(t *testing.T) {
+	const root = "https://example.test/"
+	for _, next := range []string{"https://other.test/", "http://example.test/", "https://example.test:8080/"} {
+		hits := map[string]int{}
+		got := ResolveSeed(t.Context(), seo.RuntimeConfig{RespectRobots: true, FollowRedirects: true}, root, syntheticSite(t, map[string]string{root + "robots.txt": "404 ", root: "301 " + next}, hits))
+		if got != next || len(hits) != 2 {
+			t.Error(got, hits)
+		}
+	}
+	local := NewScheduler(seo.RuntimeConfig{SeedURL: "http://127.0.0.1/"}, nil)
+	if err := local.policy.checkURL("https://127.0.0.1/", false); err != nil {
+		t.Error(err)
 	}
 }
