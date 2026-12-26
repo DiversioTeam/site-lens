@@ -3,7 +3,8 @@ package extract
 import (
 	"strings"
 	"testing"
-	"time"
+
+	"golang.org/x/net/html"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -63,7 +64,12 @@ func TestHiddenByOwnStyle(t *testing.T) {
 		"}}}.pop{":                                                      false,
 		"body{display:none}":                                            false,
 		`.po\70{display:none}`:                                          true,
-		"":                                                              false,
+		".pop{display:none}.pop{all:unset}":                             false,
+		".pop{all:unset}.pop{display:none}":                             true,
+		".pop{display:none;all:initial}":                                false,
+		".pop{visibility:hidden}.pop{all:revert}":                       false,
+		".pop{display:none!important}.pop{all:unset}":                   true,
+		"": false,
 	} {
 		got, details := severity(t, IssueCodeUnlabelledFormField, "<style>"+css+"</style><main>Text</main>"+field)
 		if got == "" || (got == seo.IssueInfo) != hidden || strings.Contains(details, HiddenByStyle) != hidden {
@@ -80,6 +86,7 @@ func TestHiddenAndVisibleCauses(t *testing.T) {
 		`<noscript>` + css + `</noscript><div class=pop><button></button></div>`:      seo.IssueWarning,
 		`<style media=print>.pop{display:none}</style><p class=pop><button></button>`: seo.IssueWarning,
 		css + `<p class=pop style="display:block"><button></button>`:                  seo.IssueWarning,
+		css + `<p class=pop style="all:unset"><button></button>`:                      seo.IssueWarning,
 		css + `<div class=pop><main><button></button></main></div>`:                   seo.IssueWarning,
 	} {
 		if got, details := severity(t, IssueCodeUnnamedButton, page); got != want {
@@ -116,14 +123,28 @@ func TestHiddenHeadingsLeaveTheOutline(t *testing.T) {
 	}
 }
 
-// A hostile page must not hold up a crawl.
+// A hostile page must not hold up a crawl. After the limit nothing is hidden.
 func TestStyleRulesHaveALimit(t *testing.T) {
-	css := strings.Repeat("div div div div div .x{display:none}", 2000)
-	page := "<style>" + css + "</style>" + strings.Repeat("<div>", 400) + strings.Repeat(`<button class="x"></button>`, 2000)
-	start := time.Now()
-	severity(t, IssueCodeUnnamedButton, page)
-	if d := time.Since(start); d > 20*time.Second {
-		t.Error(d)
+	deep := strings.Repeat("<div>", 400)
+	for css, body := range map[string]string{
+		strings.Repeat("div div div div div .x{display:none}", 2000): deep,
+		strings.Repeat(".x{display:none}", 20_000):                   "",
+		strings.Repeat(".y .x{visibility:hidden}", 20_000):           deep,
+	} {
+		root, err := html.Parse(strings.NewReader("<style>" + css + "</style>" + body + strings.Repeat(`<button class="x"></button>`, 20_000)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := readStyles(root)
+		last := false
+		for n := range root.Descendants() {
+			if n.Data == "button" {
+				last = s.hides(n)
+			}
+		}
+		if last || s.steps > maxStyleSteps+1000 {
+			t.Error(css[:30], last, s.steps)
+		}
 	}
 }
 

@@ -24,6 +24,8 @@ const (
 	visibilityRule
 )
 
+var styleProperties = [2]string{displayRule: "display", visibilityRule: "visibility"}
+
 const maxStyleSteps = 5_000_000 // for one page
 
 type styleRule struct {
@@ -176,19 +178,18 @@ func (s *pageStyles) add(prelude, body string, conditional bool) {
 		v := strings.ToLower(strings.Join(strings.Fields(raw), " "))
 		v, important := strings.CutSuffix(strings.ReplaceAll(v, "! important", "!important"), "!important")
 		v = strings.TrimSpace(v)
-		property := displayRule
-		switch strings.ToLower(strings.TrimSpace(key)) {
-		case "display":
-		case "visibility":
-			property = visibilityRule
-		default:
+		if v == "" {
 			continue
 		}
-		if v == "" || values[property].important && !important {
-			continue
+		key = strings.ToLower(strings.TrimSpace(key))
+		for property, name := range styleProperties {
+			// The property "all" resets both.
+			if key != name && key != "all" || values[property].important && !important {
+				continue
+			}
+			hides := key == "display" && v == "none" || key == "visibility" && (v == "hidden" || v == "collapse")
+			values[property] = value{true, hides, important}
 		}
-		hides := property == displayRule && v == "none" || property == visibilityRule && (v == "hidden" || v == "collapse")
-		values[property] = value{true, hides, important}
 	}
 	if !values[displayRule].set && !values[visibilityRule].set {
 		return
@@ -439,9 +440,12 @@ func (c compound) match(n *html.Node) bool {
 }
 
 func (s *pageStyles) matches(n *html.Node, selector []compound) bool {
+	if s.spent() {
+		return false
+	}
 	s.steps++
 	last := selector[len(selector)-1]
-	if s.steps > maxStyleSteps || !last.match(n) {
+	if !last.match(n) {
 		return false
 	}
 	if len(selector) == 1 {
@@ -473,6 +477,10 @@ func (s *pageStyles) winner(n *html.Node, property int) (hides, set bool) {
 	var best [3]int
 	for _, key := range keys {
 		for _, r := range s.rules[property][key] {
+			if s.spent() {
+				return false, false
+			}
+			s.steps++
 			if set && slices.Compare(r.weight[:], best[:]) < 0 {
 				continue
 			}
@@ -481,13 +489,10 @@ func (s *pageStyles) winner(n *html.Node, property int) (hides, set bool) {
 			}
 		}
 	}
-	name := "display"
-	if property == visibilityRule {
-		name = "visibility"
-	}
+	name := styleProperties[property]
 	// A style attribute that hides was handled before this step.
 	for decl := range strings.SplitSeq(strings.ToLower(attr(n, "style")), ";") {
-		if k, _, ok := strings.Cut(decl, ":"); ok && strings.TrimSpace(k) == name && (best[0] == 0 || strings.Contains(decl, "!important")) {
+		if k, _, ok := strings.Cut(decl, ":"); ok && (strings.TrimSpace(k) == name || strings.TrimSpace(k) == "all") && (best[0] == 0 || strings.Contains(decl, "!important")) {
 			return false, true
 		}
 	}
@@ -497,7 +502,7 @@ func (s *pageStyles) winner(n *html.Node, property int) (hides, set bool) {
 // hides reports whether the page's own style rules hide an element when the
 // page opens. A script may still show it later.
 func (s *pageStyles) hides(n *html.Node) bool {
-	if len(s.rules[displayRule]) == 0 && len(s.rules[visibilityRule]) == 0 {
+	if s.spent() || len(s.rules[displayRule]) == 0 && len(s.rules[visibilityRule]) == 0 {
 		return false
 	}
 	invisible, decided := false, false
@@ -506,7 +511,7 @@ func (s *pageStyles) hides(n *html.Node) bool {
 			continue
 		}
 		if s.gone(p) {
-			return s.steps <= maxStyleSteps
+			return !s.spent()
 		}
 		// Visibility passes down until an element sets its own.
 		if !decided {
@@ -515,8 +520,11 @@ func (s *pageStyles) hides(n *html.Node) bool {
 			}
 		}
 	}
-	return invisible && s.steps <= maxStyleSteps
+	return invisible && !s.spent()
 }
+
+// spent ends the search. Elements without an answer count as visible.
+func (s *pageStyles) spent() bool { return s.steps > maxStyleSteps }
 
 func (s *pageStyles) gone(n *html.Node) bool {
 	v, known := s.hidden[n]
@@ -535,7 +543,7 @@ func (s *pageStyles) holdsContent(n *html.Node) bool {
 	}
 	for c := range n.Descendants() {
 		s.steps++
-		if c.Type == html.ElementNode && isMain(c) {
+		if s.spent() || c.Type == html.ElementNode && isMain(c) {
 			return true
 		}
 	}
