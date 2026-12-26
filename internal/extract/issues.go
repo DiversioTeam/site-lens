@@ -983,7 +983,7 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	})
 
 	edges := map[string]string{}
-	for _, p := range searchable {
+	for _, p := range eligible {
 		target := p.CanonicalURL
 		if len(p.Canonicals) > 0 {
 			target, _ = UniqueCanonical(p.Canonicals)

@@ -219,7 +219,9 @@ In `report.json`, `run.attempted` counts all finished attempts. Subtract
 `run.failed_attempts` to get `run.read`. A successful address can serve a file
 or lead to a page already saved. `run.saved_pages` counts saved HTML pages.
 `run.waiting` counts scheduled addresses without a finished attempt.
-A refusal can count as a failure without proving the link is broken.
+For a breakdown of `run.failed_attempts`, use `run.not_allowed` for addresses
+blocked by robots.txt and `run.failed` for the rest. A temporary refusal
+can count as a failure without proving the link is broken.
 
 Open an affected address in the technical report to see up to three
 short examples under each finding. These also appear in

@@ -771,3 +771,8 @@ Hidden HTML does not count toward visible text, headings or accessibility checks
 When a successful response omits its type, the crawler checks the first
 bytes for HTML. A parse error or binary zero after character decoding records
 `extraction_failed` on the attempt. The HTTP status stays visible.
+
+Version 24 saves examples for up to 200 distinct internal destinations.
+It marks nearby text and leaves out examples of single main headings
+and landmarks. An image without alt can use its title for its name.
+A label ignores control text. Crawl again to refresh these observations.

@@ -102,3 +102,23 @@ func TestBoundExamples(t *testing.T) {
 		t.Error(a.Controls)
 	}
 }
+func TestImageNameAndExample(t *testing.T) {
+	p, _ := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<a href="/a"><img src="/i" title="Home"></a><button><img title="Search"></button><p>Neighbour <a href="/b"></a></p>`))
+	a := p.Accessibility
+	if a.UnlabelledLinksCount != 1 || a.Controls.UnnamedButtons != 0 {
+		t.Error(a)
+	}
+	if strings.Contains(a.LinkElements["https://site.test/b"], "> Neighbour") {
+		t.Error(a.LinkElements)
+	}
+}
+func TestCycleViaExcludedPage(t *testing.T) {
+	a, b := "https://site.test/a", "https://site.test/b"
+	issues := NewIssueRuleEngine().AnalyzePages([]IssuePage{{RunID: 1, URL: a, CanonicalURL: b, StatusCode: 200, ContentType: "text/html"}, {RunID: 1, URL: b, CanonicalURL: a, StatusCode: 200, ContentType: "text/html", RobotsMeta: "noindex"}})
+	for _, i := range issues {
+		if i.Code == IssueCodeCanonicalCycle && i.URL == a {
+			return
+		}
+	}
+	t.Error("missed loop")
+}

@@ -1164,3 +1164,9 @@ to link directly to the destination. Crawl again to refresh link counts.
 Version 21 uses URL comparison version 6. It removes dot segments from
 comparison keys and keeps escaped slashes. A base address in the body
 is ignored. A stray percent sign in a link becomes `%25`.
+
+Version 24 follows canonical links through excluded pages to find loops.
+The finding stays on searchable pages. Search advice skips excluded pages.
+When only some pages opt out, the score still measures the same content
+across the sample so removing pages from search cannot earn points.
+When all pages opt out, there is no search or overall score.

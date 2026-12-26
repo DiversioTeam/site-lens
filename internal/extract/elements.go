@@ -35,6 +35,7 @@ func elementExample(n *html.Node) string {
 		}{{cur.PrevSibling, true}, {cur.NextSibling, false}} {
 			for s := side.start; s != nil; {
 				if text = nearText(s); text != "" {
+					text = "Nearby: " + text
 					break
 				}
 				if s.Type == html.ElementNode {

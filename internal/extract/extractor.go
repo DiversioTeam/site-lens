@@ -757,6 +757,9 @@ func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 	}
 	switch n.Data {
 	case "img", "area":
+		if n.Data == "img" && !hasAttr(n, "alt") {
+			return cleanText(attr(n, "title"))
+		}
 		return cleanText(attr(n, "alt"))
 	case "input", "textarea", "select":
 		return cleanText(attr(n, "title"))

@@ -226,3 +226,11 @@ func TestSearchExclusions(t *testing.T) {
 		}
 	}
 }
+func TestSettledHistory(t *testing.T) {
+	a, b := sampledRun(1, "/"), sampledRun(2, "/")
+	a.ConfigJSON = `{"seed_url":"https://www.site.test/"}`
+	b.ConfigJSON = `{"seed_url":"https://www.site.test/","original_seed_url":"http://site.test/","revalidate_run_id":1}`
+	if d := Compare(a, b); d.IncompatibleReason != "" || d.OverallScoreDelta == nil {
+		t.Error(d.IncompatibleReason)
+	}
+}

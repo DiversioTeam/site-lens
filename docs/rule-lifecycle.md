@@ -16,6 +16,12 @@ measurements solely to demonstrate the calculation. The
 a quarter with no observations. JSON is the default. Store private review
 files and results outside the repository.
 
+## Version 24
+
+The same codes and severities apply. A label ignores nested controls.
+An image title can supply a missing name. Canonical paths include pages
+excluded from search. Compare search scores only for the same pages.
+
 ## Version 23
 
 One revision covers protected email links, accessible heading names and
