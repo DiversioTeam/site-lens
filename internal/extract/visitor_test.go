@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 	"strings"
 	"testing"
 )
@@ -50,5 +51,19 @@ func TestNavigationBeforeContent(t *testing.T) {
 		"<header><a href='/'>Home</a></header>": "warning", list + "<h1>Title": "warning", "<p>Story</p>" + list: "info",
 	} {
 		checkVisitorRule(t, html, IssueCodeMainLandmarkMissing, want)
+	}
+}
+func TestFalseGuide(t *testing.T) {
+	for _, status := range []int{200, 302} {
+		issues := NewIssueRuleEngine().EvaluateSiteAIReadiness(1, seo.SiteAIReadiness{BaseURL: "https://site.test/", LLMSTxtStatus: status, LLMSTxtBytes: 30, LLMSTxtKind: "html"})
+		if len(issues) != 1 || issues[0].Code != IssueCodeLLMSTxtMissing {
+			t.Error(status, issues)
+		}
+	}
+}
+func TestTypedFeed(t *testing.T) {
+	d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<a href="/news" type="application/atom+xml">News</a>`))
+	if err != nil || d.InternalLinksCount != 1 || !d.Links[0].Feed {
+		t.Error(err, d.Links)
 	}
 }

@@ -859,6 +859,9 @@ func (o *Orchestrator) recordLinksAndDiscover(ctx context.Context, runID int64,
 			Placement:    placement,
 		})
 
+		if o.config.Audit && link.Feed {
+			continue
+		}
 		if err := o.scheduler.AddDiscovered(link.URL, rawURL, depth, isInternal); err != nil {
 			o.logger.Printf("could not queue the link %q on %s: %v", normalize.Redact(link.URL), normURL, normalize.Redact(err.Error()))
 		}

@@ -730,7 +730,13 @@ func auditAsset(raw string) bool {
 	if err != nil {
 		return false
 	}
+	switch strings.ToLower(path.Base(u.Path)) {
+	case "feed", "rss.xml", "atom.xml":
+		return true
+	}
 	switch strings.ToLower(path.Ext(u.Path)) {
+	case ".rss", ".atom":
+		return true
 	case ".jpg", ".jpeg", ".webp", ".avif", ".png", ".gif", ".svg", ".bmp", ".ico", ".heic", ".tiff", ".tif",
 		".mov", ".mp4", ".m4v", ".webm", ".avi", ".mkv", ".mpeg", ".mpg", ".wmv", ".ogv",
 		".mp3", ".wav", ".flac", ".aac", ".m4a", ".ogg", ".oga", ".opus",

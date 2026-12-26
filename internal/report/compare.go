@@ -420,7 +420,7 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 		if sc == nil || sc.BaseURL != k.URL {
 			return "unobserved"
 		}
-		if k.Code == extract.IssueCodeLLMSTxtMissing && sc.LLMSTxtStatus >= 200 && sc.LLMSTxtStatus < 300 && sc.LLMSTxtBytes > 0 && sc.LLMSTxtKind == "text" {
+		if k.Code == extract.IssueCodeLLMSTxtMissing && sc.LLMSTxtStatus >= 200 && sc.LLMSTxtStatus < 400 && sc.LLMSTxtBytes > 0 && sc.LLMSTxtKind == "text" {
 			return "fixed"
 		}
 		for _, p := range sc.Crawlers {

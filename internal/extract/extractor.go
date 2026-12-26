@@ -423,7 +423,10 @@ func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.Pag
 				} else {
 					out.ExternalLinksCount++
 				}
+				media, _, _ := strings.Cut(strings.ToLower(attr(n, "type")), ";")
+				media = strings.TrimSpace(media)
 				out.Links = append(out.Links, seo.ExtractedLink{
+					Feed:         media == "application/rss+xml" || media == "application/atom+xml",
 					URL:          linkURL,
 					AnchorText:   cleanText(text),
 					IsInternal:   isInternal,

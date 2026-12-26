@@ -322,6 +322,7 @@ type AnalyticsMarker struct {
 // classification. Storage may later deduplicate occurrences into source-target
 // edges, but extraction intentionally preserves DOM order.
 type ExtractedLink struct {
+	Feed         bool          `json:"feed,omitempty"`
 	URL          string        `json:"url"`
 	AnchorText   string        `json:"anchor_text,omitempty"`
 	IsInternal   bool          `json:"is_internal"`

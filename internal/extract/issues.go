@@ -1429,7 +1429,7 @@ func (e IssueRuleEngine) EvaluateSiteAIReadiness(runID int64, check seo.SiteAIRe
 	}
 	// A failed, denied or rate-limited request doesn't establish absence.
 	status := check.LLMSTxtStatus
-	if status == 404 || status == 410 || (status >= 200 && status < 300 && check.LLMSTxtBytes <= 0) {
+	if status == 404 || status == 410 || check.LLMSTxtKind == "html" || check.LLMSTxtKind == "empty" || (status >= 200 && status < 300 && check.LLMSTxtBytes <= 0 && check.LLMSTxtKind == "") {
 		issues = append(issues, e.issue(sitePage, IssueCodeLLMSTxtMissing,
 			fmt.Sprintf("llms_txt_url=%s status=%d bytes=%d", strings.TrimSpace(check.LLMSTxtURL), check.LLMSTxtStatus, check.LLMSTxtBytes)))
 	}

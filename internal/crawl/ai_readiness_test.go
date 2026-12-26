@@ -188,3 +188,32 @@ func TestPrivatePageAccess(t *testing.T) {
 		t.Error("lost start reported as", got)
 	}
 }
+func TestGuideDestination(t *testing.T) {
+	for dest, want := range map[string]string{"/": "empty", "/docs/llms.txt": "text", "/html/llms.txt": "html"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/robots.txt":
+				w.WriteHeader(404)
+			case "/llms.txt":
+				http.Redirect(w, r, dest, 302)
+			case "/html/llms.txt":
+				w.Header().Set("Content-Type", "text/html")
+				w.Write([]byte("<p>Welcome</p>"))
+			default:
+				w.Write([]byte("# Guide"))
+			}
+		}))
+		got, err := CheckSiteAIReadiness(t.Context(), srv.URL, srv.Client())
+		srv.Close()
+		if err != nil || got.LLMSTxtStatus != 302 || got.LLMSTxtKind != want {
+			t.Error(dest, err, got.LLMSTxtStatus, got.LLMSTxtKind)
+		}
+	}
+}
+func TestAuditFeed(t *testing.T) {
+	for _, p := range []string{"/feed", "/blog/feed/?id=1", "/x.rss", "/x.atom", "/x/rss.xml", "/atom.xml"} {
+		if !auditAsset("https://site.test" + p) {
+			t.Error(p)
+		}
+	}
+}
