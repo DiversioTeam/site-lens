@@ -14,6 +14,18 @@ func TestSwitchesTakeNoValue(t *testing.T) {
 	if flags, _ := parseFlags([]string{"--read-only", "false"}); boolFlag(flags, "read-only") {
 		t.Error("said false")
 	}
+	// The check and the parser must agree on what belongs to a switch.
+	for _, args := range [][]string{{"--read-only", "generate", "--run", "1"}, {"--read-only", "no", "generate"}, {"generate", "--read-only"}} {
+		if err := validateFlags(args, "run", "read-only", 1); err != nil {
+			t.Error(args, err)
+		}
+	}
+	if err := validateFlags([]string{"--no-sitemaps", "false", "https://site.test"}, "", "no-sitemaps", 1); err != nil {
+		t.Error(err)
+	}
+	if err := validateFlags([]string{"--read-only=maybe", "generate"}, "", "read-only", 1); err == nil {
+		t.Error("accepted a switch that is neither on nor off")
+	}
 	if flags, _ := parseFlags([]string{"--inventory", "routes.csv"}); flags["inventory"] != "routes.csv" {
 		t.Error(flags)
 	}

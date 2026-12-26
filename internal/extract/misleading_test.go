@@ -79,6 +79,10 @@ func TestClosedPopupIsNoSecondHeading(t *testing.T) {
 			t.Error(page, p.H1, p.H1Count)
 		}
 	}
+	p := extractPage(t, css+"<main><h1>Shop</h1><h2>Products</h2><h3>Shoes</h3></main>"+popup+"<footer><h3>Contact</h3></footer>")
+	if skips := p.Accessibility.HeadingLevelSkips; len(skips) != 0 || p.H1Count != 1 {
+		t.Error("a closed popup broke the outline", skips)
+	}
 }
 
 func TestNamesInsideDrawingGroups(t *testing.T) {
@@ -95,7 +99,7 @@ func TestNamesInsideDrawingGroups(t *testing.T) {
 
 func TestWaitingNotices(t *testing.T) {
 	for text, want := range map[string]bool{
-		"Loading…": true, "Loading your dashboard": true, "Please wait, loading": true, "Wird geladen ...": true, "جارٍ التحميل…": true, "読み込み中": true, "...": true,
+		"Loading…": true, "Loading your dashboard": true, "Please wait, loading": true, "Please wait, loading your dashboard": true, "Please wait a moment": true, "Wird geladen ...": true, "جارٍ التحميل…": true, "読み込み中": true, "...": true,
 		"No loading dock deliveries today": false, "Loading dock open 9am to 6pm": false, "Closed today": false,
 	} {
 		if got := loadingText(text); got != want {
