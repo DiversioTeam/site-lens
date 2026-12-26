@@ -789,7 +789,7 @@ func TestLowSubheadingsCount(t *testing.T) {
 
 func TestLazyImagesNeedDescriptions(t *testing.T) {
 	for body, want := range map[string]string{
-		`<img src="data:image/svg+xml,x" data-lazy-src="/hog.jpg">`:                                      "https://site.test/hog.jpg",
+		`<img src="data:image/svg+xml,x" data-lazy-src="/pic.jpg">`:                                      "https://site.test/pic.jpg",
 		`<img data-src="/a.jpg">`:                                                                        "https://site.test/a.jpg",
 		`<img width="1" height="1" src="data:image/gif;base64,R0lGODlhAQABAAAA" data-lazy-src="/b.jpg">`: "https://site.test/b.jpg",
 		`<img src="data:image/png;base64,abcd">`:                                                         "data:image",
