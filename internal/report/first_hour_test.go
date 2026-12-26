@@ -138,7 +138,7 @@ func TestSearchDenominator(t *testing.T) {
 	r.Issues = []seo.DetectedIssue{finding("/cart", "noindex_robots_meta"), finding("/", "noindex_robots_meta")}
 	r.Pages[0].NoIndex = true
 	data = Build(r, BuildOptions{})
-	if data.Health.Overall == nil || data.Coverage.NoindexPages != 2 || data.IssueGroups[0].EligibleCount != 2 {
+	if data.Health.Overall != nil || data.Coverage.NoindexPages != 2 || data.IssueGroups[0].EligibleCount != 2 {
 		t.Error(data.Health)
 	}
 }
@@ -199,6 +199,30 @@ func TestPausedAddressCounts(t *testing.T) {
 	for _, s := range []string{"We saved 1 page.", "Addresses read</span><strong>2", "not allowed</span><strong>1", "failed</span><strong>1", "No score. The crawl is paused", "We have not checked access yet"} {
 		if !strings.Contains(page, s) {
 			t.Error(s)
+		}
+	}
+}
+func TestSearchExclusions(t *testing.T) {
+	a, b := sampledRun(1, "/", "/two"), sampledRun(2, "/", "/two")
+	a.BaseURL = "/"
+	b.BaseURL = "/"
+	a.Issues = []seo.DetectedIssue{finding("/", "canonical_missing"), finding("/", "thin_content")}
+	b.Pages[0].NoIndex = true
+	b.Issues = []seo.DetectedIssue{finding("/", "x_robots_noindex"), finding("/two", "unnamed_button")}
+	for i := range 2 {
+		if i == 1 {
+			b.Pages[1].NoIndex = true
+			b.Issues = append(b.Issues, finding("/two", "noindex_robots_meta"))
+		}
+		d := Build(b, BuildOptions{BaselineRun: &a})
+		if d.Diff.SEOScoreDelta != nil || d.Diff.OverallScoreDelta != nil || d.Diff.FindingCounts["excluded_from_search"] != 2 || d.Diff.ScoreUnavailableReason == "" {
+			t.Error(d.Diff)
+		}
+		if i == 1 && (d.Health.SEO != nil || d.Health.Overall != nil || d.SampleHealth.Overall != nil) {
+			t.Error(d.Health)
+		}
+		if !strings.Contains(plainFindings(d)[0].Request, "search") {
+			t.Error(plainFindings(d)[0])
 		}
 	}
 }

@@ -856,6 +856,8 @@ type IssueLink struct {
 // tiny test engine without a config object. withDefaults() turns zero values
 // back into production defaults before any issue rows are emitted.
 type IssueRuleEngine struct {
+	// Score the same content regardless of publication choices. Never publish this pass as findings.
+	IncludeExcludedForScoring    bool
 	RuleVersion                  string
 	ThinContentWordThreshold     int
 	DuplicateContentMinWordCount int
@@ -968,7 +970,7 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	var searchable []IssuePage
 	excluded := make(map[string]bool)
 	for _, page := range eligible {
-		if page.RobotsHeader.NoIndex != "" || RobotsMetaDirectives(page.RobotsMeta, page.MetaTags).NoIndex != "" {
+		if !e.IncludeExcludedForScoring && (page.RobotsHeader.NoIndex != "" || RobotsMetaDirectives(page.RobotsMeta, page.MetaTags).NoIndex != "") {
 			excluded[page.URL] = true
 			continue
 		}
@@ -1197,6 +1199,9 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 			code = IssueCodeXRobotsNoindex
 		}
 		issues = append(issues, e.issue(page, code, robotsEvidence(meta.NoIndex, header.NoIndex)))
+	}
+	if e.IncludeExcludedForScoring {
+		noIndex = false
 	}
 	if noSnippet {
 		issues = append(issues, e.issue(page, IssueCodeNoSnippet, robotsEvidence(meta.NoSnippet, header.NoSnippet)))

@@ -99,15 +99,40 @@ func compare(base, target evidence) RunDiff {
 	case diff.URLCounts.Unobserved > 0:
 		diff.ScoreUnavailableReason = "Some baseline URLs were not retested"
 	default:
-		before := computeHealthScores(baseCov, baseGroups, "")
-		after := computeHealthScores(targetCov, targetGroups, "")
-		diff.OverallScoreDelta = new(*after.Overall - *before.Overall)
-		diff.SEOScoreDelta = new(*after.SEO - *before.SEO)
+		before := computeHealthScores(baseCov, base.scoreGroups(baseGroups), "")
+		after := computeHealthScores(targetCov, target.scoreGroups(targetGroups), "")
+		if before.SEO == nil || after.SEO == nil || !sameSearchPages(base, target) {
+			diff.ScoreUnavailableReason = "Search and overall scores cannot be compared. The pages for the search checks changed or none were left"
+		} else {
+			diff.OverallScoreDelta = new(*after.Overall - *before.Overall)
+			diff.SEOScoreDelta = new(*after.SEO - *before.SEO)
+		}
 		diff.TechnicalScoreDelta = new(*after.Technical - *before.Technical)
 		diff.A11yScoreDelta = new(*after.Accessibility - *before.Accessibility)
-		diff.AIGEOScoreDelta = new(*after.AIGEO - *before.AIGEO)
+		if before.AIGEO != nil && after.AIGEO != nil {
+			diff.AIGEOScoreDelta = new(*after.AIGEO - *before.AIGEO)
+		}
 	}
 	return diff
+}
+
+func sameSearchPages(a, b evidence) bool {
+	if ruleNumber(a.ruleVersion()) < 24 {
+		return true
+	}
+	for url, p := range a.pages {
+		q, ok := b.pages[url]
+		if !p.NoIndex && (!ok || q.NoIndex) {
+			return false
+		}
+	}
+	for url, p := range b.pages {
+		q, ok := a.pages[url]
+		if !p.NoIndex && (!ok || q.NoIndex) {
+			return false
+		}
+	}
+	return true
 }
 
 // Keep unknown configuration keys in the comparison. The full configuration
@@ -412,6 +437,9 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 	page, ok := e.pages[k.URL]
 	if !ok {
 		return "unobserved"
+	}
+	if page.NoIndex && extract.SearchOnly(k.Code) && ruleNumber(e.ruleVersion()) >= 23 {
+		return "excluded_from_search"
 	}
 	switch k.Code {
 	case extract.IssueCodeCanonicalCycle, extract.IssueCodeDuplicateTitle, extract.IssueCodeDuplicateMetaDescription, extract.IssueCodeDuplicateContentNormalized:

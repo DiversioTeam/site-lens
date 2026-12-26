@@ -90,6 +90,8 @@ func plainFindings(data ReportData) []plainFinding {
 		// Among findings of equal severity, put barriers to completing a task first.
 		harm := 0
 		switch code {
+		case "noindex_robots_meta", "x_robots_noindex":
+			harm = 2
 		case "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element":
 			harm = 1
 		}
@@ -122,6 +124,9 @@ func plainFindings(data ReportData) []plainFinding {
 			priority = "P0"
 		case "warning":
 			priority = "P1"
+		}
+		if (g.Code == "noindex_robots_meta" || g.Code == "x_robots_noindex") && (data.Coverage.StartExcluded || data.Coverage.NoindexPages*2 > data.Coverage.SavedHTMLPages) {
+			priority = "P0"
 		}
 		if previewRule(g.Code) {
 			if previewPriority == "" || priority < previewPriority {

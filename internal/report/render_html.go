@@ -199,10 +199,11 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       {{if $scores.AIGEO}}<div class="bar"><span style="width:{{$scores.AIGEO}}%;background:{{scoreColor $scores.AIGEO}}"></span></div>{{end}}
     </div>
   </section>
-  {{else}}<div class="card">No score. {{if eq .Run.State "paused"}}The crawl is paused. Resume it to finish the checks.{{else if not .Coverage.SavedHTMLPages}}There were no pages to check.{{else}}Some checks could not run.{{end}}</div>{{end}}
+  {{else}}<div class="card">No score. {{if eq .Run.State "paused"}}The crawl is paused. Resume it to finish the checks.{{else if not .Coverage.SavedHTMLPages}}There were no pages to check.{{else}}{{.Health.UnavailableReason}}.{{end}}</div>{{end}}
 
 
-  <h2>What we checked</h2>
+  {{with .Diff}}{{with .ScoreUnavailableReason}}<p>{{.}}.</p>{{end}}{{end}}
+ <h2>What we checked</h2>
   <section class="grid grid-3">
     <div class="card">
       <div class="mono muted">PAGES AND LINKS</div>
@@ -361,7 +362,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
     {{if .Diff.ScoreUnavailableReason}}<p>Score changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
     <p>{{.Diff.ComparablePages}} shared HTML pages · {{.Diff.URLCounts.FixedBroken}} broken URLs fixed · {{.Diff.URLCounts.StillBroken}} still broken · {{.Diff.URLCounts.UnobservedBroken}} broken URLs unobserved · {{.Diff.URLCounts.Moved}} moved URLs</p>
     {{if .Diff.CountsTargets}}<p>Issue totals group findings. Changes count individual links and other affected items separately.</p>{{end}}
-    {{with .Diff.FindingCounts}}<p>New {{index . "introduced"}} · Fixed {{index . "fixed"}} · Still there {{index . "still_failing"}} · Not looked at again {{index . "unobserved"}} · First seen {{index . "first_seen"}} · Moved {{index . "moved"}} · Withdrawn {{index . "withdrawn"}}</p>{{end}}
+    {{with .Diff.FindingCounts}}<p>New {{index . "introduced"}} · Fixed {{index . "fixed"}} · Still there {{index . "still_failing"}} · Not looked at again {{index . "unobserved"}} · Excluded from search {{index . "excluded_from_search"}} · First seen {{index . "first_seen"}} · Moved {{index . "moved"}} · Withdrawn {{index . "withdrawn"}}</p>{{end}}
     {{end}}
   </div>
   {{end}}

@@ -111,8 +111,8 @@ func TestBuildCompareAndRenderAllFormats(t *testing.T) {
 	if data.Diff == nil || len(data.Diff.FixedBrokenURLs) != 1 || data.Diff.FixedBrokenURLs[0] != "https://example.com/dead" {
 		t.Fatalf("diff = %+v, want fixed broken URL", data.Diff)
 	}
-	if data.Diff.OverallScoreDelta == nil || *data.Diff.OverallScoreDelta <= 0 {
-		t.Fatalf("expected positive OverallScoreDelta after fixing issues, got %s", scoreDelta(data.Diff.OverallScoreDelta))
+	if data.Diff.OverallScoreDelta != nil || data.Diff.SEOScoreDelta != nil || data.Diff.TechnicalScoreDelta == nil || *data.Diff.TechnicalScoreDelta <= 0 {
+		t.Fatal("a new search page prevents an overall comparison", data.Diff)
 	}
 	if len(data.Trend) != 2 {
 		t.Fatalf("len(Trend) = %d, want 2", len(data.Trend))

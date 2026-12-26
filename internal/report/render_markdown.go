@@ -279,7 +279,7 @@ func RenderDiffMarkdown(diff RunDiff) string {
 		fmt.Fprintf(&b, "- Changes in totals · Pages %s · Issues %s\n", signedDelta(diff.SavedPagesDelta), signedDelta(diff.TotalIssuesDelta))
 	}
 	if c := diff.FindingCounts; len(c) > 0 {
-		fmt.Fprintf(&b, "- New %d · Fixed %d · Still there %d · Not looked at again %d\n", c["introduced"], c["fixed"], c["still_failing"], c["unobserved"])
+		fmt.Fprintf(&b, "- New %d · Fixed %d · Still there %d · Not looked at again %d · Excluded from search %d\n", c["introduced"], c["fixed"], c["still_failing"], c["unobserved"], c["excluded_from_search"])
 		if c["first_seen"]+c["moved"]+c["withdrawn"] > 0 {
 			fmt.Fprintf(&b, "- First seen without an earlier check %d · Moved %d · Withdrawn %d\n", c["first_seen"], c["moved"], c["withdrawn"])
 		}

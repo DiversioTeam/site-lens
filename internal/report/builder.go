@@ -3,6 +3,7 @@ package report
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"math"
 	"sort"
 	"strings"
@@ -50,7 +51,8 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	}
 	coverage.IncompletePreviews = len(previews)
 	sevCounts, catCounts, codeCounts, groups := buildIssueGroups(currentEvidence)
-	health := computeHealthScores(coverage, groups, currentEvidence.unavailableReason())
+	scoreGroups := currentEvidence.scoreGroups(groups)
+	health := computeHealthScores(coverage, scoreGroups, currentEvidence.unavailableReason())
 	aiGEO := buildAIGEOSummary(currentEvidence, codeCounts)
 	a11y := buildAccessibilitySummary(currentEvidence, codeCounts)
 	var runtime seo.RuntimeConfig
@@ -59,6 +61,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	if u, err := normalize.Normalize(seed); err == nil {
 		seed = u
 	}
+	coverage.StartExcluded = currentEvidence.pages[seed].NoIndex || currentEvidence.pages[currentEvidence.attempts[seed].FinalURL].NoIndex
 	keyPages := map[string]bool{seed: true}
 	if dest := currentEvidence.attempts[seed].FinalURL; dest != "" {
 		keyPages[dest] = true
@@ -74,7 +77,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 
 	sample := health
 	if health.Overall == nil && len(currentEvidence.pages) > 0 && current.State == "completed" && !incompleteRules(ruleVersion) {
-		sample = computeHealthScores(coverage, groups, "")
+		sample = computeHealthScores(coverage, scoreGroups, "")
 	}
 	data := ReportData{
 		SampleHealth:   sample,
@@ -185,7 +188,7 @@ func (t *TrendBuilder) Add(run RunSnapshot) {
 	t.previous = RunSnapshot{SiteID: run.SiteID, BaseDomain: run.BaseDomain, RuleVersion: e.ruleVersion(), NormalizationVersion: run.NormalizationVersion, ConfigJSON: run.ConfigJSON}
 	cov, _ := buildCoverage(e)
 	_, _, codeCounts, groups := buildIssueGroups(e)
-	health := computeHealthScores(cov, groups, e.unavailableReason())
+	health := computeHealthScores(cov, e.scoreGroups(groups), e.unavailableReason())
 	aiGEO := buildAIGEOSummary(e, codeCounts)
 
 	dateLabel := run.CreatedAt
@@ -351,7 +354,7 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		avgRespMs = totalRespMs / respSamples
 	}
 
-	return CoverageSummary{
+	return CoverageSummary{noSearch: ruleNumber(e.ruleVersion()) >= 24 && htmlCount > 0 && noindexCount == htmlCount,
 		ConditionalRequests: conditional, RevalidatedPages: revalidated, ValidationRetries: fallbacks,
 		NoSnippetPages:            noSnippetCount,
 		HTMLWithHeaderEvidence:    headerCount,
@@ -460,6 +463,20 @@ func buildIssueGroups(e evidence) (
 	return sevCounts, catCounts, codeCounts, out
 }
 
+func (e evidence) scoreGroups(groups []IssueGroupSummary) []IssueGroupSummary {
+	if e.run.ScoreIssues == nil {
+		return groups
+	}
+	e.run.Issues = e.run.ScoreIssues
+	e.pages = maps.Clone(e.pages)
+	for url, page := range e.pages {
+		page.NoIndex = false
+		e.pages[url] = page
+	}
+	_, _, _, out := buildIssueGroups(e)
+	return out
+}
+
 // Never report missing evidence as a clean bill of health.
 func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavailable string) HealthScores {
 	if unavailable != "" {
@@ -514,6 +531,9 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 	aiGeoScore := clampScore(100.0 - penalties["ai_geo"])
 	overall := clampScore(0.35*float64(seoScore) + 0.25*float64(techScore) + 0.20*float64(a11yScore) + 0.20*float64(aiGeoScore))
 
+	if cov.noSearch {
+		return HealthScores{Technical: &techScore, Accessibility: &a11yScore, UnavailableReason: "Every page asks to stay out of search. There are no pages for the search checks"}
+	}
 	return HealthScores{
 		Overall:       &overall,
 		SEO:           &seoScore,

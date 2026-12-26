@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/DiversioTeam/site-lens/internal/report"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -376,5 +378,36 @@ func TestQueuedInterrupts(t *testing.T) {
 	handleInterrupt(ctx, ch, make(chan struct{}), cancel, func(n int) { code = n })
 	if code != 130 {
 		t.Error(code)
+	}
+}
+func TestPartialSearchScore(t *testing.T) {
+	t.Chdir(t.TempDir())
+	hide := false
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprint(w, `<html><title>A useful title for the main page</title><a href="/two">B</a></html>`)
+		case "/two":
+			if hide {
+				w.Header().Set("X-Robots-Tag", "noindex")
+			}
+			fmt.Fprint(w, `<html><title>B</title></html>`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	var before report.HealthScores
+	for _, dir := range []string{"before", "after"} {
+		ordinaryCLI(t, "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", dir)
+		raw, err := os.ReadFile(dir + "/report.json")
+		var d report.ReportData
+		if err != nil || json.Unmarshal(raw, &d) != nil || d.Health.Overall == nil {
+			t.Fatal(err, d.Health)
+		}
+		if hide && (*d.Health.Overall > *before.Overall || *d.Health.SEO > *before.SEO || *d.Health.AIGEO > *before.AIGEO) {
+			t.Fatal(d.Health)
+		}
+		before = d.Health
+		hide = true
 	}
 }
