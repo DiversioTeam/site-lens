@@ -213,8 +213,8 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>Missing H1 / Multiple H1</span><strong>{{.Accessibility.MissingH1}} / {{.Accessibility.MultipleH1}}</strong></div>
       <div class="kv"><span>Missing &lt;html lang&gt;</span><strong>{{.Accessibility.MissingHTMLLang}}</strong></div>
       <div class="kv"><span>Images Missing alt</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
-      {{with .Accessibility.UnnamedButtons}}<div class="kv"><span>Pages with unnamed buttons</span><strong>{{.}}</strong></div>{{end}}
-      {{with .Accessibility.UnlabelledFields}}<div class="kv"><span>Pages with unlabelled fields</span><strong>{{.}}</strong></div>{{end}}
+      {{with .Accessibility.UnnamedButtons}}<div class="kv"><span>Unnamed buttons</span><strong>{{.}}</strong></div>{{end}}
+      {{with .Accessibility.UnlabelledFields}}<div class="kv"><span>Fields without a label</span><strong>{{.}}</strong></div>{{end}}
       <div class="kv"><span>Empty / Unlabelled Links</span><strong>{{.Accessibility.EmptyAnchorText}} / {{.Accessibility.UnlabelledLinks}}</strong></div>
       <div class="kv"><span>Missing &lt;main&gt; / Heading Skips</span><strong>{{.Accessibility.MissingMainLandmark}} / {{.Accessibility.HeadingLevelSkips}}</strong></div>
     </div>

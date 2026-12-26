@@ -24,6 +24,7 @@ import (
 var (
 	errEncoding          = errors.New("unsupported Content-Encoding. Send plain text or gzip")
 	errRetryRobots       = errors.New("retry robots.txt after the wait")
+	errDowngrade         = errors.New("The redirect leaves HTTPS. Check the destination.")
 	errDeferred          = errors.New("origin deferred after HTTP 429")
 	ErrOutOfScope        = errors.New("destination outside crawl scope")
 	ErrOriginBudget      = fmt.Errorf("%w: per-origin request count", ErrRequestBudget)

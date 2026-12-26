@@ -398,7 +398,15 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 				hop.ResolvedURL = normalize.Redact(next)
 				destination, locErr = normalize.Normalize(next)
 			}
+			downgrade := locErr == nil && req.URL.Scheme == "https" && location.Scheme == "http"
+			// The seed itself may be HTTP. After an upgrade on the way, going back is refused.
+			if start, ok := ctx.Value(lookupOrigin{}).(*url.URL); ok && downgrade && start.Scheme == "http" {
+				locErr = errDowngrade
+			}
 			switch {
+			case errors.Is(locErr, errDowngrade):
+				result.Status = seo.AttemptOutOfScope
+				result.ErrorMessage = errDowngrade.Error()
 			case policy.lookup && locErr == nil && (!SeedPartner(req.URL, location) || !SeedPartner(ctx.Value(lookupOrigin{}).(*url.URL), location)):
 				hop.Termination = "not_followed"
 				result.FinalURL = next
@@ -406,9 +414,9 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 				hop.Termination = "not_followed"
 			case locErr != nil:
 				result.Status = seo.AttemptInvalidRedirect
-			case req.URL.Scheme == "https" && location.Scheme == "http":
+			case downgrade:
 				result.Status = seo.AttemptOutOfScope
-				result.ErrorMessage = "The redirect leaves HTTPS. Check the destination."
+				result.ErrorMessage = errDowngrade.Error()
 			case seen[destination+"\x00"+policy.cookies.state(location)]:
 				result.Status = seo.AttemptRedirectLoop
 			case len(result.RedirectChain) >= f.maxRedirects:

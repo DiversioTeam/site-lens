@@ -271,3 +271,17 @@ func TestSeedLookupFollowsItsOwnRulesElsewhere(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// An upgrade on the way is no licence for a downgrade after it.
+func TestSeedLookupRefusesDowngradeAfterUpgrade(t *testing.T) {
+	const seed = "http://example.test/"
+	hits := map[string]int{}
+	site := syntheticSite(t, map[string]string{
+		"http://example.test/robots.txt": "404 ", "https://example.test/robots.txt": "404 ",
+		seed: "301 https://example.test/", "https://example.test/": "301 http://www.example.test/",
+	}, hits)
+	got := ResolveSeed(context.Background(), seo.RuntimeConfig{RespectRobots: true, FollowRedirects: true}, seed, site)
+	if strings.HasPrefix(got, "http://www.") || hits["http://www.example.test/"] != 0 {
+		t.Fatalf("moved to %q, %v", got, hits)
+	}
+}

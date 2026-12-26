@@ -288,6 +288,10 @@ func TestNarrowQueries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	raw := "https://a.test/deferred"
+	if err := db.InsertAttempts([]storage.URLAttempt{{RunID: id, RawURL: raw, NormalizedURL: raw, AttemptNumber: 1, ErrorType: "rate_limited"}}); err != nil {
+		t.Fatal(err)
+	}
 	for _, path := range []string{"z", "b"} {
 		_, err := db.Conn().Exec("INSERT INTO issues(run_id,url,category,issue_code,issue_title) VALUES(?,?,'SEO','missing_title','Title')", id, "https://a.test/"+path)
 		if err != nil {

@@ -12,6 +12,23 @@ import (
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
+// mostlyUTF8 tells a UTF-8 page with a few stray bytes from a page that was
+// typed in another encoding and carries the wrong label.
+func mostlyUTF8(body []byte) bool {
+	good, bad := 0, 0
+	for len(body) > 0 {
+		r, size := utf8.DecodeRune(body)
+		switch {
+		case r == utf8.RuneError && size == 1:
+			bad++
+		case size > 1:
+			good++
+		}
+		body = body[size:]
+	}
+	return bad == 0 || good > bad
+}
+
 // Only ASCII-compatible declarations can be read before decoding the tree.
 // A byte order mark also lets us reject a contradictory transport label.
 func decodeHTML(body []byte, contentType string) ([]byte, string, seo.HTMLIndexing, error) {
@@ -36,7 +53,7 @@ func decodeHTML(body []byte, contentType string) ([]byte, string, seo.HTMLIndexi
 		if name == "" || name == "replacement" ||
 			bom != "" && name != bom ||
 			strings.HasPrefix(name, "utf-16") && bom == "" && bytes.IndexByte(body, 0) < 0 ||
-			name == "utf-8" && bom == "" && source != "inferred" && !utf8.Valid(body) {
+			name == "utf-8" && bom == "" && source != "inferred" && !mostlyUTF8(body) {
 			info.EncodingWarning = "Ignored an invalid " + source + " character encoding. Check the page headers and meta tags."
 			return false
 		}
@@ -44,6 +61,9 @@ func decodeHTML(body []byte, contentType string) ([]byte, string, seo.HTMLIndexi
 		info.EncodingSource = source
 		if source != "inferred" {
 			declared = label
+		}
+		if name == "utf-8" && !utf8.Valid(body) {
+			info.EncodingWarning = "Some letters are not valid UTF-8 and were replaced. Save the page as UTF-8."
 		}
 		return true
 	}

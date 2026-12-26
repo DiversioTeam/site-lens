@@ -278,25 +278,39 @@ func checkDatabase(path, uri string, create bool) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("choose a regular Site Lens database file")
 	}
-	probe, err := sql.Open("sqlite", uri+"?mode=ro&immutable=1")
-	if err != nil {
+	known, err := recognized(uri + "?mode=ro&immutable=1")
+	if err != nil || known {
 		return err
 	}
-	defer probe.Close()
-	var id int
-	if probe.QueryRow("PRAGMA application_id").Scan(&id) == nil {
-		if id == applicationID {
-			return nil
-		}
-		if id == 0 {
-			var count int
-			err = probe.QueryRow(`SELECT count(*) FROM pragma_table_info('saved_pages')
-WHERE name IN ('run_id','normalized_url','raw_url','status_code','robots_meta','meta_tags_json','text_hash','js_rendered')
-AND EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='saved_pages')`).Scan(&count)
-			if err == nil && count == 8 {
-				return nil
+	// An older release that is still open can hold its first tables in the journal
+	// alone. The probe above does not read that one.
+	for _, suffix := range []string{"-wal", "-journal"} {
+		if side, err := os.Stat(path + suffix); err == nil && side.Size() > 0 {
+			if known, err := recognized(uri + "?mode=ro"); err != nil || known {
+				return err
 			}
+			break
 		}
 	}
 	return fmt.Errorf("this file is not a Site Lens database, choose a Site Lens database or a new path")
+}
+
+func recognized(dsn string) (bool, error) {
+	probe, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return false, err
+	}
+	defer probe.Close()
+	var id int
+	if probe.QueryRow("PRAGMA application_id").Scan(&id) != nil {
+		return false, nil
+	}
+	if id != 0 {
+		return id == applicationID, nil
+	}
+	var count int
+	err = probe.QueryRow(`SELECT count(*) FROM pragma_table_info('saved_pages')
+WHERE name IN ('run_id','normalized_url','raw_url','status_code','robots_meta','meta_tags_json','text_hash','js_rendered')
+AND EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='saved_pages')`).Scan(&count)
+	return err == nil && count == 8, nil
 }

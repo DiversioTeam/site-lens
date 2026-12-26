@@ -9,10 +9,16 @@ import (
 )
 
 var (
-	userInfo      = regexp.MustCompile(`(?i)((?:https?:|^|[\s"'(<])//)[^/?#\s]+@`)
-	queryField    = regexp.MustCompile(`[?&#;][^/?&;#=\s"<>]+=[^?&;#\s"'<>]*`)
-	credentialKey = regexp.MustCompile(`^(auth|authorization|bearer|code|credential|jwt|key|password|passwd|secret|session|session[-_.]?id|jsessionid|phpsessid|sid|sig|signature|token|accesskeyid|access[-_.]?token|refresh[-_.]?token|id[-_.]?token|client[-_.]?secret|(?:api|auth|private|secret)[-_.]?key|x-(?:amz|goog)-(?:signature|credential|security-token))$`)
-	digestValue   = regexp.MustCompile(`^redacted-[a-f0-9]{32}$`)
+	userInfo   = regexp.MustCompile(`(?i)((?:https?:|^|[\s"'(<])//)[^/?#\s]+@`)
+	queryField = regexp.MustCompile(`[?&#;][^/?&;#=\s"<>]+=[^?&;#\s"'<>]*`)
+	// Words that name a secret wherever they stand in a parameter name. "code" and
+	// "key" do so only alone or beside a word such as api: country_code and
+	// sort_key are ordinary.
+	credentialKey = regexp.MustCompile(`(?:^|[-_.])(?:auth|authorization|bearer|credential|jwt|password|passwd|secret|session|sessionid|jsessionid|phpsessid|sid|sig|signature|token)(?:$|[-_.])` +
+		`|(?:token|secret|password|passwd)$` +
+		`|^(?:code|key)$` +
+		`|(?:^|[-_.])(?:api|auth|access|private|secret|signing|encryption)[-_.]?key(?:[-_.]?id)?$`)
+	digestValue = regexp.MustCompile(`^redacted-[a-f0-9]{32}$`)
 )
 
 // Redact removes URL userinfo and replaces known credential parameters with

@@ -924,3 +924,30 @@ func TestStoppedWhenWriterDied(t *testing.T) {
 		t.Fatal(r, err)
 	}
 }
+
+// A release before application IDs that is still open keeps its first tables in
+// the journal. It is a Site Lens database all the same.
+func TestLegacyDatabaseInItsJournal(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	raw.SetMaxOpenConns(1)
+	for _, statement := range []string{
+		"PRAGMA journal_mode=WAL", "PRAGMA wal_autocheckpoint=0",
+		"CREATE TABLE saved_pages(id INTEGER PRIMARY KEY, run_id INTEGER, normalized_url TEXT, raw_url TEXT, status_code INTEGER, robots_meta TEXT, meta_tags_json TEXT, text_hash TEXT, js_rendered INTEGER)",
+	} {
+		if _, err := raw.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	uri, err := sqliteFileURI(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDatabase(path, uri, false); err != nil {
+		t.Fatal(err)
+	}
+}

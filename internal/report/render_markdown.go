@@ -161,10 +161,10 @@ func RenderMarkdown(data ReportData) string {
 	}
 	b.WriteString("## Accessibility Snapshot\n\n")
 	if n := data.Accessibility.UnnamedButtons; n != nil {
-		fmt.Fprintf(&b, "- **%d** pages with unnamed buttons\n", *n)
+		fmt.Fprintf(&b, "- **%d** unnamed buttons\n", *n)
 	}
 	if n := data.Accessibility.UnlabelledFields; n != nil {
-		fmt.Fprintf(&b, "- **%d** pages with unlabelled fields\n", *n)
+		fmt.Fprintf(&b, "- **%d** fields without a label\n", *n)
 	}
 	fmt.Fprintf(&b, "- Missing `<h1>`: **%d** | Multiple `<h1>`: **%d** | Missing `<html lang>`: **%d**\n",
 		data.Accessibility.MissingH1, data.Accessibility.MultipleH1, data.Accessibility.MissingHTMLLang)

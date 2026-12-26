@@ -24,3 +24,22 @@ func TestSessionPathKeepsFollowingSegments(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// A name that holds a token or a secret is masked whatever stands before it.
+// "key" and "code" alone say too little: country_code and sort_key are no secrets.
+func TestCompoundCredentials(t *testing.T) {
+	for _, name := range []string{
+		"oauth_token", "oauth_token_secret", "access_key_id", "access_key", "auth_token", "csrf_token", "csrfToken", "session_token", "app_secret", "user_password",
+		"X-Amz-Security-Token", "api.key", "apiKey", "authToken", "private-key", "accessKeyId", "client_secret", "OAuth_Token",
+	} {
+		got := Redact("https://example.test/?" + name + "=open-sesame&page=2")
+		if strings.Contains(got, "open-sesame") || !strings.HasSuffix(got, "&page=2") {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	for _, name := range []string{"country_code", "postal_code", "sort_key", "policy", "keyword", "monkey", "broken", "design", "sidebar", "authors", "codec"} {
+		if raw := "https://example.test/?" + name + "=blue"; Redact(raw) != raw {
+			t.Errorf("%s was masked", name)
+		}
+	}
+}
