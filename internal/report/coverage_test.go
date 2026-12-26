@@ -127,7 +127,7 @@ func TestNoCoverageRendersAsUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []string{exec, tech, RenderMarkdown(r)} {
-		if !strings.Contains(s, "No eligible HTML pages") || strings.Contains(s, "ZgotmplZ") || strings.Contains(s, "<nil>") || strings.Contains(s, "%!") {
+		if !(strings.Contains(s, "No eligible HTML pages") || strings.Contains(s, "There were no pages to check")) || strings.Contains(s, "ZgotmplZ") || strings.Contains(s, "<nil>") || strings.Contains(s, "%!") {
 			t.Errorf("unavailable rendering: %s", s)
 		}
 	}
@@ -177,7 +177,7 @@ func TestGuideFallbackIsNotAConfirmedRepair(t *testing.T) {
 	}
 	check.LLMSTxtKind = "html"
 	data := Build(s, BuildOptions{})
-	html, err := RenderStakeholderHTML(data)
+	html, err := RenderTechnicalHTML(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +423,7 @@ func TestStaticAccessibilityScope(t *testing.T) {
 	if data.Health.Accessibility == nil || *data.Health.Accessibility >= 100 {
 		t.Fatal(data.Health)
 	}
-	html, err := RenderStakeholderHTML(data)
+	html, err := RenderTechnicalHTML(data)
 	if err != nil {
 		t.Fatal(err)
 	}

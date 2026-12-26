@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/DiversioTeam/site-lens/internal/extract"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -68,5 +69,49 @@ func TestUncountedWords(t *testing.T) {
 	body, _ := json.Marshal(data.Coverage)
 	if !strings.Contains(string(body), `"median_word_count":null`) || !strings.Contains(RenderMarkdown(data), "not counted") {
 		t.Fatal(string(body))
+	}
+}
+
+func TestPlainStakeholderReport(t *testing.T) {
+	run := sampledRun(1, "/a", "/b", "/c", "/d", "/e")
+	for _, url := range []string{"/a", "/b", "/c", "/d"} {
+		run.Issues = append(run.Issues, finding(url, "missing_h1"))
+	}
+	d := Build(run, BuildOptions{})
+	d.Graph = &seo.GraphAudit{Reachable: 1, Pages: 5}
+	body, err := RenderStakeholderHTML(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"missing_h1", "Missing H1", "&lt;main", "deterministic-v", "extraction-issues", "header evidence", "Reachable from the starting page", "/d</li>"} {
+		if strings.Contains(body, bad) {
+			t.Error(bad)
+		}
+	}
+	for _, want := range []string{"4 of 5 pages", "Add a main heading", "/a</li>", "/c</li>"} {
+		if !strings.Contains(body, want) {
+			t.Error(want)
+		}
+	}
+}
+
+func TestNavigationRequiresLinks(t *testing.T) {
+	d := Build(sampledRun(1, "/a", "/b"), BuildOptions{})
+	d.Graph = &seo.GraphAudit{Reachable: 2, Pages: 2}
+	for depth := range 2 {
+		d.Run.DepthReached = depth
+		body, err := RenderStakeholderHTML(d)
+		if err != nil || strings.Contains(body, "Reachable from the starting page") != (depth > 0) {
+			t.Error(depth, err)
+		}
+	}
+}
+
+func TestEveryFindingExplained(t *testing.T) {
+	for _, rule := range extract.IssueRuleDefinitions() {
+		entry := explanations[rule.Code]
+		if entry.Problem == "" || entry.Impact == "" || actions[rule.Code] == "" {
+			t.Error(rule.Code)
+		}
 	}
 }

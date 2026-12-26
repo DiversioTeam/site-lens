@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/DiversioTeam/site-lens/internal/report"
 	"testing"
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
@@ -12,7 +13,7 @@ func TestPageActions(t *testing.T) {
 		case extract.IssueCodeLLMSTxtMissing, extract.IssueCodeAITrainingCrawlerBlocked, extract.IssueCodeAISearchCrawlerBlocked:
 			continue
 		}
-		if auditActions[rule.Code] == "" {
+		if report.PageAction(rule.Code) == "" {
 			t.Error(rule.Code)
 		}
 	}

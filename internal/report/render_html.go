@@ -10,6 +10,7 @@ import (
 const priorityGuide = "P0 · Fix first. These are errors or broken key pages. Key pages are the starting page and pages given a positive priority in the inventory. P1 · Plan a fix for warnings and other broken pages. P2 · Review these notes when useful."
 
 var htmlFuncs = template.FuncMap{
+	"findings":       plainFindings,
 	"siteProfile":    ProfileHTML,
 	"overlap":        OverlapHTML,
 	"graph":          GraphHTML,
@@ -133,24 +134,12 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
 <div class="wrap">
   <header>
     <div>
-      <div class="mono muted">SITE LENS &middot; STAKEHOLDER EXECUTIVE REPORT</div>
+      <div class="mono muted">SITE LENS &middot; WEBSITE REVIEW</div>
       <h1>{{.Site.BaseDomain}}</h1>
-      <div class="mono muted">Project: {{.Project.Name}} ({{.Project.Slug}}) &middot; Run #{{.Run.ID}} ({{.Run.State}}) &middot; {{.Run.CreatedAt}}</div>
+      <div class="mono muted">Run #{{.Run.ID}} &middot; {{.Run.CreatedAt}}</div>
     </div>
-    <div style="display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap">
-      <span class="pill pill-fact">Observed Crawl Facts</span>
-      <span class="pill pill-rule">Deterministic Rules: {{.Provenance.RuleVersion}}</span>
-    </div>
+    <div><span class="pill pill-fact">{{.Coverage.SavedHTMLPages}} {{if eq .Coverage.SavedHTMLPages 1}}page{{else}}pages{{end}} read</span></div>
   </header>
-
-  {{with .Coverage.UnreadOmitted}}<p>{{.}} unread addresses left out of the report. The database keeps the full list.</p>{{end}}
-  {{if .Coverage.ValidatorsCaptured}}<p>Stored validators · {{.Coverage.ValidatorsCaptured}}. Conditional attempts · {{.Coverage.ConditionalRequests}}. Reused after HTTP 304 · {{.Coverage.RevalidatedPages}}. Full retries requested · {{.Coverage.ValidationRetries}}. Status totals describe effective responses.</p>{{end}}
-  {{if .Health.UnavailableReason}}<p>Site score unavailable. {{.Health.UnavailableReason}}.</p>{{end}}
-  {{with .Diff}}{{with .DiscoveryNote}}<p>{{.}}</p>{{end}}{{end}}
-  {{if and .Diff .Diff.ScoreUnavailableReason}}<p>Score changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
-  {{if and .Diff (not .Diff.IncompatibleReason)}}<p>{{.Diff.ComparablePages}} shared HTML pages · {{.Diff.URLCounts.FixedBroken}} broken URLs fixed · {{.Diff.URLCounts.UnobservedBroken}} broken URLs unobserved · {{.Diff.URLCounts.Moved}} moved URLs</p>{{end}}
-  <p class="muted">Scores cover source checks on {{.Coverage.SavedHTMLPages}} saved HTML pages. They cannot establish search visibility, AI citations or accessibility conformance.</p>
-  <p class="muted">{{.Accessibility.Scope}}</p>
   {{$scores := .Health}}
   {{if and (not .Health.Overall) .SampleHealth.Overall}}
   {{$scores = .SampleHealth}}
@@ -165,146 +154,81 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       {{if $scores.Overall}}<div class="bar"><span style="width:{{$scores.Overall}}%;background:{{scoreColor $scores.Overall}}"></span></div>{{end}}
     </div>
     <div class="card">
-      <div class="mono muted">SEO</div>
+      <div class="mono muted">SEARCH</div>
       <div class="score-val" style="color:{{scoreColor $scores.SEO}}">{{score $scores.SEO}}</div>
-      {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Delta: {{scoreDelta .Diff.SEOScoreDelta}}</div>{{end}}
+      {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.SEOScoreDelta}}</div>{{end}}
       {{if $scores.SEO}}<div class="bar"><span style="width:{{$scores.SEO}}%;background:{{scoreColor $scores.SEO}}"></span></div>{{end}}
     </div>
     <div class="card">
-      <div class="mono muted">TECHNICAL</div>
+      <div class="mono muted">SITE RELIABILITY</div>
       <div class="score-val" style="color:{{scoreColor $scores.Technical}}">{{score $scores.Technical}}</div>
-      <div class="mono muted">Broken URLs: {{.Coverage.BrokenURLCount}}</div>
+      <div class="mono muted">Broken addresses: {{.Coverage.BrokenURLCount}}</div>
       {{if $scores.Technical}}<div class="bar"><span style="width:{{$scores.Technical}}%;background:{{scoreColor $scores.Technical}}"></span></div>{{end}}
     </div>
     <div class="card">
       <div class="mono muted">ACCESSIBILITY</div>
       <div class="score-val" style="color:{{scoreColor $scores.Accessibility}}">{{score $scores.Accessibility}}</div>
-      {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Delta: {{scoreDelta .Diff.A11yScoreDelta}}</div>{{end}}
+      {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.A11yScoreDelta}}</div>{{end}}
       {{if $scores.Accessibility}}<div class="bar"><span style="width:{{$scores.Accessibility}}%;background:{{scoreColor $scores.Accessibility}}"></span></div>{{end}}
     </div>
     <div class="card">
-      <div class="mono muted">AI / GEO READINESS</div>
+      <div class="mono muted">AI SEARCH</div>
       <div class="score-val" style="color:{{scoreColor $scores.AIGEO}}">{{score $scores.AIGEO}}</div>
-      {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Delta: {{scoreDelta .Diff.AIGEOScoreDelta}}</div>{{end}}
+      {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.AIGEOScoreDelta}}</div>{{end}}
       {{if $scores.AIGEO}}<div class="bar"><span style="width:{{$scores.AIGEO}}%;background:{{scoreColor $scores.AIGEO}}"></span></div>{{end}}
     </div>
   </section>
-  {{else}}<div class="card">No score. {{.Health.UnavailableReason}}.</div>{{end}}
+  {{else}}<div class="card">No score. {{if not .Coverage.SavedHTMLPages}}There were no pages to check.{{else}}Some checks could not run.{{end}}</div>{{end}}
 
-  <h2>Crawl Coverage &amp; Domain Snapshot <span class="pill pill-fact">Observed Facts</span></h2>
+
+  <h2>What we checked</h2>
   <section class="grid grid-3">
     <div class="card">
-      <div class="mono muted" style="margin-bottom:8px">CRAWL COVERAGE</div>
-      <div class="kv"><span>HTML Pages Saved</span><strong>{{.Coverage.SavedHTMLPages}}</strong></div>
-      {{range .Run.Notices}}<p>{{.}}</p>{{end}}
-  {{if .Run.CompletionReason}}<div class="kv"><span>Completion reason</span><strong>{{.Run.CompletionReason}} · {{.Run.Waiting}} waiting</strong></div>{{end}}
-      <div class="kv"><span>URLs Attempted</span><strong>{{.Run.Attempted}}</strong></div>
-      <div class="kv"><span>Broken URLs (4xx/5xx/err)</span><strong>{{.Coverage.BrokenURLCount}}</strong></div>
-      <div class="kv"><span>Redirected requests</span><strong>{{.Coverage.RedirectURLCount}}</strong></div>
-      <div class="kv"><span>HTML noindex / nosnippet</span><strong>{{.Coverage.NoindexPages}} / {{.Coverage.NoSnippetPages}}</strong></div>
-      <div class="kv"><span>HTML header evidence</span><strong>{{.Coverage.HTMLWithHeaderEvidence}} / {{.Coverage.SavedHTMLPages}}</strong></div>
-      {{if .Coverage.NonHTMLWithHeaderEvidence}}<div class="kv"><span>Non-HTML noindex / nosnippet</span><strong>{{.Coverage.NoindexNonHTML}} / {{.Coverage.NoSnippetNonHTML}}</strong></div>{{end}}
-      <div class="kv"><span>Median Word Count</span><strong>{{with .Coverage.MedianWordCount}}{{.}}{{else}}not counted{{end}}</strong></div>
+      <div class="mono muted">PAGES AND LINKS</div>
+      <div class="kv"><span>Addresses checked</span><strong>{{.Run.Attempted}}</strong></div>
+      <div class="kv"><span>Addresses that failed</span><strong>{{.Coverage.BrokenURLCount}}</strong></div>
+      <div class="kv"><span>Addresses still waiting</span><strong>{{.Run.Waiting}}</strong></div>
+      {{if and .Graph (gt .Run.DepthReached 0) (gt .Graph.Reachable 1)}}<div class="kv"><span>Reachable from the starting page</span><strong>{{.Graph.Reachable}} of {{.Graph.Pages}} pages</strong></div>{{end}}
+      {{with .Coverage.UnreadOmitted}}<p>We left {{.}} unread addresses out of this report.</p>{{end}}
+      {{if .Run.Notices}}<p>Some addresses were left out to avoid checking too many similar pages.</p>{{end}}
+      {{with .Discovery}}{{if .InventoryCount}}<p>Inventory supplied by the site team. {{.InventoryCount}} addresses.</p>{{end}}
+      {{if .Partial}}<p>We could not check the full list of pages.</p>{{end}}{{end}}
     </div>
     <div class="card">
-      <div class="mono muted" style="margin-bottom:8px">AI / GEO SIGNALS</div>
-      <div class="kv"><span>Typed JSON-LD Coverage</span><strong>{{if .Coverage.SavedHTMLPages}}{{pct .AIGEO.StructuredDataCoverage}}{{else}}No pages read{{end}}</strong></div>
-      <div class="kv"><span>Invalid JSON-LD Pages</span><strong>{{.AIGEO.InvalidJSONLDPages}}</strong></div>
-      <div class="kv"><span>Raw Shortcode / Markup Pollution</span><strong>{{.AIGEO.RawMarkupPollutionPages}}</strong></div>
-      <div class="kv"><span>Weak Answer Structure</span><strong>{{.AIGEO.WeakAnswerReadiness}}</strong></div>
-      {{if .AIGEO.SiteCheck}}
-      {{range .AIGEO.SiteCheck.DocumentNotes}}<p class="notice">{{.}}</p>{{end}}
-      {{range .AIGEO.SiteCheck.Crawlers}}<div class="kv"><span>{{.UserAgent}} on {{crawlerPath .}}</span><strong>{{crawlerState .}}</strong></div>{{end}}
-      <div class="kv"><span>/llms.txt Status</span><strong>{{if .AIGEO.SiteCheck.LLMSTxtStatus}}HTTP {{.AIGEO.SiteCheck.LLMSTxtStatus}}{{if .AIGEO.SiteCheck.LLMSTxtBytes}} ({{.AIGEO.SiteCheck.LLMSTxtBytes}} B){{end}}{{else}}unknown{{end}}</strong></div>
-      {{end}}
+      <div class="mono muted">READING AND NAVIGATION</div>
+      <div class="kv"><span>Median words per page</span><strong>{{with .Coverage.MedianWordCount}}{{.}}{{else}}not counted{{end}}</strong></div>
+      <div class="kv"><span>Pages without a main heading</span><strong>{{.Accessibility.MissingH1}}</strong></div>
+      <div class="kv"><span>Pages with missing image descriptions</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
+      <p>Automated checks can miss barriers. Try the site with a keyboard and a screen reader.</p>
     </div>
     <div class="card">
-      <div class="mono muted" style="margin-bottom:8px">ACCESSIBILITY SIGNALS</div>
-      <div class="kv"><span>Missing H1 / Multiple H1</span><strong>{{.Accessibility.MissingH1}} / {{.Accessibility.MultipleH1}}</strong></div>
-      <div class="kv"><span>Missing &lt;html lang&gt;</span><strong>{{.Accessibility.MissingHTMLLang}}</strong></div>
-      <div class="kv"><span>Images Missing alt</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
-      {{with .Accessibility.UnnamedButtons}}<div class="kv"><span>Unnamed buttons</span><strong>{{.}}</strong></div>{{end}}
-      {{with .Accessibility.UnlabelledFields}}<div class="kv"><span>Fields without a label</span><strong>{{.}}</strong></div>{{end}}
-      <div class="kv"><span>Empty / Unlabelled Links</span><strong>{{.Accessibility.EmptyAnchorText}} / {{.Accessibility.UnlabelledLinks}}</strong></div>
-      <div class="kv"><span>Missing &lt;main&gt; / Heading Skips</span><strong>{{.Accessibility.MissingMainLandmark}} / {{.Accessibility.HeadingLevelSkips}}</strong></div>
+      <div class="mono muted">ACCESS FOR AUTOMATED SERVICES</div>
+      {{with .AIGEO.SiteCheck}}
+      {{range .Crawlers}}<div class="kv"><span>{{.UserAgent}} on {{crawlerPath .}}</span><strong>{{crawlerState .}}</strong></div>{{end}}
+      {{if .DocumentNotes}}<p>Ask the site team to check the instructions for automated services.</p>{{end}}
+      {{else}}<p>We could not check access for these services.</p>{{end}}
     </div>
   </section>
-
-  {{if or .Locale .Entities .Rendering .Experience .Graph .Overlap .Profile}}
-  <h2>Additional observations</h2>
-  <div class="card">
-    {{with .Profile}}<div class="kv"><span>Site profile · {{.ProfileID}}</span><strong>{{.Status}} · {{index .Counts "fail"}} failed · {{index .Counts "unknown"}} unknown</strong></div>
-    {{end}}{{with .Locale}}<div class="kv"><span>Languages and alternates</span><strong>{{index .Counts "conflict"}} conflicts · {{index .Counts "review"}} reviews · {{index .Counts "unknown"}} unknown</strong></div>{{end}}
-    {{with .Overlap}}<div class="kv"><span>Content pairs for review</span><strong>{{.Exact}} exact · {{.Near}} similar · {{.Eligible}} pages eligible</strong></div>{{end}}
-    {{with .Graph}}<div class="kv"><span>Navigation from the starting page</span><strong>{{.Reachable}} of {{.Pages}} reachable · {{.Bottlenecks}} bottlenecks{{if .Incomplete}} · limited sample{{end}}</strong></div>{{end}}
-    {{with .Entities}}<div class="kv"><span>Pages for structured data review</span><strong>{{.Coverage.Review}} of {{.Coverage.Pages}} · {{.Coverage.VisibleConflicts}} with conflicting passages</strong></div>{{end}}
-    {{with .Rendering}}<div class="kv"><span>Browser comparison</span><strong>{{.Observed}} observed · {{.Changed}} changed · {{.Unknown}} unknown</strong></div>{{end}}
-    {{with .Experience}}<div class="kv"><span>Experience samples</span><strong>{{len .Field}} field · {{len .Lab}} lab · {{len .Scans}} accessibility scans</strong></div>{{end}}
-  </div>
-  {{end}}
-  {{with .Discovery}}
-  <h2>Inventory and discovery</h2>
-  {{if .InventoryCount}}<p>Owner inventory · {{.InventoryCount}} routes · {{index .InventoryCounts "conflict"}} conflicts · {{index .InventoryCounts "unknown"}} unknown · {{index .InventoryCounts "consistent"}} consistent</p>{{end}}
-  <p>All routes · {{index .Counts "conflict"}} conflicts · {{index .Counts "unknown"}} unknown · {{index .Counts "consistent"}} consistent</p>
-  {{if .Partial}}<p>Incomplete discovery sources. Check the technical report before drawing conclusions about missing URLs.</p>{{end}}
-  {{end}}
-  {{with .ProviderPolicy}}
-  {{with policySummary .}}
-  <h2>Provider access by purpose</h2>
-  <p>{{len .Decisions}} simulated decisions · {{if .Specified}}{{.Unexpected}} current or preview mismatches{{else}}No owner intent supplied{{end}} · {{.Unknown}} unknown current states. Review the policy evidence in the technical report.</p>
-  {{end}}
-  {{end}}
-  {{if gt (len .Trend) 1}}
-  <h2>Longitudinal Health Trend <span class="pill pill-fact">Across {{len .Trend}} Runs</span></h2>
-  <div class="card">
-    {{trendSVG .Trend}}
-  </div>
-  {{end}}
-
-  {{if and .Analytics .Analytics.Latest}}
-  <h2>Search, Web &amp; AI Referral Performance <span class="pill pill-ai">Analytics Snapshot</span></h2>
-  <div class="card">
-    <div class="mono muted" style="margin-bottom:10px">Window: {{.Analytics.Latest.PeriodStart}} to {{.Analytics.Latest.PeriodEnd}} &middot; Source: {{.Analytics.Latest.Source}} &middot; {{.Analytics.SnapshotCount}} snapshots tracked</div>
-    <div class="grid grid-5">
-      <div><div class="mono muted">GSC CLICKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Clicks}}</div></div>
-      <div><div class="mono muted">GSC IMPRESSIONS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Impressions}}</div></div>
-      <div><div class="mono muted">EXT. BACKLINKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.ExternalBacklinks}}</div></div>
-      <div><div class="mono muted">WEB VIEWS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Views}}</div></div>
-      <div><div class="mono muted">AI REFERRAL SESSIONS</div><div class="score-val" style="font-size:24px;color:#d8b4fe">{{.Analytics.Latest.Metrics.AIReferralSessions}}</div><div class="mono muted">Key Events: {{.Analytics.Latest.Metrics.AIReferralKeyEvents}} ({{pct2 .Analytics.Latest.Metrics.AIReferralConvRate}})</div></div>
-    </div>
-  </div>
-  {{end}}
-
-  <h2>Top Priority Remediation Actions <span class="pill pill-rule">Deterministic Controls</span></h2>
-  <p>` + priorityGuide + `</p>
-  {{if .PriorityFixes}}
+  <h2>What to ask the site team</h2>
+  <p>P0 · Fix first. P1 · Plan a fix. P2 · Review when useful.</p>
+  {{with findings .}}
   <table>
-    <thead>
-      <tr><th>Priority</th><th>Control</th><th>Category</th><th>Affected</th><th>Why It Matters &amp; Action</th></tr>
-    </thead>
+    <thead><tr><th>Priority</th><th>What we found</th><th>Who it affects</th><th>What to ask for</th></tr></thead>
     <tbody>
-      {{range .PriorityFixes}}
+    {{range .}}
       <tr>
         <td><span class="pill {{priorityClass .Priority}}">{{.Priority}}</span></td>
-        <td><strong>{{.Title}}</strong><div class="mono muted">{{.Code}}</div></td>
-        <td>{{.Category}}</td>
-        <td class="mono">{{.Affected}} ({{pct .AffectedPct}})</td>
-        <td>
-          <div>{{.WhyItMatters}}</div>
-          {{if .HowToFix}}<ul class="clean">{{range .HowToFix}}<li>{{.}}</li>{{end}}</ul>{{end}}
+        <td><strong>{{.Problem}}</strong><div>{{.Scope}}</div>
+          <ul class="clean">{{range .Examples}}<li>{{.}}</li>{{end}}</ul>
         </td>
+        <td>{{.Impact}}</td>
+        <td>{{.Request}}.</td>
       </tr>
-      {{end}}
+    {{end}}
     </tbody>
   </table>
-  {{else}}
-  <div class="card muted">{{if .Coverage.SavedHTMLPages}}No deterministic issues detected in this run.{{else}}No pages to check. Review the saved attempts.{{end}}</div>
-  {{end}}
-
-  <footer>
-    <span class="mono">Generated by {{.Provenance.GeneratorVersion}} &middot; Rule Set {{.Provenance.RuleVersion}} &middot; Score Model {{.Provenance.ScoreModel}}</span>
-    <span class="mono">Generated At: {{.Provenance.GeneratedAt}}</span>
-  </footer>
+  {{else}}<div class="card muted">{{if .Coverage.SavedHTMLPages}}These checks found no problems.{{else}}There were no pages to check.{{end}}</div>{{end}}
+  <footer>Site Lens &middot; {{.Provenance.GeneratedAt}}</footer>
 </div>
 </body>
 </html>`))
@@ -467,6 +391,95 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   {{if .Entities}}<section id="entities">{{entities .Entities}}</section>{{end}}
   {{if .Experience}}<section id="experience">{{experience .Experience}}</section>{{end}}
   {{if .Rendering}}<section id="rendering">{{parity .Rendering}}</section>{{end}}
+  <details class="card">
+  <summary>Coverage, access, scores and trends</summary>
+  <p>Deterministic Rules: {{.Provenance.RuleVersion}} · Score Model {{.Provenance.ScoreModel}} · {{.Provenance.GeneratorVersion}} · {{.Provenance.GeneratedAt}}</p>
+  <p>{{.Accessibility.Scope}}</p>
+  <h2>Crawl Coverage &amp; Domain Snapshot <span class="pill pill-fact">Observed Facts</span></h2>
+  <section class="grid grid-3">
+    <div class="card">
+      <div class="mono muted" style="margin-bottom:8px">CRAWL COVERAGE</div>
+      <div class="kv"><span>HTML Pages Saved</span><strong>{{.Coverage.SavedHTMLPages}}</strong></div>
+      {{range .Run.Notices}}<p>{{.}}</p>{{end}}
+  {{if .Run.CompletionReason}}<div class="kv"><span>Completion reason</span><strong>{{.Run.CompletionReason}} · {{.Run.Waiting}} waiting</strong></div>{{end}}
+      <div class="kv"><span>URLs Attempted</span><strong>{{.Run.Attempted}}</strong></div>
+      <div class="kv"><span>Broken URLs (4xx/5xx/err)</span><strong>{{.Coverage.BrokenURLCount}}</strong></div>
+      <div class="kv"><span>Redirected requests</span><strong>{{.Coverage.RedirectURLCount}}</strong></div>
+      <div class="kv"><span>HTML noindex / nosnippet</span><strong>{{.Coverage.NoindexPages}} / {{.Coverage.NoSnippetPages}}</strong></div>
+      <div class="kv"><span>HTML header evidence</span><strong>{{.Coverage.HTMLWithHeaderEvidence}} / {{.Coverage.SavedHTMLPages}}</strong></div>
+      {{if .Coverage.NonHTMLWithHeaderEvidence}}<div class="kv"><span>Non-HTML noindex / nosnippet</span><strong>{{.Coverage.NoindexNonHTML}} / {{.Coverage.NoSnippetNonHTML}}</strong></div>{{end}}
+      <div class="kv"><span>Median Word Count</span><strong>{{with .Coverage.MedianWordCount}}{{.}}{{else}}not counted{{end}}</strong></div>
+    </div>
+    <div class="card">
+      <div class="mono muted" style="margin-bottom:8px">AI / GEO SIGNALS</div>
+      <div class="kv"><span>Typed JSON-LD Coverage</span><strong>{{if .Coverage.SavedHTMLPages}}{{pct .AIGEO.StructuredDataCoverage}}{{else}}No pages read{{end}}</strong></div>
+      <div class="kv"><span>Invalid JSON-LD Pages</span><strong>{{.AIGEO.InvalidJSONLDPages}}</strong></div>
+      <div class="kv"><span>Raw Shortcode / Markup Pollution</span><strong>{{.AIGEO.RawMarkupPollutionPages}}</strong></div>
+      <div class="kv"><span>Weak Answer Structure</span><strong>{{.AIGEO.WeakAnswerReadiness}}</strong></div>
+      {{if .AIGEO.SiteCheck}}
+      {{range .AIGEO.SiteCheck.DocumentNotes}}<p class="notice">{{.}}</p>{{end}}
+      {{range .AIGEO.SiteCheck.Crawlers}}<div class="kv"><span>{{.UserAgent}} on {{crawlerPath .}}</span><strong>{{crawlerState .}}</strong></div>{{end}}
+      <div class="kv"><span>/llms.txt Status</span><strong>{{if .AIGEO.SiteCheck.LLMSTxtStatus}}HTTP {{.AIGEO.SiteCheck.LLMSTxtStatus}}{{if .AIGEO.SiteCheck.LLMSTxtBytes}} ({{.AIGEO.SiteCheck.LLMSTxtBytes}} B){{end}}{{else}}unknown{{end}}</strong></div>
+      {{end}}
+    </div>
+    <div class="card">
+      <div class="mono muted" style="margin-bottom:8px">ACCESSIBILITY SIGNALS</div>
+      <div class="kv"><span>Missing H1 / Multiple H1</span><strong>{{.Accessibility.MissingH1}} / {{.Accessibility.MultipleH1}}</strong></div>
+      <div class="kv"><span>Missing &lt;html lang&gt;</span><strong>{{.Accessibility.MissingHTMLLang}}</strong></div>
+      <div class="kv"><span>Images Missing alt</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
+      {{with .Accessibility.UnnamedButtons}}<div class="kv"><span>Unnamed buttons</span><strong>{{.}}</strong></div>{{end}}
+      {{with .Accessibility.UnlabelledFields}}<div class="kv"><span>Fields without a label</span><strong>{{.}}</strong></div>{{end}}
+      <div class="kv"><span>Empty / Unlabelled Links</span><strong>{{.Accessibility.EmptyAnchorText}} / {{.Accessibility.UnlabelledLinks}}</strong></div>
+      <div class="kv"><span>Missing &lt;main&gt; / Heading Skips</span><strong>{{.Accessibility.MissingMainLandmark}} / {{.Accessibility.HeadingLevelSkips}}</strong></div>
+    </div>
+  </section>
+
+  {{if or .Locale .Entities .Rendering .Experience .Graph .Overlap .Profile}}
+  <h2>Additional observations</h2>
+  <div class="card">
+    {{with .Profile}}<div class="kv"><span>Site profile · {{.ProfileID}}</span><strong>{{.Status}} · {{index .Counts "fail"}} failed · {{index .Counts "unknown"}} unknown</strong></div>
+    {{end}}{{with .Locale}}<div class="kv"><span>Languages and alternates</span><strong>{{index .Counts "conflict"}} conflicts · {{index .Counts "review"}} reviews · {{index .Counts "unknown"}} unknown</strong></div>{{end}}
+    {{with .Overlap}}<div class="kv"><span>Content pairs for review</span><strong>{{.Exact}} exact · {{.Near}} similar · {{.Eligible}} pages eligible</strong></div>{{end}}
+    {{with .Graph}}<div class="kv"><span>Navigation from the starting page</span><strong>{{.Reachable}} of {{.Pages}} reachable · {{.Bottlenecks}} bottlenecks{{if .Incomplete}} · limited sample{{end}}</strong></div>{{end}}
+    {{with .Entities}}<div class="kv"><span>Pages for structured data review</span><strong>{{.Coverage.Review}} of {{.Coverage.Pages}} · {{.Coverage.VisibleConflicts}} with conflicting passages</strong></div>{{end}}
+    {{with .Rendering}}<div class="kv"><span>Browser comparison</span><strong>{{.Observed}} observed · {{.Changed}} changed · {{.Unknown}} unknown</strong></div>{{end}}
+    {{with .Experience}}<div class="kv"><span>Experience samples</span><strong>{{len .Field}} field · {{len .Lab}} lab · {{len .Scans}} accessibility scans</strong></div>{{end}}
+  </div>
+  {{end}}
+  {{with .Discovery}}
+  <h2>Inventory and discovery</h2>
+  {{if .InventoryCount}}<p>Owner inventory · {{.InventoryCount}} routes · {{index .InventoryCounts "conflict"}} conflicts · {{index .InventoryCounts "unknown"}} unknown · {{index .InventoryCounts "consistent"}} consistent</p>{{end}}
+  <p>All routes · {{index .Counts "conflict"}} conflicts · {{index .Counts "unknown"}} unknown · {{index .Counts "consistent"}} consistent</p>
+  {{if .Partial}}<p>Incomplete discovery sources. Check the technical report before drawing conclusions about missing URLs.</p>{{end}}
+  {{end}}
+  {{with .ProviderPolicy}}
+  {{with policySummary .}}
+  <h2>Provider access by purpose</h2>
+  <p>{{len .Decisions}} simulated decisions · {{if .Specified}}{{.Unexpected}} current or preview mismatches{{else}}No owner intent supplied{{end}} · {{.Unknown}} unknown current states. Review the policy evidence in the technical report.</p>
+  {{end}}
+  {{end}}
+  {{if gt (len .Trend) 1}}
+  <h2>Longitudinal Health Trend <span class="pill pill-fact">Across {{len .Trend}} Runs</span></h2>
+  <div class="card">
+    {{trendSVG .Trend}}
+  </div>
+  {{end}}
+
+  {{if and .Analytics .Analytics.Latest}}
+  <h2>Search, Web &amp; AI Referral Performance <span class="pill pill-ai">Analytics Snapshot</span></h2>
+  <div class="card">
+    <div class="mono muted" style="margin-bottom:10px">Window: {{.Analytics.Latest.PeriodStart}} to {{.Analytics.Latest.PeriodEnd}} &middot; Source: {{.Analytics.Latest.Source}} &middot; {{.Analytics.SnapshotCount}} snapshots tracked</div>
+    <div class="grid grid-5">
+      <div><div class="mono muted">GSC CLICKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Clicks}}</div></div>
+      <div><div class="mono muted">GSC IMPRESSIONS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Impressions}}</div></div>
+      <div><div class="mono muted">EXT. BACKLINKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.ExternalBacklinks}}</div></div>
+      <div><div class="mono muted">WEB VIEWS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Views}}</div></div>
+      <div><div class="mono muted">AI REFERRAL SESSIONS</div><div class="score-val" style="font-size:24px;color:#d8b4fe">{{.Analytics.Latest.Metrics.AIReferralSessions}}</div><div class="mono muted">Key Events: {{.Analytics.Latest.Metrics.AIReferralKeyEvents}} ({{pct2 .Analytics.Latest.Metrics.AIReferralConvRate}})</div></div>
+    </div>
+  </div>
+  {{end}}
+
+  </details>
   <h2 id="issues">Deterministic Issue Controls ({{len .IssueGroups}} active controls)</h2>
   <div class="toolbar">
     <input id="q" aria-label="Search issues" type="search" placeholder="Filter by code, title, or URL..." oninput="filterRows()">
@@ -496,9 +509,9 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
         <td><span class="pill {{sevClass .Severity}}">{{.Severity}}</span></td>
         <td>{{.Category}}</td>
         <td><strong>{{.Title}}</strong><div class="mono muted">{{.Code}}</div></td>
-        <td class="mono">{{.Count}} ({{pct .AffectedPct}})</td>
+        <td class="mono">{{.Count}} of {{.EligibleCount}} ({{pct .AffectedPct}})</td>
         <td>
-          <div>{{.Summary}}</div>
+          <div>{{.Summary}}</div><div>{{.WhyItMatters}}</div>
           {{if .HowToFix}}<ul class="ex-list">{{range .HowToFix}}<li>{{.}}</li>{{end}}</ul>{{end}}
           {{if .EvidenceFields}}<div class="mono muted" style="margin-top:4px">Evidence: {{join .EvidenceFields ", "}}</div>{{end}}
           {{if .Examples}}

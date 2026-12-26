@@ -206,3 +206,13 @@ keep the original issue order. SQLite counts all matches before applying
 the limit. Neither view needs to load unrelated pages. Use --re-eval to
 check saved facts again. A run with no record of evaluation still needs
 that check. Reports summarize older runs one at a time.
+
+## Share the findings
+
+Open `stakeholder.html` to see what visitors may experience and what to
+ask the site team. Each page finding uses the number of pages read and
+shows up to three examples. Site policies and failed requests are separate.
+Navigation counts require a followed link and an observed path.
+Open `technical.html` for the check names, steps to reproduce, counts
+of eligible pages, access rules and trends. Both files contain private
+addresses. Review them before sharing.

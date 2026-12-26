@@ -9,6 +9,7 @@ import (
 
 	"github.com/DiversioTeam/site-lens/internal/adapter"
 	"github.com/DiversioTeam/site-lens/internal/crawl"
+	"github.com/DiversioTeam/site-lens/internal/report"
 	"github.com/DiversioTeam/site-lens/internal/storage"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -119,8 +120,8 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 		if len(fix.SampleURLs) == 0 {
 			continue
 		}
-		action, ok := auditActions[fix.Code]
-		if !ok {
+		action := report.PageAction(fix.Code)
+		if action == "" {
 			continue
 		} // Site-wide checks have no affected page count.
 		fmt.Printf("%s — %s (%s)\n", action, pageCount(fix.Affected), fix.SampleURLs[0])
@@ -138,56 +139,4 @@ func pageCount(n int) string {
 		return "1 page"
 	}
 	return fmt.Sprintf("%d pages", n)
-}
-
-var auditActions = map[string]string{
-	"canonical_cycle":                   "Choose one preferred address for these pages",
-	"canonical_target_broken":           "Fix the broken preferred address",
-	"invalid_hreflang":                  "Correct the language tags on alternate links",
-	"unnamed_button":                    "Give each button a name",
-	"unlabelled_form_field":             "Label each form field",
-	"broken_urls":                       "Restore pages that could not be reached",
-	"broken_key_urls":                   "Restore key pages that could not be reached",
-	"missing_title":                     "Add a page title",
-	"title_too_short":                   "Make the short title more specific",
-	"title_too_long":                    "Shorten the page title",
-	"template_variable_leak":            "Replace unfinished template text",
-	"stale_year_in_title":               "Check the year in the title",
-	"missing_meta_description":          "Add a short page description for search results",
-	"meta_description_too_short":        "Make the page description more specific",
-	"meta_description_too_long":         "Shorten the page description",
-	"missing_h1":                        "Add a main heading",
-	"multiple_h1":                       "Choose one main heading",
-	"html_lang_missing":                 "Set the page language",
-	"viewport_missing":                  "Set the page width for phones",
-	"charset_missing":                   "Specify how to read text characters",
-	"og_title_missing":                  "Add a title for shared links",
-	"og_description_missing":            "Add a description for shared links",
-	"og_image_missing":                  "Add an image for shared links",
-	"twitter_card_missing":              "Set how shared links should look",
-	"broken_internal_link":              "Fix links to broken pages",
-	"internal_link_to_redirect":         "Link directly to the final page",
-	"internal_link_to_noncanonical_url": "Link to the preferred page address",
-	"missing_image_alt":                 "Add text descriptions for images",
-	"noindex_robots_meta":               "Check whether this page should stay out of search",
-	"x_robots_noindex":                  "Check why the server hides this page from search",
-	"nosnippet":                         "Check whether search results should hide previews",
-	"canonical_missing":                 "Set the preferred page address",
-	"canonical_invalid":                 "Correct the preferred page address",
-	"canonical_conflict":                "Choose one preferred page address",
-	"canonical_points_to_different_url": "Check why another page is preferred",
-	"canonical_host_differs":            "Check why another site is preferred",
-	"thin_content":                      "Check whether the page needs more detail",
-	"duplicate_title":                   "Give each page a distinct title",
-	"duplicate_meta_description":        "Give each page a distinct description",
-	"duplicate_content_normalized":      "Check for repeated page content",
-	"structured_data_missing":           "Add page details that search engines can read",
-	"jsonld_invalid":                    "Fix the page details supplied to search engines",
-	"raw_markup_pollution":              "Remove stray code from the page text",
-	"answer_readiness_weak":             "Make the main answer easier to find",
-	"main_landmark_missing":             "Mark the main content",
-	"multiple_main_landmarks":           "Mark just one main content area",
-	"heading_level_skip":                "Put headings in order without skipping levels",
-	"unlabelled_link_element":           "Give unnamed links a name",
-	"empty_anchor_text":                 "Check links with no text",
 }

@@ -60,7 +60,11 @@ func TestOrdinaryQueries(t *testing.T) {
 	}
 	for _, name := range []string{"summary.md", "technical.html", "stakeholder.html", "report.json"} {
 		b, err := os.ReadFile("review/" + name)
-		if err != nil || !strings.Contains(string(b), notice) {
+		want := notice
+		if name == "stakeholder.html" {
+			want = "too many similar pages"
+		}
+		if err != nil || !strings.Contains(string(b), want) {
 			t.Errorf("%s: missing warning (%v)", name, err)
 		}
 	}
