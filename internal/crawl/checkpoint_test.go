@@ -369,6 +369,8 @@ func TestCheckpointRejectsPartialRedactions(t *testing.T) {
 	for _, suffix := range []string{
 		`?token="private-value"`, `?%74oken=secret'private-value`,
 		normalize.Redact("?key=sample") + "'private-value",
+		`?Policy=short'private-value` + strings.Repeat("x", 40), `?Policy=` + strings.Repeat("x", 40) + `'private-value`,
+		`?next=%2Fcb%3Ftoken%3Dsecret'private-value`,
 	} {
 		s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin + "/"}, nil)
 		if err := s.AddDiscovered("https://outside.example/"+suffix, checkpointOrigin, 0, false); err != nil {

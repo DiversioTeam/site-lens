@@ -97,8 +97,18 @@ func TestEncodedAddressInAParameter(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
-	got := Redact("/login?next=%2Fcb%3Ftoken%3Dsecret%26page%3D2&lang=en")
-	if !strings.HasPrefix(got, "/login?next=%2Fcb%3Ftoken%3Dredacted-") || !strings.HasSuffix(got, "%26page%3D2&lang=en") {
-		t.Error(got)
+	for _, value := range []string{
+		"%2Fcb%3Ftoken%3Dpart1+secret%26x%3D1", "%2Fcb%3Ftoken%3D+secret%26x%3D1", "%2Fcb%3Ftoken%3Dpart1%27secret", "%2Fcb%3Ftoken%3Dpart1%20secret", "%2Fcb%3Ftoken%3Dsecret%zz",
+		"https%3A%2F%2Fuser%3Apass+secret%40site.test%2F", "https%3A%2F%2Fuser%3A%22secret%40site.test", "%252Fcb%253Ftoken%253Dsecret", "https%253A%252F%252Fuser%253Asecret%2540site.test%252F", "%2Fcb%3Fauth%255Btoken%255D%3Dsecret",
+	} {
+		got := Redact("/login?next=" + value + "&lang=en")
+		if strings.Contains(got, "secret") || !strings.HasSuffix(got, "&lang=en") || Redact(got) != got {
+			t.Error(value, got)
+		}
+	}
+	for _, value := range []string{"%252Fshop%253Fpage%253D2", "https%3A%2F%2Fsite.test%2F%40name", "50%25", "a%20b%27c", "%zz"} {
+		if s := "/login?next=" + value; Redact(s) != s {
+			t.Error(s, Redact(s))
+		}
 	}
 }

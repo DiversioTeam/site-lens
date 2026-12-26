@@ -28,12 +28,7 @@ var (
 // stable opaque IDs. Preserve distinct signed links and repeated parameters.
 // Intended for URL fields and URL examples in human-readable text, never
 // for requests or as a general-purpose scrubber for arbitrary page content.
-func Redact(s string) string { return redact(s, 0) }
-
-// A parameter can hold a whole address, encoded once more at each level.
-const maxNestedAddresses = 4
-
-func redact(s string, depth int) string {
+func Redact(s string) string {
 	if strings.Contains(s, "@") {
 		s = userInfo.ReplaceAllString(s, "$1")
 	}
@@ -50,20 +45,11 @@ func redact(s string, depth int) string {
 		name, value, _ := strings.Cut(s[start:end], "=")
 		key, err := url.QueryUnescape(name[1:])
 		if err == nil && !credential(key, value) {
-			inner, err := url.QueryUnescape(value)
-			if err != nil || inner == value || !strings.ContainsAny(inner, "=%@") {
+			if !encodedSecret(value) {
 				continue
 			}
-			clean := ""
-			if depth < maxNestedAddresses {
-				if clean = redact(inner, depth+1); clean == inner {
-					continue
-				}
-			} else {
-				clean = opaque(value)
-			}
 			out.WriteString(s[written : start+len(name)+1])
-			out.WriteString(url.QueryEscape(clean))
+			out.WriteString(opaque(value))
 			written = end
 			continue
 		}
@@ -98,6 +84,65 @@ func redact(s string, depth int) string {
 		return s
 	}
 	out.WriteString(s[written:])
+	return out.String()
+}
+
+// SecretField reports whether a raw query field holds a credential, by its name
+// or inside its value. It reads the whole field, also behind a quote or a space.
+func SecretField(name, value string) bool {
+	key, err := url.QueryUnescape(name)
+	return err != nil || credential(key, value) || encodedSecret(value)
+}
+
+// A parameter can hold a whole address, encoded once more at each level.
+const maxNestedAddresses = 4
+
+// encodedSecret looks for a secret in the decoded layers of a value. Escaped
+// quotes, spaces and plus signs belong to the value here, so nothing ends early.
+// The caller hides the whole value. Deeper layers than anyone needs count as one.
+func encodedSecret(value string) bool {
+	for range maxNestedAddresses {
+		next := unescape(value)
+		if next == value {
+			return false
+		}
+		value = next
+		for rest := value; ; {
+			_, after, ok := strings.Cut(rest, "//")
+			if !ok {
+				break
+			}
+			if i := strings.IndexAny(after, "/?#"); strings.Contains(after[:max(i, 0)], "@") || i < 0 && strings.Contains(after, "@") {
+				return true
+			}
+			rest = after
+		}
+		for _, field := range strings.FieldsFunc(value, func(r rune) bool { return strings.ContainsRune("?&;#", r) }) {
+			key, v, ok := strings.Cut(field, "=")
+			if ok && v != "" && !digestValue.MatchString(v) && credential(key, v) {
+				return true
+			}
+		}
+	}
+	return unescape(value) != value
+}
+
+// unescape skips a broken escape, which must not protect the rest.
+func unescape(s string) string {
+	if !strings.Contains(s, "%") {
+		return s
+	}
+	var out strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) {
+			if b, err := hex.DecodeString(s[i+1 : i+3]); err == nil {
+				out.WriteByte(b[0])
+				i += 2
+				continue
+			}
+		}
+		out.WriteByte(s[i])
+	}
 	return out.String()
 }
 

@@ -77,12 +77,9 @@ func unsafeCheckpointValue(raw string) bool {
 		return false
 	}
 	for _, field := range strings.FieldsFunc(raw, func(r rune) bool { return strings.ContainsRune("?#&;", r) }) {
-		key, _, ok := strings.Cut(field, "=")
-		if ok {
-			test := "?" + key + "=value"
-			if normalize.Redact(test) != test {
-				return true
-			}
+		key, value, ok := strings.Cut(field, "=")
+		if ok && normalize.SecretField(key, value) {
+			return true
 		}
 	}
 	return false
@@ -119,8 +116,7 @@ func unsafeCheckpointReference(key string) bool {
 		if !ok || value == "" || len(value) == len("redacted-")+32 && redactedToken.MatchString(value) {
 			continue
 		}
-		test := "?" + name + "=value"
-		if normalize.Redact(test) != test {
+		if redactedToken.MatchString(value) || normalize.SecretField(name, value) {
 			return true
 		}
 	}
