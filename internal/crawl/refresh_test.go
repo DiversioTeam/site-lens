@@ -2,10 +2,11 @@ package crawl
 
 import (
 	"context"
-	"github.com/DiversioTeam/site-lens/pkg/seo"
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 func TestRefreshFrontier(t *testing.T) {

@@ -94,7 +94,10 @@ func announceWait(ctx context.Context, d, spacing time.Duration, reason string) 
 	seconds := math.Ceil(d.Seconds())
 
 	line := reason + " " + duration(seconds)
-	if spacing > 0 && a.live {
+	if a.live && spacing == 0 && strings.HasPrefix(reason, "Waiting between") {
+		progress, _, _ := strings.Cut(a.phase, ", ")
+		line = progress + ", " + duration(seconds) + " between pages"
+	} else if spacing > 0 && a.live {
 		progress, _, _ := strings.Cut(a.phase, ", ")
 		if a.remaining == 0 {
 			progress = a.phase
@@ -167,7 +170,7 @@ func readingRobots(ctx context.Context) func() {
 	}
 	a.Lock()
 	defer a.Unlock()
-	if a.remaining > 0 {
+	if a.remaining > 0 && !strings.HasPrefix(a.phase, "0 ") {
 		return func() {}
 	}
 	previous := a.phase
