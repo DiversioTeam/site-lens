@@ -82,6 +82,9 @@ func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.Ro
 	if result.StatusCode == 0 || result.StatusCode >= 500 || result.Status == seo.AttemptRedirectLoop || result.Status == seo.AttemptRedirectLimit {
 		return seed
 	}
+	if result.IsHTML() && cfg.RevalidateRunID == 0 {
+		look.seedResult = result
+	}
 	return result.FinalURL
 }
 
@@ -89,6 +92,21 @@ func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.Ro
 // Call before adding any URLs or starting workers.
 func (s *Scheduler) BindSeed(cfg seo.RuntimeConfig) error {
 	s.config = cfg
+	// Keep the original chain for a same-site redirect. When the crawl moves,
+	// the final response is the first observation on the new site.
+	if a := s.seedResult; a != nil {
+		if cfg.RevalidateRunID != 0 {
+			s.seedResult = nil
+		} else if cfg.SeedURL == a.FinalURL && a.RawURL != a.FinalURL {
+			a.RawURL = a.FinalURL
+			a.RedirectChain = nil
+			last := a.Hops[len(a.Hops)-1]
+			last.Sequence, last.Parent = 1, 0
+			a.Hops = []seo.ResponseHop{last}
+		} else if cfg.SeedURL != a.RawURL {
+			s.seedResult = nil
+		}
+	}
 	s.policy.origin = ""
 	if err := s.policy.checkURL(cfg.SeedURL, true); err != nil {
 		return err

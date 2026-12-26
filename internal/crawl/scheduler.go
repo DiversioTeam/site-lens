@@ -115,6 +115,7 @@ var ErrQueueDrained = errors.New("crawl queue drained (idle timeout)")
 // runs table) persist all three so reports can distinguish "we saw it
 // but skipped it" from "we never saw it."
 type Scheduler struct {
+	seedResult *FetchResult
 	// Discovery producers may perform network work. Never hold mu while reading a manifest.
 	discoveryMu   sync.Mutex
 	discovery     seo.Discovery
@@ -362,6 +363,9 @@ func (s *Scheduler) nextCandidate(ctx context.Context) (rawURL, normURL string, 
 			return raw, norm, d, err
 		}
 		origin, _, _, _ := robotsRequestParts(raw)
+		if s.seedResult != nil && raw == s.seedResult.RawURL {
+			return raw, norm, d, nil
+		}
 		if err := s.policy.available(origin); err != nil {
 			return raw, norm, d, err
 		}

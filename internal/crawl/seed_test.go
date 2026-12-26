@@ -195,3 +195,27 @@ func TestMovedSeedCheckpoint(t *testing.T) {
 		t.Error("old permissions or missing counters")
 	}
 }
+
+func TestSeedLookupUsesLastRequest(t *testing.T) {
+	const seed = "https://example.test/"
+	cfg := seo.RuntimeConfig{SeedURL: seed, MaxRequests: 2, MaxURLs: 1, RespectRobots: true, FollowRedirects: true}
+	s := NewScheduler(cfg, nil)
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/robots.txt" {
+			return batchResponse(r, 404), nil
+		}
+		return batchResponse(r, 200), nil
+	})
+	s.setAuxTransport(rt)
+	s.LookupSeed(t.Context(), seed, rt)
+	if s.BindSeed(cfg) != nil || s.AddSeed(seed, 0) != nil {
+		t.Fatal("seed")
+	}
+	f := NewFetcher(FetcherConfig{})
+	f.client.Transport = rt
+	o := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: newTestStore()})
+	stats, err := o.Run(t.Context(), 1)
+	if err != nil || stats.SavedPages != 1 || stats.Attempted != 1 || s.policy.remaining != 0 {
+		t.Fatal(stats, err)
+	}
+}
