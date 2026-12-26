@@ -11,17 +11,18 @@ import (
 var (
 	// A name and password end before a bracket, a quote or a sign such as a long
 	// dash. Text can hold an address and an email address side by side.
-	userInfo   = regexp.MustCompile(`(?i)((?:https?:|^|[\s"'(<=,;])//)(?:[!$-.0-;=@A-Z\[-~]|\p{L}|\p{M}|\p{N})+@`)
+	userInfo = regexp.MustCompile(`(?i)((?:[a-z][a-z0-9+.-]*:|^|[\s"'(<=,;])//)(?:[!$-.0-;=@A-Z\[-~]|\p{L}|\p{M}|\p{N})+@`)
 	// In a path, a parameter after a semicolon ends at the next segment.
 	queryField = regexp.MustCompile(`(?:[?&#][^?&;#=\s"<>]*|;[^/?&;#=\s"<>]+)=[^?&;#\s"'<>]*`)
 	// Words that name a secret wherever they stand in a parameter name. "code" and
 	// "key" do so only alone or beside a word such as api: country_code and
 	// sort_key are ordinary.
-	credentialKey = regexp.MustCompile(`(?:^|[-_.])(?:auth|authorization|bearer|credential|jwt|password|passwd|secret|session|sessionid|jsessionid|phpsessid|sid|sig|signature|token)(?:$|[-_.])` +
+	credentialKey = regexp.MustCompile(`(?:^|[-_.])(?:auth|authorization|bearer|credential|jwt|password|passwd|secret|csrf|xsrf|session|sessionid|jsessionid|phpsessid|sid|sig|signature|token)(?:$|[-_.])` +
 		`|(?:token|secret|password|passwd)$` +
-		`|^(?:code|key|pass|pwd|otp|passcode|awsaccesskeyid|googleaccessid)$` +
+		`|^(?:code|key|pass|pw|pwd|magic[-_.]?link|otp|passcode|awsaccesskeyid|googleaccessid)$` +
 		`|(?:^|[-_.])(?:auth|access|reset|recovery|verify|verification|confirm|confirmation|activation|login|invite|invitation|security|otp|pass)[-_.]?code$` +
-		`|(?:^|[-_.])(?:api|auth|access|private|secret|signing|encryption|client|consumer|license|reset|activation)[-_.]?key(?:[-_.]?id)?$`)
+		`|(?:^|[-_.])(?:api|auth|access|private|secret|signing|encryption|client|consumer|license|reset|activation|share|sharing)[-_.]?key(?:[-_.]?id)?$`)
+	jsonName    = regexp.MustCompile(`"([^"]+)"\s*:\s*"[^"]`)
 	digestValue = regexp.MustCompile(`^redacted-[a-f0-9]{32}$`)
 )
 
@@ -108,7 +109,13 @@ func encodedSecret(value string) bool {
 			if !ok {
 				break
 			}
-			if i := strings.IndexAny(after, "/?#"); strings.Contains(after[:max(i, 0)], "@") || i < 0 && strings.Contains(after, "@") {
+			host := after
+			if i := strings.IndexAny(after, "/?#"); i >= 0 {
+				host = after[:i]
+			}
+			// Words between an address and an email address are a sentence.
+			user, _, ok := strings.Cut(host, "@")
+			if ok && (strings.Contains(user, ":") || !strings.ContainsAny(user, " \t\r\n")) {
 				return true
 			}
 			rest = after
@@ -116,6 +123,11 @@ func encodedSecret(value string) bool {
 		for _, field := range strings.FieldsFunc(value, func(r rune) bool { return strings.ContainsRune("?&;#", r) }) {
 			key, v, ok := strings.Cut(field, "=")
 			if ok && v != "" && !digestValue.MatchString(v) && credential(key, v) {
+				return true
+			}
+		}
+		for _, match := range jsonName.FindAllStringSubmatch(value, -1) {
+			if credential(match[1], "") {
 				return true
 			}
 		}
