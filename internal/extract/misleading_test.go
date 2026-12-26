@@ -3,6 +3,7 @@ package extract
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/net/html"
 )
@@ -21,8 +22,8 @@ func extractPage(t *testing.T, page string) IssuePage {
 // needed gigabytes.
 func TestNestedStylesStaySmall(t *testing.T) {
 	for _, block := range []string{"@layer{display:block}", "@media{display:none}", "&{display:block}", "b{c{d{e{display:block}}}}"} {
-		s := &pageStyles{rules: [2]map[string][]styleRule{{}, {}}, hidden: map[*html.Node]bool{}}
-		s.parse(strings.Repeat("a,", 5000)+"a{"+strings.Repeat(block, 1500)+"}", false, 0, 0)
+		s := newPageStyles()
+		s.parse(strings.Repeat("a,", 5000)+"a{"+strings.Repeat(block, 1500)+"}", false, "", 0)
 		stored := 0
 		for _, rules := range s.rules {
 			for _, list := range rules {
@@ -33,8 +34,8 @@ func TestNestedStylesStaySmall(t *testing.T) {
 			t.Error(block, stored)
 		}
 	}
-	s := &pageStyles{rules: [2]map[string][]styleRule{{}, {}}, hidden: map[*html.Node]bool{}}
-	s.parse("."+strings.Repeat("a", 1<<20)+"{"+strings.Repeat("@layer{display:block}", 20_000)+"}", false, 0, 0)
+	s := newPageStyles()
+	s.parse("."+strings.Repeat("a", 1<<20)+"{"+strings.Repeat("@layer{display:block}", 20_000)+"}", false, "", 0)
 	if s.text > maxStyleText+2<<20 {
 		t.Error(s.text)
 	}
@@ -87,7 +88,7 @@ func TestClosedPopupIsNoSecondHeading(t *testing.T) {
 
 func TestNamesInsideDrawingGroups(t *testing.T) {
 	for svg, unnamed := range map[string]int{
-		"<g><title>Search</title><path/></g>": 0, "<g><g><text>Next</text></g></g>": 0, "<title>Go</title>": 0,
+		"<g><title>Search</title><path/></g>": 0, "<path><title>Search</title></path>": 0, `<use aria-label="Search"/>`: 0, "<g><g><text>Next</text></g></g>": 0, "<title>Go</title>": 0,
 		"<g><path/></g>": 1, "<defs><title>Icon</title></defs>": 1, "<symbol><text>x</text></symbol>": 1, "<g><desc>Drawing</desc></g>": 1,
 	} {
 		p := extractPage(t, "<button><svg>"+svg+"</svg></button>")
@@ -100,7 +101,7 @@ func TestNamesInsideDrawingGroups(t *testing.T) {
 func TestWaitingNotices(t *testing.T) {
 	for text, want := range map[string]bool{
 		"Loading…": true, "Loading your dashboard": true, "Please wait, loading": true, "Please wait, loading your dashboard": true, "Please wait a moment": true, "Wird geladen ...": true, "جارٍ التحميل…": true, "読み込み中": true, "...": true,
-		"No loading dock deliveries today": false, "Loading dock open 9am to 6pm": false, "Closed today": false,
+		"No loading dock deliveries today": false, "Downloading": false, "Unloading bay": false, "Loading dock open 9am to 6pm": false, "Closed today": false,
 	} {
 		if got := loadingText(text); got != want {
 			t.Error(text, got)
@@ -169,6 +170,46 @@ func TestRomanceLanguagesStayApart(t *testing.T) {
 	} {
 		if got, _ := lexicalHint(text); got != want {
 			t.Error(want, got)
+		}
+	}
+}
+
+func TestLayersKeepTheirOrder(t *testing.T) {
+	const popup = `<main><h1>Shop</h1><div class="hidden"><h1>Newsletter</h1></div></main>`
+	for css, want := range map[string]int{
+		"@layer base{div{display:block}} @layer utilities{.hidden{display:none}}":                        1,
+		"@layer utilities,base; @layer base{div{display:block}} @layer utilities{.hidden{display:none}}": 2,
+		".hidden{display:none} @layer a{div.hidden{display:block}}":                                      1,
+		"@layer a{.hidden{display:none}} div{display:block}":                                             2,
+		"@layer a{.hidden{display:none!important}} div{display:block!important}":                         1,
+		"@layer a{@layer b{.hidden{display:none}} div{display:block}}":                                   2,
+		"@layer a{@layer b{div{display:block}} .hidden{display:none}}":                                   1,
+		"@layer{div{display:block}} @layer{.hidden{display:none}}":                                       1,
+	} {
+		if p := extractPage(t, "<style>"+css+"</style>"+popup); p.H1Count != want {
+			t.Error(css, p.H1Count)
+		}
+	}
+}
+
+// One element with a huge class list must not cost more than reading it.
+func TestLongClassListsStayFast(t *testing.T) {
+	page := "<style>" + strings.Repeat(".a.b{display:none}", 40_000) + `</style><main><h1>Shop</h1><a href="/x" class="a ` + strings.Repeat("c ", 1<<20) + `">x</a></main>`
+	start := time.Now()
+	extractPage(t, page)
+	if took := time.Since(start); took > 15*time.Second {
+		t.Error("took", took)
+	}
+}
+
+func TestInlineStyleResets(t *testing.T) {
+	for page, want := range map[string]int{
+		`<div style="display:none;all:initial"><h1>Shop</h1></div>`: 1, `<div style="all:initial;display:none"><h1>Shop</h1></div>`: 0,
+		`<body style="visibility:hidden"><h1>Shop</h1>`: 1, `<body style="display:none"><h1>Shop</h1>`: 1,
+		`<div style="visibility:hidden"><h1 style="visibility:visible">Shop</h1></div>`: 1, `<div style="visibility:hidden"><h1>Shop</h1></div>`: 0,
+	} {
+		if p := extractPage(t, page); p.H1Count != want {
+			t.Error(page, p.H1Count)
 		}
 	}
 }

@@ -202,7 +202,7 @@ func FuzzPageStyles(f *testing.F) {
 		if len(css) > 10_000 {
 			t.Skip()
 		}
-		s := &pageStyles{rules: [2]map[string][]styleRule{{}, {}}}
-		s.parse(stripComments(css), false, 0, 0)
+		s := newPageStyles()
+		s.parse(stripComments(css), false, "", 0)
 	})
 }

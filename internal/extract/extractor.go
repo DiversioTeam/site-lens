@@ -547,8 +547,28 @@ func visuallyHidden(n *html.Node) bool {
 	if hasAttr(n, "inert") {
 		return true
 	}
+	if n.Data == "html" || n.Data == "body" {
+		return false // Some pages stay blank until a script is ready.
+	}
+	if styleAttr(n, "display") == "none" {
+		return true
+	}
 	visibility := styleAttr(n, "visibility")
-	return styleAttr(n, "display") == "none" || visibility == "hidden" || visibility == "collapse"
+	return (visibility == "hidden" || visibility == "collapse") && !visibleInside(n)
+}
+
+// visibleInside finds a part that takes back the hidden visibility around it.
+func visibleInside(n *html.Node) bool {
+	left := 2000
+	for d := range n.Descendants() {
+		if left--; left < 0 {
+			return false
+		}
+		if d.Type == html.ElementNode && hasAttr(d, "style") && styleAttr(d, "visibility") == "visible" {
+			return true
+		}
+	}
+	return false
 }
 
 // styleAttr reads one property of a style attribute. The last value wins,
@@ -557,7 +577,7 @@ func styleAttr(n *html.Node, name string) (value string) {
 	important := false
 	for decl := range strings.SplitSeq(strings.ToLower(attr(n, "style")), ";") {
 		k, v, _ := strings.Cut(decl, ":")
-		if v = strings.TrimSpace(v); strings.TrimSpace(k) != name || v == "" {
+		if v, k = strings.TrimSpace(v), strings.TrimSpace(k); k != name && k != "all" || v == "" {
 			continue
 		}
 		v, strong := strings.CutSuffix(v, "important")
@@ -941,7 +961,7 @@ func sameWord(a, b *html.Node) bool {
 }
 
 // Drawing programs wrap the name of an icon in groups.
-var drawingGroups = []string{"svg", "g", "a", "switch"}
+var drawingGroups = []string{"svg", "g", "a", "switch", "path", "use", "rect", "circle", "ellipse", "line", "polyline", "polygon", "image"}
 
 func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 	if inLabel && n.Type == html.ElementNode {
