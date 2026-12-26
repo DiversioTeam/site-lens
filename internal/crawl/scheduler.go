@@ -273,7 +273,7 @@ func (s *Scheduler) scheduleFrom(rawURL, sourceURL string, depth int, source can
 func (s *Scheduler) skip(normURL, reason string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.skipped[normURL] != signInSkip && s.skipped[normURL] != "budget" && s.skipped[normURL] != "evaluated" && !s.seen[normURL] && !growthSkipped(s.skipped[normURL]) {
+	if s.skipped[normURL] != signInSkip && s.skipped[normURL] != "request_limit" && s.skipped[normURL] != "evaluated" && !s.seen[normURL] && !growthSkipped(s.skipped[normURL]) {
 		s.skipped[normURL] = reason
 	}
 }
@@ -476,7 +476,7 @@ func (s *Scheduler) restoreState(state *ResumeState, growth *growthTracker) {
 	maps.Copy(s.skipped, state.Skipped)
 	s.budgetSkipped = 0
 	for _, reason := range s.skipped {
-		if reason == "budget" {
+		if reason == "request_limit" {
 			s.budgetSkipped++
 		}
 	}
@@ -633,7 +633,7 @@ func (s *Scheduler) unschedule(key, reason string) {
 	defer s.mu.Unlock()
 	delete(s.seen, key)
 	s.skipped[key] = reason
-	if reason == "budget" {
+	if reason == "request_limit" {
 		s.budgetSkipped++
 	}
 	if g := s.growth; g != nil {
@@ -684,7 +684,7 @@ func (s *Scheduler) savedDestination(key string) {
 func (s *Scheduler) markScheduled(normURL string, owner bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.skipped[normURL] == signInSkip || s.skipped[normURL] == "budget" || s.seen[normURL] || (!owner && s.skipped[normURL] == "evaluated") {
+	if s.skipped[normURL] == signInSkip || s.skipped[normURL] == "request_limit" || s.seen[normURL] || (!owner && s.skipped[normURL] == "evaluated") {
 		return false
 	}
 	if s.growth != nil {

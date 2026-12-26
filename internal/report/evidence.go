@@ -191,7 +191,7 @@ func (e evidence) excluded(a AttemptFact) bool {
 		return true
 	}
 	switch e.run.Dispositions[a.URL] {
-	case "scope", "blocked", "budget", "filter", "depth", "withdrawn", "robots_unavailable", "unobserved", "stopped", "paused", "sign_in", "session_limit", "query_family_limit", "calendar_limit", "template_limit":
+	case "scope", "blocked", "budget", "request_limit", "filter", "depth", "withdrawn", "robots_unavailable", "unobserved", "stopped", "paused", "sign_in", "session_limit", "query_family_limit", "calendar_limit", "template_limit":
 		return true
 	}
 	switch seo.AttemptStatus(a.ErrorType) {

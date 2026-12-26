@@ -69,7 +69,7 @@ func TestResumeFinalChecksAtRequestLimit(t *testing.T) {
 	}
 	resumed := NewOrchestrator(OrchestratorConfig{Config: o.config, Fetcher: NewFetcher(FetcherConfig{}), Scheduler: NewScheduler(o.config, nil), Store: store, Progress: ProgressOptions{Resume: store.checkpoint, ClosedFrontier: true, ConfigHash: "test"}})
 	stats, err = resumed.Run(t.Context(), 1)
-	if err != nil || stats.CompletionReason != "budget" || store.coverage.Dispositions[paths[1]] != "budget" || hits != 1 {
+	if err != nil || stats.CompletionReason != "budget" || store.coverage.Dispositions[paths[1]] != "request_limit" || hits != 1 {
 		t.Error(stats, err, store.coverage, hits)
 	}
 }

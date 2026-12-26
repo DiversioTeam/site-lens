@@ -195,7 +195,7 @@ func (c *profileReview) collect(s report.RunSnapshot, p *seo.SiteProfile) []stri
 	}
 	for key, d := range s.Dispositions {
 		switch d {
-		case "budget", "depth", "session_limit", "query_family_limit", "template_limit", "calendar_limit", "unobserved", "filter", "paused", "stopped", "blocked", "robots_unavailable", "rate_limited", "extraction_failed", "incomplete_body", "file_too_large":
+		case "budget", "request_limit", "depth", "session_limit", "query_family_limit", "template_limit", "calendar_limit", "unobserved", "filter", "paused", "stopped", "blocked", "robots_unavailable", "rate_limited", "extraction_failed", "incomplete_body", "file_too_large":
 			add(key)
 		}
 	}
@@ -297,7 +297,7 @@ func (c *profileReview) intent(path, intent string) profileResult {
 
 func incompleteProfileEvidence(state string) bool {
 	switch state {
-	case "blocked", "budget", "stopped", "paused", "robots_unavailable", "rate_limited", "extraction_failed", "file_too_large", "incomplete_body", "unobserved":
+	case "blocked", "budget", "request_limit", "stopped", "paused", "robots_unavailable", "rate_limited", "extraction_failed", "file_too_large", "incomplete_body", "unobserved":
 		return true
 	}
 	return false

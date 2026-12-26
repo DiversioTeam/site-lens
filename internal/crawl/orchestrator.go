@@ -353,7 +353,11 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 	held := 0
 	for _, u := range pending {
 		origin, _, _, _ := robotsRequestParts(u)
-		if deferred[origin] != "" {
+		policy := o.scheduler.policy
+		if policy.remaining <= 0 || policy.requests[origin] >= policy.perOrigin {
+			terminal[u] = "request_limit"
+			stats.QueueLen--
+		} else if deferred[origin] != "" {
 			terminal[u] = "rate_limited"
 			held++
 		}
@@ -503,7 +507,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 	o.lastProgress = time.Now()
 	startedAt := o.attempted
 	for {
-		phase(ctx, FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, o.scheduler.Metrics().Scheduled, o.failedAttempts, o.notAllowed), max(0, o.config.MaxURLs-o.attempted))
+		phase(ctx, FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, o.scheduler.Metrics().Pending, o.failedAttempts, o.notAllowed), max(0, o.config.MaxURLs-o.attempted))
 		if err := context.Cause(ctx); err != nil {
 			return o.stats(), err
 		}
@@ -552,7 +556,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 			continue
 		}
 		if errors.Is(err, ErrOriginBudget) {
-			o.scheduler.unschedule(key, "budget")
+			o.scheduler.unschedule(key, "request_limit")
 			continue
 		}
 		if errors.Is(err, ErrRequestBudget) {
@@ -678,7 +682,7 @@ func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string
 	if ctx.Value(activityKey{}) == nil && (o.attempted == 1 || o.attempted%50 == 0 || time.Since(o.lastProgress) >= 5*time.Second) {
 		m := o.scheduler.Metrics()
 		if m.Pending > 0 && (o.config.MaxURLs == 0 || o.attempted < o.config.MaxURLs) {
-			o.logger.Print(FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, m.Scheduled, o.failedAttempts, o.notAllowed))
+			o.logger.Print(FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, m.Pending, o.failedAttempts, o.notAllowed))
 		}
 		o.lastProgress = time.Now()
 	}
@@ -687,7 +691,7 @@ func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string
 
 // FormatProgress counts attempts against the limit. Waiting includes
 // discovered work beyond this run's limit and unfinished parallel requests.
-func FormatProgress(attempted, limit, saved, scheduled, failed, denied int) string {
+func FormatProgress(attempted, limit, saved, waiting, failed, denied int) string {
 	capText := ""
 	if limit > 0 {
 		capText = fmt.Sprintf(" of %d", limit)
@@ -699,7 +703,7 @@ func FormatProgress(attempted, limit, saved, scheduled, failed, denied int) stri
 	if denied > 0 {
 		failure += fmt.Sprintf(", %d not allowed", denied)
 	}
-	return fmt.Sprintf("%d%s read, %d saved%s, %d waiting", seo.ReadCount(attempted, failed), capText, saved, failure, max(0, scheduled-attempted))
+	return fmt.Sprintf("%d%s read, %d saved%s, %d waiting", seo.ReadCount(attempted, failed), capText, saved, failure, waiting)
 }
 
 // Save document facts and resolve relative links at the final response URL.
@@ -942,15 +946,15 @@ func (o *Orchestrator) flushMetrics(ctx context.Context, runID int64) error {
 // Safe to call at any point during the crawl.
 func (o *Orchestrator) stats() *OrchestratorStats {
 	metrics := o.scheduler.Metrics()
-	progress := seo.SummarizeCrawl(metrics.Scheduled, o.attempted, o.savedPages, "", nil)
+
 	return &OrchestratorStats{
 		Discovered:     metrics.Discovered,
 		Scheduled:      metrics.Scheduled,
-		Attempted:      progress.Read,
-		SavedPages:     progress.Saved,
+		Attempted:      o.attempted,
+		SavedPages:     o.savedPages,
 		FailedAttempts: o.failedAttempts, NotAllowed: o.notAllowed,
 		MaxDepth: o.maxDepth,
-		QueueLen: progress.Waiting,
+		QueueLen: metrics.Pending,
 	}
 }
 

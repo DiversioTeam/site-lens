@@ -241,7 +241,7 @@ func TestResumeDoesNotResetRequestBudget(t *testing.T) {
 	c, err := db.RunCoverage(1)
 	mu.Lock()
 	defer mu.Unlock()
-	if err != nil || c.CompletionReason != "budget" || c.Dispositions[server.URL+"/3"] != "budget" || !slices.Equal(hits, []string{"/robots.txt", "/", "/2"}) {
+	if err != nil || c.CompletionReason != "budget" || c.Dispositions[server.URL+"/3"] != "request_limit" || !slices.Equal(hits, []string{"/robots.txt", "/", "/2"}) {
 		t.Fatalf("budget: %v %v %v", c, hits, err)
 	}
 }

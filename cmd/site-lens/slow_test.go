@@ -265,3 +265,22 @@ func TestServiceWait(t *testing.T) {
 		})
 	}
 }
+func TestLeftOutByLimit(t *testing.T) {
+	t.Chdir(t.TempDir())
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			fmt.Fprint(w, `<html><a href="/a">A</a><a href="/b">B</a><a href="/c">C</a></html>`)
+			return
+		}
+		http.NotFound(w, r)
+	})
+	os.WriteFile("cfg", []byte(`{"crawl":{"max_requests":10,"max_requests_per_origin":2,"retries":0}}`), 0600)
+	out := ordinaryCLI(t, "--config", "cfg", "audit", "http://127.0.0.1:9876", "--no-sitemaps", "--out", "rep", "--delay", "0")
+	status := ordinaryCLI(t, "crawl", "status", "--run", "1")
+	page, _ := os.ReadFile("rep/stakeholder.html")
+	for _, s := range []string{out, status, string(page)} {
+		if !strings.Contains(s, "3 addresses left out because of the limit") || strings.Contains(s, "3 waiting") {
+			t.Error("wrong limit count")
+		}
+	}
+}

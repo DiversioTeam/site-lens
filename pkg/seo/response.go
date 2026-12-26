@@ -46,9 +46,9 @@ func (s AttemptStatus) IsRedirectFailure() bool {
 
 // CrawlProgress includes addresses taken off the queue before dispatch.
 type CrawlProgress struct {
-	Read, Saved, Waiting, NotAllowed int
-	Reason                           string
-	Notices                          []string
+	Read, Saved, Waiting, NotAllowed, LeftOut int
+	Reason                                    string
+	Notices                                   []string
 }
 
 func SummarizeCrawl(scheduled, read, saved int, reason string, dispositions map[string]string) CrawlProgress {
@@ -58,7 +58,16 @@ func SummarizeCrawl(scheduled, read, saved int, reason string, dispositions map[
 		counts[d]++
 	}
 	p.NotAllowed = counts["blocked"]
-	limited := counts["budget"] > 0 || p.Waiting > 0
+	p.LeftOut = counts["request_limit"]
+	p.Waiting = max(0, p.Waiting-p.LeftOut)
+	if p.LeftOut > 0 {
+		noun := "addresses"
+		if p.LeftOut == 1 {
+			noun = "address"
+		}
+		p.Notices = append(p.Notices, fmt.Sprintf("%d %s left out because of the limit on requests. Check the request limits before starting a new crawl.", p.LeftOut, noun))
+	}
+	limited := p.LeftOut > 0 || counts["budget"] > 0 || p.Waiting > 0
 	for _, limit := range []struct{ key, name, setting string }{
 		{"session_limit", "session IDs in paths", "max_session_paths"},
 		{"calendar_limit", "calendar pages", "max_calendar_pages"},

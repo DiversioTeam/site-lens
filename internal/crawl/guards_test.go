@@ -67,13 +67,13 @@ func TestGuardPauseAfterSkips(t *testing.T) {
 	store := newTestStore()
 	opts := OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: store, Progress: ProgressOptions{ClosedFrontier: true, PauseAfter: 2, ConfigHash: "settings"}}
 	stats, err := NewOrchestrator(opts).Run(t.Context(), 1)
-	if err != nil || stats.CompletionReason != "paused" || store.coverage.Dispositions[paths[1]] != "budget" || store.coverage.Dispositions["https://d.test/end"] != "evaluated" {
+	if err != nil || stats.CompletionReason != "paused" || store.coverage.Dispositions[paths[1]] != "request_limit" || store.coverage.Dispositions["https://d.test/end"] != "evaluated" {
 		t.Fatal(stats, err, store.coverage)
 	}
 	opts.Scheduler = NewScheduler(cfg, nil)
 	opts.Progress.Resume = store.checkpoint
 	stats, err = NewOrchestrator(opts).Run(t.Context(), 1)
-	if err != nil || stats.SavedPages != 3 || stats.QueueLen != 1 || stats.CompletionReason != "budget" {
+	if err != nil || stats.SavedPages != 3 || stats.QueueLen != 0 || stats.CompletionReason != "budget" {
 		t.Fatal(stats, err)
 	}
 	if opts.Scheduler.markScheduled(paths[1], true) {

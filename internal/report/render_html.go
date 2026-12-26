@@ -213,6 +213,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>Addresses that failed</span><strong>{{.Run.Failed}}</strong></div>
       <div class="kv"><span>Addresses not allowed</span><strong>{{.Run.NotAllowed}}</strong></div>
  <div class="kv"><span>Addresses checked</span><strong>{{.Coverage.ObservedURLs}}</strong></div><p>One page can have several addresses. Files such as PDFs count as addresses read. We save each HTML page once.</p>
+ {{if .Run.LeftOut}}<p>{{.Run.LeftOut}} {{if eq .Run.LeftOut 1}}address{{else}}addresses{{end}} left out because of the limit on requests.</p>{{end}}
  <p>{{waitingSentence .Run.Waiting}}</p>
       {{if and .Graph (gt .Run.DepthReached 0) (gt .Graph.Reachable 1)}}<div class="kv"><span>Reachable from the starting page</span><strong>{{.Graph.Reachable}} of {{.Graph.Pages}} pages</strong></div>{{end}}
 

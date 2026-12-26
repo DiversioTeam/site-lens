@@ -102,7 +102,7 @@ func TestMovedSiteResumeWithSpentRequests(t *testing.T) {
 		if text, err := call("run", "https://example.test/", "--pause-after", "1"); err != nil || !strings.Contains(text, "Crawl paused") {
 			t.Fatal(err, text)
 		}
-		if text, err := call("resume", "--run", "1"); err != nil || !strings.Contains(text, "(budget)") || !strings.Contains(text, "1 saved, 1 waiting") {
+		if text, err := call("resume", "--run", "1"); err != nil || !strings.Contains(text, "(budget)") || !strings.Contains(text, "1 saved, 0 waiting") || !strings.Contains(text, "1 address left out") {
 			t.Fatal(err, text)
 		}
 	}
