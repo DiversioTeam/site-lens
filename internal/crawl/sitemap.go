@@ -322,19 +322,18 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 	var children []manifestRef
 	err := streamManifest(ctx, reader, m, func(entry xmlEntry) error {
 		if s.config.Audit && m.Kind != "sitemapindex" {
-			s.sampleEntries++
+
 			if s.sampleEntries >= max(1000, 20*min(s.config.MaxURLs, maxRunMemberships)) {
 				d.SampleLimit = s.sampleEntries
+				return errSampleLimit
 			}
+			s.sampleEntries++
 		}
 		raw := entry.address(m.Kind)
 		loc, err := absoluteSitemapURL(base, raw)
 		if err != nil || loc == "" || len(loc) > 8192 || entry.ambiguous {
 			d.Partial = true
 			m.PartialReason = "invalid_location"
-			if d.SampleLimit > 0 {
-				return errSampleLimit
-			}
 			return nil
 		}
 		var warnings []string
@@ -387,9 +386,6 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 		if err := s.schedule(loc, 0, false, true); err != nil {
 			return err
 		}
-		if d.SampleLimit > 0 {
-			return errSampleLimit
-		}
 		return nil
 	})
 	return children, err
@@ -420,6 +416,7 @@ func (s *Scheduler) DiscoveryStep(ctx context.Context, load func() error) error 
 	original := s.discovery
 	err := load()
 	if context.Cause(ctx) == ErrInterrupt {
+		s.sampleEntries = 0
 		clear(s.manifestsSeen)
 		clear(s.skipped)
 		clear(s.discovered)
