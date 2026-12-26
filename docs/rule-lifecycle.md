@@ -27,8 +27,7 @@ warning. Wide characters count twice for title and description limits.
 These changes share the unreleased `extraction-issues-v26` revision.
 Saved findings keep their original severities until re-evaluation.
 
-
-One revision covers the changes below. No codes were retired. The local
+One revision covers these changes. No codes were retired. The local
 fixtures check the examples, not precision on a representative sample.
 The new preferred address warnings distinguish a redirect back
 (`canonical_target_return`), a redirect elsewhere (`canonical_target_redirect`)
