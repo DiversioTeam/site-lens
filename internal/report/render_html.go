@@ -13,22 +13,28 @@ var htmlFuncs = template.FuncMap{
 	"webAddress":      webAddress,
 	"groupCrawlers":   groupCrawlers,
 	"waitingSentence": waitingSentence,
-	"findings":        plainFindings,
-	"siteProfile":     ProfileHTML,
-	"overlap":         OverlapHTML,
-	"graph":           GraphHTML,
-	"parity":          ParityHTML,
-	"experience":      ExperienceHTML,
-	"localeAudit":     LocaleHTML,
-	"entities":        EntitiesHTML,
-	"providerPolicy":  ProviderPolicyHTML,
-	"policySummary":   policyView,
-	"routeReasons":    func(reasons []string) string { return strings.ReplaceAll(strings.Join(reasons, ", "), "_", " ") },
-	"signedDelta":     signedDelta,
-	"scoreDelta":      scoreDelta,
-	"score":           FormatScore,
-	"crawlerState":    crawlerState,
-	"crawlerPath":     crawlerPath,
+	"findingText": func(code string) string {
+		if x, ok := explanations[code]; ok {
+			return x.Problem
+		}
+		return code
+	},
+	"findings":       plainFindings,
+	"siteProfile":    ProfileHTML,
+	"overlap":        OverlapHTML,
+	"graph":          GraphHTML,
+	"parity":         ParityHTML,
+	"experience":     ExperienceHTML,
+	"localeAudit":    LocaleHTML,
+	"entities":       EntitiesHTML,
+	"providerPolicy": ProviderPolicyHTML,
+	"policySummary":  policyView,
+	"routeReasons":   func(reasons []string) string { return strings.ReplaceAll(strings.Join(reasons, ", "), "_", " ") },
+	"signedDelta":    signedDelta,
+	"scoreDelta":     scoreDelta,
+	"score":          FormatScore,
+	"crawlerState":   crawlerState,
+	"crawlerPath":    crawlerPath,
 	"scoreColor": func(score *int) string {
 		if score == nil {
 			return "#a1a1aa"
@@ -209,7 +215,12 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   {{else}}<div class="card">No score. {{if eq .Run.State "paused"}}The crawl is paused. Resume it to finish the checks.{{else if not .Coverage.SavedHTMLPages}}There were no pages to check.{{else}}{{.Health.UnavailableReason}}.{{end}}</div>{{end}}
 
 
-  {{with .Diff}}{{with .ScoreUnavailableReason}}<p>{{.}}.</p>{{end}}{{end}}
+  {{with .Diff}}{{if .OverallScoreDelta}}
+  <section class="card"><h2>What changed</h2>
+  {{with .Totals}}<p>Findings {{.BaseIssues}} → {{.TargetIssues}}</p>{{end}}
+  {{range .FixedBrokenURLs}}<p>Works again — {{.}}</p>{{end}}
+  {{range .FindingChanges}}{{if eq .Change "fixed"}}<p>Fixed — {{findingText .Code}}</p>{{else if eq .Change "introduced"}}<p>New — {{findingText .Code}}</p>{{end}}{{end}}
+  </section>{{end}}{{with .ScoreUnavailableReason}}<p>{{.}}.</p>{{end}}{{end}}
  <h2>What we checked</h2>
   <section class="grid grid-3">
     <div class="card">

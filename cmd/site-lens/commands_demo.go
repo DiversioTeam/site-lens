@@ -48,13 +48,14 @@ func cmdDemo(args []string, globals map[string]string) error {
 	if err := runDemo(ctx, dir); err != nil {
 		return fmt.Errorf("demo in %s: %w", dir, err)
 	}
-	fmt.Println("Verified two repairs after a second crawl. The local server has stopped.")
+	fmt.Println("The local server has stopped. Here are two verified repairs.")
 	fmt.Println("  Homepage title    Missing → Workshop handbook")
 	fmt.Println("  Link to /guide/   HTTP 404 → HTTP 200")
 	fmt.Println("Open", filepath.Join(dir, "private", "stakeholder.html"))
 	fmt.Println("Technical report:", filepath.Join(dir, "private", "technical.html"))
 	fmt.Println("Aggregate summary:", filepath.Join(dir, "summary", "index.html"))
-	fmt.Println("Private database and comparison:", dir)
+	fmt.Println("Database", filepath.Join(dir, "demo.db"))
+	fmt.Println("Comparison", filepath.Join(dir, "diff.json"))
 	return nil
 }
 
@@ -72,9 +73,9 @@ func demoSite(origin string, repaired *atomic.Bool) http.Handler {
 			w.Header().Set("Content-Type", "text/markdown")
 			fmt.Fprintln(w, "# Synthetic fixture")
 		case "/":
-			title := ""
+			title := `<meta name="viewport" content="width=device-width">`
 			if repaired.Load() {
-				title = "<title>Workshop handbook</title>"
+				title = `<title>Workshop handbook</title><meta name="description" content="Read the workshop handbook and get the guide."><link rel="canonical" href="/">`
 			}
 			fmt.Fprintf(w, `<!doctype html><html lang="en"><head>%s</head><body><main><h1>Workshop handbook</h1><a href="/guide/">Read the guide</a><p>synthetic-private-marker</p></main></body></html>`, title)
 		case "/guide/":
@@ -82,7 +83,8 @@ func demoSite(origin string, repaired *atomic.Bool) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
-			fmt.Fprint(w, `<!doctype html><html lang="en"><head><title>Facilitator guide</title></head><body><main><h1>Facilitator guide</h1></main></body></html>`)
+			w.Header().Set("Content-Type", "text/plain")
+			fmt.Fprintln(w, "Facilitator guide")
 		default:
 			http.NotFound(w, r)
 		}
@@ -158,6 +160,10 @@ func runDemo(ctx context.Context, dir string) error {
 		}) {
 		return fmt.Errorf("could not confirm both the title and link repairs")
 	}
+	if data.Diff.OverallScoreDelta == nil || *data.Diff.OverallScoreDelta <= 0 || data.Diff.TotalIssuesDelta >= 0 || data.Diff.FindingCounts["introduced"] != 1 {
+		return fmt.Errorf("the demo could not confirm the improvement")
+	}
+	fmt.Printf("Findings %d → %d. Score %d → %d. One new problem. The page no longer tells phones how to fit it on screen.\n", data.Diff.Totals.BaseIssues, data.Diff.Totals.TargetIssues, *data.Health.Overall-*data.Diff.OverallScoreDelta, *data.Health.Overall)
 	diff, err := json.MarshalIndent(data.Diff, "", "  ")
 	if err != nil {
 		return err

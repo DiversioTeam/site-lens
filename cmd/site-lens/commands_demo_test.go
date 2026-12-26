@@ -46,6 +46,9 @@ func TestDemoProducesPrivateReplayAndIsolatedSummary(t *testing.T) {
 	if err := json.Unmarshal(read("diff.json"), &diff); err != nil {
 		t.Fatal(err)
 	}
+	if diff.TotalIssuesDelta >= 0 || diff.OverallScoreDelta == nil || *diff.OverallScoreDelta <= 0 || diff.FindingCounts["introduced"] != 1 || strings.Contains(string(read("private/stakeholder.html")), "cannot be compared") {
+		t.Fatalf("demo shows no improvement: %+v", diff)
+	}
 	if len(diff.FixedBrokenURLs) != 1 || !strings.HasSuffix(diff.FixedBrokenURLs[0], "/guide/") {
 		t.Fatalf("missing guide repair: %+v", diff.FixedBrokenURLs)
 	}
