@@ -1,6 +1,7 @@
 package normalize
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -49,6 +50,103 @@ func TestQuestionMarkInCredential(t *testing.T) {
 		got := Redact(raw)
 		if strings.Contains(got, "secret") || strings.Contains(got, "private-value") || !strings.HasSuffix(got, "&x=1") || Redact(got) != got {
 			t.Fatal(got)
+		}
+	}
+}
+
+func TestAddressBesideAnEmail(t *testing.T) {
+	for _, s := range []string{
+		`<https://site.test>;rel="canonical",<mailto:ops@site.test>;rel="author"`,
+		"Visit https://site.test—info@mail.test", "公式サイトhttps://site.test（連絡先info@mail.test）", `"https://site.test" "info@mail.test"`,
+		"See https://site.test(info@mail.test)", "[https://site.test](mailto:ops@site.test)", "https://site.test:8080(info@mail.test)", "https://site.test,info@mail.test",
+		"fetch('https://site.test/?page=2', 'x')", "https://site.test/docs/token=1?page=2",
+	} {
+		if got := Redact(s); got != s {
+			t.Errorf("%q became %q", s, got)
+		}
+	}
+	for _, s := range []string{
+		"https://user:pw-secret@site.test/", "ftp://user:pw-secret@site.test/", "https://user:pre@pw-secret@site.test/", "https://me@mail.test:pw-secret@site.test/", "//user:pw-secret@site.test/", "5;url=//user:pw-secret@site.test/", "https://user,x:pw-secret@site.test/", "https://user:p!$&'()*+,;=pw-secret@site.test/", "https://üser:pw-secret@site.test/",
+		"/?next=https%3A%2F%2Fuser%3Apw-secret%40site.test%2F", "https://user:1234'pw-secret@site.test/", "https://user:1234,pw-secret@site.test/",
+		"/login?next=https%3A%2F%2Fuser%2Cx%40mail.test%3Apw-secret%40site.test%2F", "/login?next=https%3A%2F%2Fme%201%40mail.test%3Apw-secret%40site.test%2F",
+	} {
+		if got := Redact(s); strings.Contains(got, "pw-secret") || Redact(got) != got {
+			t.Errorf("%q became %q", s, got)
+		}
+	}
+}
+
+// Go accepts a space in the query of an address.
+func TestSpaceInAnAddress(t *testing.T) {
+	for _, query := range []string{"token=part1 secret", "next=%2Fcb%3Ftoken%3Dpart1 secret", "Policy=redacted-and-then-forty-characters-of-the-secret", "Policy=redacted-0123456789abcdef0123456789abcdef'secret"} {
+		raw := "https://site.test/?" + query + "&x=1"
+		for _, got := range []string{MustNormalize(raw), RedactURL(raw)} {
+			if strings.Contains(got, "secret") || !strings.HasSuffix(got, "&x=1") || RedactURL(got) != got {
+				t.Error(query, got)
+			}
+		}
+	}
+}
+
+// Random tests found these. The hidden form must not be hidden once more.
+func TestHiddenOnce(t *testing.T) {
+	for _, s := range []string{"https://site.test/?Policy=statetoken=redacted-=https://", "https://site.test/%26?Policy==secret=redacted-,", "https://site.test/#https://%40=%25%40[x]next&@"} {
+		if got := RedactURL(s); got == s || RedactURL(got) != got {
+			t.Error(s, got)
+		}
+	}
+}
+
+func TestMoreCredentialNames(t *testing.T) {
+	long := strings.Repeat("eyJTdGF0ZW1lbnQi", 4)
+	for _, name := range []string{"reset_code", "client_key", "consumer_key", "auth[token]", "user[password]", "AWSAccessKeyId", "GoogleAccessId", "passcode", "otp", "pw", "csrf", "xsrf_token", "magic_link", "sharing_key", "resetCode", "Policy"} {
+		got := Redact("/?" + name + "=" + long + "&page=2")
+		if strings.Contains(got, long) || !strings.HasSuffix(got, "&page=2") {
+			t.Error(name, got)
+		}
+	}
+	for _, field := range []string{"filter[color]=blue", "policy=shipping", "discount_code=SUMMER", "product_code=12", "pass_through=1", "tag=a%26b", "q=50%25", "next=%2Fshop%3Fpage%3D2", "utm_term=a%3Db", "utm_term=a=b", "q=50%=x"} {
+		if s := "/?" + field; Redact(s) != s {
+			t.Error(s, Redact(s))
+		}
+	}
+}
+
+func TestEncodedAddressInAParameter(t *testing.T) {
+	s := "/cb?token=deep-secret&x=1"
+	for range 7 {
+		s = "/login?next=" + url.QueryEscape(s)
+		got := Redact(s)
+		if strings.Contains(got, "secret") || Redact(got) != got {
+			t.Fatal(got)
+		}
+	}
+	for _, value := range []string{
+		"%2Fcb%3Ftoken%3Dpart1+secret%26x%3D1", "%2Fcb%3Ftoken%3D+secret%26x%3D1", "%2Fcb%3Ftoken%3Dpart1%27secret", "%2Fcb%3Ftoken%3Dpart1%20secret", "%2Fcb%3Ftoken%3Dsecret%zz",
+		"https%3A%2F%2Fuser%3Apass+secret%40site.test%2F", "https%3A%2F%2Fuser%3A%22secret%40site.test", "%252Fcb%253Ftoken%253Dsecret", "https%253A%252F%252Fuser%253Asecret%2540site.test%252F", "%2Fcb%3Fauth%255Btoken%255D%3Dsecret", "/cb?token%3Dsecret", "%7B%22token%22%3A%22secret%22%7D", "ftp%3A%2F%2Fuser%3Asecret%40site.test%2F", "%2Fcb%3Ftoken%3Dpart1?secret", "%7B%22token%22%3A+%22secret%22%7D",
+		"api_key%3Dsecret%26foo%3Dbar", "token%3Dsecret", "1?state=token%3Dsecret", "state%3Dtoken%253Dsecret", "token=secret", "a=b=api_key=secret",
+	} {
+		got := Redact("/login?next=" + value + "&lang=en")
+		if strings.Contains(got, "secret") || !strings.HasSuffix(got, "&lang=en") || Redact(got) != got {
+			t.Error(value, got)
+		}
+	}
+	for _, value := range []string{"%252Fshop%253Fpage%253D2", "https%3A%2F%2Fsite.test%2F%40name", "50%25", "a%20b%27c", "%zz", "%7B%22page%22%3A%222%22%7D", "Look%3A%20https%3A%2F%2Fsite.test%20-%20mail%20info%40mail.test"} {
+		if s := "/login?next=" + value; Redact(s) != s {
+			t.Error(s, Redact(s))
+		}
+	}
+}
+
+// In text, a closing quote stays outside. In an address it belongs to the value.
+func TestQuotesAroundAnAddress(t *testing.T) {
+	got := Redact("fetch('https://site.test/?token=secret', 'x') and \"https://site.test/?key=secret\", <https://site.test/;token=secret>")
+	if strings.Contains(got, "secret") || strings.Count(got, "redacted-") != 3 || !strings.Contains(got, "', 'x') and \"https") || !strings.HasSuffix(got, ">") || Redact(got) != got {
+		t.Error(got)
+	}
+	for _, s := range []string{"/?token=abc'secret", "/?token=\"secret\"", "/?token='secret'", "/?a=1;token=secret?secret", "/?a=1;x/token=secret", "/?token%3Dsecret", "/?page&token%3D?secret", "/?next=%2Fcb%3Ftoken%3D%3Fsecret", "/p;token='secret"} {
+		if got := Redact(s); strings.Contains(got, "secret") || Redact(got) != got {
+			t.Error(s, got)
 		}
 	}
 }

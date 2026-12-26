@@ -66,27 +66,17 @@ var (
 	errQueueTooLong    = errors.New("too many addresses are waiting to save the place")
 	errInvalidFrontier = errors.New("invalid or incompatible scheduler checkpoint")
 	redactedToken      = regexp.MustCompile(`(?i)redacted-[0-9a-f]{32}`)
+	// An identifier must fill its field, because the rest may belong to the secret.
+	partlyRedacted = regexp.MustCompile(`(?i)[?&#].*redacted-[0-9a-f]{32}(?:[^&;#']|'['),.\]}]*[^&;#'),.\]}])`)
 )
 
 // A digest in a query parameter is an evidence identifier, never a request
 // credential. Check the raw spelling and decoded parameter names.
 func unsafeCheckpointValue(raw string) bool {
-	if !utf8.ValidString(raw) || normalize.Redact(raw) != raw || redactedToken.MatchString(raw) {
+	if !utf8.ValidString(raw) || normalize.RedactURL(raw) != raw || redactedToken.MatchString(raw) {
 		return true
 	}
-	if !strings.ContainsAny(raw, "?#") {
-		return false
-	}
-	for _, field := range strings.FieldsFunc(raw, func(r rune) bool { return strings.ContainsRune("?#&;", r) }) {
-		key, _, ok := strings.Cut(field, "=")
-		if ok {
-			test := "?" + key + "=value"
-			if normalize.Redact(test) != test {
-				return true
-			}
-		}
-	}
-	return false
+	return normalize.SecretName(raw)
 }
 
 // The discovered set is used only for counting distinct input spellings.
@@ -105,27 +95,7 @@ func discoveryIdentity(raw string) string {
 // Comparison keys and provenance pointers are never used as requests. They
 // may contain stable redaction identifiers but never raw URL credentials.
 func unsafeCheckpointReference(key string) bool {
-	if !utf8.ValidString(key) || normalize.Redact(key) != key {
-		return true
-	}
-	// Redact also works on URLs embedded in prose, where a quote or a
-	// second question mark may terminate a visible match. Reject partial
-	// replacements in a query field instead of saving an ambiguous suffix.
-	i := strings.IndexAny(key, "?#")
-	if i < 0 {
-		return false
-	}
-	for _, field := range strings.FieldsFunc(key[i+1:], func(r rune) bool { return strings.ContainsRune("&#;", r) }) {
-		name, value, ok := strings.Cut(field, "=")
-		if !ok || value == "" || len(value) == len("redacted-")+32 && redactedToken.MatchString(value) {
-			continue
-		}
-		test := "?" + name + "=value"
-		if normalize.Redact(test) != test {
-			return true
-		}
-	}
-	return false
+	return !utf8.ValidString(key) || normalize.RedactURL(key) != key || partlyRedacted.MatchString(key)
 }
 
 func (s *Scheduler) snapshotPolicies() map[string]checkpointPolicy {

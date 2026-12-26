@@ -986,7 +986,7 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 				if forward[normalize.Destination(page.URL, forward)] != "" {
 					code = "meta_refresh_loop"
 				}
-				issues = append(issues, e.issue(page, code, normalize.Redact(dest)))
+				issues = append(issues, e.issue(page, code, normalize.RedactURL(dest)))
 				continue
 			}
 			eligible = append(eligible, page)
@@ -1733,7 +1733,7 @@ func brokenShareImage(values map[string][]string) string {
 			return ""
 		}
 		if first == "" {
-			first = normalize.Redact(raw)
+			first = normalize.RedactURL(raw)
 		}
 	}
 	return first

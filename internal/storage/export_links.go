@@ -122,9 +122,9 @@ func scanExportLink(rows *sql.Rows, id int64) (LinkExportRow, error) {
 	if r.TargetStatus != nil && (*r.TargetStatus < 100 || *r.TargetStatus > 599) {
 		return r, fmt.Errorf("invalid HTTP status for link %d", r.EdgeID)
 	}
-	r.Source = normalize.Redact(r.Source)
-	r.Target = normalize.Redact(r.Target)
-	r.FinalURL = normalize.Redact(r.FinalURL)
+	r.Source = normalize.RedactURL(r.Source)
+	r.Target = normalize.RedactURL(r.Target)
+	r.FinalURL = normalize.RedactURL(r.FinalURL)
 	r.Anchor = normalize.Redact(r.Anchor)
 	r.ErrorType = normalize.Redact(r.ErrorType)
 	r.Placement = normalize.Redact(r.Placement)

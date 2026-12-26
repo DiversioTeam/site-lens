@@ -12,6 +12,7 @@
 
 ### Changes
 
+- Reports hide more keys in addresses, such as `reset_code`, `client_key`, `auth[token]` and `AWSAccessKeyId`, also inside an encoded address like `next=%2Fcb%3Ftoken%3D…`. An email address after a link no longer makes the link disappear from a title or a `Link` header.
 - A resume checks everything before it goes back to a recovery point, so a rejected resume keeps every saved page. It says how many pages it reads again, and those requests count towards the limits.
 - A crawl with a very long waiting list can pause. If the list is too long even then, the crawl keeps its pages and says so. A key in a sitemap address no longer prevents a pause.
 - Reports without `--out` never replace files of another run or your own files. Two reports cannot share one folder, and a full disk leaves the earlier report whole. `audit --out` finds out before the crawl whether it can create the folder.

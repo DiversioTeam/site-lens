@@ -33,7 +33,7 @@ func indexDocuments(pages []storage.SavedPage, attempts []storage.URLAttempt, as
 	byURL := make(map[string]seo.IndexingDecision, len(attempts))
 	responses := make(map[string]seo.ResponseHop)
 	for _, a := range attempts {
-		request := normalize.Redact(a.NormalizedURL)
+		request := normalize.RedactURL(a.NormalizedURL)
 		state := "failed"
 		switch seo.AttemptStatus(a.ErrorType) {
 		case seo.AttemptRobotsDenied:
@@ -77,7 +77,7 @@ func indexDocuments(pages []storage.SavedPage, attempts []storage.URLAttempt, as
 		if p.StatusCode < 200 || p.StatusCode >= 300 || !isDocument(p.ContentType) {
 			continue
 		}
-		url := normalize.Redact(p.NormalizedURL)
+		url := normalize.RedactURL(p.NormalizedURL)
 		tags, err := p.IndexingMetaTags()
 		if err != nil {
 			return nil, nil, fmt.Errorf("decode indexing evidence for page %d: %w", p.ID, err)
@@ -86,8 +86,8 @@ func indexDocuments(pages []storage.SavedPage, attempts []storage.URLAttempt, as
 		if p.Indexing != nil {
 			d.Canonicals = append([]seo.CanonicalDeclaration(nil), p.Indexing.Canonicals...)
 			for i := range d.Canonicals {
-				d.Canonicals[i].URL = normalize.Redact(d.Canonicals[i].URL)
-				d.Canonicals[i].Raw = normalize.Redact(d.Canonicals[i].Raw)
+				d.Canonicals[i].URL = normalize.RedactURL(d.Canonicals[i].URL)
+				d.Canonicals[i].Raw = normalize.RedactURL(d.Canonicals[i].Raw)
 			}
 			d.Exclusions = p.Indexing.Exclusions
 			saved[url] = true

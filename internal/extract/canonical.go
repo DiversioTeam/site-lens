@@ -15,7 +15,7 @@ import (
 // CanonicalDeclaration resolves a declaration while preserving malformed
 // input as redacted evidence for review.
 func CanonicalDeclaration(source, baseURL, raw string) seo.CanonicalDeclaration {
-	c := seo.CanonicalDeclaration{Source: source, Raw: normalize.Redact(raw)}
+	c := seo.CanonicalDeclaration{Source: source, Raw: normalize.RedactURL(raw)}
 	value := strings.TrimSpace(raw)
 	url, _, ok := resolveHTTPLinkMustParse(baseURL, value)
 	switch {
@@ -26,7 +26,7 @@ func CanonicalDeclaration(source, baseURL, raw string) seo.CanonicalDeclaration 
 	case strings.Contains(value, "#"):
 		c.Error = "fragment"
 	default:
-		c.URL = normalize.Redact(url)
+		c.URL = normalize.RedactURL(url)
 	}
 	return c
 }
