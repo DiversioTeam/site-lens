@@ -178,3 +178,27 @@ func TestInventoryPolicyAndIndexingCLI(t *testing.T) {
 		t.Fatal("offline replay requested an origin")
 	}
 }
+
+func TestBadSitemapsKeepSeed(t *testing.T) {
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, "<html><title>Home</title></html>")
+	}))
+	defer site.Close()
+	path := filepath.Join(t.TempDir(), "run.db")
+	if err := run([]string{"--db", path, "crawl", "run", site.URL, "--delay", "0", "--sitemap", site.URL + "/bad.xml,http://127.0.0.1:1/map"}); err != nil {
+		t.Fatal(err)
+	}
+	db, err := storage.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	d, err := db.RunDiscovery(1)
+	if err != nil || d == nil || !d.Partial || len(d.Manifests) != 2 || d.Manifests[1].PartialReason != "scope" {
+		t.Fatal(d, err)
+	}
+}

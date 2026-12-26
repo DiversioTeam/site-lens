@@ -51,13 +51,9 @@ if err := scheduler.AddSitemapContext(ctx, "https://example.com/sitemap.xml"); e
 
 The CLI calls `AddSitemapContext` during crawl setup when `--sitemap` is provided, before the run row is created and before `orch.Run(...)` creates fetch attempts.
 
-This order prevents a failed sitemap from creating an orphaned run.
-
-```text
-load sitemap first
-    ├─ success -> create run row, snapshot config, start crawl
-    └─ failure -> return a clear CLI error with no orphan queued run
-```
+The CLI warns when a sitemap cannot be read or falls outside the crawl.
+It saves the reason in discovery and continues with queued addresses.
+If none remain, check the sitemap and the filters before trying again.
 
 Sitemap URLs are also snapshotted into `RuntimeConfig.SitemapURLs` so a stored run can explain which sitemap inputs expanded the queue.
 

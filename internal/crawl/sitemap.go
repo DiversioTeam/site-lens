@@ -129,11 +129,15 @@ func (s *Scheduler) AddSitemap(rawURL string) error {
 	return s.AddSitemapContext(context.Background(), rawURL)
 }
 
-// Explicit inputs fail before a run is created if a document can't be read.
+// Keep the failed source in discovery even if another seed can be crawled.
 func (s *Scheduler) AddSitemapContext(ctx context.Context, rawURL string) error {
 	s.discoveryMu.Lock()
 	defer s.discoveryMu.Unlock()
 	if err := s.policy.checkURL(rawURL, true); err != nil {
+		s.discovery.Partial = true
+		if len(s.discovery.Manifests) < maxRunManifests {
+			s.discovery.Manifests = append(s.discovery.Manifests, seo.Manifest{URL: normalize.Redact(rawURL), PartialReason: "scope"})
+		}
 		return err
 	}
 	return s.addSitemap(ctx, rawURL, s.manifestsSeen, 0)

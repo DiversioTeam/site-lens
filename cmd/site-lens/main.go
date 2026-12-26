@@ -915,11 +915,6 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 
 	// Build and expand the scheduler before creating the run row.
 	//
-	// Why this order matters:
-	//   - AddSitemap can fail due to network/XML/input errors.
-	//   - If it fails, no queued run should be left behind in storage.
-	//   - Once this succeeds, config_json captures the sitemap inputs and the
-	//     orchestrator can transition the run normally.
 	if flags["render-worker"] != "" && flags["render-plan"] == "" {
 		return fmt.Errorf("--render-worker requires --render-plan")
 	}
@@ -970,10 +965,15 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	if err := cfg.ProviderPolicy.ValidateTargets(priorities); err != nil {
 		return err
 	}
+	var sitemapErr error
 	for _, sitemapURL := range sitemapURLs {
 		fmt.Printf("Loading sitemap: %s\n", normalize.Redact(sitemapURL))
 		if err := sched.AddSitemapContext(ctx, sitemapURL); err != nil {
-			return fmt.Errorf("load sitemap %q: %w", normalize.Redact(sitemapURL), err)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			sitemapErr = fmt.Errorf("could not read sitemap %q: %w", normalize.Redact(sitemapURL), err)
+			fmt.Fprintln(os.Stderr, sitemapErr)
 		}
 	}
 
@@ -983,6 +983,12 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		}
 	}
 	discovery := sched.Discovery()
+	if sitemapErr != nil && sched.Metrics().Pending == 0 {
+		return fmt.Errorf("no addresses left to crawl: %w", sitemapErr)
+	}
+	if discovery != nil && discovery.Partial {
+		fmt.Fprintln(os.Stderr, "Some addresses may be missing. Check the sitemap details in the report.")
+	}
 	if discovery != nil && audit == nil {
 		fmt.Printf("Discovery: %d expected routes, %d manifests, %d entries, partial=%t\n", len(discovery.Inventory), len(discovery.Manifests), len(discovery.Memberships), discovery.Partial)
 	}
