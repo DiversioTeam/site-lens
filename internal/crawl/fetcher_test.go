@@ -1321,3 +1321,25 @@ func TestCorruptGzipIsNotRetried(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+func TestRobotsRetryOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin, RespectRobots: true}, nil)
+		hits := 0
+		s.setAuxTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			hits++
+			if hits == 1 {
+				resp := batchResponse(r, 429)
+				resp.Header.Set("Retry-After", "2")
+				return resp, nil
+			}
+			resp := batchResponse(r, 200)
+			resp.Body = io.NopCloser(strings.NewReader("User-agent: *\nCrawl-delay: 3600"))
+			return resp, nil
+		}))
+		start := time.Now()
+		rules, _ := s.robots.rulesFor(t.Context(), checkpointOrigin)
+		if hits != 2 || rules.failure != "" || time.Since(start) != 2*time.Second {
+			t.Error(hits, rules, time.Since(start))
+		}
+	})
+}

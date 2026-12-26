@@ -168,7 +168,9 @@ func NewScheduler(cfg seo.RuntimeConfig, fs *filter.CompiledSet) *Scheduler {
 // budgets, but must not recursively consult robots.txt itself.
 func (s *Scheduler) setAuxTransport(base http.RoundTripper) {
 	transport := boundedTransport(base)
-	s.robots.client.Transport = &policyTransport{s: s, base: transport, robotsFile: true}
+	s.robots.policy = s.policy
+	s.robots.client.Timeout = 0
+	s.robots.client.Transport = &policyTransport{s: s, base: transport, robotsFile: true, timeout: defaultRobotsFetchTimeout}
 	s.aux = &http.Client{Transport: &policyTransport{s: s, base: transport, timeout: defaultSitemapFetchTimeout}}
 }
 

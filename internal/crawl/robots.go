@@ -82,6 +82,7 @@ const (
 //
 // That mirrors how browsers and servers scope /robots.txt.
 type robotsCache struct {
+	policy    *requestPolicy
 	mu        sync.Mutex
 	paceMu    sync.Mutex
 	last      map[string]time.Time
@@ -263,8 +264,19 @@ func (c *robotsCache) rulesFor(ctx context.Context, rawURL string) (*robotsRules
 		return rules, target
 	}
 	rules := c.fetchRulesLocked(ctx, robotsURL, now)
-	if rules.failure == "partial_response" && ctx.Err() == nil {
+	// The shared transport waits for Retry-After before the second request.
+	retryRate := rules.failure == "rate_limited" && rules.maxAge <= time.Minute
+	if (rules.failure == "partial_response" || retryRate) && ctx.Err() == nil {
 		rules = c.fetchRulesLocked(ctx, robotsURL, c.currentTime())
+	}
+	if rules.failure == "rate_limited" {
+		rules.cause = errors.Join(ErrRobotsUnavailable, errDeferred)
+		if c.policy != nil {
+			c.policy.mu.Lock()
+			c.policy.deferred[origin] = rules.maxAge.String()
+			c.policy.retryAt[origin] = now.Add(rules.maxAge)
+			c.policy.mu.Unlock()
+		}
 	}
 	if ctx.Err() == nil {
 		if rules.selectRules(c.userAgent).crawlDelay > 30*time.Second {
