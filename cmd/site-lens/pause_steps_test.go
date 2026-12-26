@@ -43,8 +43,40 @@ func TestInterruptFirstLookup(t *testing.T) {
 	}
 	defer db.Close()
 	row, err := db.GetRun(1)
-	if err != nil || row.State != "failed" {
+	if err != nil || row.State != "stopped" {
 		t.Errorf("state %s %v", row.State, err)
+	}
+}
+
+// Without the key a resume would ask for another address and miss the pages.
+func TestInterruptSitemapWithKey(t *testing.T) {
+	for _, query := range []string{"", "?key=DEMO"} {
+		t.Chdir(t.TempDir())
+		stop := interruptRun(t)
+		fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/":
+				html(w, 200, "")
+			case "/map.xml":
+				stop()
+				fmt.Fprint(w, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>`)
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		err := run([]string{"--db", "run.db", "crawl", "run", "https://site.test/", "--pause-on-interrupt", "--delay", "0", "--sitemap", "https://site.test/map.xml" + query})
+		db, openErr := storage.OpenReadOnly("run.db")
+		if openErr != nil {
+			t.Fatal(openErr)
+		}
+		row, getErr := db.GetRun(1)
+		db.Close()
+		if query == "" && (err != nil || getErr != nil || row.State != "paused") {
+			t.Error(row, err, getErr)
+		}
+		if query != "" && (err == nil || !strings.Contains(err.Error(), "holds a key") || getErr != nil || row.State != "stopped") {
+			t.Error(row, err, getErr)
+		}
 	}
 }
 

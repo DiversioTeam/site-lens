@@ -119,7 +119,7 @@ func main() {
 		if exit, ok := err.(checkExit); ok {
 			os.Exit(int(exit))
 		}
-		fmt.Fprintf(os.Stderr, "site-lens: %s\n", normalize.Redact(err.Error()))
+		fmt.Fprintf(os.Stderr, "site-lens: %s\n", normalize.Redact(storage.Explain(err).Error()))
 		os.Exit(1)
 	}
 }
@@ -1028,10 +1028,14 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	if err != nil {
 		return err
 	}
-	ready := false
+	ready, interrupted := false, false
 	defer func() {
 		if !ready {
-			_ = db.SetRunState(run.ID, "failed")
+			state := "failed"
+			if interrupted {
+				state = "stopped"
+			}
+			_ = db.SetRunState(run.ID, state)
 		}
 	}()
 	ctx, stop, pause := crawlContext(flags)
@@ -1039,6 +1043,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	ctx, finish := watchCrawl(ctx)
 	defer finish()
 	defer stop()
+	defer func() { interrupted = ctx.Err() != nil }()
 	sched := crawl.NewScheduler(runtimeCfg, filters)
 	originalSeed := rawURL
 	settled := rawURL
@@ -1150,6 +1155,9 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	if err := readSitemaps(ctx, sched, sitemapURLs, runtimeCfg, rawURL); err != nil {
 		if context.Cause(ctx) != crawl.ErrInterrupt {
 			return err
+		}
+		if !slices.Equal(sitemapURLs, runtimeCfg.SitemapURLs) {
+			return errors.New("the crawl stopped before it had read the sitemaps. A sitemap address holds a key. Site Lens never saves keys, so this run cannot continue. Start the crawl again")
 		}
 		progress.SetupPending = true
 	}

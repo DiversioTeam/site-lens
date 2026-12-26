@@ -101,7 +101,7 @@ func TestNamesInsideDrawingGroups(t *testing.T) {
 func TestWaitingNotices(t *testing.T) {
 	for text, want := range map[string]bool{
 		"Loading…": true, "Loading your dashboard": true, "Please wait, loading": true, "Please wait, loading your dashboard": true, "Please wait a moment": true, "Wird geladen ...": true, "جارٍ التحميل…": true, "読み込み中": true, "...": true,
-		"No loading dock deliveries today": false, "Downloading": false, "Unloading bay": false, "Loading dock open 9am to 6pm": false, "Closed today": false,
+		"No loading dock deliveries today": false, "Downloading": false, "Unloading bay": false, "Loading dock open 9am to 6pm": false, "Loading dock open": false, "Unloading zone": false, "Loading photos…": true, "Closed today": false,
 	} {
 		if got := loadingText(text); got != want {
 			t.Error(text, got)
@@ -114,6 +114,12 @@ func TestWaitingNotices(t *testing.T) {
 	root, _ := html.Parse(strings.NewReader(`<div id="root"><svg><circle r="2"/></svg>Loading…</div><script src="/a.js"></script>`))
 	if !scriptOnly(root, &p) {
 		t.Error("a spinner is no content")
+	}
+	for heading, want := range map[string]bool{"Loading…": true, "Loading dock": false} {
+		p := extractPage(t, `<div id="root"><h1>`+heading+`</h1></div><script src="/a.js"></script>`)
+		if p.ContentSignals.ScriptOnly != want {
+			t.Error(heading, p.ContentSignals.ScriptOnly)
+		}
 	}
 }
 
@@ -204,8 +210,13 @@ func TestLongClassListsStayFast(t *testing.T) {
 
 func TestInlineStyleResets(t *testing.T) {
 	for page, want := range map[string]int{
-		`<div style="display:none;all:initial"><h1>Shop</h1></div>`: 1, `<div style="all:initial;display:none"><h1>Shop</h1></div>`: 0,
-		`<body style="visibility:hidden"><h1>Shop</h1>`: 1, `<body style="display:none"><h1>Shop</h1>`: 1,
+		`<div style="display:none;all:initial"><h1>Shop</h1></div>`:                                    1,
+		`<style>.show{display:block!important}</style><h1 class="show" style="display:none">Shop</h1>`: 1, `<style>.show{display:block}</style><h1 class="show" style="display:none">Shop</h1>`: 0,
+		`<style>.show{display:block!important}</style><h1 class="show" style="display:none!important">Shop</h1>`: 0, `<style>@media (min-width:9px){.show{display:block!important}}</style><h1 class="show" style="color:red;display:none">Shop</h1>`: 1,
+		`<style>.show{visibility:visible!important}</style><h1 class="show" style="visibility:hidden">Shop</h1>`: 1, `<h1 style="visibility:hidden;animation:show .5s forwards">Shop</h1>`: 1, `<h1 style="visibility:hidden;animation:none">Shop</h1>`: 0,
+		`<style>@layer base{h1{display:block}.pop{display:none}}</style><h1>Shop</h1><h1 class="pop">Sign up</h1>`: 1,
+		`<div style="all:initial;display:none"><h1>Shop</h1></div>`:                                                0,
+		`<body style="visibility:hidden"><h1>Shop</h1>`:                                                            1, `<body style="display:none"><h1>Shop</h1>`: 1,
 		`<div style="visibility:hidden"><h1 style="visibility:visible">Shop</h1></div>`: 1, `<div style="visibility:hidden"><h1>Shop</h1></div>`: 0,
 	} {
 		if p := extractPage(t, page); p.H1Count != want {

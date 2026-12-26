@@ -191,9 +191,11 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	}
 	// Every check comes first. Going back to a recovery point removes the pages
 	// after it, so a rejected resume must leave them alone.
+	// The step back happens together with the start of the resumed crawl.
 	var recovered *storage.Recovery
+	var cp *seo.CrawlCheckpoint
 	if ended {
-		recovered, err = db.RecoverRun(id, accept)
+		cp, recovered, err = db.PlanRecovery(id, accept)
 		if err != nil {
 			return err
 		}
@@ -204,9 +206,10 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 			return fmt.Errorf("crawl resume: run %d must be paused. This run kept no place to continue from. Its saved pages are still there, so make a report with %s --db=%s report generate --run %d", id, programName(), shellQuote(db.Path()), id)
 		}
 	}
-	cp, err := db.LoadCheckpoint(id)
-	if err != nil {
-		return err
+	if cp == nil {
+		if cp, err = db.LoadCheckpoint(id); err != nil {
+			return err
+		}
 	}
 	if cp == nil {
 		return fmt.Errorf("run %d has no durable checkpoint", id)

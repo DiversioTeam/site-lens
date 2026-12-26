@@ -575,11 +575,55 @@ func (s *pageStyles) matches(n *html.Node, selector []compound) bool {
 	return false
 }
 
-// winner finds the strongest rule for one property of one element.
+// showOverridden drops inline styles that a rule with !important takes back.
+// Every later step can then trust the style attribute.
+func (s *pageStyles) showOverridden(root *html.Node) {
+	for n := range root.Descendants() {
+		if n.Type != html.ElementNode || !hasAttr(n, "style") {
+			continue
+		}
+		for property, name := range styleProperties {
+			value := styleAttr(n, name)
+			if value != "none" && value != "hidden" && value != "collapse" {
+				continue
+			}
+			if best, hides, _ := s.strongest(n, property); hides || best[0] == 0 || s.spent() {
+				continue
+			}
+			for i, a := range n.Attr {
+				if a.Key != "style" {
+					continue
+				}
+				kept := slices.DeleteFunc(strings.Split(a.Val, ";"), func(decl string) bool {
+					key, _, _ := strings.Cut(decl, ":")
+					return strings.EqualFold(strings.TrimSpace(key), name)
+				})
+				if !strings.Contains(strings.ToLower(a.Val), "important") {
+					n.Attr[i].Val = strings.Join(kept, ";")
+				}
+			}
+		}
+	}
+}
+
+// winner finds what the rules and the style attribute decide together.
 func (s *pageStyles) winner(n *html.Node, property int) (hides, set bool) {
 	if len(s.rules[property]) == 0 {
 		return false, false
 	}
+	best, hides, set := s.strongest(n, property)
+	name := styleProperties[property]
+	// A style attribute that hides was handled before this step.
+	for decl := range strings.SplitSeq(strings.ReplaceAll(strings.ToLower(attr(n, "style")), "! important", "!important"), ";") {
+		if k, _, ok := strings.Cut(decl, ":"); ok && (strings.TrimSpace(k) == name || strings.TrimSpace(k) == "all") && (best[0] == 0 || strings.Contains(decl, "!important")) {
+			return false, true
+		}
+	}
+	return hides, set
+}
+
+// strongest finds the rule that wins for one property of one element.
+func (s *pageStyles) strongest(n *html.Node, property int) (best [4]int, hides, set bool) {
 	keys := []string{"*", strings.ToLower(n.Data)}
 	if id := attr(n, "id"); id != "" {
 		keys = append(keys, "#"+id)
@@ -587,11 +631,10 @@ func (s *pageStyles) winner(n *html.Node, property int) (hides, set bool) {
 	for _, name := range slices.Sorted(maps.Keys(s.classes(n))) {
 		keys = append(keys, "."+name)
 	}
-	var best [4]int
 	for _, key := range keys {
 		for _, r := range s.rules[property][key] {
 			if s.spent() {
-				return false, false
+				return best, false, false
 			}
 			s.steps++
 			if set && slices.Compare(r.weight[:], best[:]) < 0 {
@@ -602,14 +645,7 @@ func (s *pageStyles) winner(n *html.Node, property int) (hides, set bool) {
 			}
 		}
 	}
-	name := styleProperties[property]
-	// A style attribute that hides was handled before this step.
-	for decl := range strings.SplitSeq(strings.ReplaceAll(strings.ToLower(attr(n, "style")), "! important", "!important"), ";") {
-		if k, _, ok := strings.Cut(decl, ":"); ok && (strings.TrimSpace(k) == name || strings.TrimSpace(k) == "all") && (best[0] == 0 || strings.Contains(decl, "!important")) {
-			return false, true
-		}
-	}
-	return hides, set
+	return best, hides, set
 }
 
 // hides reports whether the page's own style rules hide an element when the

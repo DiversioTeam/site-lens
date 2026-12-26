@@ -163,6 +163,9 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 		}
 		body = active.Bytes()
 	}
+	if bytes.Contains(body, []byte("important")) {
+		readStyles(root).showOverridden(root)
+	}
 	baseURL := effectiveBaseURL(root, pageURL)
 
 	indexing.Locale = &seo.LocaleEvidence{}
@@ -554,6 +557,11 @@ func visuallyHidden(n *html.Node) bool {
 		return true
 	}
 	visibility := styleAttr(n, "visibility")
+	for _, name := range []string{"animation", "animation-name"} {
+		if v := styleAttr(n, name); v != "" && v != "none" {
+			return false // It may show the element at the end.
+		}
+	}
 	return (visibility == "hidden" || visibility == "collapse") && !visibleInside(n)
 }
 
@@ -1487,12 +1495,22 @@ func scriptTemplate(n *html.Node) bool {
 // clientBinding finds frameworks that fill in {{ name }} inside the page. React,
 // Alpine and pages built on a server never do.
 func clientBinding(n *html.Node) bool {
+	var root *html.Node
 	for _, a := range n.Attr {
 		switch a.Key {
 		case "id":
 			switch strings.ToLower(a.Val) {
-			case "app":
-				return true
+			case "app": // The usual place for Vue. It needs a script, and React leaves a mark.
+				for root = n; root.Parent != nil; root = root.Parent {
+				}
+				scripts := false
+				for d := range root.Descendants() {
+					if d.Type == html.ElementNode && hasAttr(d, "data-reactroot") {
+						return false
+					}
+					scripts = scripts || executable(d)
+				}
+				return scripts
 			}
 		case "data-bind":
 			return true

@@ -541,14 +541,17 @@ func TestClosedCopiesAreHints(t *testing.T) {
 
 func TestFrameworkTemplatesInScripts(t *testing.T) {
 	for markup, leaks := range map[string]bool{
-		`<h1>Offers for {{ customer }}</h1>`:                                                            true,
-		`<h1>Offers for {{ customer }}</h1><script type="text/x-template"><p>x</p></script>`:            false,
-		`<h1>Offers for {{ customer }}</h1><script type="text/template"><p>x</p></script>`:              false,
-		`<h1>Offers for {{ customer }}</h1><script type="text/mustache"><p>x</p></script>`:              false,
-		`<h1>Offers for {{ customer }}</h1><script type="text/x-handlebars-template"><p>x</p></script>`: false,
-		`<h1>Offers for {{ customer }}</h1><script type="text/ng-template"><p>x</p></script>`:           false,
-		`<h1>Offers for {{ customer }}</h1><script type="text/javascript">run()</script>`:               true,
-		`<title>Offers for {{ customer }}</title><script type="text/x-template"><p>x</p></script>`:      true,
+		`<h1>Offers for {{ customer }}</h1>`:                                                                   true,
+		`<div id="app"><h1>Offers for {{ customer }}</h1></div><script src="/app.js"></script>`:                false,
+		`<div id="app"><h1>Offers for {{ customer }}</h1></div>`:                                               true,
+		`<div id="app" data-reactroot><h1>Offers for {{ customer }}</h1></div><script src="/app.js"></script>`: true,
+		`<h1>Offers for {{ customer }}</h1><script type="text/x-template"><p>x</p></script>`:                   false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/template"><p>x</p></script>`:                     false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/mustache"><p>x</p></script>`:                     false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/x-handlebars-template"><p>x</p></script>`:        false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/ng-template"><p>x</p></script>`:                  false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/javascript">run()</script>`:                      true,
+		`<title>Offers for {{ customer }}</title><script type="text/x-template"><p>x</p></script>`:             true,
 	} {
 		d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(markup))
 		if err != nil {

@@ -601,6 +601,17 @@ func (b *budgetBody) Close() error {
 }
 
 // DeferredOrigins returns the requested waits after the crawl has stopped.
+func (s *Scheduler) longestWait() (last time.Time) {
+	s.policy.mu.Lock()
+	defer s.policy.mu.Unlock()
+	for origin := range s.policy.deferred {
+		if until := s.policy.retryAt[origin]; until.After(last) {
+			last = until
+		}
+	}
+	return last
+}
+
 func (s *Scheduler) DeferredOrigins() map[string]string {
 	s.policy.mu.Lock()
 	defer s.policy.mu.Unlock()
