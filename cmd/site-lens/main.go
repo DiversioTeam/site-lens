@@ -1037,6 +1037,11 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	if err := sched.BindSeed(runtimeCfg); err != nil {
 		return err
 	}
+	if runtimeCfg.RevalidateRunID > 0 {
+		if err := validateSource(db, runtimeCfg, site.ID); err != nil {
+			return err
+		}
+	}
 	var renderer crawl.PageRenderer
 	if runtimeCfg.Render != nil {
 		renderer, err = render.New(sched, runtimeCfg, flags["render-worker"])
@@ -1090,11 +1095,6 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	}
 	metrics := sched.Metrics()
 
-	if runtimeCfg.RevalidateRunID > 0 {
-		if err := validateSource(db, runtimeCfg, site.ID); err != nil {
-			return err
-		}
-	}
 	if audit == nil {
 		fmt.Printf("Crawl starting...\n")
 		fmt.Printf("  Project: %s (id=%d)\n", proj.Slug, proj.ID)

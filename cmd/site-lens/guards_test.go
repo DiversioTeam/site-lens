@@ -286,3 +286,36 @@ func TestDeclaredSitemapMove(t *testing.T) {
 		})
 	}
 }
+
+func TestRevalidateSettledOrigin(t *testing.T) {
+	for _, host := range []string{"example.test", "www.example.test"} {
+		t.Run(host, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			conditional := 0
+			fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/" {
+					http.NotFound(w, r)
+					return
+				}
+				if r.URL.Scheme == "http" {
+					http.Redirect(w, r, "https://"+host+"/", 301)
+					return
+				}
+				w.Header().Set("ETag", `"page"`)
+				if r.Header.Get("If-None-Match") != "" {
+					conditional++
+					w.WriteHeader(304)
+					return
+				}
+				fmt.Fprint(w, "<html>Page</html>")
+			})
+			ordinaryCLI(t, "crawl", "run", "https://"+host+"/", "--capture-validators", "--delay", "0")
+			for _, seed := range []string{"http://example.test/", "https://other.test/"} {
+				err := run([]string{"--db", "run.db", "crawl", "run", seed, "--revalidate", "1", "--delay", "0"})
+				if (err == nil) != (seed == "http://example.test/") || conditional != 1 {
+					t.Errorf("%s: %v, %d conditional", seed, err, conditional)
+				}
+			}
+		})
+	}
+}

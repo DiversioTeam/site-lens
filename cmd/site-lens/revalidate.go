@@ -43,12 +43,15 @@ func validateSource(db *storage.DB, current seo.RuntimeConfig, siteID int64) err
 	if err != nil {
 		return err
 	}
-	if base == nil || base.State != string(seo.RunCompleted) || siteID != 0 && base.SiteID != siteID {
+	if base == nil || base.State != string(seo.RunCompleted) || siteID != 0 && base.SiteID != siteID && current.OriginalSeedURL == "" {
 		return fmt.Errorf("validation source must be a completed run on the same site")
 	}
 	previous, err := storage.UnmarshalConfig(base.ConfigJSON)
 	if err != nil || !previous.CaptureValidators || previous.ValidatorVersion != validatorVersion || current.ValidatorVersion != validatorVersion || previous.NormalizationVersion != current.NormalizationVersion || previous.AcceptLanguage != current.AcceptLanguage || previous.UserAgent != current.UserAgent || previous.Render != nil {
 		return fmt.Errorf("source requires --capture-validators and matching extraction version, URL version, user agent and language")
+	}
+	if siteID == 0 {
+		return nil
 	}
 	origin := func(raw string) string {
 		u, err := url.Parse(raw)
@@ -61,7 +64,7 @@ func validateSource(db *storage.DB, current seo.RuntimeConfig, siteID int64) err
 		}
 		return value
 	}
-	if src := origin(previous.SeedURL); src == "" || (src != origin(current.SeedURL) && !(siteID == 0 && previous.OriginalSeedURL == current.SeedURL)) {
+	if src := origin(previous.SeedURL); src == "" || src != origin(current.SeedURL) {
 		return fmt.Errorf("source must have the same seed origin")
 	}
 	return nil
