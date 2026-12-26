@@ -320,7 +320,11 @@ func TestNarrowRedirectQueries(t *testing.T) {
 	}
 	for _, status := range []string{"3xx", "301", "2xx", "200"} {
 		got, err := QueryRun(db, QueryFilter{RunID: id, StatusFilter: status})
-		if err != nil || got.TotalMatched != 1 || len(got.Attempts[0].Hops) != 2 {
+		want := 1
+		if status == "2xx" || status == "200" {
+			want = 2
+		}
+		if err != nil || got.TotalMatched != want || len(got.Attempts[0].Hops) != 2 || want == 2 && (got.Attempts[1].URL != key+"/" || got.Attempts[1].Redirected || len(got.Attempts[1].Hops) != 1) {
 			t.Error(status, got, err)
 		}
 	}

@@ -46,6 +46,21 @@ func indexRun(run RunSnapshot) evidence {
 	for _, a := range run.Attempts {
 		e.attempts[a.URL] = a
 	}
+	// A saved redirect destination may have been removed from the queue.
+	for _, a := range run.Attempts {
+		if _, direct := e.attempts[a.FinalURL]; direct || a.FinalURL == "" || len(a.Hops) == 0 || !e.observedSuccess(a.URL) {
+			continue
+		}
+		last := a.Hops[len(a.Hops)-1]
+		if last.StatusCode < 200 || last.StatusCode >= 300 {
+			continue
+		}
+		a.URL = a.FinalURL
+		a.Redirected = false
+		a.RedirectChain = nil
+		a.Hops = []seo.ResponseHop{last}
+		e.attempts[a.URL] = a
+	}
 	for _, p := range run.Pages {
 		if e.incompleteBody(p.URL) {
 			continue

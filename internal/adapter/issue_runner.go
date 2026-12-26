@@ -506,6 +506,15 @@ func latestAttemptByURL(attempts []storage.URLAttempt) map[string]attemptTargetS
 			errorType:      attempt.ErrorType,
 		}
 	}
+	for _, a := range attempts {
+		if len(a.Hops) == 0 || a.FinalURL == "" || a.StatusCode == nil || *a.StatusCode < 200 || *a.StatusCode >= 300 || a.ErrorType != "" && a.ErrorType != string(seo.AttemptSuccess) {
+			continue
+		}
+		key, err := normalize.Normalize(a.FinalURL)
+		if _, direct := attemptStateByURL[key]; !direct && err == nil && a.Hops[len(a.Hops)-1].StatusCode == *a.StatusCode {
+			attemptStateByURL[key] = attemptTargetState{statusCode: a.StatusCode}
+		}
+	}
 	return attemptStateByURL
 }
 

@@ -130,6 +130,14 @@ func TestReleaseEvidencePreviouslyBrokenLinkRequiresRetest(t *testing.T) {
 	target.CompletionReason = "exhausted"
 	target.Dispositions[old] = "fetched"
 	checkEvidenceVerdict(t, base, target, ReleasePass)
+	a := &target.Attempts[1]
+	a.URL = releaseEvidenceOrigin + "/alias"
+	a.Redirected = true
+	a.Hops = []seo.ResponseHop{{RequestURL: a.URL, StatusCode: 301}, {RequestURL: old, StatusCode: 200}}
+	checkEvidenceVerdict(t, base, target, ReleasePass)
+	if diff := Compare(base, target); diff.FindingCounts["fixed"] != 1 {
+		t.Fatal(diff.FindingChanges)
+	}
 }
 
 // Saved page, attempt and indexing records share the crawler's comparison key.

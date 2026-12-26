@@ -102,7 +102,7 @@ func TestEffectiveRobotsDirectivesFromCrawl(t *testing.T) {
 	}
 
 	q, err := QueryRun(db, QueryFilter{RunID: runID, StatusFilter: "all"})
-	if err != nil || len(q.Attempts) != len(seeds) {
+	if err != nil || len(q.Attempts) != len(seeds)+2 {
 		t.Fatalf("query = %+v, %v", q, err)
 	}
 	for _, a := range q.Attempts {
@@ -111,11 +111,11 @@ func TestEffectiveRobotsDirectivesFromCrawl(t *testing.T) {
 			if a.DirectivesObserved || a.NoIndex || a.NoSnippet {
 				t.Errorf("blocked URL has a verdict: %+v", a)
 			}
-		case server.URL + "/manual.pdf", server.URL + "/old":
+		case server.URL + "/manual.pdf", server.URL + "/old", server.URL + "/guide":
 			if !a.DirectivesObserved || !a.NoIndex || !a.NoSnippet {
 				t.Errorf("terminal directives missing: %+v", a)
 			}
-		case server.URL + "/alias", server.URL + "/multiple":
+		case server.URL + "/alias", server.URL + "/multiple", server.URL + "/clean":
 			if !a.DirectivesObserved || a.NoIndex || a.NoSnippet {
 				t.Errorf("a redirect, named rule or HTML tag leaked into the terminal header: %+v", a)
 			}

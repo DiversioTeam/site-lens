@@ -315,10 +315,12 @@ func (db *DB) historyColumns() (string, string, error) {
 	return fields, join, nil
 }
 
-const attemptColumns = `SELECT run_id, raw_url, normalized_url, attempt_number,
+const attemptColumns = `SELECT run_id, raw_url, normalized_url,` + attemptDetails + `COALESCE(redirect_chain_json,''),`
+
+const attemptDetails = `attempt_number,
 			status_code, COALESCE(content_type,''), COALESCE(content_length, 0),
 			COALESCE(error_type,''), COALESCE(error_message,''), COALESCE(response_time_ms, 0),
-			js_rendered, robots_allowed, COALESCE(redirect_chain_json,''),`
+			js_rendered, robots_allowed,`
 
 func (db *DB) readAttempts(query string, args ...any) ([]URLAttempt, int, error) {
 	var total int

@@ -4,14 +4,20 @@ import (
 	"database/sql/driver"
 	"strings"
 
+	"modernc.org/sqlite"
+
 	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
-	"modernc.org/sqlite"
 )
 
 // Match the display spelling even for old captures with unredacted URLs.
 // SQLite's built-in lower only handles ASCII.
 func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("lens_destination", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		raw, _ := args[0].(string)
+		key, _ := normalize.Normalize(normalize.Redact(raw))
+		return key, nil
+	})
 	sqlite.MustRegisterDeterministicScalarFunction("lens_url", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		raw, _ := args[0].(string)
 		return normalize.Redact(raw), nil
@@ -41,7 +47,7 @@ func (db *DB) HasIssues(id int64) (bool, error) {
 }
 
 // Select the last inserted attempt per displayed URL before testing status.
-// Only redirect filters need the history JSON during selection.
+// Also expose successful redirect destinations without duplicating direct attempts.
 func (db *DB) QueryAttempts(id int64, status, contains string, limit int) ([]URLAttempt, int, error) {
 	fields, join, err := db.historyColumns()
 	if err != nil {
@@ -53,12 +59,36 @@ func (db *DB) QueryAttempts(id int64, status, contains string, limit int) ([]URL
 		hops = "h.hops_json"
 		historyJoin = join
 	}
+	// Keep a direct attempt in preference to an indirect observation.
+	destinations := ""
+	if join != "" && (status == "all" || strings.HasPrefix(status, "2")) {
+		destinations = `, terminal AS (
+ SELECT max(id) latest_id,lens_destination(h.final_url) address,1 indirect
+ FROM url_attempts JOIN attempt_history h ON h.attempt_id=id
+ WHERE run_id=?1 AND status_code BETWEEN 200 AND 299 AND coalesce(error_type,'') IN ('','success')
+ AND h.final_url!='' AND h.final_url!=normalized_url AND NULLIF(h.hops_json,'')->>'$[#-1].status_code'=status_code
+ GROUP BY address)
+ `
+		destinations += `, observed AS (SELECT * FROM latest UNION ALL SELECT * FROM terminal t
+ WHERE address!='' AND NOT EXISTS(SELECT 1 FROM latest l WHERE l.address=t.address))`
+	} else {
+		destinations = ", observed AS (SELECT * FROM latest)"
+	}
+	const columns = `SELECT run_id,
+ CASE WHEN indirect THEN address ELSE raw_url END,
+ CASE WHEN indirect THEN address ELSE normalized_url END,` + attemptDetails +
+		`CASE WHEN indirect THEN '' ELSE COALESCE(redirect_chain_json,'') END,`
+	if join != "" {
+		fields = `COALESCE(h.final_url,''), CASE WHEN indirect THEN
+ json_array(json_set(json_extract(h.hops_json,'$[#-1]'),'$.sequence',1,'$.parent',0,'$.try',1))
+ ELSE COALESCE(h.hops_json,'') END`
+	}
 	query := `WITH latest AS (
- SELECT max(id) AS latest_id, lens_url(normalized_url) AS address
+ SELECT max(id) AS latest_id, lens_url(normalized_url) AS address,0 indirect
  FROM url_attempts WHERE run_id=? GROUP BY address
-), matches AS (
- SELECT latest_id AS selected, address, count(*) OVER () AS total
- FROM latest JOIN url_attempts ON latest_id=id ` + historyJoin + `
+ )` + destinations + `, matches AS (
+ SELECT latest_id AS selected, address,indirect, count(*) OVER () AS total
+ FROM observed JOIN url_attempts ON latest_id=id ` + historyJoin + `
  WHERE (?='' OR instr(lens_lower(address),?)>0) AND CASE
  WHEN ?4='all' THEN 1
  WHEN ?4='3xx' AND (json_array_length(NULLIF(redirect_chain_json,''))>0 OR (status_code BETWEEN 300 AND 399 AND status_code!=304)) THEN 1
@@ -75,7 +105,7 @@ func (db *DB) QueryAttempts(id int64, status, contains string, limit int) ([]URL
  WHEN ?4 IN ('2xx','3xx','4xx','5xx') THEN (status_code/100)||'xx'=?4
  ELSE CAST(status_code AS TEXT)=?4 END
  ORDER BY address LIMIT ?5)
- ` + attemptColumns + fields + `,total FROM matches JOIN url_attempts ON selected=id ` + join + ` ORDER BY address`
+ ` + columns + fields + `,total FROM matches JOIN url_attempts ON selected=id ` + join + ` ORDER BY address`
 	return db.readAttempts(query, id, contains, contains, status, limit)
 }
 
