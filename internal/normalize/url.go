@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const Version = "url-v4"
+const Version = "url-v5"
 
 // HTTPHost returns a canonical DNS spelling with an optional non-default
 // port. Do not copy a comparison key's redacted query into a request.

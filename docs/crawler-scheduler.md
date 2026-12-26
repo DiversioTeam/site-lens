@@ -69,7 +69,7 @@ normalized: https://www.example.com/page?b=2&a=1
 We use raw URLs for user-facing filter behavior and HTTP fetching.
 We use normalized URLs for deduplication and saved-page uniqueness.
 
-New runs use `url-v4`. The key lowercases the scheme, uses IDNA lookup
+New runs use `url-v5`. The key lowercases the scheme, uses IDNA lookup
 for DNS names, decodes unreserved escapes in paths and queries, drops default ports
 and fragments, and maps the empty origin path to `/`. It preserves `www.`,
 repeated slashes, encoded separators, repeated parameters and query order.
@@ -221,3 +221,8 @@ go test -race ./... -count=1
 | `docs/crawler-robots.md` | Robots-specific explanation. |
 
 A saved redirect destination skips another attempt for a discovered link or sitemap entry. Explicit seeds still get their own checks.
+
+Version 5 matches whole credential names such as `key`, `sid` and
+`access_token`. Ordinary fields such as `country_code`, `policy` and
+`sort_key` keep their values. Check URLs for private fields before sharing.
+Use a fresh baseline for comparisons. Existing saved keys stay as recorded.

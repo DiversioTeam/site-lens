@@ -2,6 +2,7 @@ package crawl
 
 import (
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +20,8 @@ const (
 func growthSkipped(reason string) bool {
 	return reason == queryLimit || reason == calendarLimit || reason == templateLimit
 }
+
+var sessionParameter = regexp.MustCompile(`(?i);(jsessionid|phpsessid|sessionid|sid)=[^/;]*`)
 
 type growthTemplate struct {
 	seo.GrowthTemplate
@@ -171,7 +174,13 @@ func (g *growthTracker) adjust(key string, delta int) string {
 		return "scope"
 	}
 	path, origin := u.EscapedPath(), u.Scheme+"://"+u.Host+"\x00"
-	var buckets [3]string
+	var buckets [4]string
+	if g.limits.MaxQueryVariants > 0 && sessionParameter.MatchString(path) {
+		buckets[3] = "session:" + origin + sessionParameter.ReplaceAllString(path, ";session")
+		if delta > 0 && g.counts[buckets[3]] >= g.limits.MaxQueryVariants {
+			return queryLimit
+		}
+	}
 	q, err := url.ParseQuery(u.RawQuery)
 	if err == nil && g.limits.MaxCalendarPages > 0 {
 		if family := calendarBucket(path, q); family != "" {

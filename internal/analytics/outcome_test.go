@@ -86,7 +86,7 @@ func TestOutcomePlanRejectsMalformedDocuments(t *testing.T) {
 		{`"version": 1`, `"version": 2`}, {`"version": 1`, `"version": 1,"Version": 1`}, {`"version": 1`, `"version": 1,"extra": 1`},
 		{`"count": 10`, `"count": 0,"count": 10`}, {`"count": 10`, `"count": 1.2`}, {`"count": 10`, `"count": null`},
 		{`"run_id": 1`, `"run_id": 0`}, {`"run_id": 1`, `"run_id": 1,"before_run_id": 1`}, {`"run_id": 1`, `"run_id": 1,"before_run_id": 0`},
-		{"guide-v2", "invalid revision"}, {"url-v4", "url-v2"}, {"2026-12-01", "2026-11-25"}, {"2026-10-29", "2026-02-29"},
+		{"guide-v2", "invalid revision"}, {"url-v5", "url-v2"}, {"2026-12-01", "2026-11-25"}, {"2026-10-29", "2026-02-29"},
 		{"2026-10-01", "2026-10-31"}, {"America/Los_Angeles", "Local"}, {"America/Los_Angeles", "invalid/location"},
 		{`"control": {`, `"control": null, "control": {`},
 	} {

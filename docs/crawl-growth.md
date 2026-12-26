@@ -2,7 +2,9 @@
 
 A single catalog or calendar can generate thousands of distinct links.
 Use optional family limits to sample them while reserving space in the
-queue for other routes. The default crawl has no family limits.
+queue for other routes. The CLI defaults to five query variants and twelve calendar pages per family.
+The query limit also caps paths that differ by a session ID after a semicolon
+(`jsessionid`, `phpsessid`, `sessionid` or `sid`). Set either limit to zero to turn it off.
 
 ## Example configuration
 
@@ -95,7 +97,7 @@ Use at most 64 distinct parameter names and 64 path templates. Template
 paths are case-sensitive and literal except for complete `*` segments.
 The final slash matters. Supply Unicode directly and omit the origin,
 percent escapes, query and fragment. Each template requires a positive
-`max_urls`. A zero or absent query or calendar limit disables that check.
+`max_urls`. A zero query or calendar limit disables that check.
 Naming query parameters requires a positive query limit.
 
 This is deterministic sampling. A short list of selected examples cannot
