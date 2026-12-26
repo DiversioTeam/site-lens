@@ -19,12 +19,13 @@ type PassageExclusion struct {
 
 // HTMLIndexing is captured before HTTP or provider evidence is combined.
 type HTMLIndexing struct {
-	Encoding       string                 `json:"encoding,omitempty"`
-	EncodingSource string                 `json:"encoding_source,omitempty"`
-	Locale         *LocaleEvidence        `json:"locale,omitempty"`
-	Markup         *EntityMarkup          `json:"markup,omitempty"`
-	Canonicals     []CanonicalDeclaration `json:"canonicals,omitempty"`
-	Exclusions     []PassageExclusion     `json:"exclusions,omitempty"`
+	Encoding        string                 `json:"encoding,omitempty"`
+	EncodingWarning string                 `json:"encoding_warning,omitempty"`
+	EncodingSource  string                 `json:"encoding_source,omitempty"`
+	Locale          *LocaleEvidence        `json:"locale,omitempty"`
+	Markup          *EntityMarkup          `json:"markup,omitempty"`
+	Canonicals      []CanonicalDeclaration `json:"canonicals,omitempty"`
+	Exclusions      []PassageExclusion     `json:"exclusions,omitempty"`
 }
 
 // DirectiveSource records one redacted declaration and its scope.

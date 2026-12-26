@@ -529,6 +529,9 @@ func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string
 			o.logger.Printf("Could not read HTML at %s: %s", key, result.ErrorMessage)
 		}
 	}
+	if warning := extraction.Indexing.EncodingWarning; warning != "" {
+		o.logger.Printf("%s: %s", key, warning)
+	}
 	if err := o.recordAttempt(ctx, runID, key, result); err != nil {
 		return err
 	}

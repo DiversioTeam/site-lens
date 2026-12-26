@@ -410,3 +410,20 @@ func TestBodyBaseAndStrayPercent(t *testing.T) {
 		t.Fatal(p.Links, err)
 	}
 }
+
+func TestDocumentEncoding(t *testing.T) {
+	for _, tc := range []struct{ head, http, want string }{
+		{strings.Repeat(" ", 2048) + "<meta charset=utf-8>", "", "utf-8"},
+		{"<template><meta charset=koi8-r></template><meta charset=utf-8>", "", "utf-8"},
+		{"<!--<meta charset=koi8-r>--><script><meta charset=koi8-r></script><noscript><meta charset=koi8-r></noscript>", "", ""},
+		{"", "text/html; charset=utf-16", ""}, {"", "text/html; charset=iso-2022-kr", ""}, {"<meta charset=bogus>", "", ""},
+	} {
+		p, err := new(HTMLExtractor).ExtractResponse(t.Context(), "https://a.test/", []byte(tc.head+"<title>Café</title><a href='/café'>link</a>"), tc.http)
+		if (tc.http != "" || strings.Contains(tc.head, "bogus")) && p.Indexing.EncodingWarning == "" {
+			t.Error("missing warning")
+		}
+		if err != nil || p.Title != "Café" || p.Charset != tc.want || len(p.Links) != 1 || p.Links[0].URL != "https://a.test/caf%C3%A9" {
+			t.Errorf("%q %q %q %v", tc.http, p.Title, p.Charset, err)
+		}
+	}
+}

@@ -16,7 +16,6 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/net/html"
-	"golang.org/x/net/html/charset"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -119,15 +118,7 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 	if strings.HasPrefix(kind, "image/") || strings.HasPrefix(kind, "audio/") || strings.HasPrefix(kind, "video/") || kind == "application/pdf" || kind == "application/zip" {
 		return seo.PageExtraction{}, fmt.Errorf("expected HTML but found %s. Check the file type", kind)
 	}
-	enc, name, certain := charset.DetermineEncoding(body, contentType)
-	source := "inferred"
-	switch {
-	case bytes.HasPrefix(body, []byte("\xef\xbb\xbf")), bytes.HasPrefix(body, []byte("\xfe\xff")), bytes.HasPrefix(body, []byte("\xff\xfe")):
-		source = "bom"
-	case certain:
-		source = "http"
-	}
-	body, err := enc.NewDecoder().Bytes(body)
+	body, declared, indexing, err := decodeHTML(body, contentType)
 	if err != nil {
 		return seo.PageExtraction{}, fmt.Errorf("decode HTML: %w", err)
 	}
@@ -164,15 +155,10 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 	}
 	baseURL := effectiveBaseURL(root, pageURL)
 
-	out := seo.PageExtraction{Indexing: seo.HTMLIndexing{Locale: &seo.LocaleEvidence{}}}
+	indexing.Locale = &seo.LocaleEvidence{}
+	out := seo.PageExtraction{Indexing: indexing}
 	extractDocumentMetadata(root, baseURL, body, &out)
-	if certain {
-		out.Charset = name
-	} else if _, label := charset.Lookup(out.Charset); label != "" && label == name {
-		source = "meta"
-	}
-	out.Indexing.Encoding = name
-	out.Indexing.EncodingSource = source
+	out.Charset = declared
 	extractDocumentLinks(root, pageURL, baseURL, &out)
 	extractDocumentAccessibility(root, &out)
 	extractDocumentText(root, limit, &out)
