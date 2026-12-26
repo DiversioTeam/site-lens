@@ -324,6 +324,10 @@ func metaTagFromNode(n *html.Node) (seo.MetaTag, bool) {
 		Charset:   strings.ToLower(strings.TrimSpace(attr(n, "charset"))),
 		Content:   normalize.Redact(strings.TrimSpace(attr(n, "content"))),
 	}
+	// A shared picture is one address, so a space does not end its key.
+	if content := strings.TrimSpace(attr(n, "content")); strings.HasPrefix(content, "/") || strings.HasPrefix(content, "http:") || strings.HasPrefix(content, "https:") {
+		tag.Content = normalize.RedactURL(content)
+	}
 	ok := tag.Name != "" || tag.Property != "" || tag.HTTPEquiv != "" || tag.Charset != "" || tag.Content != ""
 	return tag, ok
 }

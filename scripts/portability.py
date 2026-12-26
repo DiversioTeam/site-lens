@@ -127,6 +127,9 @@ def replay(binary, db, out, env, run_key=True):
         require(re.fullmatch("[a-f0-9]{64}", manifest.get("run_key", "")), "Wrong run key in manifest")
         require(manifest.pop("sha256", None) == {name: digest((out / name).read_bytes()) for name in manifest["files"] if name != "manifest.json"},
                 "Wrong checksums in manifest")
+        own = manifest.pop("manifest_sha256", "")
+        raw = (out / "manifest.json").read_bytes()
+        require(len(own) == 64 and digest(raw.replace(own.encode(), b"0" * 64)) == own, "Wrong checksum of the manifest")
     # Keep every historical observation, denominator, version and sample.
     # Only the output directory and generation clock vary between invocations.
     report["provenance"]["generated_at"] = STAMP
