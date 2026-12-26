@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -528,11 +529,13 @@ func cmdQuery(args []string, globalFlags map[string]string) error {
 		}
 		return printAll(string(b) + "\n")
 	case "markdown", "md":
-		printQueryMarkdown(result)
-		return nil
+		var out strings.Builder
+		writeQueryMarkdown(&out, result)
+		return printAll(out.String())
 	case "text":
-		printQueryText(result)
-		return nil
+		var out strings.Builder
+		writeQueryText(&out, result)
+		return printAll(out.String())
 	default:
 		return fmt.Errorf("query: unsupported --format %q (use text, markdown, json)", format)
 	}
@@ -562,138 +565,138 @@ func describeAttempt(a report.AttemptFact) string {
 	return summary
 }
 
-func printQueryText(res adapter.QueryResult) {
-	fmt.Printf("Query results for %s (run #%d) — %d total matched\n", res.SiteDomain, res.RunID, res.TotalMatched)
+func writeQueryText(w io.Writer, res adapter.QueryResult) {
+	fmt.Fprintf(w, "Query results for %s (run #%d) — %d total matched\n", res.SiteDomain, res.RunID, res.TotalMatched)
 	if res.ProjectedGraph != nil {
-		fmt.Print(report.ProjectionMarkdown(res.ProjectedGraph))
+		fmt.Fprint(w, report.ProjectionMarkdown(res.ProjectedGraph))
 		return
 	}
 	if res.Simulation != nil {
-		fmt.Print(report.LinkSimulationMarkdown(res.Simulation))
+		fmt.Fprint(w, report.LinkSimulationMarkdown(res.Simulation))
 		return
 	}
 	if res.Overlap != nil {
-		fmt.Print(report.OverlapMarkdown(res.Overlap))
+		fmt.Fprint(w, report.OverlapMarkdown(res.Overlap))
 		return
 	}
 	if res.GraphPath != nil {
-		fmt.Print(report.GraphPathMarkdown(res.GraphPath))
+		fmt.Fprint(w, report.GraphPathMarkdown(res.GraphPath))
 		return
 	}
 	if res.Graph != nil {
-		fmt.Print(report.GraphMarkdown(res.Graph))
+		fmt.Fprint(w, report.GraphMarkdown(res.Graph))
 		return
 	}
 	if res.Rendering != nil {
 		for _, obs := range res.Rendering.Pages {
-			fmt.Printf("  %s  %s · %s  %s\n", obs.URL, obs.Status, obs.Reason, strings.Join(obs.Changes, ", "))
+			fmt.Fprintf(w, "  %s  %s · %s  %s\n", obs.URL, obs.Status, obs.Reason, strings.Join(obs.Changes, ", "))
 		}
 		return
 	}
 	if res.Locale != nil {
 		for _, row := range res.Locale.Rows {
-			fmt.Printf("  %s  %s  lang=%s dir=%s detected=%s  %s\n", row.URL, row.Disposition, row.Declared, row.Direction, row.Detected, strings.Join(row.Reasons, ", "))
+			fmt.Fprintf(w, "  %s  %s  lang=%s dir=%s detected=%s  %s\n", row.URL, row.Disposition, row.Declared, row.Direction, row.Detected, strings.Join(row.Reasons, ", "))
 		}
 		return
 	}
 	if res.Entities != nil {
 		for _, p := range res.Entities.Pages {
-			fmt.Printf("  %s  %d nodes · %d findings\n", p.URL, len(p.Nodes), len(p.Findings))
+			fmt.Fprintf(w, "  %s  %d nodes · %d findings\n", p.URL, len(p.Nodes), len(p.Findings))
 		}
 		return
 	}
 	for _, d := range res.Indexing {
-		fmt.Printf("  %s  crawl=%s  index=%s  preview=%s  as-of=%s\n", d.URL, d.Crawl, d.Index, d.Preview, d.AsOf)
+		fmt.Fprintf(w, "  %s  crawl=%s  index=%s  preview=%s  as-of=%s\n", d.URL, d.Crawl, d.Index, d.Preview, d.AsOf)
 	}
 	if res.Policy != nil {
 		for _, d := range res.Policy.Decisions {
-			fmt.Printf("  %s  %s/%s  %s  %s  %s", d.URL, d.Product, d.Purpose, d.State, d.Verdict, d.Reason)
+			fmt.Fprintf(w, "  %s  %s/%s  %s  %s  %s", d.URL, d.Product, d.Purpose, d.State, d.Verdict, d.Reason)
 			if d.PreviewState != "" {
-				fmt.Printf("  %s=%s (%s)", res.Policy.PreviewDate, d.PreviewState, d.PreviewVerdict)
+				fmt.Fprintf(w, "  %s=%s (%s)", res.Policy.PreviewDate, d.PreviewState, d.PreviewVerdict)
 			}
-			fmt.Println()
+			fmt.Fprintln(w)
 		}
 	}
 	if res.Inventory != nil {
 		for _, d := range res.Inventory.Rows {
-			fmt.Printf("  %s  %s  %s\n", d.Disposition, d.URL, strings.Join(d.Reasons, ", "))
+			fmt.Fprintf(w, "  %s  %s  %s\n", d.Disposition, d.URL, strings.Join(d.Reasons, ", "))
 		}
 	}
 	if len(res.Attempts) > 0 {
 		for _, a := range res.Attempts {
 			status := describeAttempt(a)
-			fmt.Printf("  %-12s %s\n", status, a.URL)
+			fmt.Fprintf(w, "  %-12s %s\n", status, a.URL)
 		}
 		return
 	}
 	for _, iss := range res.Issues {
-		fmt.Printf("  [%-7s] %-14s %-32s %s", iss.Severity, iss.Category, iss.Code, iss.URL)
+		fmt.Fprintf(w, "  [%-7s] %-14s %-32s %s", iss.Severity, iss.Category, iss.Code, iss.URL)
 		if iss.Details != "" {
-			fmt.Printf(" (%s)", iss.Details)
+			fmt.Fprintf(w, " (%s)", iss.Details)
 		}
-		fmt.Println()
+		fmt.Fprintln(w)
 	}
 }
 
-func printQueryMarkdown(res adapter.QueryResult) {
-	fmt.Printf("### Query Results — %s (Run #%d, %d matched)\n\n", res.SiteDomain, res.RunID, res.TotalMatched)
+func writeQueryMarkdown(w io.Writer, res adapter.QueryResult) {
+	fmt.Fprintf(w, "### Query Results — %s (Run #%d, %d matched)\n\n", res.SiteDomain, res.RunID, res.TotalMatched)
 	if res.ProjectedGraph != nil {
-		fmt.Print(report.ProjectionMarkdown(res.ProjectedGraph))
+		fmt.Fprint(w, report.ProjectionMarkdown(res.ProjectedGraph))
 		return
 	}
 	if res.Simulation != nil {
-		fmt.Print(report.LinkSimulationMarkdown(res.Simulation))
+		fmt.Fprint(w, report.LinkSimulationMarkdown(res.Simulation))
 		return
 	}
 	if res.Overlap != nil {
-		fmt.Print(report.OverlapMarkdown(res.Overlap))
+		fmt.Fprint(w, report.OverlapMarkdown(res.Overlap))
 		return
 	}
 	if res.GraphPath != nil {
-		fmt.Print(report.GraphPathMarkdown(res.GraphPath))
+		fmt.Fprint(w, report.GraphPathMarkdown(res.GraphPath))
 		return
 	}
 	if res.Graph != nil {
-		fmt.Print(report.GraphMarkdown(res.Graph))
+		fmt.Fprint(w, report.GraphMarkdown(res.Graph))
 		return
 	}
 	if res.Rendering != nil {
-		fmt.Print(report.ParityMarkdown(res.Rendering))
+		fmt.Fprint(w, report.ParityMarkdown(res.Rendering))
 		return
 	}
 	if res.Locale != nil {
-		fmt.Print(report.LocaleMarkdown(res.Locale))
+		fmt.Fprint(w, report.LocaleMarkdown(res.Locale))
 		return
 	}
 	if res.Entities != nil {
-		fmt.Print(report.EntitiesMarkdown(res.Entities))
+		fmt.Fprint(w, report.EntitiesMarkdown(res.Entities))
 		return
 	}
 	if len(res.Indexing) > 0 {
-		fmt.Print(report.IndexingQueryMarkdown(res.Indexing))
+		fmt.Fprint(w, report.IndexingQueryMarkdown(res.Indexing))
 		return
 	}
 	if res.Policy != nil {
-		fmt.Print(report.ProviderPolicyQueryMarkdown(res.Policy))
+		fmt.Fprint(w, report.ProviderPolicyQueryMarkdown(res.Policy))
 		return
 	}
 	if res.Inventory != nil {
-		fmt.Print(report.DiscoveryQueryMarkdown(res.Inventory))
+		fmt.Fprint(w, report.DiscoveryQueryMarkdown(res.Inventory))
 		return
 	}
 	if len(res.Attempts) > 0 {
-		fmt.Println("| Status / Error | URL |")
-		fmt.Println("|---|---|")
+		fmt.Fprintln(w, "| Status / Error | URL |")
+		fmt.Fprintln(w, "|---|---|")
 		for _, a := range res.Attempts {
 			status := describeAttempt(a)
-			fmt.Printf("| %s | `%s` |\n", status, a.URL)
+			fmt.Fprintf(w, "| %s | `%s` |\n", status, a.URL)
 		}
 		return
 	}
-	fmt.Println("| Severity | Category | Control | URL | Details |")
-	fmt.Println("|---|---|---|---|---|")
+	fmt.Fprintln(w, "| Severity | Category | Control | URL | Details |")
+	fmt.Fprintln(w, "|---|---|---|---|---|")
 	for _, iss := range res.Issues {
-		fmt.Printf("| %s | %s | `%s` | `%s` | %s |\n", iss.Severity, iss.Category, iss.Code, iss.URL, iss.Details)
+		fmt.Fprintf(w, "| %s | %s | `%s` | `%s` | %s |\n", iss.Severity, iss.Category, iss.Code, iss.URL, iss.Details)
 	}
 }
 
