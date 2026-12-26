@@ -367,7 +367,7 @@ func TestCheckpointNonRequestCredentialsRemainDeduplicated(t *testing.T) {
 
 func TestCheckpointRejectsPartialRedactions(t *testing.T) {
 	for _, suffix := range []string{
-		`?token="private-value"`, `?%74oken=secret?private-value`,
+		`?token="private-value"`, `?%74oken=secret'private-value`,
 		normalize.Redact("?key=sample") + "'private-value",
 	} {
 		s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin + "/"}, nil)
@@ -417,5 +417,57 @@ func TestCheckpointFutureCrawlDelayReservation(t *testing.T) {
 				t.Fatalf("wrong policy reuse %d", calls)
 			}
 		})
+	}
+}
+
+func TestResumeRedirectedRobotsBudget(t *testing.T) {
+	const rules = "https://rules.test"
+	cfg := seo.RuntimeConfig{SeedURL: checkpointOrigin, RespectRobots: true, MaxRequests: 4}
+	s := NewScheduler(cfg, nil)
+	if err := s.AddSeed(checkpointOrigin+"/pending", 0); err != nil {
+		t.Fatal(err)
+	}
+	s.setAuxTransport(syntheticSite(t, map[string]string{checkpointOrigin + "/robots.txt": "301 " + rules + "/robots.txt", rules + "/robots.txt": "200 User-agent: *\nDisallow: /private"}, map[string]int{}))
+	if err := s.robots.authorize(t.Context(), checkpointOrigin, false); err != nil {
+		t.Fatal(err)
+	}
+	resumed := NewScheduler(cfg, nil)
+	resumed.setAuxTransport(syntheticSite(t, nil, map[string]int{}))
+	if err := resumed.Restore(frontierSnapshot(t, s)); err != nil {
+		t.Fatal(err)
+	}
+	if resumed.policy.remaining != 2 || resumed.policy.requests[rules] != 1 || resumed.Metrics().Pending != 1 {
+		t.Fatal("lost pending work or budget")
+	}
+	if err := resumed.policy.checkURL(rules+"/page", false); !errors.Is(err, ErrOutOfScope) {
+		t.Fatal(err)
+	}
+	if err := resumed.robots.authorize(t.Context(), checkpointOrigin+"/private", false); !errors.Is(err, errRobotsDenied) {
+		t.Fatal(err)
+	}
+}
+
+func TestResumeRobotsDiscoveryBudget(t *testing.T) {
+	cfg := seo.RuntimeConfig{SeedURL: checkpointOrigin, DiscoverSitemaps: true}
+	s := NewScheduler(cfg, nil)
+	s.setAuxTransport(syntheticSite(t, map[string]string{checkpointOrigin + "/robots.txt": "301 https://rules.test/robots.txt", "https://rules.test/robots.txt": "200 User-agent: *\nDisallow: /private"}, map[string]int{}))
+	if _, err := s.RobotsSitemaps(t.Context(), checkpointOrigin); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewScheduler(cfg, nil).Restore(frontierSnapshot(t, s)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUnavailablePolicyRoundTrip(t *testing.T) {
+	for _, code := range []int{401, 403, 451} {
+		cfg := seo.RuntimeConfig{SeedURL: checkpointOrigin, RespectRobots: true}
+		s := NewScheduler(cfg, nil)
+		s.setAuxTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) { return batchResponse(r, code), nil }))
+		s.robots.rulesFor(t.Context(), checkpointOrigin)
+		next := NewScheduler(cfg, nil)
+		if err := next.Restore(frontierSnapshot(t, s)); err != nil {
+			t.Error(code, err)
+		}
 	}
 }

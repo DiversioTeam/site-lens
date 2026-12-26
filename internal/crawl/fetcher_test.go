@@ -3,12 +3,15 @@ package crawl
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -885,7 +888,16 @@ func TestOrchestrator_GracefulShutdown(t *testing.T) {
 }
 
 func TestOrchestrator_DuplicateURLs(t *testing.T) {
-	ts := newTestServer()
+	var hits atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/about" {
+			t.Errorf("unexpected request %s", r.URL.Path)
+			return
+		}
+		hits.Add(1)
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, "About")
+	}))
 	defer ts.Close()
 
 	store := newTestStore()
@@ -904,10 +916,11 @@ func TestOrchestrator_DuplicateURLs(t *testing.T) {
 	}
 
 	sched := newTestScheduler(cfg)
-	sched.AddSeed(ts.URL+"/about", 0)
-	sched.AddSeed(ts.URL+"/about", 0)         // duplicate raw URL
-	sched.AddSeed(ts.URL+"/about#section", 0) // fragment differs, same normalized
-
+	for _, path := range []string{"/about", "/about", "/about#section"} {
+		if err := sched.AddSeed(ts.URL+path, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
 	f := NewFetcher(FetcherConfig{
 		Timeout:   5 * time.Second,
 		UserAgent: "Test/1.0",
@@ -925,13 +938,8 @@ func TestOrchestrator_DuplicateURLs(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	t.Logf("attempted=%d, saved=%d", stats.Attempted, stats.SavedPages)
-
-	if stats.Attempted > 3 {
-		t.Errorf("attempted = %d, expected at most 3", stats.Attempted)
-	}
-	if stats.SavedPages > 1 {
-		t.Errorf("saved pages = %d, expected at most 1 (only /about seeded)", stats.SavedPages)
+	if stats.Attempted != 1 || stats.SavedPages != 1 || hits.Load() != 1 || len(store.pages) != 1 || store.pages[0].NormalizedURL != ts.URL+"/about" {
+		t.Fatalf("stats=%+v hits=%d pages=%+v", stats, hits.Load(), store.pages)
 	}
 }
 
@@ -1095,6 +1103,265 @@ func TestExtractDomain(t *testing.T) {
 		got := extractDomain(tt.raw)
 		if got != tt.want {
 			t.Errorf("extractDomain(%q) = %q, want %q", tt.raw, got, tt.want)
+		}
+	}
+}
+
+func TestRateLimitRetry(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(429) }))
+	defer srv.Close()
+	r := NewFetcher(FetcherConfig{Retries: 1}).Fetch(t.Context(), srv.URL)
+	if len(r.Hops) != 2 || r.StatusCode != 429 {
+		t.Fatal(r)
+	}
+}
+
+func TestPacingBeforeTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin, RespectRobots: true}, nil)
+		s.setAuxTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			resp := batchResponse(r, 200)
+			resp.Header.Set("Cache-Control", "no-store")
+
+			resp.Body = io.NopCloser(strings.NewReader("User-agent: *\nCrawl-delay: 60"))
+			return resp, nil
+		}))
+		a, _ := s.robots.rulesFor(t.Context(), checkpointOrigin)
+		b, _ := s.robots.rulesFor(t.Context(), checkpointOrigin)
+		s.robots.reserveDelay(a, "*")
+		if s.robots.reserveDelay(b, "*") != 30*time.Second {
+			t.Error("refresh reset delay")
+		}
+		time.Sleep(30 * time.Second)
+		f := NewFetcher(FetcherConfig{Timeout: time.Second})
+		f.client.Transport = s.PageTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) { return batchResponse(r, 200), nil }))
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		f.Fetch(ctx, checkpointOrigin)
+		ctx2, cancel2 := context.WithTimeout(t.Context(), time.Second)
+		defer cancel2()
+		if err := s.robots.authorize(ctx2, checkpointOrigin, true); err != context.DeadlineExceeded {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		r := f.Fetch(t.Context(), checkpointOrigin)
+		if r.StatusCode != 200 || time.Since(start) != 27*time.Second {
+			t.Fatal(r, time.Since(start))
+		}
+	})
+}
+
+func TestRedirectDoesNotSpendSecondAttempt(t *testing.T) {
+	for _, queued := range []string{"sitemap", "page", "none"} {
+		const base = checkpointOrigin
+		cfg := seo.RuntimeConfig{SeedURL: base + "/", MaxDepth: 3, MaxURLs: 2, FollowRedirects: true}
+		s := newTestScheduler(cfg)
+		if err := s.AddSeed(base+"/", 0); err != nil {
+			t.Fatal(err)
+		}
+		if queued == "sitemap" {
+			if err := s.schedule(base+"/home", 0, false, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if queued == "page" {
+			if err := s.AddDiscovered(base+"/home", base+"/", 0, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		hits := map[string]int{}
+		f := NewFetcher(FetcherConfig{})
+		f.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			hits[r.URL.Path]++
+			resp := batchResponse(r, 200)
+			if r.URL.Path == "/" {
+				resp.StatusCode = 301
+				resp.Header.Set("Location", "/home")
+			}
+			return resp, nil
+		})
+		store := newTestStore()
+		o := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: store, Extractor: staticExtractor{seo.PageExtraction{Links: []seo.ExtractedLink{{URL: base + "/home", IsInternal: true}, {URL: base + "/shop", IsInternal: true}}}}})
+		stats, err := o.Run(t.Context(), 1)
+		if err != nil || stats.SavedPages != 2 || stats.Attempted != 2 || hits["/shop"] != 1 || hits["/home"] != 1 {
+			t.Fatal(stats, hits, err)
+		}
+	}
+}
+
+func TestOriginBudgetContinues(t *testing.T) {
+	cfg := seo.RuntimeConfig{SeedURL: "https://a.test/1", MaxRequestsPerOrigin: 1, MaxURLs: 2, CrawlExternal: true}
+	s := newTestScheduler(cfg)
+	for _, raw := range []string{cfg.SeedURL, "https://a.test/2", "https://b.test/3"} {
+		if err := s.AddSeed(raw, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := NewFetcher(FetcherConfig{})
+	f.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) { return batchResponse(r, 200), nil })
+	store := newTestStore()
+	o := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: store})
+	stats, err := o.Run(t.Context(), 1)
+	if err != nil || stats.SavedPages != 2 || stats.CompletionReason != "budget" || stats.QueueLen != 1 || store.coverage.Dispositions["https://a.test/2"] != "budget" {
+		t.Fatal(stats, err, store.coverage)
+	}
+}
+
+func TestTextSitemap(t *testing.T) {
+	s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin}, nil)
+	s.discovery.Manifests = []seo.Manifest{{}}
+	_, err := s.readManifest(t.Context(), 0, checkpointOrigin, strings.NewReader("\ufeff"+checkpointOrigin+"/a\r\nhttps://other.test/b\n"+checkpointOrigin+"/a"))
+	if err != nil || s.Metrics().Pending != 1 || len(s.discovery.Memberships) != 3 {
+		t.Fatal(err, s.discovery)
+	}
+	if err := streamManifest(t.Context(), strings.NewReader("https://a.test/\nrelative"), &seo.Manifest{}, func(xmlEntry) error { return nil }); err == nil {
+		t.Fatal("accepted relative line")
+	}
+}
+
+func TestLocationWarnings(t *testing.T) {
+	s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin}, nil)
+	s.discovery.Manifests = []seo.Manifest{{}}
+	_, err := s.readManifest(t.Context(), 0, checkpointOrigin+"/s.xml", strings.NewReader("<urlset><url><loc>abc</loc></url><url><loc>"+checkpointOrigin+"/"+strings.Repeat("a", 2048)+"</loc></url></urlset>"))
+	if err != nil || len(s.discovery.Memberships) != 2 {
+		t.Fatal(err)
+	}
+	for i, reason := range []string{"relative_location", "location_too_long"} {
+		m := s.discovery.Memberships[i]
+		if len(m.LocationErrors) != 1 || m.LocationErrors[0] != reason {
+			t.Fatal(m)
+		}
+	}
+}
+
+func TestStandaloneClosesIdle(t *testing.T) {
+	closed := make(chan struct{}, 1)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "<p>ok</p>") }))
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			closed <- struct{}{}
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	f := NewFetcher(FetcherConfig{})
+	if r := f.Fetch(t.Context(), srv.URL); !r.IsHTML() {
+		t.Fatal(r)
+	}
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("standalone pool still open")
+	}
+}
+
+func TestStartingConcurrency(t *testing.T) {
+	cfg := seo.RuntimeConfig{Concurrency: 8, FollowRedirects: true}
+	o := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: newTestScheduler(cfg), Fetcher: NewFetcher(DefaultFetcherConfig()), Progress: ProgressOptions{ClosedFrontier: true}})
+	got := o.StartingConcurrency()
+	if !strings.Contains(got, "1 page at a time") || !strings.Contains(got, "redirects") || !strings.Contains(got, "retries") {
+		t.Fatal(got)
+	}
+}
+
+func TestRedirectCookieScope(t *testing.T) {
+	var starts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Cookie") == "" {
+			starts.Add(1)
+			http.SetCookie(w, &http.Cookie{Name: "consent", Value: "private", Path: "/"})
+			http.Redirect(w, r, "/", 302)
+			return
+		}
+		fmt.Fprint(w, "<html>Welcome</html>")
+	}))
+	defer srv.Close()
+	f := NewFetcher(FetcherConfig{})
+	for range 2 {
+		r := f.Fetch(t.Context(), srv.URL+"/")
+		if r.StatusCode != 200 || strings.Contains(fmt.Sprint(r.Hops), "private") {
+			t.Fatal(r)
+		}
+	}
+	if starts.Load() != 2 {
+		t.Fatal("cookie carried to another page")
+	}
+}
+
+func TestRedirectCookiesNeverCrossPorts(t *testing.T) {
+	const start = "https://shop.test/"
+	s := NewScheduler(seo.RuntimeConfig{SeedURL: start, CrawlExternal: true}, nil)
+	f := NewFetcher(FetcherConfig{})
+	f.client.Transport = s.PageTransport(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Header.Get("Cookie") != "" {
+			t.Fatal("cookie crossed origin")
+		}
+		resp := &http.Response{Request: req, StatusCode: 200, Header: http.Header{}, Body: http.NoBody}
+		if req.URL.Port() == "" {
+			resp.StatusCode = 302
+			resp.Header.Set("Set-Cookie", "session=private")
+			resp.Header.Set("Location", "https://shop.test:8443/")
+		}
+		return resp, nil
+	}))
+	if got := f.Fetch(t.Context(), start); got.StatusCode != 200 {
+		t.Fatal(got)
+	}
+}
+
+func TestCorruptGzipIsNotRetried(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Content-Encoding", "gzip")
+		fmt.Fprint(w, "\x1f\x8b\x08\x00not_valid_gzip_stream_at_all")
+	}))
+	defer srv.Close()
+	got := NewFetcher(FetcherConfig{Retries: 1}).Fetch(t.Context(), srv.URL)
+	if got.StatusCode != 200 || got.ErrorType != "decoding_error" || len(got.Hops) != 1 || !got.BodyTruncated {
+		t.Fatal(got)
+	}
+}
+func TestRobotsRetryOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin, RespectRobots: true}, nil)
+		hits := 0
+		s.setAuxTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			hits++
+			if hits == 1 {
+				resp := batchResponse(r, 429)
+				resp.Header.Set("Retry-After", "2")
+				return resp, nil
+			}
+			resp := batchResponse(r, 200)
+			resp.Body = io.NopCloser(strings.NewReader("User-agent: *\nCrawl-delay: 3600"))
+			return resp, nil
+		}))
+		start := time.Now()
+		rules, _ := s.robots.rulesFor(t.Context(), checkpointOrigin)
+		if hits != 2 || rules.failure != "" || time.Since(start) != 2*time.Second {
+			t.Error(hits, rules, time.Since(start))
+		}
+	})
+}
+
+func TestUnreadableResponse(t *testing.T) {
+	for _, coding := range []string{"deflate", "br", "zstd", "gzip, br"} {
+		s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin, RespectRobots: true}, nil)
+		serve := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			resp := batchResponse(r, 200)
+			resp.Header.Set("Content-Encoding", coding)
+			return resp, nil
+		})
+		s.setAuxTransport(serve)
+		rules, _ := s.robots.rulesFor(t.Context(), checkpointOrigin)
+		if rules.failure != "invalid_encoding" {
+			t.Error(coding, rules)
+		}
+		f := NewFetcher(FetcherConfig{})
+		f.client.Transport = serve
+		a := f.Fetch(t.Context(), checkpointOrigin)
+		if a.Status != seo.AttemptDecodingError || a.IsHTML() || a.ErrorMessage == "" {
+			t.Error(coding, a)
 		}
 	}
 }

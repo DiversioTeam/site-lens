@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const priorityGuide = "P0 · Fix first. These are errors or broken key pages. Key pages are the starting page and pages given a positive priority in the inventory. P1 · Plan a fix for warnings and other broken pages. P2 · Review these notes when useful."
+
 var htmlFuncs = template.FuncMap{
 	"siteProfile":    ProfileHTML,
 	"overlap":        OverlapHTML,
@@ -143,9 +145,11 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
 
   {{if .Coverage.ValidatorsCaptured}}<p>Stored validators · {{.Coverage.ValidatorsCaptured}}. Conditional attempts · {{.Coverage.ConditionalRequests}}. Reused after HTTP 304 · {{.Coverage.RevalidatedPages}}. Full retries requested · {{.Coverage.ValidationRetries}}. Status totals describe effective responses.</p>{{end}}
   {{if .Health.UnavailableReason}}<p>Scores unavailable. {{.Health.UnavailableReason}}.</p>{{end}}
+  {{with .Diff}}{{with .DiscoveryNote}}<p>{{.}}</p>{{end}}{{end}}
   {{if and .Diff .Diff.ScoreUnavailableReason}}<p>Score changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
   {{if and .Diff (not .Diff.IncompatibleReason)}}<p>{{.Diff.ComparablePages}} shared HTML pages · {{.Diff.URLCounts.FixedBroken}} broken URLs fixed · {{.Diff.URLCounts.UnobservedBroken}} broken URLs unobserved · {{.Diff.URLCounts.Moved}} moved URLs</p>{{end}}
   <p class="muted">Scores cover source checks on {{.Coverage.SavedHTMLPages}} saved HTML pages. They cannot establish search visibility, AI citations or accessibility conformance.</p>
+  <p class="muted">{{.Accessibility.Scope}}</p>
   <section class="grid grid-5">
     <div class="card">
       <div class="mono muted">OVERALL HEALTH</div>
@@ -184,7 +188,8 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     <div class="card">
       <div class="mono muted" style="margin-bottom:8px">CRAWL COVERAGE</div>
       <div class="kv"><span>HTML Pages Saved</span><strong>{{.Coverage.SavedHTMLPages}}</strong></div>
-      {{if .Run.CompletionReason}}<div class="kv"><span>Completion reason</span><strong>{{.Run.CompletionReason}}</strong></div>{{end}}
+      {{range .Run.Notices}}<p>{{.}}</p>{{end}}
+  {{if .Run.CompletionReason}}<div class="kv"><span>Completion reason</span><strong>{{.Run.CompletionReason}} · {{.Run.Waiting}} waiting</strong></div>{{end}}
       <div class="kv"><span>URLs Attempted</span><strong>{{.Run.Attempted}}</strong></div>
       <div class="kv"><span>Broken URLs (4xx/5xx/err)</span><strong>{{.Coverage.BrokenURLCount}}</strong></div>
       <div class="kv"><span>Redirected requests</span><strong>{{.Coverage.RedirectURLCount}}</strong></div>
@@ -210,6 +215,8 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>Missing H1 / Multiple H1</span><strong>{{.Accessibility.MissingH1}} / {{.Accessibility.MultipleH1}}</strong></div>
       <div class="kv"><span>Missing &lt;html lang&gt;</span><strong>{{.Accessibility.MissingHTMLLang}}</strong></div>
       <div class="kv"><span>Images Missing alt</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
+      {{with .Accessibility.UnnamedButtons}}<div class="kv"><span>Unnamed buttons</span><strong>{{.}}</strong></div>{{end}}
+      {{with .Accessibility.UnlabelledFields}}<div class="kv"><span>Fields without a label</span><strong>{{.}}</strong></div>{{end}}
       <div class="kv"><span>Empty / Unlabelled Links</span><strong>{{.Accessibility.EmptyAnchorText}} / {{.Accessibility.UnlabelledLinks}}</strong></div>
       <div class="kv"><span>Missing &lt;main&gt; / Heading Skips</span><strong>{{.Accessibility.MissingMainLandmark}} / {{.Accessibility.HeadingLevelSkips}}</strong></div>
     </div>
@@ -261,6 +268,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   {{end}}
 
   <h2>Top Priority Remediation Actions <span class="pill pill-rule">Deterministic Controls</span></h2>
+  <p>` + priorityGuide + `</p>
   {{if .PriorityFixes}}
   <table>
     <thead>
@@ -282,7 +290,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     </tbody>
   </table>
   {{else}}
-  <div class="card muted">No deterministic issues detected in this run.</div>
+  <div class="card muted">{{if .Coverage.SavedHTMLPages}}No deterministic issues detected in this run.{{else}}No pages to check. Review the saved attempts.{{end}}</div>
   {{end}}
 
   <footer>
@@ -356,6 +364,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   <header>
     <div class="mono muted">SITE LENS &middot; TECHNICAL ENGINEERING ACTION PLAN</div>
     <h1>{{.Site.BaseDomain}} — Run #{{.Run.ID}}</h1>
+    <p>` + priorityGuide + `</p>
     <div class="mono muted">State: {{.Run.State}} &middot; Discovered: {{.Run.Discovered}} &middot; Attempted: {{.Run.Attempted}} &middot; Saved HTML: {{.Coverage.SavedHTMLPages}} &middot; Broken: {{.Coverage.BrokenURLCount}} &middot; Rules: {{.Provenance.RuleVersion}}</div>
   </header>
   <nav aria-label="Report sections">
@@ -373,17 +382,21 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
    <a href="#issues">Issue controls</a>
   </nav>
 
-  {{if .Run.CompletionReason}}<p>Completion reason <strong>{{.Run.CompletionReason}}</strong></p>{{end}}
+  {{range .Run.Notices}}<p>{{.}}</p>{{end}}
+  {{if .Run.CompletionReason}}<p>Completion reason <strong>{{.Run.CompletionReason}} · {{.Run.Waiting}} waiting</strong></p>{{end}}
   {{if .Coverage.ValidatorsCaptured}}<p>Stored validators · {{.Coverage.ValidatorsCaptured}}. Conditional attempts · {{.Coverage.ConditionalRequests}}. Reused after HTTP 304 · {{.Coverage.RevalidatedPages}}. Full retries requested · {{.Coverage.ValidationRetries}}. Status totals describe effective responses.</p>{{end}}
   {{if .Health.UnavailableReason}}<p>Scores unavailable. {{.Health.UnavailableReason}}.</p>{{end}}
   {{if .Diff}}
   <h2>Run-over-Run Diff (Run #{{.Diff.BaseRunID}} &rarr; Run #{{.Diff.TargetRunID}})</h2>
   <div class="card mono" style="margin-bottom:16px">
     {{if .Diff.IncompatibleReason}}Comparison unavailable. {{.Diff.IncompatibleReason}}.{{else}}
-    Pages: {{signedDelta .Diff.SavedPagesDelta}} &middot; Broken: {{signedDelta .Diff.BrokenURLsDelta}} &middot; Issues: {{signedDelta .Diff.TotalIssuesDelta}} &middot; Overall: {{scoreDelta .Diff.OverallScoreDelta}} &middot; SEO: {{scoreDelta .Diff.SEOScoreDelta}} &middot; A11y: {{scoreDelta .Diff.A11yScoreDelta}} &middot; AI/GEO: {{scoreDelta .Diff.AIGEOScoreDelta}}
+    {{with .Diff.DiscoveryNote}}<p>{{.}}</p>{{end}}
+    {{with .Diff.Totals}}<p>Pages {{.BasePages}} → {{.TargetPages}} · Issues {{.BaseIssues}} → {{.TargetIssues}}</p>{{end}}
+    Changes in totals · Pages {{signedDelta .Diff.SavedPagesDelta}} &middot; Broken: {{signedDelta .Diff.BrokenURLsDelta}} &middot; Issues: {{signedDelta .Diff.TotalIssuesDelta}} &middot; Overall: {{scoreDelta .Diff.OverallScoreDelta}} &middot; SEO: {{scoreDelta .Diff.SEOScoreDelta}} · Technical: {{scoreDelta .Diff.TechnicalScoreDelta}} &middot; A11y: {{scoreDelta .Diff.A11yScoreDelta}} &middot; AI/GEO: {{scoreDelta .Diff.AIGEOScoreDelta}}
     {{if .Diff.ScoreUnavailableReason}}<p>Score changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
     <p>{{.Diff.ComparablePages}} shared HTML pages · {{.Diff.URLCounts.FixedBroken}} broken URLs fixed · {{.Diff.URLCounts.StillBroken}} still broken · {{.Diff.URLCounts.UnobservedBroken}} broken URLs unobserved · {{.Diff.URLCounts.Moved}} moved URLs</p>
-    {{if .Diff.FindingCounts}}<p>Findings {{range $state,$n := .Diff.FindingCounts}} · {{$state}} {{$n}}{{end}}</p>{{end}}
+    {{if .Diff.CountsTargets}}<p>Issue totals group findings. Changes count individual links and other affected items separately.</p>{{end}}
+    {{with .Diff.FindingCounts}}<p>New {{index . "introduced"}} · Fixed {{index . "fixed"}} · Still there {{index . "still_failing"}} · Not looked at again {{index . "unobserved"}} · First seen {{index . "first_seen"}} · Moved {{index . "moved"}} · Withdrawn {{index . "withdrawn"}}</p>{{end}}
     {{end}}
   </div>
   {{end}}
@@ -409,7 +422,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
     </tbody>
   </table>
   {{else}}
-  <div class="card muted">No broken URLs detected.</div>
+  <div class="card muted">{{if .Coverage.SavedHTMLPages}}No broken URLs detected.{{else}}No pages to check. Review the saved attempts.{{end}}</div>
   {{end}}
 
   {{with .Discovery}}
@@ -417,7 +430,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   {{if .InventoryCount}}<p>Owner inventory · {{.InventoryCount}} routes · {{index .InventoryCounts "conflict"}} conflicts · {{index .InventoryCounts "unknown"}} unknown · {{index .InventoryCounts "consistent"}} consistent</p>{{end}}
   <p>All routes · {{index .Counts "conflict"}} conflicts · {{index .Counts "unknown"}} unknown · {{index .Counts "consistent"}} consistent</p>
   {{if .Partial}}<p><strong>Incomplete discovery.</strong> Missing entries cannot be confirmed.</p>{{end}}
-  {{range .Manifests}}{{if or .PartialReason .InvalidLastmod}}<p class="mono">{{.URL}} · {{.PartialReason}}{{if .InvalidLastmod}} · Invalid lastmod{{end}}</p>{{end}}{{end}}
+  {{range .Manifests}}{{if .LocationErrors}}<p>{{.URL}} {{range .LocationErrors}}{{.}} {{end}}</p>{{end}}{{if or .PartialReason .InvalidLastmod}}<p class="mono">{{.URL}} · {{.PartialReason}}{{if .InvalidLastmod}} · Invalid lastmod{{end}}</p>{{end}}{{end}}
   <div class="toolbar">
    <input type="search" id="route-q" aria-label="Search routes" placeholder="Find a URL or family" oninput="filterRoutes()">
    <select id="route-state" aria-label="Route selection" onchange="filterRoutes()">

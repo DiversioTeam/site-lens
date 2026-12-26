@@ -99,3 +99,17 @@ func TestParseSnapshotJSONAndLongitudinalSummary(t *testing.T) {
 		t.Fatalf("deltas = %+v, unexpected values", summary.Deltas)
 	}
 }
+
+func TestRejectInvalidSnapshotValues(t *testing.T) {
+	for _, fields := range []string{
+		`"period_start":"2026-02-29","period_end":"2026-03-01"`,
+		`"period_start":"2026-01-02","period_end":"2026-01-01"`,
+		`"period_start":"2026-01-01","period_end":"2026-01-01","metrics":{"clicks":-1}`,
+		`"period_start":"2026-01-01","period_end":"2026-01-01","top_pages":[{"sessions":-1}]`,
+		`"period_start":"2026-01-01","period_end":"2026-01-01","ai_engines":[{"users":-1}]`,
+	} {
+		if _, err := ParseSnapshotJSON([]byte("{"+fields+"}"), "gsc"); err == nil {
+			t.Error(fields)
+		}
+	}
+}

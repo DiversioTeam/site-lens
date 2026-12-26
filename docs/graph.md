@@ -101,7 +101,7 @@ site-lens query --run 1 --graph --project-origin https://example.org \
 The public origin must be a normalized HTTPS origin without a trailing
 slash, default port, credentials, path, query or fragment. The preview
 origin comes from the saved starting document. The origins must be
-distinct. Use a current `url-v3` crawl. This operation always opens the
+distinct. Use a current `url-v6` crawl. This operation always opens the
 database read-only. No network requests, redirects, site edits or score
 changes are made.
 

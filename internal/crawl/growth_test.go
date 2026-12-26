@@ -192,3 +192,13 @@ func TestGrowthLimitsRejectAmbiguousConfiguration(t *testing.T) {
 		}
 	}
 }
+func TestSessionPaths(t *testing.T) {
+	s := growthScheduler(t, seo.GrowthLimits{MaxSessionPaths: 2})
+	for i := 1; i <= 3; i++ {
+		want := ""
+		if i == 3 {
+			want = sessionLimit
+		}
+		growthDecision(t, s, fmt.Sprintf("/item;jsessionid=%d", i), want)
+	}
+}

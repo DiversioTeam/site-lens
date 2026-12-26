@@ -3,6 +3,7 @@ package crawl
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -13,6 +14,29 @@ import (
 // Keep the number of complete response bodies awaiting ordered commits
 // bounded, independently of a caller's configured logical URL budget.
 const maxBatchWorkers = 8
+
+// StartingConcurrency describes the first group without changing the queue.
+func (o *Orchestrator) StartingConcurrency() string {
+	const one = "1 page at a time. "
+	switch {
+	case o.config.Concurrency <= 1:
+		return one + "The worker limit is 1."
+	case o.fetcher.retries > 0 && !o.fetcher.stopAtRedirect:
+		return one + "The crawl follows redirects and allows retries."
+	case o.fetcher.retries > 0:
+		return one + "The crawl allows retries."
+	case !o.fetcher.stopAtRedirect:
+		return one + "The crawl follows redirects."
+	case o.renderer != nil:
+		return one + "The browser checks pages in order."
+	case o.config.CaptureValidators || o.config.RevalidateRunID != 0:
+		return one + "The crawl checks for changes one page at a time."
+	}
+	if n := len(o.batchPrefix(0)); n > 1 {
+		return fmt.Sprintf("Starting with %d pages at once, one per host.", n)
+	}
+	return one + "Only pages on different hosts that are ready together can run at once."
+}
 
 // batchPrefix returns a contiguous FIFO prefix. Never scan past a duplicate
 // origin to find more work. A serial invocation would visit it first.
@@ -81,7 +105,9 @@ func (c *robotsCache) batchReady(origin, target string, window time.Duration) bo
 	if now.Before(r.fetchedAt) || robotsRulesExpired(now.Add(window), r.fetchedAt, min(c.ttl, r.maxAge)) || !r.isAllowed(target, c.userAgent) {
 		return false
 	}
-	return !r.lastRequest.Add(r.crawlDelayFor(c.userAgent)).After(now)
+	c.paceMu.Lock()
+	defer c.paceMu.Unlock()
+	return !c.last[origin].Add(r.crawlDelayFor(c.userAgent)).After(now)
 }
 
 // runBatch is called after the serial admission barrier. All workers finish

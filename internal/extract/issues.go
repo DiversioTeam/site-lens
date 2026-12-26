@@ -23,7 +23,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v14"
+	DefaultIssueRuleVersion = "extraction-issues-v21"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little
@@ -69,6 +69,9 @@ const (
 	IssueCodeNoindexRobotsMeta          = "noindex_robots_meta"
 	IssueCodeXRobotsNoindex             = "x_robots_noindex"
 	IssueCodeNoSnippet                  = "nosnippet"
+	IssueCodeCanonicalCycle             = "canonical_cycle"
+	IssueCodeCanonicalTargetBroken      = "canonical_target_broken"
+	IssueCodeInvalidHreflang            = "invalid_hreflang"
 	IssueCodeCanonicalMissing           = "canonical_missing"
 	IssueCodeCanonicalInvalid           = "canonical_invalid"
 	IssueCodeCanonicalConflict          = "canonical_conflict"
@@ -85,6 +88,8 @@ const (
 	IssueCodeMainLandmarkMissing        = "main_landmark_missing"
 	IssueCodeMultipleMainLandmarks      = "multiple_main_landmarks"
 	IssueCodeHeadingLevelSkip           = "heading_level_skip"
+	IssueCodeUnnamedButton              = "unnamed_button"
+	IssueCodeUnlabelledFormField        = "unlabelled_form_field"
 	IssueCodeUnlabelledLink             = "unlabelled_link_element"
 	IssueCodeAISearchCrawlerBlocked     = "ai_search_crawler_blocked"
 	IssueCodeAITrainingCrawlerBlocked   = "ai_training_crawler_blocked"
@@ -355,7 +360,7 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Title:        "Internal link has empty anchor text",
 		Severity:     seo.IssueWarning,
 		Category:     seo.IssueCategoryAccessibility,
-		Summary:      "One or more stored non-image internal links have no meaningful anchor text.",
+		Summary:      "This older capture has no name checks. Crawl again to check links with no text.",
 		WhyItMatters: "Empty anchor text weakens navigation clarity for users, assistive technology, and search engines trying to interpret link context.",
 		HowToFix: []string{
 			"Add visible descriptive anchor text to the internal link.",
@@ -429,6 +434,36 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.robots_meta", "saved_pages.meta_tags_json", "attempt_history.hops_json"},
 	},
 	{
+		Code:           IssueCodeCanonicalCycle,
+		Title:          "Canonical loop",
+		Summary:        "The preferred addresses point back to one another.",
+		WhyItMatters:   "A loop leaves no single preferred page.",
+		Severity:       seo.IssueWarning,
+		Category:       seo.IssueCategorySEO,
+		HowToFix:       []string{"Choose one working page. Point every page in the loop to it."},
+		EvidenceFields: []string{"saved_pages.indexing_json", "attempt_history.hops_json"},
+	},
+	{
+		Code:           IssueCodeCanonicalTargetBroken,
+		Title:          "Broken canonical destination",
+		Summary:        "The preferred address returned an error or failed to redirect.",
+		WhyItMatters:   "The preferred page may be unreachable.",
+		Severity:       seo.IssueWarning,
+		Category:       seo.IssueCategorySEO,
+		HowToFix:       []string{"Open the preferred address. Repair it or choose a working page."},
+		EvidenceFields: []string{"saved_pages.indexing_json", "url_attempts.status_code", "url_attempts.error_type"},
+	},
+	{
+		Code:           IssueCodeInvalidHreflang,
+		Title:          "Invalid language tag",
+		Summary:        "An alternate link has an invalid hreflang value.",
+		WhyItMatters:   "Readers may reach the wrong language version.",
+		Severity:       seo.IssueWarning,
+		Category:       seo.IssueCategorySEO,
+		HowToFix:       []string{"Use a valid language tag such as fr-CA or x-default."},
+		EvidenceFields: []string{"saved_pages.hreflang_json", "attempt_history.hops_json"},
+	},
+	{
 		Code:         IssueCodeCanonicalMissing,
 		Title:        "Missing canonical URL",
 		Severity:     seo.IssueWarning,
@@ -498,7 +533,7 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Title:        "Thin content",
 		Severity:     seo.IssueWarning,
 		Category:     seo.IssueCategoryContent,
-		Summary:      "The page has a text signal, but the extracted word count is below the configured threshold.",
+		Summary:      "The source HTML has fewer words than the review threshold. Check what appears before scripts run.",
 		WhyItMatters: "Pages with very little visible text may not answer a search intent or provide enough context for AI answer engines.",
 		HowToFix: []string{
 			"Add useful visible content that directly answers the page's target intent.",
@@ -563,10 +598,10 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Title:        "Invalid JSON-LD structured data",
 		Severity:     seo.IssueWarning,
 		Category:     seo.IssueCategoryAIGEO,
-		Summary:      "One or more <script type=\"application/ld+json\"> blocks failed JSON parsing.",
+		Summary:      "One or more <script type=\"application/ld+json\"> blocks contain invalid JSON or a single value instead of an object or array.",
 		WhyItMatters: "Malformed JSON-LD is ignored by search and AI crawlers, silently breaking entity and rich-result extraction.",
 		HowToFix: []string{
-			"Validate every JSON-LD script block for valid JSON syntax (escaped quotes, trailing commas, encoding).",
+			"Use a JSON object or an array of objects. Check quotes and commas.",
 			"Re-crawl the page and verify all JSON-LD blocks parse cleanly.",
 		},
 		EvidenceFields: []string{"saved_pages.json_ld_json"},
@@ -637,11 +672,19 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.accessibility_json"},
 	},
 	{
+		Code: IssueCodeUnnamedButton, Title: "Button has no accessible name", Severity: seo.IssueWarning, Category: seo.IssueCategoryAccessibility,
+		Summary: "A button has no name in the saved HTML.", WhyItMatters: "A screen reader may announce a button without saying what it does.",
+		HowToFix: []string{"Write the action inside the button. Give an icon button an aria-label.", "Check the name with a screen reader."}, EvidenceFields: []string{"saved_pages.accessibility_json"},
+	}, {
+		Code: IssueCodeUnlabelledFormField, Title: "Form field has no label", Severity: seo.IssueWarning, Category: seo.IssueCategoryAccessibility,
+		Summary: "A form field has no label or other accessible name in the saved HTML.", WhyItMatters: "People may have to guess what to enter.",
+		HowToFix: []string{"Add a visible label. Match its for attribute to the field ID.", "Check the name with a screen reader."}, EvidenceFields: []string{"saved_pages.accessibility_json"},
+	}, {
 		Code:         IssueCodeUnlabelledLink,
 		Title:        "Link element has no accessible name",
 		Severity:     seo.IssueWarning,
 		Category:     seo.IssueCategoryAccessibility,
-		Summary:      "One or more <a href> elements have no visible text, image alt text, aria-label, aria-labelledby, title, or nested SVG title.",
+		Summary:      "One or more <a href> elements have no visible text, image alt text, aria-label, aria-labelledby pointing to text, title, or nested SVG title.",
 		WhyItMatters: "Unlabelled icon or placeholder links announce only 'link' or a raw URL to screen-reader users and provide no semantic context.",
 		HowToFix: []string{
 			"Add visible link text or an aria-label describing the link destination.",
@@ -727,6 +770,9 @@ func cloneIssueRuleDefinition(definition seo.IssueRuleDefinition) seo.IssueRuleD
 // It deliberately mirrors stored/extracted facts instead of accepting raw HTML:
 // issue analysis should not re-fetch or re-parse pages.
 type IssuePage struct {
+	CanonicalStatus *int
+	CanonicalError  string
+	Alternates      []seo.HreflangReference
 	Locale          *seo.LocaleEvidence
 	ReviewThreshold *seo.LocaleThreshold
 	ID              int64
@@ -921,8 +967,37 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		return page.normalizedContentDuplicateKey(e.DuplicateContentMinWordCount)
 	})
 
+	edges := map[string]string{}
+	for _, p := range eligible {
+		target := p.CanonicalURL
+		if len(p.Canonicals) > 0 {
+			target, _ = UniqueCanonical(p.Canonicals)
+		}
+		if validHTTPCanonicalURL(target) {
+			edges[p.URL], _ = normalize.Normalize(target)
+		}
+	}
+	cycles := CanonicalCycles(edges)
 	issues := make([]seo.DetectedIssue, 0)
 	for _, page := range eligible {
+		if cycles[page.URL] {
+			issues = append(issues, e.issue(page, IssueCodeCanonicalCycle, "canonical_url="+edges[page.URL]))
+		}
+		if target := edges[page.URL]; target != "" && target != page.URL {
+			status := 0
+			if page.CanonicalStatus != nil {
+				status = *page.CanonicalStatus
+			}
+			if status >= 400 && status != 429 || seo.AttemptStatus(page.CanonicalError).IsRedirectFailure() {
+				issues = append(issues, e.issue(page, IssueCodeCanonicalTargetBroken, fmt.Sprintf("canonical_url=%s status=%d error=%s", target, status, page.CanonicalError)))
+			}
+		}
+		for _, a := range page.Alternates {
+			if _, valid, _ := LanguageTag(a.Lang); !valid {
+				issues = append(issues, e.issue(page, IssueCodeInvalidHreflang, fmt.Sprintf("hreflang=%q", a.Lang)))
+				break
+			}
+		}
 		issues = append(issues, e.pageLocalIssues(page)...)
 
 		if key := comparableText(page.Title); key != "" && len(titleGroups[key]) > 1 {
@@ -1064,8 +1139,11 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	if redirectLinks := internalLinksToRedirect(page.OutboundLinks); len(redirectLinks) > 0 {
 		issues = append(issues, e.issue(page, IssueCodeInternalLinkToRedirect, internalLinkToRedirectDetails(redirectLinks)))
 	}
-	if emptyAnchorLinks := internalLinksWithEmptyAnchorText(page.OutboundLinks); len(emptyAnchorLinks) > 0 {
-		issues = append(issues, e.issue(page, IssueCodeEmptyAnchorText, emptyAnchorTextDetails(emptyAnchorLinks)))
+	// Older snapshots only have link text. Never count a link in both checks.
+	if !page.Accessibility.UnlabelledLinksEvaluated {
+		if emptyAnchorLinks := internalLinksWithEmptyAnchorText(page.OutboundLinks); len(emptyAnchorLinks) > 0 {
+			issues = append(issues, e.issue(page, IssueCodeEmptyAnchorText, emptyAnchorTextDetails(emptyAnchorLinks)))
+		}
 	}
 	if noncanonicalLinks := internalLinksToNoncanonicalTargets(page.OutboundLinks); len(noncanonicalLinks) > 0 {
 		issues = append(issues, e.issue(page, IssueCodeInternalLinkToNoncanonical, internalLinkToNoncanonicalDetails(noncanonicalLinks)))
@@ -1131,14 +1209,15 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	} else if page.MainText != "" && wordsKnown {
 		wordsKnown = DetectLocale(page.MainText, page.Lang).Segmentation == "whitespace"
 	}
-	if wordsKnown && page.hasTextSignal() && page.WordCount < threshold {
+	if threshold > 0 && (page.ContentSignals.EmptyBody && !noIndex || wordsKnown && page.hasTextSignal() && page.WordCount < threshold) {
 		issues = append(issues, e.issue(page, IssueCodeThinContent,
 			fmt.Sprintf("word_count=%d threshold=%d", page.WordCount, threshold)))
 	}
 
 	// Deterministic AI/GEO readiness controls.
-	typed := page.SchemaOrgCount > 0 || HasTypedJSONLD(page.JSONLD)
-	if invalidCount := invalidJSONLDCount(page.JSONLD); invalidCount > 0 {
+	typed, invalidCount := JSONLDStats(page.JSONLD, false)
+	typed = typed || page.SchemaOrgCount > 0
+	if invalidCount > 0 {
 		issues = append(issues, e.issue(page, IssueCodeJSONLDInvalid,
 			fmt.Sprintf("invalid_jsonld_blocks=%d total=%d", invalidCount, len(page.JSONLD))))
 	} else if !typed {
@@ -1166,6 +1245,14 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	if page.Accessibility.HeadingOutlineEvaluated && len(page.Accessibility.HeadingLevelSkips) > 0 {
 		issues = append(issues, e.issue(page, IssueCodeHeadingLevelSkip,
 			fmt.Sprintf("skips=%s", strings.Join(page.Accessibility.HeadingLevelSkips, ", "))))
+	}
+	if c := page.Accessibility.Controls; c != nil {
+		if c.UnnamedButtons > 0 {
+			issues = append(issues, e.issue(page, IssueCodeUnnamedButton, fmt.Sprintf("unnamed_buttons=%d", c.UnnamedButtons)))
+		}
+		if c.UnlabelledFields > 0 {
+			issues = append(issues, e.issue(page, IssueCodeUnlabelledFormField, fmt.Sprintf("unlabelled_fields=%d", c.UnlabelledFields)))
+		}
 	}
 	if page.Accessibility.UnlabelledLinksEvaluated && page.Accessibility.UnlabelledLinksCount > 0 {
 		details := fmt.Sprintf("unlabelled_links=%d", page.Accessibility.UnlabelledLinksCount)
@@ -1510,13 +1597,13 @@ func brokenInternalLinks(links []IssueLink) []IssueLink {
 		}
 		if link.TargetStatusCode != nil {
 			status := *link.TargetStatusCode
-			if status >= 400 {
+			if status >= 400 && status != 429 {
 				broken = append(broken, link)
 			}
 			continue
 		}
 		switch seo.AttemptStatus(link.TargetErrorType) {
-		case "", seo.AttemptRobotsDenied, seo.AttemptRobotsUnavailable, seo.AttemptOutOfScope, seo.AttemptBudgetExceeded, seo.AttemptFilteredOut:
+		case "", seo.AttemptRobotsDenied, seo.AttemptRobotsUnavailable, seo.AttemptOutOfScope, seo.AttemptBudgetExceeded, seo.AttemptFilteredOut, seo.AttemptRateLimited:
 			continue
 		default:
 			broken = append(broken, link)
@@ -1528,6 +1615,9 @@ func brokenInternalLinks(links []IssueLink) []IssueLink {
 func internalLinksToRedirect(links []IssueLink) []IssueLink {
 	redirects := make([]IssueLink, 0)
 	for _, link := range links {
+		if seo.AttemptStatus(link.TargetErrorType).IsRedirectFailure() || link.TargetStatusCode != nil && *link.TargetStatusCode >= 400 || link.TargetStatusCode == nil && link.TargetErrorType != "" {
+			continue
+		}
 		if link.RedirectStatus != 0 {
 			link.TargetStatusCode = &link.RedirectStatus
 		}
@@ -1639,16 +1729,6 @@ var (
 	rawShortcodePattern   = regexp.MustCompile(`(?i)\[(?:/)?(?:vc_[a-z0-9_]+|et_pb_[a-z0-9_]+|fusion_[a-z0-9_]+|elementor-[a-z0-9_-]+)\b`)
 	encodedHTMLTokenRegex = regexp.MustCompile(`\b(?:JTND[A-Za-z0-9+/=]{6,}|(?:PGRpdi|PHNjcmlwd|PGZvcm0|PHN0eWxl)[A-Za-z0-9+/=]{4,})`)
 )
-
-func invalidJSONLDCount(records []seo.JSONLDRecord) int {
-	invalid := 0
-	for _, rec := range records {
-		if !rec.Valid {
-			invalid++
-		}
-	}
-	return invalid
-}
 
 // detectRawMarkupPollution scans extracted visible text and top content terms
 // for common CMS/page-builder shortcode leaks and base64-encoded HTML payloads

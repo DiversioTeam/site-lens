@@ -1,0 +1,139 @@
+package crawl
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"golang.org/x/net/publicsuffix"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+// SeedPartner permits a change of scheme to HTTPS and a single www prefix
+// on a registered name. It never grants access to an arbitrary subdomain.
+func SeedPartner(from, to *url.URL) bool {
+	a, err := requestOrigin(from)
+	if err != nil {
+		return false
+	}
+	b, err := requestOrigin(to)
+	if err != nil {
+		return false
+	}
+	x, _ := url.Parse(a)
+	y, _ := url.Parse(b)
+	if x.Scheme != y.Scheme && (x.Scheme != "http" || x.Port() != "" || y.Port() != "") {
+		return false
+	}
+	if x.Port() != y.Port() {
+		return false
+	}
+	if x.Hostname() == y.Hostname() {
+		return true
+	}
+	bare := strings.TrimPrefix(x.Hostname(), "www.")
+	owner, err := publicsuffix.EffectiveTLDPlusOne(bare)
+	return err == nil && owner == bare && bare == strings.TrimPrefix(y.Hostname(), "www.")
+}
+
+type lookupOrigin struct{}
+
+// ResolveSeed returns the address that a public seed ends at after its
+// redirects, or the seed itself when that cannot be told. People type
+// "example.com" and the site lives at "www.example.com". A crawl belongs to one
+// origin, so this has to be known before it starts.
+//
+// Every hop asks robots.txt first and may lead to public hosts only. A preview
+// on this computer is never looked up.
+func ResolveSeed(ctx context.Context, cfg seo.RuntimeConfig, seed string, base http.RoundTripper) string {
+	cfg.SeedURL = seed
+	look := NewScheduler(cfg, nil)
+	if base != nil {
+		look.setAuxTransport(base)
+	}
+	return look.LookupSeed(ctx, seed, base)
+}
+
+// LookupSeed follows only verified partners. For any other destination it
+// returns the proposed address without making a request there.
+func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.RoundTripper) string {
+	cfg := look.config
+	u, err := url.Parse(seed)
+	if err != nil || !cfg.FollowRedirects || loopbackHost(u.Hostname()) {
+		return seed
+	}
+	timeout := time.Duration(cfg.Timeout) * time.Second
+	if timeout <= 0 {
+		timeout = defaultRobotsFetchTimeout
+	}
+	look.policy.external = true
+	defer func() { look.policy.external = cfg.CrawlExternal }()
+	ctx = context.WithValue(ctx, lookupOrigin{}, u)
+	fc := DefaultFetcherConfig()
+	fc.Timeout = timeout
+	fc.UserAgent = cfg.UserAgent
+	fc.AcceptLanguage = cfg.AcceptLanguage
+	f := NewFetcher(fc)
+	transport := &policyTransport{s: look, base: boundedTransport(base), lookup: true}
+	result := f.fetchOnce(ctx, transport, seed, 1, nil, nil)
+	// The transport recorded Retry-After for the responding host. Retry
+	// the original chain only once, with the same permissions and budgets.
+	if result.StatusCode == 429 || result.StatusCode >= 500 && result.StatusCode < 600 {
+		target, err := url.Parse(result.FinalURL)
+		if err != nil {
+			return seed
+		}
+		origin, err := requestOrigin(target)
+		if err != nil || look.policy.available(origin) != nil {
+			return seed
+		}
+		until := look.policy.retryAt[origin]
+		if !until.Before(look.Deadline()) || waitForRequest(ctx, time.Until(until)) != nil {
+			return seed
+		}
+		result = f.fetchOnce(ctx, transport, seed, 2, result.Hops, nil)
+	}
+	if result.StatusCode == 0 || result.StatusCode == 429 || result.StatusCode >= 500 || result.Status == seo.AttemptRedirectLoop || result.Status == seo.AttemptRedirectLimit {
+		return seed
+	}
+	if result.IsHTML() && cfg.RevalidateRunID == 0 {
+		look.seedResult = result
+	}
+	return result.FinalURL
+}
+
+// BindSeed updates the origin after the caller accepts a redirect.
+// Call before adding any URLs or starting workers.
+func (s *Scheduler) BindSeed(cfg seo.RuntimeConfig) error {
+	s.config = cfg
+	// Keep the original chain for a same-site redirect. When the crawl moves,
+	// the final response is the first observation on the new site.
+	if a := s.seedResult; a != nil {
+		if cfg.RevalidateRunID != 0 {
+			s.seedResult = nil
+		} else if cfg.SeedURL == a.FinalURL && a.RawURL != a.FinalURL {
+			a.RawURL = a.FinalURL
+			a.RedirectChain = nil
+			last := a.Hops[len(a.Hops)-1]
+			last.Sequence, last.Parent, last.Try = 1, 0, 1
+			a.Hops = []seo.ResponseHop{last}
+		} else if cfg.SeedURL != a.RawURL {
+			s.seedResult = nil
+		}
+	}
+	s.policy.origin = ""
+	if err := s.policy.checkURL(cfg.SeedURL, true); err != nil {
+		return err
+	}
+	// A move changes permissions but never refunds spent requests.
+	for origin := range s.robots.rules {
+		if s.policy.checkURL(origin, false) != nil {
+			delete(s.robots.rules, origin)
+			delete(s.robots.last, origin)
+		}
+	}
+	return nil
+}

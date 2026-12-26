@@ -1,5 +1,46 @@
 # Changelog
 
+## Unreleased
+
+New crawls need a fresh baseline because the rules and URL comparisons changed, and old crawls keep their findings.
+
+### Run an audit
+
+- Use `site-lens audit <url>` to check a site, write offline reports and see up to three fixes. The summary names the run and explains any missing score.
+- Progress, status and reports agree on how many addresses were read, saved and left waiting. If one host runs out of requests, the crawler continues on the others.
+- Press Ctrl+C once to pause. You can resume after a move to or from `www` or a refused robots file. If a pause came from an incompatible version, start another crawl.
+- Crawls can share a database. Lists and status open it read-only. Output files cannot replace the database or its SQLite side files. A database of another program is refused and never changed.
+
+Links such as `/article.php?id=13` have no query limit by default.
+[Calendar and session limits](docs/crawl-growth.md) allow twelve pages per calendar
+and five session IDs per path. If a limit leaves addresses out, look for
+`budget` and the count beside each setting.
+
+### Follow links and site rules
+
+- A link from HTTP to HTTPS on the same host and default ports stays in the crawl. The HTTPS site has its own robots.txt rules.
+- The starting address and its sitemap can move to HTTPS or switch to or from `www`. The crawler shows other destinations without contacting them. The lookup counts toward the limits and can supply the first page.
+- After HTTP 429, the crawler gives the site time to recover. It retries `robots.txt` once for waits up to one minute. The first address check also retries once after HTTP 429 or a server error, within the same limits. Longer waits leave addresses pending. The crawler reports any `Crawl-delay` above 30 seconds and uses 30 seconds.
+- A `robots.txt` that redirects to another public host is followed there, and its rules apply to the first site. No page of the other host is read.
+- For `robots.txt`, other 4xx responses let the crawl continue. A refusal leaves other crawlers’ access unknown. The crawler reads complete rules within the first 512 KiB. It checks blocked paths in both the original encoding and UTF-8.
+- Unreadable compression stops the affected page or sitemap. If the crawler cannot read the robots rules, it defers that site.
+- The crawler reads plain text sitemaps and XML sitemaps in older encodings. Check the report for missing files and malformed addresses.
+
+### Read pages
+
+- The crawler checks the response header, byte order mark and page head for the text encoding. It reports invalid labels. It ignores template content and keeps SVG titles separate from page titles.
+- Links in image maps, links with spaces and relative links use the page’s address and any base address in the head. Equivalent escapes compare alike. Different ports count as different sites.
+- New checks flag pages with no visible text, invalid structured data, conflicting or broken preferred addresses, circular references and invalid alternate language tags.
+- Accessibility checks cover button names, form labels and images that use only `srcset`. Reports count each affected control. A named link passes even without visible text. A removed link no longer counts as a repair.
+- The accessibility score covers only the checks that ran. It cannot prove that a site meets an accessibility standard.
+
+### Review the results
+
+- Reports reserve P0 for errors and broken key pages. They distinguish confirmed broken addresses from incomplete responses. Comparisons show page and issue totals first and count repeated HTTP 410 failures.
+- A page reached by redirect counts at its own address in `check`, `query` and `compare`. Changing link order gives the same verdict. Try the local release check in the README.
+- Empty crawls explain what to do next and normally exit 1. With `--revision`, a recorded page response, including a redirect, lets the crawl exit 0 so `check` can decide. A report still needs a saved page.
+- Queries read less data on large runs. Unknown filters, invalid project names and impossible analytics dates or counts produce errors.
+
 ## 0.3.0 · 2026-12-19
 
 First public open-source release under the MIT license.

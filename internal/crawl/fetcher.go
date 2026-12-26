@@ -1,6 +1,8 @@
 package crawl
 
 import (
+	"compress/flate"
+	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -23,7 +25,7 @@ import (
 // completeness (10 MB body limit, 10 redirect hops). Adjust per-run
 // via FetcherConfig or the CLI --max-urls/--depth/--delay flags.
 const (
-	defaultTimeout      = 15 * time.Second       // total request timeout
+	defaultTimeout      = 15 * time.Second       // HTTP timeout per dispatch
 	defaultMaxFileSize  = 10 * 1024 * 1024       // 10 MB max response body
 	defaultMaxRedirects = 10                     // max redirects to follow
 	defaultRetries      = 3                      // retry count for network/5xx
@@ -90,7 +92,8 @@ type Fetcher struct {
 
 // FetcherConfig configures the HTTP fetcher.
 type FetcherConfig struct {
-	Timeout        time.Duration // total request timeout (including redirects)
+	Transport      http.RoundTripper
+	Timeout        time.Duration // HTTP timeout per dispatch after pacing
 	Retries        int           // retry count for network/5xx errors (0 = no retries)
 	UserAgent      string        // User-Agent header
 	AcceptLanguage string        // Accept-Language header
@@ -142,6 +145,9 @@ func NewFetcher(cfg FetcherConfig) *Fetcher {
 		Timeout:   cfg.Timeout,
 	}
 
+	if cfg.Transport != nil {
+		client.Transport = cfg.Transport
+	}
 	f := &Fetcher{
 		client:         client,
 		userAgent:      cfg.UserAgent,
@@ -161,8 +167,11 @@ func NewFetcher(cfg FetcherConfig) *Fetcher {
 // received (e.g., DNS failure, timeout). In those cases, StatusCode
 // is 0 and Status/ErrorType carry the classification.
 type FetchResult struct {
-	Validator string              `json:"-"`
-	Reused    *seo.PageExtraction `json:"-"`
+	originBudget bool
+	rateLimited  bool
+	retryRobots  bool
+	Validator    string              `json:"-"`
+	Reused       *seo.PageExtraction `json:"-"`
 	// Ephemeral response policy, used only when replaying the document.
 	CSP          []string `json:"-"`
 	DocumentType string   `json:"-"`
@@ -228,6 +237,10 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 			return &FetchResult{RawURL: rawURL, Status: seo.AttemptOutOfScope, ErrorType: string(seo.AttemptOutOfScope), ErrorMessage: normalize.Redact(err.Error())}
 		}
 		transport = sched.PageTransport(transport)
+		// Only a standalone fetch owns this cloned connection pool.
+		if pool, ok := transport.(*policyTransport).base.(*http.Transport); ok {
+			defer pool.CloseIdleConnections()
+		}
 	}
 	start := time.Now()
 	var history []seo.ResponseHop
@@ -238,7 +251,10 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 		// must never resurrect the rejected condition on the next try.
 		prior = nil
 		history = result.Hops
-		retry := result.Status == seo.AttemptServerError || (result.Status.IsNetworkError() && result.Status != seo.AttemptFileTooLarge)
+		retry := result.StatusCode == http.StatusTooManyRequests || result.Status == seo.AttemptServerError || (result.Status.IsNetworkError() && result.Status != seo.AttemptFileTooLarge)
+		if result.StatusCode == 429 && result.ErrorMessage != "" {
+			retry = false
+		}
 		if !retry || try > f.retries || ctx.Err() != nil {
 			result.ResponseTimeMs = int(time.Since(start).Milliseconds())
 			return result
@@ -253,7 +269,17 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 
 func (r *FetchResult) setError(err error) {
 	switch {
+	case errors.Is(err, errRetryRobots):
+		r.retryRobots = true
+		r.Status = seo.AttemptRobotsUnavailable
+	case errors.Is(err, errDeferred):
+		r.rateLimited = true
+		r.Status = seo.AttemptRateLimited
+		if errors.Is(err, ErrRobotsUnavailable) {
+			r.Status = seo.AttemptRobotsUnavailable
+		}
 	case errors.Is(err, ErrRequestBudget):
+		r.originBudget = errors.Is(err, ErrOriginBudget)
 		r.Status = seo.AttemptBudgetExceeded
 	case errors.Is(err, ErrOutOfScope):
 		r.Status = seo.AttemptOutOfScope
@@ -269,8 +295,10 @@ func (r *FetchResult) setError(err error) {
 }
 
 func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, rawURL string, try int, history []seo.ResponseHop, prior *PriorDocument) *FetchResult {
-	ctx, cancel := context.WithTimeout(ctx, f.client.Timeout)
-	defer cancel()
+	policy := *transport.(*policyTransport)
+	policy.cookies = &redirectCookies{}
+	policy.timeout = f.client.Timeout
+	transport = &policy
 	result := &FetchResult{RawURL: rawURL, Hops: history}
 	seen := make(map[string]bool)
 	next := rawURL
@@ -289,7 +317,7 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 			result.setError(err)
 			return result
 		}
-		seen[key] = true
+		seen[key+"\x00"+policy.cookies.state(req.URL)] = true
 		req.Header.Set("User-Agent", f.userAgent)
 		req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 		req.Header.Set("Accept-Language", f.acceptLang)
@@ -300,6 +328,7 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 			req.Header.Set("If-None-Match", prior.Tag)
 			hop.Conditional = true
 		}
+		policy.yieldRobots = policy.yieldRobots && len(result.Hops) == 0 && policy.s.queue.Len() > 0
 		resp, err := transport.RoundTrip(req)
 		if err != nil {
 			result.setError(err)
@@ -313,8 +342,11 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 		result.DocumentType = resp.Header.Get("Content-Type")
 		result.Attachment = IsAttachment(resp.Header)
 		result.StatusCode = resp.StatusCode
+		if result.StatusCode == 429 && retryAfter(resp.Header.Get("Retry-After"), time.Now()) > time.Minute {
+			result.ErrorMessage = "Deferred after HTTP 429. Retry-After: " + resp.Header.Get("Retry-After")
+		}
 		result.Validator = reusableTag(resp.Header)
-		result.ContentType = cleanContentType(resp.Header.Get("Content-Type"))
+		result.ContentType = cleanContentType(result.DocumentType)
 		result.ContentLength = resp.ContentLength
 		result.Status = classifyHTTPStatus(resp.StatusCode)
 		hop.StatusCode = resp.StatusCode
@@ -353,7 +385,10 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 			result.Hops = append(result.Hops, hop)
 			return result
 		}
-		if redirectStatus(resp.StatusCode) && hop.Location != "" {
+		if redirectStatus(resp.StatusCode) && strings.TrimSpace(hop.Location) == "" {
+			result.Status = seo.AttemptInvalidRedirect
+			result.ErrorMessage = "The redirect has no destination. Set the Location header."
+		} else if redirectStatus(resp.StatusCode) {
 			location, locErr := url.Parse(resp.Header.Get("Location"))
 			if locErr == nil {
 				normalize.PreserveEncodedPath(location)
@@ -361,17 +396,32 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 			}
 			var destination string
 			if locErr == nil {
+				location.RawQuery = normalize.EscapeQuery(location.RawQuery)
 				location.Fragment = ""
 				next = location.String()
 				hop.ResolvedURL = normalize.Redact(next)
 				destination, locErr = normalize.Normalize(next)
 			}
+			downgrade := locErr == nil && req.URL.Scheme == "https" && location.Scheme == "http"
+			// The seed itself may be HTTP. After an upgrade on the way, going back is refused.
+			if start, ok := ctx.Value(lookupOrigin{}).(*url.URL); ok && downgrade && start.Scheme == "http" {
+				locErr = errDowngrade
+			}
 			switch {
+			case errors.Is(locErr, errDowngrade):
+				result.Status = seo.AttemptOutOfScope
+				result.ErrorMessage = errDowngrade.Error()
+			case policy.lookup && locErr == nil && (!SeedPartner(req.URL, location) || !SeedPartner(ctx.Value(lookupOrigin{}).(*url.URL), location)):
+				hop.Termination = "not_followed"
+				result.FinalURL = next
 			case f.stopAtRedirect:
 				hop.Termination = "not_followed"
 			case locErr != nil:
 				result.Status = seo.AttemptInvalidRedirect
-			case seen[destination]:
+			case downgrade:
+				result.Status = seo.AttemptOutOfScope
+				result.ErrorMessage = errDowngrade.Error()
+			case seen[destination+"\x00"+policy.cookies.state(location)]:
 				result.Status = seo.AttemptRedirectLoop
 			case len(result.RedirectChain) >= f.maxRedirects:
 				result.Status = seo.AttemptRedirectLimit
@@ -379,8 +429,15 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 				result.RedirectChain = append(result.RedirectChain, hop.RequestURL)
 				follow = true
 			}
-		} else if isHTMLContent(result.ContentType) && result.Status == seo.AttemptSuccess {
-			f.readHTML(result, resp.Body)
+		} else if unreadableEncoding(resp.Header) && result.Status == seo.AttemptSuccess {
+			result.Status = seo.AttemptDecodingError
+			result.ErrorMessage = errEncoding.Error()
+			result.BodyTruncated = true
+		} else if (isHTMLContent(result.ContentType) || result.DocumentType == "") && result.Status == seo.AttemptSuccess {
+			f.readHTML(result, resp.Body, resp.Uncompressed)
+			if result.DocumentType == "" && result.Status == seo.AttemptSuccess {
+				result.ContentType = cleanContentType(http.DetectContentType(result.Body))
+			}
 		}
 		resp.Body.Close()
 		hop.ElapsedMs = time.Since(start).Milliseconds()
@@ -407,13 +464,19 @@ func redirectStatus(code int) bool {
 	return code == 301 || code == 302 || code == 303 || code == 307 || code == 308
 }
 
-func (f *Fetcher) readHTML(result *FetchResult, body io.Reader) {
+func (f *Fetcher) readHTML(result *FetchResult, body io.Reader, compressed bool) {
 	if f.maxSize > 0 {
 		body = io.LimitReader(body, f.maxSize+1)
 	}
 	data, err := io.ReadAll(body)
 	if err != nil {
-		result.setError(err)
+		var corrupt flate.CorruptInputError
+		if errors.As(err, &corrupt) || errors.Is(err, gzip.ErrHeader) || errors.Is(err, gzip.ErrChecksum) || compressed && errors.Is(err, io.ErrUnexpectedEOF) {
+			result.Status = seo.AttemptDecodingError
+			result.ErrorMessage = "The compressed response is damaged. Check the server’s gzip settings."
+		} else {
+			result.setError(err)
+		}
 		result.BodyTruncated = true
 		return
 	}

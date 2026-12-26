@@ -310,7 +310,7 @@ Current rules:
 | `twitter_card_missing` | stored Twitter tags do not contain a meaningful `twitter:card`. |
 | `broken_internal_link` | one or more internal links point to a target URL with a known broken exact-target outcome in this run. |
 | `internal_link_to_redirect` | one or more internal links point to a target URL that returned 3xx in this run. |
-| `empty_anchor_text` | one or more non-image internal links have no meaningful stored anchor text. |
+| `empty_anchor_text` | only when the page lacks name checks, one or more non-image internal links have no meaningful stored anchor text. |
 | `internal_link_to_noncanonical_url` | one or more internal links point to a saved target URL whose own canonical points elsewhere. |
 | `missing_image_alt` | one or more stored image references are known to be missing an alt attribute. |
 | `noindex_robots_meta` | robots meta contains `noindex` or `none`. |
@@ -755,3 +755,19 @@ HTML extraction also records alternate markup presence. The separate
 alongside permitted passages. An [optional browser comparison](rendering.md)
 runs the extractor again on a bounded DOM snapshot without replacing source
 metadata, links or issue evidence.
+
+HTML decoding uses a byte order mark first, then a valid HTTP charset,
+then HTML detection. Saved indexing facts include the encoding and its
+source. An inferred encoding alone does not count as a declaration.
+Crawl again to decode older captures. Link queries keep their order and
+repeated keys. Spaces in a query travel as %20.
+
+Template contents stay out of page metadata, links, headings and text.
+
+The crawler follows image map areas. It resolves fragment links against the base URL before skipping jumps within the same page.
+
+Hidden HTML does not count toward visible text, headings or accessibility checks. aria-hidden affects accessibility only. An explicitly referenced label can still supply a name. Use a browser to check visibility set by styles.
+
+When a successful response omits its type, the crawler checks the first
+bytes for HTML. A parse error or binary zero after character decoding records
+`extraction_failed` on the attempt. The HTTP status stays visible.

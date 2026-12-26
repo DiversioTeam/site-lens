@@ -82,6 +82,12 @@ CREATE TABLE IF NOT EXISTS runs (
     created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS run_owners (
+ run_id INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+ host BLOB NOT NULL,
+ pid INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_runs_site ON runs(site_id);
 CREATE INDEX IF NOT EXISTS idx_runs_state ON runs(state);
 

@@ -383,3 +383,13 @@ func TestGraphEntriesAllSmallGraphs(t *testing.T) {
 		}
 	}
 }
+
+func TestRateLimitedCoverage(t *testing.T) {
+	s := graphFixture()
+	s.Dispositions = map[string]string{graphHome + "gone": "rate_limited"}
+	s.Attempts[1].StatusCode = new(429)
+	audit, err := AuditGraph(nil, 1, s)
+	if err != nil || !slices.Contains(audit.Limitations, "incomplete_internal_coverage") || !incompleteProfileEvidence("rate_limited") {
+		t.Fatal(err, audit.Limitations)
+	}
+}

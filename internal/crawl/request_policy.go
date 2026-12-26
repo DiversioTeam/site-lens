@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/netip"
 	"net/url"
 	"strconv"
@@ -20,7 +22,12 @@ import (
 )
 
 var (
+	errEncoding          = errors.New("unsupported Content-Encoding. Send plain text or gzip")
+	errRetryRobots       = errors.New("retry robots.txt after the wait")
+	errDowngrade         = errors.New("The redirect leaves HTTPS. Check the destination.")
+	errDeferred          = errors.New("site asked for a longer wait")
 	ErrOutOfScope        = errors.New("destination outside crawl scope")
+	ErrOriginBudget      = fmt.Errorf("%w: per-origin request count", ErrRequestBudget)
 	ErrRequestBudget     = errors.New("crawl request budget exhausted")
 	ErrRobotsUnavailable = errors.New("robots.txt policy unavailable")
 )
@@ -28,6 +35,7 @@ var (
 // requestPolicy belongs to one crawl. All network paths share the same
 // origin selection, deadline and counters, including auxiliary resources.
 type requestPolicy struct {
+	lookupUntil    time.Time // Set only during the single-threaded seed lookup.
 	mu             sync.Mutex
 	origin         string
 	external       bool
@@ -36,6 +44,7 @@ type requestPolicy struct {
 	perOrigin      int
 	requests       map[string]int
 	remainingBytes int64
+	deferred       map[string]string
 	retryAt        map[string]time.Time
 }
 
@@ -59,6 +68,7 @@ func newRequestPolicy(cfg seo.RuntimeConfig) *requestPolicy {
 		perOrigin:      cfg.MaxRequestsPerOrigin,
 		remainingBytes: cfg.MaxBytes,
 		requests:       make(map[string]int),
+		deferred:       make(map[string]string),
 		retryAt:        make(map[string]time.Time),
 	}
 	if cfg.SeedURL != "" {
@@ -96,11 +106,16 @@ func requestOrigin(u *url.URL) (string, error) {
 }
 
 func loopbackHost(host string) bool {
-	if strings.EqualFold(host, "localhost") {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
 		return true
 	}
 	ip, err := netip.ParseAddr(host)
 	return err == nil && ip.Unmap().IsLoopback()
+}
+
+func defaultUpgrade(from string, to *url.URL, origin string) bool {
+	return to.Scheme == "https" && (to.Port() == "" || to.Port() == "443") && from == "http://"+strings.TrimPrefix(origin, "https://")
 }
 
 // Only an operator-supplied seed can establish a local preview origin. A
@@ -122,11 +137,31 @@ func (p *requestPolicy) check(u *url.URL, seed bool) (string, error) {
 	if origin == p.origin {
 		return origin, nil
 	}
-	upgrade := u.Scheme == "https" && (u.Port() == "" || u.Port() == "443") && p.origin == "http://"+strings.TrimPrefix(origin, "https://")
-	if p.origin != "" && !local && (p.external || upgrade) {
+	upgrade := defaultUpgrade(p.origin, u, origin)
+	if p.origin != "" && (!local && p.external || upgrade) {
 		return origin, nil
 	}
 	return "", ErrOutOfScope
+}
+
+// Some sites keep their robots.txt on a sister host. RFC 9309, 2.3.1.2 asks to
+// follow it there and to use the rules for the first host. This allows that one
+// file and no page. A local preview stays on this computer.
+func (p *requestPolicy) checkRulesElsewhere(u *url.URL) (string, error) {
+	origin, err := requestOrigin(u)
+	if err != nil {
+		return "", err
+	}
+	p.mu.Lock()
+	seed, err := url.Parse(p.origin)
+	p.mu.Unlock()
+	if err != nil || seed.Hostname() == "" || loopbackHost(seed.Hostname()) || loopbackHost(u.Hostname()) {
+		return "", ErrOutOfScope
+	}
+	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && !publicDestination(ip) {
+		return "", ErrOutOfScope
+	}
+	return origin, nil
 }
 
 func (p *requestPolicy) checkURL(raw string, seed bool) error {
@@ -179,12 +214,18 @@ func policyDial(ctx context.Context, network, addr string) (net.Conn, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, defaultDialTimeout)
 	defer cancel()
+	if strings.HasSuffix(strings.ToLower(strings.TrimSuffix(host, ".")), ".localhost") {
+		host = "127.0.0.1"
+	}
 	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	if err != nil {
 		return nil, err
 	}
 	local, _ := ctx.Value(localPreviewKey{}).(bool)
 	for _, ip := range ips {
+		if !local && ip.Unmap().IsLoopback() {
+			return nil, fmt.Errorf("%w: this name points to this computer. Use localhost or 127.0.0.1", ErrOutOfScope)
+		}
 		if !(local && ip.Unmap().IsLoopback() || !local && publicDestination(ip)) {
 			return nil, ErrOutOfScope
 		}
@@ -221,11 +262,37 @@ func boundedTransport(base http.RoundTripper) http.RoundTripper {
 
 // RoundTrip runs once per redirect and retry, including those issued by
 // net/http internally when following Location headers.
+// A jar belongs to one redirect chain and one exact origin. The standard
+// jar handles paths, expiry and Secure, but would otherwise share ports.
+type redirectCookies struct {
+	origin string
+	jar    *cookiejar.Jar
+}
+
+func (c *redirectCookies) apply(req *http.Request) {
+	origin, err := requestOrigin(req.URL)
+	if err != nil || origin != c.origin || c.jar == nil {
+		return
+	}
+	for _, cookie := range c.jar.Cookies(req.URL) {
+		req.AddCookie(cookie)
+	}
+}
+func (c *redirectCookies) state(u *url.URL) string {
+	r := &http.Request{URL: u, Header: http.Header{}}
+	c.apply(r)
+	return r.Header.Get("Cookie")
+}
+
 type policyTransport struct {
+	cookies     *redirectCookies
+	timeout     time.Duration
 	s           *Scheduler
 	base        http.RoundTripper
 	robotsFile  bool
 	renderAsset bool
+	lookup      bool
+	yieldRobots bool
 }
 
 // IsAttachment conservatively refuses to replay a download as inline content.
@@ -258,9 +325,11 @@ func (p *requestPolicy) budgetLocked(origin string) error {
 	case p.remaining <= 0:
 		return fmt.Errorf("%w: request count", ErrRequestBudget)
 	case p.requests[origin] >= p.perOrigin:
-		return fmt.Errorf("%w: per-origin request count", ErrRequestBudget)
+		return ErrOriginBudget
 	case p.remainingBytes <= 0:
 		return fmt.Errorf("%w: response bytes", ErrRequestBudget)
+	case p.deferred[origin] != "":
+		return errDeferred
 	}
 	return nil
 }
@@ -271,7 +340,7 @@ func (p *requestPolicy) available(origin string) error {
 	return p.budgetLocked(origin)
 }
 
-func (p *requestPolicy) reserve(ctx context.Context, origin string) error {
+func (p *requestPolicy) reserve(ctx context.Context, origin string, robots *robotsCache, delay time.Duration) error {
 	for {
 		if err := context.Cause(ctx); err != nil {
 			return err
@@ -282,6 +351,9 @@ func (p *requestPolicy) reserve(ctx context.Context, origin string) error {
 			return err
 		}
 		wait := time.Until(p.retryAt[origin])
+		if wait <= 0 && delay > 0 {
+			wait = robots.pace(origin, delay, false)
+		}
 		if wait <= 0 {
 			p.remaining--
 			p.requests[origin]++
@@ -323,10 +395,19 @@ func retryAfter(header string, now time.Time) time.Duration {
 
 func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	p := t.s.policy
-	if t.renderAsset && (req.Method != http.MethodGet || !t.s.filterMatch(req.URL.String(), req.URL.String())) {
+	if (t.renderAsset || t.lookup) && (req.Method != http.MethodGet || !t.s.filterMatch(req.URL.String(), req.URL.String())) {
+		return nil, ErrOutOfScope
+	}
+	// During the seed lookup no unrelated host is asked. The seed's own rules may
+	// be kept on one: a robots.txt that redirects is followed there.
+	rulesElsewhere := t.robotsFile && req.Response != nil
+	if seed, ok := req.Context().Value(lookupOrigin{}).(*url.URL); ok && !rulesElsewhere && !SeedPartner(seed, req.URL) {
 		return nil, ErrOutOfScope
 	}
 	origin, err := p.check(req.URL, false)
+	if err != nil && rulesElsewhere {
+		origin, err = p.checkRulesElsewhere(req.URL)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -339,38 +420,71 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		cancel()
 		return nil, err
 	}
-	if t.renderAsset && t.s.config.Delay > 0 {
+	if !t.lookup && !t.robotsFile {
+		if err := waitForRequest(ctx, time.Until(p.lookupUntil)); err != nil {
+			return fail(err)
+		}
+	}
+	if (t.renderAsset || t.lookup) && t.s.config.Delay > 0 {
 		if err := waitForRequest(ctx, time.Duration(t.s.config.Delay*float64(time.Second))); err != nil {
 			return fail(err)
 		}
 	}
+	var delay time.Duration
 	if !t.robotsFile && t.s.config.RespectRobots {
-		if err := t.s.robots.authorize(ctx, req.URL.String(), true); err != nil {
+		c := t.s.robots
+		rules, target := c.rulesForRequest(ctx, req.URL.String(), t.yieldRobots)
+		delay = rules.crawlDelayFor(c.userAgent)
+		if err := c.checkRules(ctx, rules, target); err != nil {
 			if t.renderAsset && errors.Is(err, errRobotsDenied) {
 				return fail(ErrOutOfScope)
 			}
 			return fail(err)
 		}
 	}
-	if err := p.reserve(ctx, origin); err != nil {
+	if err := p.reserve(ctx, origin, t.s.robots, delay); err != nil {
 		return fail(err)
+	}
+	if t.timeout > 0 {
+		outer := cancel
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, t.timeout)
+		cancel = func() { stop(); outer() }
 	}
 	r := req.Clone(ctx)
 	if t.s.config.RespectRobots || t.s.config.UserAgent != "" {
 		r.Header.Set("User-Agent", t.s.robots.defaultUserAgent())
 	}
 	// Redirected requests do not need the preceding URL or credentials.
+	// Let the HTTP transport advertise and decode gzip itself.
+	r.Header.Del("Accept-Encoding")
 	r.Header.Del("Referer")
 	r.Header.Del("Authorization")
 	r.Header.Del("Cookie")
+	if t.cookies != nil {
+		t.cookies.apply(r)
+	}
+	if t.lookup {
+		p.lookupUntil = time.Now().Add(time.Duration(t.s.config.Delay * float64(time.Second)))
+	}
 	resp, err := t.base.RoundTrip(r)
 	if err != nil {
 		return fail(err)
 	}
-	if resp.StatusCode == http.StatusTooManyRequests {
+	if c := t.cookies; c != nil && redirectStatus(resp.StatusCode) {
+		if c.origin != origin {
+			c.origin = origin
+			c.jar, _ = cookiejar.New(nil)
+		}
+		c.jar.SetCookies(r.URL, resp.Cookies())
+	}
+	if resp.StatusCode == http.StatusTooManyRequests || (t.lookup && resp.StatusCode >= 500 && resp.StatusCode < 600) {
 		now := time.Now()
 		until := now.Add(retryAfter(resp.Header.Get("Retry-After"), now))
 		p.mu.Lock()
+		if until.Sub(now) > time.Minute {
+			p.deferred[origin] = resp.Header.Get("Retry-After")
+		}
 		if until.After(p.retryAt[origin]) {
 			p.retryAt[origin] = until
 		}
@@ -379,8 +493,24 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if resp.Body == nil {
 		resp.Body = http.NoBody
 	}
+	if unreadableEncoding(resp.Header) {
+		resp.Body.Close()
+		if t.robotsFile || t.renderAsset || t.lookup || t.cookies == nil {
+			return fail(errEncoding)
+		}
+		resp.Body = http.NoBody
+	}
 	resp.Body = &budgetBody{ReadCloser: resp.Body, p: p, cancel: cancel, ctx: ctx}
 	return resp, nil
+}
+
+func unreadableEncoding(h http.Header) bool {
+	for _, value := range h.Values("Content-Encoding") {
+		if value != "" && !strings.EqualFold(strings.TrimSpace(value), "identity") {
+			return true
+		}
+	}
+	return false
 }
 
 // Reserve bytes during each read so even concurrent clients cannot exceed
@@ -416,4 +546,11 @@ func (b *budgetBody) Read(buf []byte) (int, error) {
 func (b *budgetBody) Close() error {
 	defer b.cancel()
 	return b.ReadCloser.Close()
+}
+
+// DeferredOrigins returns the requested waits after the crawl has stopped.
+func (s *Scheduler) DeferredOrigins() map[string]string {
+	s.policy.mu.Lock()
+	defer s.policy.mu.Unlock()
+	return maps.Clone(s.policy.deferred)
 }

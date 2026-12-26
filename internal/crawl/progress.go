@@ -71,7 +71,7 @@ func (o *Orchestrator) waitForAdmission(ctx context.Context, completed int) erro
 	return nil
 }
 
-func (o *Orchestrator) saveProgress(ctx context.Context, id int64) error {
+func (o *Orchestrator) saveProgress(ctx context.Context, id int64, stats *OrchestratorStats) error {
 	frontier, err := o.scheduler.Snapshot()
 	if err != nil {
 		return err
@@ -108,6 +108,7 @@ func (o *Orchestrator) saveProgress(ctx context.Context, id int64) error {
 			out[u] = v
 		}
 	}
+	stats.Notices = seo.SummarizeCrawl(m.Scheduled, o.attempted, o.savedPages, "paused", out).Notices
 	return o.store.PauseRun(ctx, id, cp, metrics, seo.CrawlCoverage{
 		CompletionReason: "paused", NormalizationVersion: normalize.Version, Dispositions: out,
 	})
@@ -128,7 +129,20 @@ func (o *Orchestrator) restoreProgress(ctx context.Context, id int64) error {
 		return fmt.Errorf("restore frontier: %w", err)
 	}
 	m := o.scheduler.Metrics()
-	if m.Pending == 0 || m.Scheduled-m.Pending != state.Attempted {
+	// The last waiting links may all have been left out at the pause.
+	if m.Pending == 0 {
+		omitted := false
+		for _, reason := range o.scheduler.SkippedURLs() {
+			if reason == signInSkip {
+				omitted = true
+				break
+			}
+		}
+		if !omitted {
+			return errors.New("empty checkpoint queue")
+		}
+	}
+	if m.Scheduled-m.Pending-m.BudgetSkipped != state.Attempted {
 		return errors.New("checkpoint frontier does not reconcile with attempts")
 	}
 	for domain, b := range state.Backoff {

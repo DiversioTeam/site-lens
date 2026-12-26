@@ -252,3 +252,11 @@ func serverURL(r *http.Request) string {
 	}
 	return scheme + "://" + r.Host
 }
+
+func TestDiscoveryContinuesAfterOriginLimit(t *testing.T) {
+	s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin, CrawlExternal: true, MaxRequestsPerOrigin: 1}, nil)
+	s.setAuxTransport(syntheticSite(t, map[string]string{checkpointOrigin + "/robots.txt": "200 Sitemap: /first.xml\nSitemap: https://other.test/second.xml", "https://other.test/second.xml": "200 <urlset><url><loc>https://other.test/a</loc></url></urlset>"}, map[string]int{}))
+	if err := s.DiscoverSitemaps(t.Context(), checkpointOrigin); err != nil || len(s.discovery.Memberships) != 1 {
+		t.Fatal(err, s.discovery)
+	}
+}

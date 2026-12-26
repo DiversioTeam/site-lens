@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -93,6 +94,7 @@ func absoluteSitemapURL(baseURL, loc string) (string, error) {
 	if scheme != "http" && scheme != "https" {
 		return "", fmt.Errorf("unsupported URL scheme %q", u.Scheme)
 	}
+	u.RawQuery = normalize.EscapeQuery(u.RawQuery)
 	u.Scheme = scheme
 	if u.User != nil {
 		return "", ErrOutOfScope
@@ -128,11 +130,15 @@ func (s *Scheduler) AddSitemap(rawURL string) error {
 	return s.AddSitemapContext(context.Background(), rawURL)
 }
 
-// Explicit inputs fail before a run is created if a document can't be read.
+// Keep the failed source in discovery even if another seed can be crawled.
 func (s *Scheduler) AddSitemapContext(ctx context.Context, rawURL string) error {
 	s.discoveryMu.Lock()
 	defer s.discoveryMu.Unlock()
 	if err := s.policy.checkURL(rawURL, true); err != nil {
+		s.discovery.Partial = true
+		if len(s.discovery.Manifests) < maxRunManifests {
+			s.discovery.Manifests = append(s.discovery.Manifests, seo.Manifest{URL: normalize.Redact(rawURL), PartialReason: "scope"})
+		}
 		return err
 	}
 	return s.addSitemap(ctx, rawURL, s.manifestsSeen, 0)
@@ -140,6 +146,27 @@ func (s *Scheduler) AddSitemapContext(ctx context.Context, rawURL string) error 
 
 func (s *Scheduler) addSitemap(ctx context.Context, rawURL string, visited map[string]bool, depth int) error {
 	return s.loadManifest(ctx, manifestRef{url: rawURL}, visited, depth, false)
+}
+
+// MoveSitemap applies a verified seed move only to the original site.
+// The resulting address still goes through normal sitemap checks.
+func MoveSitemap(raw, original, settled string) string {
+	if original == "" || original == settled {
+		return raw
+	}
+	from, e1 := url.Parse(original)
+	to, e2 := url.Parse(settled)
+	u, e3 := url.Parse(raw)
+	if e1 != nil || e2 != nil || e3 != nil || !SeedPartner(from, to) {
+		return raw
+	}
+	origin, err := requestOrigin(u)
+	old, _ := requestOrigin(from)
+	if err != nil || origin != old {
+		return raw
+	}
+	u.Scheme, u.Host = to.Scheme, to.Host
+	return u.String()
 }
 
 // DiscoverSitemaps is optional. A bad declaration or missing child leaves
@@ -173,11 +200,12 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 			s.discovery.Manifests = append(s.discovery.Manifests, seo.Manifest{Parent: robotsURL, Kind: "declaration", PartialReason: "invalid_location"})
 			continue
 		}
+		abs = MoveSitemap(abs, s.config.OriginalSeedURL, s.config.SeedURL)
 		if err = s.loadManifest(ctx, manifestRef{url: abs, parent: robotsURL}, s.manifestsSeen, 0, true); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if errors.Is(err, ErrRequestBudget) || len(s.discovery.Manifests) >= maxRunManifests {
+			if (errors.Is(err, ErrRequestBudget) && !errors.Is(err, ErrOriginBudget)) || len(s.discovery.Manifests) >= maxRunManifests {
 				break
 			}
 		}
@@ -186,6 +214,7 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 }
 
 type manifestRef struct {
+	locationErrors       []string
 	url, parent, lastmod string
 }
 
@@ -201,7 +230,7 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 		return errors.New("manifest count limit reached")
 	}
 	id := len(d.Manifests)
-	d.Manifests = append(d.Manifests, seo.Manifest{URL: normalize.Redact(key), Parent: normalize.Redact(ref.parent), Lastmod: ref.lastmod, InvalidLastmod: !validLastmod(ref.lastmod, "sitemapindex")})
+	d.Manifests = append(d.Manifests, seo.Manifest{LocationErrors: ref.locationErrors, URL: normalize.Redact(key), Parent: normalize.Redact(ref.parent), Lastmod: ref.lastmod, InvalidLastmod: !validLastmod(ref.lastmod, "sitemapindex")})
 	manifest := &d.Manifests[id]
 	fail := func(reason string, err error) error {
 		d.Partial = true
@@ -249,7 +278,7 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 	}
 	for _, child := range children {
 		if err := s.loadManifest(ctx, child, visited, depth+1, optional); err != nil {
-			if !optional || ctx.Err() != nil || errors.Is(err, ErrRequestBudget) || len(d.Manifests) >= maxRunManifests {
+			if !optional || ctx.Err() != nil || (errors.Is(err, ErrRequestBudget) && !errors.Is(err, ErrOriginBudget)) || len(d.Manifests) >= maxRunManifests {
 				return err
 			}
 		}
@@ -281,9 +310,22 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 			m.PartialReason = "invalid_location"
 			return nil
 		}
+		var warnings []string
+		if m.Kind == "sitemapindex" || m.Kind == "urlset" {
+			raw = strings.TrimSpace(raw)
+			if u, err := url.Parse(raw); err == nil && !u.IsAbs() {
+				warnings = append(warnings, "relative_location")
+			}
+			if strings.Contains(raw, " ") {
+				warnings = append(warnings, "space_in_location")
+			}
+			if utf8.RuneCountInString(raw) >= 2048 {
+				warnings = append(warnings, "location_too_long")
+			}
+		}
 		modified := entry.modified(m.Kind)
 		if m.Kind == "sitemapindex" {
-			children = append(children, manifestRef{url: loc, parent: base, lastmod: modified})
+			children = append(children, manifestRef{url: loc, parent: base, lastmod: modified, locationErrors: warnings})
 			return nil
 		}
 		if len(d.Memberships) >= maxRunMemberships {
@@ -293,7 +335,7 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 		if err != nil {
 			return errors.New("invalid sitemap URL")
 		}
-		member := seo.Membership{URL: key, Manifest: id, Position: m.Count, Lastmod: modified, InvalidLastmod: !validLastmod(modified, m.Kind)}
+		member := seo.Membership{LocationErrors: warnings, URL: key, Manifest: id, Position: m.Count, Lastmod: modified, InvalidLastmod: !validLastmod(modified, m.Kind)}
 		for _, alt := range entry.Links {
 			if !strings.EqualFold(alt.Rel, "alternate") || alt.Lang == "" || alt.Href == "" {
 				continue

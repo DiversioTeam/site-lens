@@ -38,6 +38,9 @@ func cmdExportLinks(args []string, globalFlags map[string]string) error {
 		return fmt.Errorf("report export-links: cannot open the local database for reading")
 	}
 	defer db.Close()
+	if err := requireReportPages(db, id); err != nil {
+		return err
+	}
 	var summary storage.LinkExportSummary
 	err = writeNewPrivateFile(ctx, out, func(w io.Writer) error {
 		enc := json.NewEncoder(w)

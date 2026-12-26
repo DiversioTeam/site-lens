@@ -75,6 +75,11 @@ or graph must contain an explicit nonempty `@type` value. Empty JSON objects
 do not count. Invalid JSON syntax remains a separate control. These checks
 cannot establish rich result eligibility or citation likelihood.
 
+## What to fix first
+
+P0 · Fix first. These are errors or broken key pages. Key pages are the starting page and pages given a positive priority in the inventory. P1 · Plan a fix for warnings and other broken pages. P2 · Review these notes when useful.
+A warning stays P1 even if it affects every page.
+
 ## Deterministic health scores
 
 All five scores are nullable. An empty HTML sample, interrupted crawl,
@@ -103,6 +108,10 @@ runs using the current rules without changing stored issues, use
 site-lens compare --base 1 --target 2 --format json --read-only --re-eval
 ```
 
+- You can compare an audit with a crawl of the same site. If only one
+  looked for sitemaps in robots.txt, `discovery_note` explains the difference.
+  A final slash on the starting address makes no difference to the settings
+  check. Page addresses keep their original meaning.
 - Check `incompatible_reason` first. Different sites, URL identity versions,
   effective crawl profiles or rule versions preclude a comparison. Sampling
   limits, concurrency, timing and retry settings may vary. Re-evaluating
@@ -189,3 +198,9 @@ the wire response, the source run and any inherited header evidence.
 `provenance.schema_version` identifies the schema supported by the
 report generator. It does not establish which optional observations were
 captured in an older database.
+
+Status queries select the latest attempt for each URL. Stored issue queries
+keep the original issue order. SQLite counts all matches before applying
+the limit. Neither view needs to load unrelated pages. Use --re-eval to
+check saved facts again. A run with no record of evaluation still needs
+that check. Reports summarize older runs one at a time.

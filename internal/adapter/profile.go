@@ -110,7 +110,7 @@ func AuditProfile(s report.RunSnapshot, p *seo.SiteProfile) (*seo.ProfileAudit, 
 		c.limit(a.Status)
 		return a, nil
 	}
-	if s.State != "completed" || s.CompletionReason != "exhausted" || s.Scheduled > s.Attempted {
+	if !s.Exhausted() {
 		c.limit("incomplete_crawl")
 	}
 	if s.Discovery != nil && s.Discovery.Partial {
@@ -195,7 +195,7 @@ func (c *profileReview) collect(s report.RunSnapshot, p *seo.SiteProfile) []stri
 	}
 	for key, d := range s.Dispositions {
 		switch d {
-		case "budget", "depth", "query_family_limit", "template_limit", "calendar_limit", "unobserved", "filter", "paused", "stopped", "blocked", "robots_unavailable", "extraction_failed", "incomplete_body", "file_too_large":
+		case "budget", "depth", "session_limit", "query_family_limit", "template_limit", "calendar_limit", "unobserved", "filter", "paused", "stopped", "blocked", "robots_unavailable", "rate_limited", "extraction_failed", "incomplete_body", "file_too_large":
 			add(key)
 		}
 	}
@@ -274,6 +274,9 @@ func (c *profileReview) intent(path, intent string) profileResult {
 		return missingEvidence(intent, c.dispositions[key])
 	}
 	at := c.attempts[key]
+	if at.StatusCode != nil && *at.StatusCode == 429 {
+		return missingEvidence(intent, "rate_limited")
+	}
 	if at.StatusCode != nil && *at.StatusCode >= 400 {
 		return compareEvidence(intent, fmt.Sprintf("HTTP %d", *at.StatusCode), false)
 	}
@@ -294,7 +297,7 @@ func (c *profileReview) intent(path, intent string) profileResult {
 
 func incompleteProfileEvidence(state string) bool {
 	switch state {
-	case "blocked", "budget", "stopped", "paused", "robots_unavailable", "extraction_failed", "file_too_large", "incomplete_body", "unobserved":
+	case "blocked", "budget", "stopped", "paused", "robots_unavailable", "rate_limited", "extraction_failed", "file_too_large", "incomplete_body", "unobserved":
 		return true
 	}
 	return false

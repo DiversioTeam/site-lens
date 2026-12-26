@@ -220,7 +220,7 @@ func formatPolicyRule(ok bool, rule, target string) string {
 }
 
 func (f providerFacts) evaluateRobots(d *seo.ProviderDecision) {
-	if f.rules.failure != "" {
+	if f.rules.simulationFailure() != "" {
 		d.RobotsState = "unknown"
 		return
 	}
@@ -241,7 +241,7 @@ func (f providerFacts) evaluate(d seo.ProviderDecision, date string, preview boo
 		return "unknown", "user_action_robots_not_binding"
 	}
 	if d.RobotsState == "unknown" {
-		return "unknown", f.rules.failure
+		return "unknown", f.rules.simulationFailure()
 	}
 	if d.Product == "google_extended" && preview && date >= "2027-01-01" && !f.rules.hasGroup(d.Token) && strings.HasPrefix(f.shared, "disallow ") {
 		return "restricted", "proposed_shared_training_opt_out"

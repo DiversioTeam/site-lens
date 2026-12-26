@@ -106,3 +106,24 @@ func TestRedactURLAndExamples(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestUnreservedIdentity(t *testing.T) {
+	if got := MustNormalize("https://a.test/%7eme/%41%2f?q=%61+%26"); got != "https://a.test/~me/A%2F?q=a+%26" {
+		t.Fatal(got)
+	}
+}
+
+func TestDotSegments(t *testing.T) {
+	for raw, want := range map[string]string{"/dir/sub/../leaf": "/dir/leaf", "/a//b/./": "/a//b/", "/x/%2e%2E/a%2Fb?x=1": "/a%2Fb?x=1", "/%7e": "/~"} {
+		const base = "https://site.test"
+		if got := MustNormalize(base + raw); got != base+want {
+			t.Errorf("%s: %s", raw, got)
+		}
+	}
+}
+
+func TestQueryHexCase(t *testing.T) {
+	if MustNormalize("https://a.test/?q=%c3%a9") != MustNormalize("https://a.test/?q=%C3%A9") {
+		t.Error("same bytes, different keys")
+	}
+}

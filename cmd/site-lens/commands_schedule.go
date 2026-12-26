@@ -13,7 +13,6 @@ import (
 	"github.com/DiversioTeam/site-lens/internal/config"
 	"github.com/DiversioTeam/site-lens/internal/crawl"
 	"github.com/DiversioTeam/site-lens/internal/normalize"
-	"github.com/DiversioTeam/site-lens/internal/report"
 	"github.com/DiversioTeam/site-lens/internal/schedule"
 	"github.com/DiversioTeam/site-lens/internal/storage"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -128,6 +127,14 @@ func executeScheduled(ctx context.Context, job schedule.Job) (schedule.Result, e
 		options.CompareRunID = &job.PreviousRunID
 	}
 	sched := crawl.NewScheduler(runtime, nil)
+	seed, err = settleSeed(seed, sched.LookupSeed(ctx, seed, nil))
+	if err != nil {
+		return result, err
+	}
+	runtime.SeedURL = normalize.Redact(seed)
+	if err := sched.BindSeed(runtime); err != nil {
+		return result, err
+	}
 	if err := sched.AddSeed(seed, 0); err != nil {
 		return result, err
 	}
@@ -143,7 +150,7 @@ func executeScheduled(ctx context.Context, job schedule.Job) (schedule.Result, e
 		return result, err
 	}
 	result.RunID = run.ID
-	if err := executeCrawl(ctx, db, config.Default(), run, runtime, sched, nil, []string{seed}, crawl.ProgressOptions{ClosedFrontier: true}); err != nil {
+	if err := executeCrawl(ctx, db, config.Default(), run, runtime, sched, nil, []string{seed}, crawl.ProgressOptions{ClosedFrontier: true}, nil); err != nil {
 		return result, err
 	}
 	if err := context.Cause(ctx); err != nil {
@@ -156,7 +163,7 @@ func executeScheduled(ctx context.Context, job schedule.Job) (schedule.Result, e
 	if err := context.Cause(ctx); err != nil {
 		return result, err
 	}
-	if _, err := report.WritePackage(data, job.Output, false); err != nil {
+	if _, err := writePackage(db.Path(), data, job.Output, false); err != nil {
 		return result, err
 	}
 	result.Pages = data.Coverage.SavedHTMLPages

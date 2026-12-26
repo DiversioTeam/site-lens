@@ -1,6 +1,6 @@
 # Crawler sitemap discovery
 
-A sitemap supplies discovery candidates. Each XML request, including
+A sitemap supplies discovery candidates. Each sitemap request, including
 a nested file or redirect, shares the [request policy](crawler-robots.md),
 remaining budgets, configured crawler identity and robots checks of the
 crawl. An explicit sitemap must fall within the approved scope. Entries
@@ -16,7 +16,7 @@ checks robots before the page fetch.
 ```text
 Scheduler.AddSitemap("https://example.com/sitemap.xml")
         │
-        ├─ fetch sitemap XML
+        ├─ fetch XML or UTF-8 text
         │
         ├─ root is <urlset>?
         │      │
@@ -51,13 +51,9 @@ if err := scheduler.AddSitemapContext(ctx, "https://example.com/sitemap.xml"); e
 
 The CLI calls `AddSitemapContext` during crawl setup when `--sitemap` is provided, before the run row is created and before `orch.Run(...)` creates fetch attempts.
 
-This order prevents a failed sitemap from creating an orphaned run.
-
-```text
-load sitemap first
-    ├─ success -> create run row, snapshot config, start crawl
-    └─ failure -> return a clear CLI error with no orphan queued run
-```
+The CLI warns when a sitemap cannot be read or falls outside the crawl.
+It saves the reason in discovery and continues with queued addresses.
+If none remain, check the sitemap and the filters before trying again.
 
 Sitemap URLs are also snapshotted into `RuntimeConfig.SitemapURLs` so a stored run can explain which sitemap inputs expanded the queue.
 
@@ -222,3 +218,11 @@ go test -race ./... -count=1
 | `internal/crawl/scheduler.go` | Owns seed scheduling, filters, dedupe, robots checks, metrics, and resume state. |
 | `docs/crawler-scheduler.md` | Explains scheduler counts, locks, and resume state. |
 | `docs/crawler-filtering.md` | Explains filter behavior used by sitemap page URLs. |
+
+Text sitemaps use one full HTTP or HTTPS URL per line. They have the same limits and checks as XML. Reports show kind urlset and format text.
+
+Check location_errors on entries and child sitemaps. For relative_location,
+include the scheme and host. For location_too_long, shorten the address to
+fewer than 2,048 characters. The crawler still resolves usable relative
+locations and applies its separate 8,192-byte limit. Older captures have
+no location checks.

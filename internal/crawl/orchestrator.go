@@ -13,16 +13,6 @@ import (
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
-// Tuning parameters for the orchestrator.
-//
-// Metrics are flushed to storage periodically rather than after every
-// URL. This avoids excessive DB writes (50 URLs per batch) while keeping
-// the UI responsive (at most 30s staleness).
-const (
-	metricsFlushInterval = 30 * time.Second // flush counters to storage at least this often
-	metricsFlushBatch    = 50               // flush counters after this many URLs
-)
-
 // ────────────────────────────────────────────────────────────────
 // Orchestrator — the crawl loop
 // ────────────────────────────────────────────────────────────────
@@ -253,7 +243,7 @@ type Orchestrator struct {
 	savedPages     int
 	failedAttempts int
 	maxDepth       int
-	lastFlush      time.Time
+	lastProgress   time.Time
 	dispositions   map[string]string
 }
 
@@ -289,6 +279,7 @@ func NewOrchestrator(cfg OrchestratorConfig) *Orchestrator {
 	f := *cfg.Fetcher
 	client := *f.client
 	client.Transport = cfg.Scheduler.PageTransport(client.Transport)
+	client.Transport.(*policyTransport).yieldRobots = true
 	f.client = &client
 	f.stopAtRedirect = !cfg.Config.FollowRedirects
 	return &Orchestrator{
@@ -322,9 +313,6 @@ func NewOrchestrator(cfg OrchestratorConfig) *Orchestrator {
 //
 // Returns OrchestratorStats even on error (partial progress is preserved).
 func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats, error) {
-	o.logger.Printf("orchestrator: starting crawl run %d (max_urls=%d, max_depth=%d, concurrency=%d)",
-		runID, o.config.MaxURLs, o.config.MaxDepth, o.config.Concurrency)
-
 	if o.progress.Resume != nil {
 		if err := o.restoreProgress(ctx, runID); err != nil {
 			return nil, fmt.Errorf("resume run %d: %w", runID, err)
@@ -337,7 +325,9 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 	defer cancel()
 	stats, err := o.crawlLoop(runCtx, runID)
 	if errors.Is(err, errPauseRequested) {
-		if pauseErr := o.saveProgress(context.WithoutCancel(ctx), runID); pauseErr == nil {
+		o.scheduler.omitSignInLinks()
+		stats = o.stats()
+		if pauseErr := o.saveProgress(context.WithoutCancel(ctx), runID, stats); pauseErr == nil {
 			stats.CompletionReason = "paused"
 			return stats, nil
 		} else {
@@ -345,8 +335,20 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 		}
 	}
 	pending := o.scheduler.PendingURLs()
+	deferred := o.scheduler.DeferredOrigins()
+	held := 0
+	for _, u := range pending {
+		origin, _, _, _ := robotsRequestParts(u)
+		if deferred[origin] != "" {
+			o.dispositions[u] = "rate_limited"
+			held++
+		}
+	}
 	reason := "exhausted"
 	switch {
+	case errors.Is(err, errUnsafeFrontier):
+		reason = "stopped"
+		err = errors.New("This crawl stopped because some addresses could not be saved safely. Start a new crawl with public links.")
 	case ctx.Err() != nil:
 		reason = "stopped"
 		err = ctx.Err()
@@ -355,17 +357,20 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 		err = nil
 	case err != nil:
 		reason = "failed"
-	case len(pending) > 0:
-		reason = "budget"
-	}
-	for _, u := range pending {
-		if _, ok := o.dispositions[u]; !ok {
-			o.dispositions[u] = reason
-		}
+	case held > 0 && held == stats.QueueLen:
+		reason = "rate_limited"
+
 	}
 	for u, disposition := range o.scheduler.SkippedURLs() {
 		if _, ok := o.dispositions[u]; !ok {
 			o.dispositions[u] = disposition
+		}
+	}
+	progress := seo.SummarizeCrawl(stats.Scheduled, stats.Attempted, stats.SavedPages, reason, o.dispositions)
+	reason, stats.Notices = progress.Reason, progress.Notices
+	for _, u := range pending {
+		if _, ok := o.dispositions[u]; !ok {
+			o.dispositions[u] = reason
 		}
 	}
 	// Finalize with a live context even if the operator interrupted the crawl.
@@ -404,8 +409,6 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 		return stats, fmt.Errorf("transition run %d to completed: %w", runID, err)
 	}
 
-	o.logger.Printf("orchestrator: crawl complete (attempted=%d, saved=%d, failed=%d, max_depth=%d)",
-		stats.Attempted, stats.SavedPages, stats.FailedAttempts, stats.MaxDepth)
 	return stats, nil
 }
 
@@ -424,7 +427,7 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 //  7. Records the attempt (every fetch, success or failure)
 //  8. Updates backoff state (success resets, error increases)
 //  9. Extracts metadata/content signals, saves pages, and records/discovers links
-//  10. Periodically flushes metrics to storage
+//  10. Writes a consistent snapshot after each attempt to storage
 //  11. Sleeps for the configured inter-request delay
 //
 // The loop exits when:
@@ -438,7 +441,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 	if err := o.flushMetrics(ctx, runID); err != nil {
 		return o.stats(), err
 	}
-	o.lastFlush = time.Now()
+	o.lastProgress = time.Now()
 	startedAt := o.attempted
 	for {
 		if err := context.Cause(ctx); err != nil {
@@ -464,9 +467,18 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 				continue
 			}
 		}
-		raw, key, depth, err := o.scheduler.nextCandidate(ctx)
+		item, err := o.scheduler.nextItem(ctx)
+		raw, key, depth := item.RawURL, item.NormURL, item.Depth
 		if errors.Is(err, ErrQueueDrained) {
 			return o.stats(), nil
+		}
+		if errors.Is(err, errDeferred) {
+			o.dispositions[key] = "rate_limited"
+			continue
+		}
+		if errors.Is(err, ErrOriginBudget) {
+			o.scheduler.unschedule(key, "budget")
+			continue
 		}
 		if errors.Is(err, ErrRequestBudget) {
 			if key != "" {
@@ -500,6 +512,10 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 				o.dispositions[key] = "unobserved"
 				return o.stats(), err
 			}
+			if result.retryRobots {
+				o.scheduler.queue.putBack(item)
+				continue
+			}
 			if result.Status == seo.AttemptServerError || result.Status.IsNetworkError() || result.StatusCode == 429 {
 				o.backoff.RecordError(domain)
 			} else {
@@ -518,44 +534,68 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 // commitResult runs only in frontier order, including after parallel I/O.
 func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string, depth int, result *FetchResult) error {
 	o.maxDepth = max(o.maxDepth, depth)
+	var extraction seo.PageExtraction
+	var err error
+	if result.IsHTML() {
+		if result.Reused != nil {
+			extraction = *result.Reused
+		} else if decoder, ok := o.extractor.(interface {
+			ExtractResponse(context.Context, string, []byte, string) (seo.PageExtraction, error)
+		}); ok {
+			extraction, err = decoder.ExtractResponse(ctx, result.FinalURL, result.Body, result.DocumentType)
+		} else {
+			extraction, err = o.extractor.Extract(ctx, result.FinalURL, result.Body)
+		}
+		if err != nil {
+			result.Status = seo.AttemptExtractionFailed
+			result.ErrorMessage = normalize.Redact(err.Error())
+			o.logger.Printf("Could not read HTML at %s: %s", key, result.ErrorMessage)
+		}
+	}
+	if warning := extraction.Indexing.EncodingWarning; warning != "" {
+		o.logger.Printf("%s: %s", key, warning)
+	}
 	if err := o.recordAttempt(ctx, runID, key, result); err != nil {
 		return err
 	}
-	if result.Status == seo.AttemptBudgetExceeded {
+	if result.Status == seo.AttemptBudgetExceeded && !result.originBudget {
 		return ErrRequestBudget
 	}
 	if result.IsHTML() {
-		if err := o.saveHTML(ctx, runID, key, depth, result); err != nil {
+		if err := o.saveHTML(ctx, runID, key, depth, result, extraction); err != nil {
 			return err
 		}
 	}
-	if o.attempted%metricsFlushBatch == 0 || time.Since(o.lastFlush) > metricsFlushInterval {
-		if err := o.flushMetrics(ctx, runID); err != nil {
-			return err
+	if err := o.flushMetrics(ctx, runID); err != nil {
+		return err
+	}
+	if o.attempted == 1 || o.attempted%50 == 0 || time.Since(o.lastProgress) >= 5*time.Second {
+		m := o.scheduler.Metrics()
+		if m.Pending > 0 && (o.config.MaxURLs == 0 || o.attempted < o.config.MaxURLs) {
+			o.logger.Print(FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, m.Scheduled))
 		}
-		o.lastFlush = time.Now()
+		o.lastProgress = time.Now()
 	}
 	return nil
 }
 
+// FormatProgress counts attempts against the limit. Waiting includes
+// discovered work beyond this run's limit and unfinished parallel requests.
+func FormatProgress(read, limit, saved, scheduled int) string {
+	capText := ""
+	if limit > 0 {
+		capText = fmt.Sprintf(" of %d", limit)
+	}
+	return fmt.Sprintf("%d%s read, %d saved, %d waiting", read, capText, saved, seo.SummarizeCrawl(scheduled, read, saved, "", nil).Waiting)
+}
+
 // Save document facts and resolve relative links at the final response URL.
 // The attempt and inbound edge keep the original requested identity.
-func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, depth int, result *FetchResult) error {
+func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, depth int, result *FetchResult, extraction seo.PageExtraction) error {
 	pageURL := result.FinalURL
 	pageKey, err := normalize.Normalize(pageURL)
 	if err != nil {
 		return fmt.Errorf("final URL: %w", err)
-	}
-	var extraction seo.PageExtraction
-	if result.Reused != nil {
-		extraction = *result.Reused
-	} else {
-		extraction, err = o.extractor.Extract(ctx, pageURL, result.Body)
-	}
-	if err != nil {
-		o.dispositions[key] = "extraction_failed"
-		o.failedAttempts++
-		return nil
 	}
 	internalLinksCount, externalLinksCount := recomputeExtractedLinkCounts(pageKey, extraction.Links)
 	inserted, err := o.store.SavePage(ctx, PageRecord{
@@ -594,12 +634,15 @@ func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, de
 		MainText:           extraction.MainText,
 		MainTextTruncated:  extraction.MainTextTruncated,
 		Depth:              depth,
-		IsInternal:         o.config.SeedURL == "" || targetDomainFromURL(pageKey) == targetDomainFromURL(o.config.SeedURL),
+		IsInternal:         o.config.SeedURL == "" || pageOrigin(pageKey) == pageOrigin(o.config.SeedURL),
 		ResponseTimeMs:     result.ResponseTimeMs,
 	})
 
 	if err != nil {
 		return fmt.Errorf("save page %s: %w", pageKey, err)
+	}
+	if pageKey != key {
+		o.scheduler.savedDestination(pageKey)
 	}
 	if inserted {
 		o.savedPages++
@@ -644,12 +687,12 @@ func (o *Orchestrator) recordLinksAndDiscover(ctx context.Context, runID int64,
 		return nil
 	}
 
-	sourceDomain := targetDomainFromURL(normURL)
+	sourceOrigin := pageOrigin(normURL)
 	records := make([]LinkRecord, 0, len(links))
 	for _, link := range links {
-		targetNorm, targetDomain, isInternal, ok, err := classifyExtractedLink(sourceDomain, link)
+		targetNorm, targetDomain, isInternal, ok, err := classifyExtractedLink(sourceOrigin, link)
 		if err != nil {
-			o.logger.Printf("orchestrator: skipping invalid extracted link %q from %s: %v", normalize.Redact(link.URL), normURL, normalize.Redact(err.Error()))
+			o.logger.Printf("skipping a link that is no address, %q on %s: %v", normalize.Redact(link.URL), normURL, normalize.Redact(err.Error()))
 			continue
 		}
 		if !ok {
@@ -672,7 +715,7 @@ func (o *Orchestrator) recordLinksAndDiscover(ctx context.Context, runID int64,
 		})
 
 		if err := o.scheduler.AddDiscovered(link.URL, rawURL, depth, isInternal); err != nil {
-			o.logger.Printf("orchestrator: error scheduling discovered link %q from %s: %v", normalize.Redact(link.URL), normURL, normalize.Redact(err.Error()))
+			o.logger.Printf("could not queue the link %q on %s: %v", normalize.Redact(link.URL), normURL, normalize.Redact(err.Error()))
 		}
 	}
 
@@ -717,6 +760,8 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 	}
 	disposition := "failed"
 	switch r.Status {
+	case seo.AttemptExtractionFailed:
+		disposition = string(r.Status)
 	case seo.AttemptSuccess:
 		disposition = "fetched"
 	case seo.AttemptRedirect:
@@ -735,6 +780,9 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 	if r.Status != seo.AttemptBudgetExceeded && (r.StatusCode == 206 || r.BodyTruncated) {
 		disposition = "incomplete_body"
 	}
+	if r.StatusCode == 429 || r.rateLimited {
+		disposition = "rate_limited"
+	}
 	o.dispositions[key] = disposition
 	return nil
 }
@@ -744,15 +792,12 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 // ────────────────────────────────────────────────────────────────
 
 // flushMetrics writes the orchestrator's in-memory counters to storage.
-// Called periodically (every 50 URLs / 30 seconds) and at the end of the run.
+// Keep all counters in one update so status never mixes snapshots.
 //
 // The scheduler's Metrics() provides discovered/scheduled counts.
 // The orchestrator's own counters provide attempted/saved/failed/depth.
 func (o *Orchestrator) flushMetrics(ctx context.Context, runID int64) error {
 	metrics := o.scheduler.Metrics()
-	o.logger.Printf("orchestrator: flush metrics discovered=%d scheduled=%d attempted=%d saved=%d failed=%d depth=%d",
-		metrics.Discovered, metrics.Scheduled, o.attempted, o.savedPages, o.failedAttempts, o.maxDepth)
-
 	if err := o.store.UpdateMetrics(ctx, runID,
 		metrics.Discovered, metrics.Scheduled,
 		o.attempted, o.savedPages, o.failedAttempts, o.maxDepth,
@@ -770,20 +815,22 @@ func (o *Orchestrator) flushMetrics(ctx context.Context, runID int64) error {
 // Safe to call at any point during the crawl.
 func (o *Orchestrator) stats() *OrchestratorStats {
 	metrics := o.scheduler.Metrics()
+	progress := seo.SummarizeCrawl(metrics.Scheduled, o.attempted, o.savedPages, "", nil)
 	return &OrchestratorStats{
 		Discovered:     metrics.Discovered,
 		Scheduled:      metrics.Scheduled,
-		Attempted:      o.attempted,
-		SavedPages:     o.savedPages,
+		Attempted:      progress.Read,
+		SavedPages:     progress.Saved,
 		FailedAttempts: o.failedAttempts,
 		MaxDepth:       o.maxDepth,
-		QueueLen:       metrics.Pending,
+		QueueLen:       progress.Waiting,
 	}
 }
 
 // OrchestratorStats holds run-level statistics at any point during a crawl.
 // These are the same counters stored in the runs table.
 type OrchestratorStats struct {
+	Notices          []string
 	CompletionReason string
 	Discovered       int // total unique URLs found (before filtering)
 	Scheduled        int // URLs that passed filter + dedup
@@ -845,6 +892,14 @@ func isCrawlableHTTPURL(rawURL string) bool {
 	return u.Host != "" && (scheme == "http" || scheme == "https")
 }
 
+func pageOrigin(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return normalize.Origin(u)
+}
+
 func targetDomainFromURL(rawURL string) string {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -862,9 +917,9 @@ func targetDomainFromURL(rawURL string) string {
 // subtle class of report bugs: saved_pages counts disagreeing with rows in
 // links because a fake/custom extractor supplied stale counts.
 func recomputeExtractedLinkCounts(sourceURL string, links []seo.ExtractedLink) (internalCount, externalCount int) {
-	sourceDomain := targetDomainFromURL(sourceURL)
+	sourceOrigin := pageOrigin(sourceURL)
 	for _, link := range links {
-		_, _, isInternal, ok, err := classifyExtractedLink(sourceDomain, link)
+		_, _, isInternal, ok, err := classifyExtractedLink(sourceOrigin, link)
 		if err != nil || !ok {
 			continue
 		}
@@ -879,9 +934,9 @@ func recomputeExtractedLinkCounts(sourceURL string, links []seo.ExtractedLink) (
 
 // classifyExtractedLink is the single defense-in-depth gate for extracted
 // links crossing into storage/scheduling. It rejects non-HTTP(S) links,
-// normalizes the target URL, and recomputes internal/external from domains
+// normalizes the target URL, and recomputes internal/external from origins
 // instead of trusting the extractor payload.
-func classifyExtractedLink(sourceDomain string, link seo.ExtractedLink) (targetNorm, targetDomain string, isInternal, ok bool, err error) {
+func classifyExtractedLink(sourceOrigin string, link seo.ExtractedLink) (targetNorm, targetDomain string, isInternal, ok bool, err error) {
 	if !isCrawlableHTTPURL(link.URL) {
 		return "", "", false, false, nil
 	}
@@ -890,7 +945,7 @@ func classifyExtractedLink(sourceDomain string, link seo.ExtractedLink) (targetN
 		return "", "", false, false, err
 	}
 	targetDomain = targetDomainFromURL(targetNorm)
-	isInternal = targetDomain != "" && targetDomain == sourceDomain
+	isInternal = targetDomain != "" && pageOrigin(targetNorm) == sourceOrigin
 	return targetNorm, targetDomain, isInternal, true, nil
 }
 

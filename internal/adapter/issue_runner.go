@@ -424,7 +424,7 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 			locale = page.Indexing.Locale
 		}
 		inputs = append(inputs, extract.IssuePage{
-			Locale:          locale,
+			Alternates: append(payloads.Hreflang, control.alternates...), Locale: locale,
 			ID:              page.ID,
 			RunID:           page.RunID,
 			URL:             page.NormalizedURL,
@@ -460,6 +460,13 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 	}
 
 	attemptStateByURL := latestAttemptByURL(attempts)
+	for i, p := range inputs {
+		if key, err := normalize.Normalize(p.CanonicalURL); err == nil && key != "" {
+			a := attemptStateByURL[key]
+			inputs[i].CanonicalStatus = a.statusCode
+			inputs[i].CanonicalError = a.errorType
+		}
+	}
 
 	for _, link := range links {
 		sourceIdx, ok := inputIndexByURL[link.SourceURL]
@@ -497,6 +504,15 @@ func latestAttemptByURL(attempts []storage.URLAttempt) map[string]attemptTargetS
 			statusCode:     attempt.StatusCode,
 			redirectStatus: attempt.RedirectStatus(),
 			errorType:      attempt.ErrorType,
+		}
+	}
+	for _, a := range attempts {
+		if len(a.Hops) == 0 || a.FinalURL == "" || a.StatusCode == nil || *a.StatusCode < 200 || *a.StatusCode >= 300 || a.ErrorType != "" && a.ErrorType != string(seo.AttemptSuccess) {
+			continue
+		}
+		key, err := normalize.Normalize(a.FinalURL)
+		if _, direct := attemptStateByURL[key]; !direct && err == nil && a.Hops[len(a.Hops)-1].StatusCode == *a.StatusCode {
+			attemptStateByURL[key] = attemptTargetState{statusCode: a.StatusCode}
 		}
 	}
 	return attemptStateByURL

@@ -19,6 +19,7 @@ func IndexingDecisions(pages []storage.SavedPage, attempts []storage.URLAttempt,
 }
 
 type pageControls struct {
+	alternates []seo.HreflangReference
 	header     extract.RobotsDirectives
 	observed   bool
 	canonicals []seo.CanonicalDeclaration
@@ -36,10 +37,13 @@ func indexDocuments(pages []storage.SavedPage, attempts []storage.URLAttempt, as
 		switch seo.AttemptStatus(a.ErrorType) {
 		case seo.AttemptRobotsDenied:
 			state = "blocked"
-		case seo.AttemptFilteredOut, seo.AttemptRobotsUnavailable, seo.AttemptOutOfScope, seo.AttemptBudgetExceeded:
+		case seo.AttemptFilteredOut, seo.AttemptRobotsUnavailable, seo.AttemptOutOfScope, seo.AttemptBudgetExceeded, seo.AttemptRateLimited:
 			state = "unknown"
 		default:
-			if a.RedirectStatus() != 0 {
+			if a.StatusCode != nil && *a.StatusCode == 429 {
+				state = "unknown"
+			}
+			if a.RedirectStatus() != 0 && !seo.AttemptStatus(a.ErrorType).IsRedirectFailure() && a.StatusCode != nil && *a.StatusCode < 400 {
 				state = "moved"
 			}
 		}
@@ -102,7 +106,7 @@ func indexDocuments(pages []storage.SavedPage, attempts []storage.URLAttempt, as
 			d.Directives = append(d.Directives, extract.DirectiveSources("", nil, hop.RobotsTags)...)
 		}
 		preferred, _ := extract.UniqueCanonical(d.Canonicals)
-		controls[url] = pageControls{header: extract.ParseRobotsDirectives(hop.RobotsTags...), observed: observed, canonicals: d.Canonicals, preferred: preferred}
+		controls[url] = pageControls{alternates: extract.HTTPAlternates(url, hop.Links), header: extract.ParseRobotsDirectives(hop.RobotsTags...), observed: observed, canonicals: d.Canonicals, preferred: preferred}
 		extract.ResolveIndexing(&d, complete)
 		out = append(out, d)
 	}

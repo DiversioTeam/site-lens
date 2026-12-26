@@ -32,6 +32,7 @@ type frontierCheckpoint struct {
 	RemainingBytes int64                       `json:"remaining_bytes"`
 	RemainingTime  time.Duration               `json:"remaining_time_ns"`
 	Requests       map[string]int              `json:"origin_requests"`
+	Deferred       map[string]string           `json:"deferred,omitempty"`
 	RetryAt        map[string]time.Time        `json:"retry_at"`
 	Robots         map[string]checkpointPolicy `json:"robots"`
 }
@@ -128,19 +129,21 @@ func unsafeCheckpointReference(key string) bool {
 func (s *Scheduler) snapshotPolicies() map[string]checkpointPolicy {
 	s.robots.mu.Lock()
 	defer s.robots.mu.Unlock()
+	s.robots.paceMu.Lock()
+	defer s.robots.paceMu.Unlock()
 	now := s.robots.currentTime()
 	out := make(map[string]checkpointPolicy, len(s.robots.rules))
 	for origin, r := range s.robots.rules {
 		// Do not store no-store/expired policies. Keep the last reserved
 		// slot so the first revalidation cannot reset Crawl-delay.
-		entry := checkpointPolicy{LastRequest: r.lastRequest}
+		entry := checkpointPolicy{LastRequest: s.robots.last[origin]}
 		if r.fetchedAt.After(now) || robotsRulesExpired(now, r.fetchedAt, min(r.maxAge, s.robots.ttl)) {
 			out[origin] = entry
 			continue
 		}
 		entry.FetchedAt, entry.MaxAge, entry.Status, entry.Failure = r.fetchedAt, min(r.maxAge, s.robots.ttl), r.status, r.failure
 		entry.Sitemaps = slices.Clone(r.sitemaps)
-		refresh := slices.ContainsFunc(r.sitemaps, unsafeCheckpointValue)
+		refresh := r.hasHTML || slices.ContainsFunc(r.sitemaps, unsafeCheckpointValue)
 		for _, g := range r.groups {
 			group := checkpointGroup{Agents: slices.Clone(g.agents)}
 			refresh = refresh || slices.ContainsFunc(g.agents, unsafeCheckpointValue)
@@ -156,11 +159,29 @@ func (s *Scheduler) snapshotPolicies() map[string]checkpointPolicy {
 		// Never remove just the sensitive rules. A partial allow/disallow
 		// set could accidentally authorize a previously denied request.
 		if refresh {
-			entry = checkpointPolicy{LastRequest: r.lastRequest}
+			entry = checkpointPolicy{LastRequest: s.robots.last[origin]}
 		}
 		out[origin] = entry
 	}
 	return out
+}
+
+const signInSkip = "sign_in"
+
+// At a pause boundary no worker can add or remove requests. Keep only
+// redacted identities for omitted links so rediscovery cannot queue them.
+func (s *Scheduler) omitSignInLinks() {
+	items := s.queue.Snapshot()
+	safe := slices.DeleteFunc(items, func(q queueItem) bool {
+		if !unsafeCheckpointValue(q.RawURL) {
+			return false
+		}
+		s.unschedule(q.NormURL, signInSkip)
+		return true
+	})
+	if len(safe) != len(items) {
+		s.queue.Restore(safe)
+	}
 }
 
 // Snapshot must run at a quiescent attempt boundary after the document,
@@ -178,6 +199,7 @@ func (s *Scheduler) Snapshot() (json.RawMessage, error) {
 	p.mu.Lock()
 	cp.Remaining, cp.RemainingBytes = p.remaining, p.remainingBytes
 	cp.RemainingTime = max(0, time.Until(p.deadline))
+	cp.Deferred = maps.Clone(p.deferred)
 	cp.Requests, cp.RetryAt = maps.Clone(p.requests), maps.Clone(p.retryAt)
 	p.mu.Unlock()
 	if err := cp.validate(s); err != nil {
@@ -211,12 +233,17 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 	if limits.origin == "" || limits.origin != f.Origin {
 		return ErrOutOfScope
 	}
-	validOrigin := func(key string) bool {
+	validOrigin := func(key string, budget bool) bool {
 		u, err := url.Parse(key)
 		if err != nil {
 			return false
 		}
 		origin, err := limits.check(u, false)
+		// Redirects for robots may spend requests elsewhere. Only the
+		// counters get this exception. Cached permissions stay in scope.
+		if err != nil && budget {
+			origin, err = limits.checkRulesElsewhere(u)
+		}
 		return err == nil && key == origin
 	}
 	if cp.Remaining < 0 || cp.Remaining > limits.remaining || cp.RemainingBytes < 0 || cp.RemainingBytes > limits.remainingBytes ||
@@ -225,7 +252,7 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 	}
 	used := limits.remaining - cp.Remaining
 	for origin, n := range cp.Requests {
-		if !validOrigin(origin) || n < 1 || n > limits.perOrigin || n > used {
+		if !validOrigin(origin, true) || n < 1 || n > limits.perOrigin || n > used {
 			return errInvalidFrontier
 		}
 		used -= n
@@ -233,13 +260,18 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 	if used != 0 {
 		return errInvalidFrontier
 	}
+	for origin := range cp.Deferred {
+		if cp.RetryAt[origin].IsZero() {
+			return errInvalidFrontier
+		}
+	}
 	for origin, at := range cp.RetryAt {
 		if cp.Requests[origin] < 1 || at.IsZero() || at.After(started.Add(time.Hour)) {
 			return errInvalidFrontier
 		}
 	}
 	for origin := range cp.Robots {
-		if !validOrigin(origin) {
+		if !validOrigin(origin, false) {
 			return ErrOutOfScope
 		}
 	}
@@ -249,13 +281,19 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 	seen := make(map[string]bool, len(f.Seen))
 	for _, key := range f.Seen {
 		norm, err := normalize.Normalize(key)
-		if err != nil || key != norm || unsafeCheckpointReference(key) || limits.checkURL(key, false) != nil {
+		if unsafeCheckpointReference(key) {
+			return errUnsafeFrontier
+		}
+		if err != nil || key != norm || limits.checkURL(key, false) != nil {
 			return errInvalidFrontier
 		}
 		seen[key] = true
 	}
 	for key, reason := range f.Skipped {
-		if seen[key] || unsafeCheckpointReference(key) || (reason != "scope" && reason != "filter" && reason != "depth" && !growthSkipped(reason)) {
+		if unsafeCheckpointReference(key) {
+			return errUnsafeFrontier
+		}
+		if seen[key] || (reason != signInSkip && reason != "budget" && reason != "evaluated" && reason != "scope" && reason != "filter" && reason != "depth" && !growthSkipped(reason)) {
 			return errInvalidFrontier
 		}
 	}
@@ -304,7 +342,7 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 }
 
 func (entry checkpointPolicy) restore(now time.Time) (*robotsRules, error) {
-	r := &robotsRules{lastRequest: entry.LastRequest, failure: "expired"}
+	r := &robotsRules{failure: "expired"}
 	// reserveDelay records the next slot *before* waiting for it. A request
 	// timeout can leave that slot in the future. Keep the reservation even if
 	// the corresponding policy expires and must be fetched again.
@@ -318,17 +356,22 @@ func (entry checkpointPolicy) restore(now time.Time) (*robotsRules, error) {
 		return r, nil
 	}
 	r.status, r.fetchedAt, r.failure, r.maxAge = entry.Status, entry.FetchedAt, entry.Failure, entry.MaxAge
+	if r.status == 206 && r.failure == "" {
+		r.failure = "partial_response"
+	}
 	switch r.failure {
 	case "":
-		r.allowAll = r.status == 404 || r.status == 410
+		r.allowAll = r.status >= 400 && r.status < 500 && r.status != 429
 		if !r.allowAll && (r.status < 200 || r.status >= 300) {
 			return nil, errInvalidFrontier
 		}
+	case "origin_budget":
+		r.cause = ErrOriginBudget
 	case "budget":
 		r.cause = ErrRequestBudget
 	case "scope":
 		r.cause = ErrOutOfScope
-	case "unreachable", "timeout", "oversize", "invalid_encoding", "rate_limited":
+	case "retry_pending", "partial_response", "unreachable", "timeout", "oversize", "invalid_encoding", "rate_limited":
 	default:
 		return nil, errInvalidFrontier
 	}
@@ -389,6 +432,7 @@ func (s *Scheduler) Restore(raw json.RawMessage) error {
 		if err != nil {
 			return err
 		}
+		r.origin = origin
 		rules[origin] = r
 	}
 	growth := newGrowthTracker(s.config.Growth)
@@ -401,8 +445,12 @@ func (s *Scheduler) Restore(raw json.RawMessage) error {
 		s.manifestsSeen[key] = true
 	}
 	s.robots.rules = rules
+	for origin, entry := range cp.Robots {
+		s.robots.last[origin] = entry.LastRequest
+	}
 	p := s.policy
 	p.remaining, p.remainingBytes = cp.Remaining, cp.RemainingBytes
+	maps.Copy(p.deferred, cp.Deferred)
 	p.requests, p.retryAt = cp.Requests, cp.RetryAt
 	p.deadline = time.Now().Add(cp.RemainingTime)
 	return nil

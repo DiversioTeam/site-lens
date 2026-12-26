@@ -46,6 +46,21 @@ func indexRun(run RunSnapshot) evidence {
 	for _, a := range run.Attempts {
 		e.attempts[a.URL] = a
 	}
+	// A saved redirect destination may have been removed from the queue.
+	for _, a := range run.Attempts {
+		if _, direct := e.attempts[a.FinalURL]; direct || a.FinalURL == "" || len(a.Hops) == 0 || !e.observedSuccess(a.URL) {
+			continue
+		}
+		last := a.Hops[len(a.Hops)-1]
+		if last.StatusCode < 200 || last.StatusCode >= 300 {
+			continue
+		}
+		a.URL = a.FinalURL
+		a.Redirected = false
+		a.RedirectChain = nil
+		a.Hops = []seo.ResponseHop{last}
+		e.attempts[a.URL] = a
+	}
 	for _, p := range run.Pages {
 		if e.incompleteBody(p.URL) {
 			continue
@@ -120,12 +135,14 @@ func (e evidence) unavailableReason() string {
 	switch {
 	case reasons["budget"] || reasons["unobserved"]:
 		return "Crawl ended with untested URLs"
-	case reasons["query_family_limit"] || reasons["calendar_limit"] || reasons["template_limit"]:
+	case reasons["session_limit"] || reasons["query_family_limit"] || reasons["calendar_limit"] || reasons["template_limit"]:
 		return "Crawl sampled a limited URL family"
 	case reasons["extraction_failed"]:
 		return "Page extraction failed"
 	case reasons["incomplete_body"] || reasons["file_too_large"]:
 		return "Incomplete response body"
+	case reasons["rate_limited"]:
+		return "The site limited requests. Try again later"
 	case reasons["robots_unavailable"]:
 		return "Robots policy unavailable"
 	}
@@ -163,8 +180,12 @@ func redirected(a AttemptFact) bool {
 }
 
 func (e evidence) excluded(a AttemptFact) bool {
+	// A deferred host was not asked, so its page has no answer of its own.
+	if a.StatusCode != nil && *a.StatusCode == 429 || a.ErrorType == string(seo.AttemptRateLimited) {
+		return true
+	}
 	switch e.run.Dispositions[a.URL] {
-	case "scope", "blocked", "budget", "filter", "depth", "withdrawn", "robots_unavailable", "unobserved", "stopped", "paused", "query_family_limit", "calendar_limit", "template_limit":
+	case "scope", "blocked", "budget", "filter", "depth", "withdrawn", "robots_unavailable", "unobserved", "stopped", "paused", "sign_in", "session_limit", "query_family_limit", "calendar_limit", "template_limit":
 		return true
 	}
 	switch seo.AttemptStatus(a.ErrorType) {
@@ -203,12 +224,20 @@ func (e evidence) eligible(p PageFact, code string) bool {
 		return strings.TrimSpace(p.MetaDescription) != ""
 	case extract.IssueCodeMultipleH1:
 		return p.H1Count > 0
+	case extract.IssueCodeInvalidHreflang:
+		return p.AlternateCount > 0
+	case extract.IssueCodeCanonicalTargetBroken:
+		a := e.attempts[p.CanonicalURL]
+		return p.CanonicalURL != "" && p.CanonicalURL != p.URL && (e.observedSuccess(p.CanonicalURL) || a.StatusCode != nil && *a.StatusCode >= 400 && *a.StatusCode != 429 || seo.AttemptStatus(a.ErrorType).IsRedirectFailure())
+	case extract.IssueCodeCanonicalCycle:
+		_, ok := e.pages[p.CanonicalURL]
+		return ok
 	case extract.IssueCodeCanonicalInvalid, extract.IssueCodeCanonicalConflict:
 		return p.CanonicalCount > 0 || p.CanonicalURL != ""
 	case extract.IssueCodeCanonicalDiffers, extract.IssueCodeCanonicalHostDiffers:
 		return strings.TrimSpace(p.CanonicalURL) != ""
 	case extract.IssueCodeThinContent:
-		return !e.noWordReview[p.URL] && !extract.NeedsSegmentation(p.Lang) && (p.WordCount > 0 || p.TextHash != "")
+		return p.EmptyBody && !p.NoIndex || !e.noWordReview[p.URL] && !extract.NeedsSegmentation(p.Lang) && (p.WordCount > 0 || p.TextHash != "")
 	case extract.IssueCodeDuplicateContentNormalized:
 		_, err := hex.DecodeString(p.NormalizedTokenHash)
 		return p.WordCount >= extract.DefaultDuplicateContentMinWordCount && len(p.NormalizedTokenHash) == 64 && err == nil
@@ -222,11 +251,18 @@ func (e evidence) eligible(p PageFact, code string) bool {
 		return p.Accessible.HasMainLandmark != nil
 	case extract.IssueCodeHeadingLevelSkip:
 		return p.Accessible.HeadingOutlineEvaluated
+	case extract.IssueCodeUnnamedButton:
+		return p.Accessible.Controls != nil && p.Accessible.Controls.Buttons > 0
+	case extract.IssueCodeUnlabelledFormField:
+		return p.Accessible.Controls != nil && p.Accessible.Controls.Fields > 0
 	case extract.IssueCodeUnlabelledLink:
 		return p.Accessible.UnlabelledLinksEvaluated
 	case extract.IssueCodeMissingImageAlt:
 		return len(e.imageAlt[p.URL]) > 0
 	case extract.IssueCodeInternalLinkToRedirect, extract.IssueCodeBrokenInternalLink, extract.IssueCodeInternalLinkToNoncanonical, extract.IssueCodeEmptyAnchorText:
+		if code == extract.IssueCodeEmptyAnchorText && p.Accessible.UnlabelledLinksEvaluated {
+			return false
+		}
 		for url, l := range e.links[p.URL] {
 			if e.linkObserved(code, url, l) {
 				return true

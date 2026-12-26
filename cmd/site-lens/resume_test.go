@@ -292,3 +292,10 @@ func TestResumeFinalizationErrorLeavesFailedEvidence(t *testing.T) {
 	}
 	t.Fatal("reported pre-pause issues after the final evaluation failed")
 }
+func TestDefaultPauseOnInterrupt(t *testing.T) {
+	_, stop, pause := crawlContext(nil)
+	defer stop()
+	if pause == nil {
+		t.Fatal("no pause handler")
+	}
+}

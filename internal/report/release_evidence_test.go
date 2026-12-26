@@ -130,6 +130,14 @@ func TestReleaseEvidencePreviouslyBrokenLinkRequiresRetest(t *testing.T) {
 	target.CompletionReason = "exhausted"
 	target.Dispositions[old] = "fetched"
 	checkEvidenceVerdict(t, base, target, ReleasePass)
+	a := &target.Attempts[1]
+	a.URL = releaseEvidenceOrigin + "/alias"
+	a.Redirected = true
+	a.Hops = []seo.ResponseHop{{RequestURL: a.URL, StatusCode: 301}, {RequestURL: old, StatusCode: 200}}
+	checkEvidenceVerdict(t, base, target, ReleasePass)
+	if diff := Compare(base, target); diff.FindingCounts["fixed"] != 1 {
+		t.Fatal(diff.FindingChanges)
+	}
 }
 
 // Saved page, attempt and indexing records share the crawler's comparison key.
@@ -154,7 +162,7 @@ func TestReleaseEscapedPathEvidence(t *testing.T) {
 		{"distinct separator", "/docs/a%2fb", "/docs/a/b", ReleaseIncomplete},
 		{"distinct case", "/docs/a%2fb", "/docs/A%2Fb", ReleaseIncomplete},
 		{"distinct query order", "/docs/a%2fb?q=x&q=y", "/docs/a%2Fb?q=y&q=x", ReleaseIncomplete},
-		{"distinct query escapes", "/docs/a%2fb?q=%2f", "/docs/a%2Fb?q=%2F", ReleaseIncomplete},
+		{"equivalent query escapes", "/docs/a%2fb?q=%2f", "/docs/a%2Fb?q=%2F", ReleasePass},
 		{"missing attempt", "/docs/a%2fb", "/docs/a%2Fb", ReleaseIncomplete},
 		{"new finding", "/docs/a%2fb", "/docs/a%2Fb", ReleaseRegression},
 	} {

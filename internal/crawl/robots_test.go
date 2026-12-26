@@ -366,3 +366,39 @@ Disallow: /secret
 		t.Fatalf("attempt.StatusCode = %v, want nil", *attempt.StatusCode)
 	}
 }
+
+func TestDelayDoesNotSplitGroup(t *testing.T) {
+	r := parseRobotsTxt([]byte("User-agent: SiteLens\nCrawl-delay: 1\nUser-agent: Other\nDisallow: /hidden"), time.Now())
+	if r.isAllowed("/hidden", "SiteLens") {
+		t.Fatal("delay split the group")
+	}
+}
+
+func TestPartialPolicy(t *testing.T) {
+	for _, recover := range []bool{false, true} {
+		c := newRobotsCache()
+		calls := 0
+		c.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if recover && calls == 2 {
+				return batchResponse(r, 200), nil
+			}
+			return batchResponse(r, 206), nil
+		})
+		rules, _ := c.rulesFor(t.Context(), checkpointOrigin)
+		if calls != 2 || (recover && rules.failure != "") || (!recover && rules.failure != "partial_response") {
+			t.Fatal(calls, rules)
+		}
+	}
+}
+
+func TestHTMLRobotsFallback(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, "<!doctype html>\n<pre>\nUser-agent: *\nDisallow: /\n</pre>")
+	}))
+	defer server.Close()
+	if !newRobotsCache("SiteLens").IsAllowed(server.URL+"/", "SiteLens") {
+		t.Fatal("HTML text blocked the crawl")
+	}
+}

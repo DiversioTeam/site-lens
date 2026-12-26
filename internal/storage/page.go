@@ -292,25 +292,41 @@ func (db *DB) AttemptPageStats(runID int64) (attempts, saved, unsaved int, err e
 
 // ListAttempts returns all attempts for a run.
 func (db *DB) ListAttempts(runID int64) ([]URLAttempt, error) {
+	fields, join, err := db.historyColumns()
+	if err != nil {
+		return nil, err
+	}
+	rows, _, err := db.readAttempts(attemptColumns+fields+",0 FROM url_attempts "+join+" WHERE run_id=? ORDER BY id", runID)
+	return rows, err
+}
+
+func (db *DB) historyColumns() (string, string, error) {
+
 	// Old read-only files cannot be migrated. Missing history stays unknown.
 	var hasHistory bool
 	if err := db.conn.QueryRow("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='attempt_history')").Scan(&hasHistory); err != nil {
-		return nil, err
+		return "", "", err
 	}
 	fields, join := "'', ''", ""
 	if hasHistory {
 		fields = "COALESCE(h.final_url,''), COALESCE(h.hops_json,'')"
 		join = "LEFT JOIN attempt_history h ON h.attempt_id = url_attempts.id"
 	}
-	rows, err := db.conn.Query(`
-        SELECT run_id, raw_url, normalized_url, attempt_number,
+	return fields, join, nil
+}
+
+const attemptColumns = `SELECT run_id, raw_url, normalized_url,` + attemptDetails + `COALESCE(redirect_chain_json,''),`
+
+const attemptDetails = `attempt_number,
 			status_code, COALESCE(content_type,''), COALESCE(content_length, 0),
 			COALESCE(error_type,''), COALESCE(error_message,''), COALESCE(response_time_ms, 0),
-			js_rendered, robots_allowed, COALESCE(redirect_chain_json,''), `+fields+`
-        FROM url_attempts `+join+` WHERE run_id = ? ORDER BY id
-	`, runID)
+			js_rendered, robots_allowed,`
+
+func (db *DB) readAttempts(query string, args ...any) ([]URLAttempt, int, error) {
+	var total int
+	rows, err := db.conn.Query(query, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
@@ -325,15 +341,15 @@ func (db *DB) ListAttempts(runID int64) ([]URLAttempt, error) {
 			&a.StatusCode, &a.ContentType, &a.ContentLength,
 			&a.ErrorType, &a.ErrorMessage, &a.ResponseTimeMs,
 			&jsRendered, &robotsAllowed, &a.RedirectChainJSON, &a.FinalURL, &history,
-		); err != nil {
-			return nil, err
+			&total); err != nil {
+			return nil, 0, err
 		}
 		if history != "" {
 			if err := json.Unmarshal([]byte(history), &a.Hops); err != nil {
-				return nil, fmt.Errorf("decode response history: %w", err)
+				return nil, 0, fmt.Errorf("decode response history: %w", err)
 			}
 			if err := validateHops(a.Hops); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		}
 		a.JsRendered = jsRendered == 1
@@ -343,7 +359,7 @@ func (db *DB) ListAttempts(runID int64) ([]URLAttempt, error) {
 		}
 		attempts = append(attempts, a)
 	}
-	return attempts, rows.Err()
+	return attempts, total, rows.Err()
 }
 
 // ListPages returns all saved pages for a run.

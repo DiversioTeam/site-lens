@@ -33,12 +33,15 @@ const (
 	AttemptConnRefused       AttemptStatus = "conn_refused"
 	AttemptSSLError          AttemptStatus = "ssl_error"
 	AttemptConnError         AttemptStatus = "connection_error"
+	AttemptDecodingError     AttemptStatus = "decoding_error"
+	AttemptExtractionFailed  AttemptStatus = "extraction_failed"
 	AttemptFileTooLarge      AttemptStatus = "file_too_large"
 	AttemptRobotsDenied      AttemptStatus = "robots_denied"
 	AttemptFilteredOut       AttemptStatus = "filtered_out"
 	AttemptBudgetExceeded    AttemptStatus = "budget_exceeded"
 	AttemptOutOfScope        AttemptStatus = "out_of_scope"
 	AttemptRobotsUnavailable AttemptStatus = "robots_unavailable"
+	AttemptRateLimited       AttemptStatus = "rate_limited" // The host asked to wait. The page was not seen.
 	AttemptRedirectLoop      AttemptStatus = "redirect_loop"
 	AttemptRedirectLimit     AttemptStatus = "redirect_limit"
 	AttemptInvalidRedirect   AttemptStatus = "invalid_redirect"
@@ -173,6 +176,7 @@ type RuntimeConfig struct {
 	MaxBytes             int64             `json:"max_bytes"`
 	MaxDurationSeconds   int               `json:"max_duration_seconds"`
 	NormalizationVersion string            `json:"normalization_version,omitempty"`
+	OriginalSeedURL      string            `json:"original_seed_url,omitempty"`
 	SeedURL              string            `json:"seed_url,omitempty"`
 	MaxDepth             int               `json:"max_depth"`
 	MaxURLs              int               `json:"max_urls"`
@@ -245,6 +249,7 @@ type PageExtraction struct {
 // `TextHash` is an exact cleaned-text hash, while `NormalizedTokenHash` is a
 // more normalization-friendly fingerprint for topic-level reuse.
 type ContentSignals struct {
+	EmptyBody           bool               `json:"empty_body,omitempty"`
 	NormalizedTokenHash string             `json:"normalized_token_hash,omitempty"`
 	TopTerms            []ContentFrequency `json:"top_terms,omitempty"`
 	TopBigrams          []ContentFrequency `json:"top_bigrams,omitempty"`
@@ -322,6 +327,14 @@ type ExtractedLink struct {
 	Placement    LinkPlacement `json:"placement"`
 }
 
+// ControlNames counts visible controls without retaining any input values.
+type ControlNames struct {
+	Buttons          int `json:"buttons"`
+	UnnamedButtons   int `json:"unnamed_buttons"`
+	Fields           int `json:"fields"`
+	UnlabelledFields int `json:"unlabelled_fields"`
+}
+
 // AccessibilitySignals stores deterministic HTML accessibility facts captured
 // during extraction so issue rules can evaluate landmarks, heading hierarchy,
 // and unlabelled link controls without reparsing HTML.
@@ -329,13 +342,18 @@ type ExtractedLink struct {
 // Pointer/evaluated flags preserve fail-closed semantics for older SQLite rows
 // created before these fields existed.
 type AccessibilitySignals struct {
-	HasMainLandmark          *bool    `json:"has_main_landmark,omitempty"`
-	MainLandmarkCount        int      `json:"main_landmark_count,omitempty"`
-	HeadingOutlineEvaluated  bool     `json:"heading_outline_evaluated,omitempty"`
-	HeadingLevelSkips        []string `json:"heading_level_skips,omitempty"`
-	UnlabelledLinksEvaluated bool     `json:"unlabelled_links_evaluated,omitempty"`
-	UnlabelledLinksCount     int      `json:"unlabelled_links_count,omitempty"`
-	UnlabelledLinkExamples   []string `json:"unlabelled_link_examples,omitempty"`
+	Controls                 *ControlNames `json:"controls,omitempty"`
+	HasMainLandmark          *bool         `json:"has_main_landmark,omitempty"`
+	MainLandmarkCount        int           `json:"main_landmark_count,omitempty"`
+	HeadingOutlineEvaluated  bool          `json:"heading_outline_evaluated,omitempty"`
+	HeadingLevelSkips        []string      `json:"heading_level_skips,omitempty"`
+	LinkNamesEvaluated       bool          `json:"link_names_evaluated,omitempty"`
+	NamedTargets             []string      `json:"named_targets,omitempty"`
+	LinkTargetsObserved      bool          `json:"link_targets_observed,omitempty"`
+	UnnamedTargets           []string      `json:"unnamed_targets,omitempty"`
+	UnlabelledLinksEvaluated bool          `json:"unlabelled_links_evaluated,omitempty"`
+	UnlabelledLinksCount     int           `json:"unlabelled_links_count,omitempty"`
+	UnlabelledLinkExamples   []string      `json:"unlabelled_link_examples,omitempty"`
 }
 
 // AICrawlerRole classifies an AI crawler user-agent by its primary function.

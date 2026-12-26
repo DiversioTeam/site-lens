@@ -299,3 +299,140 @@ func TestBuildContentSignals_EmptyText(t *testing.T) {
 		t.Fatalf("signals = %#v, want zero value", got)
 	}
 }
+
+func TestLinkNames(t *testing.T) {
+	const address = "https://shop.test/"
+	doc, err := NewHTMLExtractor().Extract(t.Context(), address, readHTMLFixture(t, "link-names.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(doc.Accessibility.UnlabelledLinkExamples, ","); got != "/broken,/empty,/bare,/inert" {
+		t.Errorf("unnamed links: %s", got)
+	}
+	page := completeIssuePage(1, address, "All the products", "Description of the shop")
+	page.Accessibility = doc.Accessibility
+	for _, l := range doc.Links {
+		page.OutboundLinks = append(page.OutboundLinks, IssueLink{TargetURL: l.URL, IsInternal: true, AnchorText: l.AnchorText, Placement: string(l.Placement)})
+	}
+	count := 0
+	for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{page}) {
+		switch i.Code {
+		case IssueCodeEmptyAnchorText:
+			t.Errorf("duplicate or named link: %s", i.Details)
+		case IssueCodeUnlabelledLink:
+			count++
+			t.Log(i.Details)
+		}
+	}
+	if count != 1 {
+		t.Errorf("got %d groups", count)
+	}
+}
+
+func TestQueryEscapes(t *testing.T) {
+	p, err := NewHTMLExtractor().Extract(t.Context(), "https://a.test/", []byte(`<a href="/?q=red shoes&q=+%20é&sale=5%">Search</a>`))
+	if err != nil || len(p.Links) != 1 || p.Links[0].URL != "https://a.test/?q=red%20shoes&q=+%20%C3%A9&sale=5%25" {
+		t.Fatal(p.Links, err)
+	}
+}
+
+func TestDetectEncoding(t *testing.T) {
+	for _, tc := range []struct{ header, body, source string }{
+		{"text/html; charset=windows-1252", "<title>Caf\xe9</title><a href='/caf\xe9'>a</a>", "http"},
+		{"text/html; charset=windows-1252", "\xef\xbb\xbf<title>Café</title><a href='/café'>a</a>", "bom"},
+		{"", "<meta charset=windows-1252><title>Caf\xe9</title><a href='/caf\xe9'>a</a>", "meta"},
+	} {
+		p, err := NewHTMLExtractor().ExtractResponse(t.Context(), "https://a.test/", []byte(tc.body), tc.header)
+		if err != nil || p.Title != "Café" || len(p.Links) != 1 || p.Links[0].URL != "https://a.test/caf%C3%A9" || p.Charset == "" || p.Indexing.EncodingSource != tc.source {
+			t.Error(p, err)
+		}
+	}
+}
+
+func TestInertTemplate(t *testing.T) {
+	p, err := NewHTMLExtractor().Extract(t.Context(), "https://a.test/", []byte(`<template><base href="/wrong/"><meta name=robots content=noindex><a href=fake>Fake</a><h1>G-ABC123</h1></template><a href=real>Real</a>`))
+	if err != nil || p.H1 != "" || p.RobotsMeta != "" || len(p.Links) != 1 || p.Links[0].URL != "https://a.test/real" || len(p.Analytics) > 0 {
+		t.Fatal(p, err)
+	}
+}
+
+func TestAreaAndBase(t *testing.T) {
+	p, err := NewHTMLExtractor().Extract(t.Context(), "https://a.test/", []byte(`<base href="/docs/"><map><area href="/only" alt="Index"></map><a href="#help">Help</a><a href="/#top">Top</a>`))
+	if err != nil || len(p.Links) != 2 || p.Links[0].AnchorText != "Index" || p.Links[1].URL != "https://a.test/docs/" {
+		t.Fatal(p, err)
+	}
+}
+
+func TestHiddenContent(t *testing.T) {
+	p, err := NewHTMLExtractor().Extract(t.Context(), "https://a.test/", []byte(`<main hidden><h1>Old</h1><img src="/old"><a href="/1"></a></main><main aria-hidden="true">Visible</main><main><a href="/2"><span aria-hidden="true">Icon</span></a>Current</main>`))
+	if err != nil || p.H1 != "" || len(p.Images) > 0 || p.MainText != "Visible Icon Current" || p.Accessibility.MainLandmarkCount != 1 || p.Accessibility.UnlabelledLinksCount != 1 {
+		t.Fatal(p, err)
+	}
+}
+
+func TestControlNames(t *testing.T) {
+	const address = "https://a.test/"
+	doc, err := NewHTMLExtractor().Extract(t.Context(), address, readHTMLFixture(t, "control-names.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Images) != 2 || doc.Images[0].URL != address+"small.jpg" {
+		t.Error(doc.Images)
+	}
+	page := completeIssuePage(1, address, "Contact information", "Description")
+	page.Accessibility = doc.Accessibility
+	page.Images = doc.Images
+	for _, code := range []string{"unnamed_button", "unlabelled_form_field", IssueCodeMissingImageAlt} {
+		found := false
+		for _, iss := range NewIssueRuleEngine().AnalyzePages([]IssuePage{page}) {
+			if iss.Code == code {
+				found = true
+				if code != IssueCodeMissingImageAlt && !strings.Contains(iss.Details, "=2") {
+					t.Error(iss)
+				}
+			}
+		}
+		if !found {
+			t.Error("missing", code)
+		}
+	}
+	page.Accessibility = seo.AccessibilitySignals{}
+	for _, iss := range NewIssueRuleEngine().AnalyzePages([]IssuePage{page}) {
+		if iss.Code == "unnamed_button" || iss.Code == "unlabelled_form_field" {
+			t.Error("legacy page", iss)
+		}
+	}
+}
+
+func TestBodyBaseAndStrayPercent(t *testing.T) {
+	p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/dir/page", []byte(`<body><base href="/wrong/"><a href="100%-pure%2F">link</a>`))
+	if err != nil || len(p.Links) != 1 || p.Links[0].URL != "https://site.test/dir/100%25-pure%2F" {
+		t.Fatal(p.Links, err)
+	}
+}
+
+func TestDocumentEncoding(t *testing.T) {
+	for _, tc := range []struct{ head, http, want string }{
+		{strings.Repeat(" ", 2048) + "<meta charset=utf-8>", "", "utf-8"},
+		{"<template><meta charset=koi8-r></template><meta charset=utf-8>", "", "utf-8"},
+		{"<!--<meta charset=koi8-r>--><script><meta charset=koi8-r></script><noscript><meta charset=koi8-r></noscript>", "", ""},
+		{"", "text/html; charset=utf-16", ""}, {"", "text/html; charset=iso-2022-kr", ""}, {"<meta charset=bogus>", "", ""},
+	} {
+		p, err := new(HTMLExtractor).ExtractResponse(t.Context(), "https://a.test/", []byte(tc.head+"<title>Café</title><a href='/café'>link</a>"), tc.http)
+		if (tc.http != "" || strings.Contains(tc.head, "bogus")) && p.Indexing.EncodingWarning == "" {
+			t.Error("missing warning")
+		}
+		if err != nil || p.Title != "Café" || p.Charset != tc.want || len(p.Links) != 1 || p.Links[0].URL != "https://a.test/caf%C3%A9" {
+			t.Errorf("%q %q %q %v", tc.http, p.Title, p.Charset, err)
+		}
+	}
+}
+
+func TestAccessibleDestination(t *testing.T) {
+	for _, href := range []string{"/a", "./a"} {
+		p, err := NewHTMLExtractor().Extract(t.Context(), "https://a.test/", []byte(`<a href="`+href+`"></a><a href="https://user:pass@a.test/?token=secret"></a>`))
+		if err != nil || p.Accessibility.UnnamedTargets[0] != "https://a.test/a" || strings.Contains(strings.Join(p.Accessibility.UnlabelledLinkExamples, " "), "secret") {
+			t.Error(p.Accessibility, err)
+		}
+	}
+}

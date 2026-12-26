@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -13,20 +12,6 @@ import (
 )
 
 func cmdObservations(sub string, flags, globalFlags map[string]string) error {
-	allowed := map[string][]string{
-		"import-observations": {"file", "data"},
-		"fetch":               {"file", "token-env"},
-		"observations":        {"source", "scope", "history", "read-only"},
-		"compare":             {"base", "target", "read-only"},
-	}
-	for key, v := range flags {
-		if key != "site" && !slices.Contains(allowed[sub], key) {
-			return fmt.Errorf("unknown flag --%s for analytics %s", key, sub)
-		}
-		if key != "history" && key != "read-only" && (strings.TrimSpace(v) == "" || v == flagValueTrue) {
-			return fmt.Errorf("analytics %s requires a value for --%s", sub, key)
-		}
-	}
 	if flags["site"] == "" {
 		return fmt.Errorf("analytics %s requires --site", sub)
 	}

@@ -3,7 +3,9 @@ package report
 import (
 	"encoding/json"
 	"math"
+	"net/url"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -68,7 +70,9 @@ func compare(base, target evidence) RunDiff {
 		BaseRunID:        base.run.RunID, BaseCreatedAt: base.run.CreatedAt,
 		TargetRunID: target.run.RunID, TargetCreatedAt: target.run.CreatedAt,
 	}
-	if reason := incompatible(base, target); reason != "" {
+	reason, note := compatibility(base, target)
+	diff.DiscoveryNote = note
+	if reason != "" {
 		diff.IncompatibleReason = reason
 		diff.ScoreUnavailableReason = reason
 		return diff
@@ -77,6 +81,7 @@ func compare(base, target evidence) RunDiff {
 	targetCov, newBroken := buildCoverage(target)
 	_, _, baseCodes, baseGroups := buildIssueGroups(base)
 	_, _, targetCodes, targetGroups := buildIssueGroups(target)
+	diff.Totals = &ComparisonTotals{BasePages: len(base.pages), TargetPages: len(target.pages), BaseIssues: len(base.run.Issues), TargetIssues: len(target.run.Issues)}
 	diff.SavedPagesDelta = len(target.pages) - len(base.pages)
 	diff.BrokenURLsDelta = len(newBroken) - len(oldBroken)
 	diff.TotalIssuesDelta = len(target.run.Issues) - len(base.run.Issues)
@@ -115,24 +120,91 @@ func profile(raw string) (map[string]any, bool) {
 	for _, k := range []string{"site_profile", "validator_version", "capture_validators", "revalidate_run_id", "max_urls", "max_depth", "max_requests", "max_requests_per_origin", "max_bytes", "max_duration_seconds", "source_revision", "delay", "timeout", "retries", "concurrency"} {
 		delete(cfg, k)
 	}
+	for _, key := range []string{"seed_url", "original_seed_url"} {
+		if raw, ok := cfg[key].(string); ok {
+			if u, err := url.Parse(raw); err == nil && u.Host != "" {
+				// Compare only the spelling of the seed. Keep query values and escaped slashes intact.
+				path := u.EscapedPath()
+				if path == "" || !strings.HasSuffix(path, "/") {
+					u.Path += "/"
+					if u.RawPath != "" {
+						u.RawPath += "/"
+					}
+				}
+				cfg[key] = u.String()
+			}
+		}
+	}
 	return cfg, true
 }
 
-func incompatible(a, b evidence) string {
+func compatibility(a, b evidence) (reason, note string) {
 	switch {
 	case a.run.SiteID != b.run.SiteID || !strings.EqualFold(a.run.BaseDomain, b.run.BaseDomain):
-		return "Different sites"
+		return "Different sites", ""
 	case a.run.NormalizationVersion != b.run.NormalizationVersion:
-		return "Different URL normalization versions"
+		return "Different URL normalization versions", ""
 	case incompleteRules(a.ruleVersion()) || incompleteRules(b.ruleVersion()) || a.ruleVersion() != b.ruleVersion():
-		return "Incompatible rule evaluations. Re-evaluate both runs with --re-eval"
+		return "Incompatible rule evaluations. Re-evaluate both runs with --re-eval", ""
 	}
 	before, okBefore := profile(a.run.ConfigJSON)
 	after, okAfter := profile(b.run.ConfigJSON)
-	if !okBefore || !okAfter || !reflect.DeepEqual(before, after) {
-		return "Different or unreadable crawl profiles"
+	return compareProfiles(before, after, okBefore && okAfter)
+}
+
+func compareProfiles(before, after map[string]any, valid bool) (reason, note string) {
+	if !valid {
+		return "Could not read the saved crawl settings. Start a new crawl", ""
 	}
-	return ""
+	const discovery = "discover_sitemaps"
+	for _, cfg := range []map[string]any{before, after} {
+		if v, exists := cfg[discovery]; exists {
+			if _, ok := v.(bool); !ok {
+				return "Could not read the sitemap setting (discover_sitemaps). Start a new crawl", ""
+			}
+		}
+	}
+	if (before[discovery] == true) != (after[discovery] == true) {
+		note = "The two crawls found their pages in different ways. Only one looked for sitemaps in robots.txt."
+	}
+	delete(before, discovery)
+	delete(after, discovery)
+	if reflect.DeepEqual(before, after) {
+		return "", note
+	}
+	return "The " + differentSetting(before, after) + " differs. Use the same setting for both crawls", ""
+}
+
+// Compare unknown settings too, but never print private keys or values.
+func differentSetting(a, b map[string]any) string {
+	for _, setting := range []struct{ key, label string }{
+		{"seed_url", "starting address"}, {"original_seed_url", "original starting address"},
+		{"user_agent", "crawler name"}, {"accept_language", "requested language"},
+		{"follow_redirects", "choice to follow redirects"}, {"respect_robots", "choice to follow robots.txt"},
+		{"crawl_external", "choice to visit other sites"}, {"sitemap_urls", "list of sitemaps"},
+		{"inventory_digest", "list of required pages"}, {"filter_digest", "address filter"},
+		{"include_rules", "list of addresses to include"}, {"exclude_rules", "list of addresses to exclude"},
+		{"render", "browser plan"}, {"entity_profiles", "list of entities"},
+		{"locale_profile", "language profile"}, {"locale_thresholds", "language threshold"},
+		{"normalization_version", "address comparison version"},
+	} {
+		av, ao := a[setting.key]
+		bv, bo := b[setting.key]
+		if ao != bo || !reflect.DeepEqual(av, bv) {
+			return setting.label + " (" + setting.key + ")"
+		}
+	}
+	if !reflect.DeepEqual(a["growth"], b["growth"]) {
+		x, _ := a["growth"].(map[string]any)
+		y, _ := b["growth"].(map[string]any)
+		for _, key := range []string{"max_calendar_pages", "max_session_paths", "max_query_variants", "query_parameters", "templates"} {
+			if !reflect.DeepEqual(x[key], y[key]) {
+				return "limit on repeated addresses (crawl.growth." + key + ")"
+			}
+		}
+		return "limit on repeated addresses (crawl.growth)"
+	}
+	return "saved crawl configuration"
 }
 
 func (e evidence) withdrawn(url string) bool {
@@ -142,7 +214,7 @@ func (e evidence) withdrawn(url string) bool {
 
 func (e evidence) moved(url string) bool {
 	a := e.attempts[url]
-	return redirected(a) && e.observedSuccess(url) && a.FinalURL != "" && a.FinalURL != url
+	return redirected(a) && a.StatusCode != nil && *a.StatusCode < 400 && !seo.AttemptStatus(a.ErrorType).IsRedirectFailure() && e.observedSuccess(url) && a.FinalURL != "" && a.FinalURL != url
 }
 
 // Include observed pages, HTTP failures and other actual requests. A URL
@@ -166,7 +238,7 @@ func (d *RunDiff) compareURLs(base, target evidence, oldBroken, newBroken []Brok
 		newFailures[u] = true
 		switch {
 		case oldFailures[u]:
-			// Count once in the baseline loop below.
+			d.StillBrokenURLs = append(d.StillBrokenURLs, u)
 		case base.observedSuccess(u):
 			d.NewlyBrokenURLs = append(d.NewlyBrokenURLs, u)
 		default:
@@ -195,9 +267,7 @@ func (d *RunDiff) compareURLs(base, target evidence, oldBroken, newBroken []Brok
 				d.MovedURLs = append(d.MovedURLs, URLMove{From: u, To: a.FinalURL})
 			}
 		case newFailures[u]:
-			if oldFailures[u] {
-				d.StillBrokenURLs = append(d.StillBrokenURLs, u)
-			}
+
 			if wasPage && a.StatusCode != nil && *a.StatusCode == 404 {
 				d.RemovedURLs = append(d.RemovedURLs, u)
 			}
@@ -254,6 +324,10 @@ func (e evidence) findingKeys() map[FindingChange]bool {
 						record(policy.UserAgent + " " + policy.Target)
 					}
 				}
+			}
+		case extract.IssueCodeUnlabelledLink:
+			for _, target := range e.pages[k.URL].Accessible.UnnamedTargets {
+				record(target)
 			}
 		case extract.IssueCodeMissingImageAlt:
 			for url, alt := range e.imageAlt[k.URL] {
@@ -336,7 +410,7 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 		return "unobserved"
 	}
 	switch k.Code {
-	case extract.IssueCodeDuplicateTitle, extract.IssueCodeDuplicateMetaDescription, extract.IssueCodeDuplicateContentNormalized:
+	case extract.IssueCodeCanonicalCycle, extract.IssueCodeDuplicateTitle, extract.IssueCodeDuplicateMetaDescription, extract.IssueCodeDuplicateContentNormalized:
 		if !fullCohort {
 			return "unobserved"
 		}
@@ -346,6 +420,13 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 		}
 		if k.Code == extract.IssueCodeNoSnippet && page.NoSnippet || k.Code != extract.IssueCodeNoSnippet && page.NoIndex {
 			return "still_failing"
+		}
+	case extract.IssueCodeUnlabelledLink:
+		if !page.Accessible.LinkNamesEvaluated || k.Target == "" || !page.Accessible.LinkTargetsObserved {
+			return "unobserved"
+		}
+		if !slices.Contains(page.Accessible.NamedTargets, k.Target) {
+			return "withdrawn"
 		}
 	case extract.IssueCodeMissingImageAlt:
 		if e.imageAlt[k.URL][k.Target] {
@@ -421,4 +502,14 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 		}
 		return a.Target < b.Target
 	})
+}
+
+// CountsTargets reports whether the comparison includes individual destinations.
+func (d RunDiff) CountsTargets() bool {
+	for _, f := range d.FindingChanges {
+		if f.Target != "" && f.Code != extract.IssueCodeCanonicalDiffers && f.Code != extract.IssueCodeCanonicalHostDiffers {
+			return true
+		}
+	}
+	return false
 }

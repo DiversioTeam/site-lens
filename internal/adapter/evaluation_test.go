@@ -275,3 +275,132 @@ func TestCleanScopedAndLegacyEvaluationProvenance(t *testing.T) {
 		t.Fatalf("legacy fallback = %+v, %v", legacy, err)
 	}
 }
+
+func TestNarrowQueries(t *testing.T) {
+	db, id := setupIssueRunnerDB(t)
+	defer db.Close()
+	for _, a := range []struct {
+		path string
+		code int
+	}{{"z", 404}, {"a", 404}, {"a", 200}, {"b", 404}, {"c", 429}} {
+		raw := "https://a.test/" + a.path
+		if err := db.InsertAttempts([]storage.URLAttempt{{RunID: id, RawURL: raw, NormalizedURL: raw, AttemptNumber: 1, StatusCode: &a.code}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw := "https://a.test/deferred"
+	if err := db.InsertAttempts([]storage.URLAttempt{{RunID: id, RawURL: raw, NormalizedURL: raw, AttemptNumber: 1, ErrorType: "rate_limited"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"z", "b"} {
+		_, err := db.Conn().Exec("INSERT INTO issues(run_id,url,category,issue_code,issue_title) VALUES(?,?,'SEO','missing_title','Title')", id, "https://a.test/"+path)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Neither query should read unrelated page payloads.
+	if _, err := db.Conn().Exec("UPDATE saved_pages SET images_json='bad' WHERE run_id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"404", "broken"} {
+		got, err := QueryRun(db, QueryFilter{RunID: id, StatusFilter: status, Limit: 1})
+		if err != nil || got.TotalMatched != 2 || len(got.Attempts) != 1 || got.Attempts[0].URL != "https://a.test/b" {
+			t.Error(got, err)
+		}
+	}
+	got, err := QueryRun(db, QueryFilter{RunID: id, Limit: 1, Severity: "warning", Category: "seo", IssueCode: "missing_title", URLContains: "A.TEST"})
+	if err != nil || got.TotalMatched != 2 || len(got.Issues) != 1 || got.Issues[0].URL != "https://a.test/z" {
+		t.Error(got, err)
+	}
+}
+
+func TestNarrowRedirectQueries(t *testing.T) {
+	db, id := setupIssueRunnerRun(t, "redirects")
+	defer db.Close()
+	const key = "https://a.test/b"
+	hops := []seo.ResponseHop{{Sequence: 1, Try: 1, RequestURL: key, StatusCode: 301, Termination: "redirect"}, {Sequence: 2, Parent: 1, Try: 1, RequestURL: key + "/", StatusCode: 200, Termination: "success"}}
+	if err := db.InsertAttempts([]storage.URLAttempt{{RunID: id, NormalizedURL: key, RawURL: key, AttemptNumber: 1, StatusCode: new(200), Hops: hops, FinalURL: key + "/"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"3xx", "301", "2xx", "200"} {
+		got, err := QueryRun(db, QueryFilter{RunID: id, StatusFilter: status})
+		want := 1
+		if status == "2xx" || status == "200" {
+			want = 2
+		}
+		if err != nil || got.TotalMatched != want || len(got.Attempts[0].Hops) != 2 || want == 2 && (got.Attempts[1].URL != key+"/" || got.Attempts[1].Redirected || len(got.Attempts[1].Hops) != 1) {
+			t.Error(status, got, err)
+		}
+	}
+}
+
+func TestStoredControlFindings(t *testing.T) {
+	db, id := setupIssueRunnerRun(t, "controls")
+	defer db.Close()
+	const key = "https://a.test/"
+	p, err := extract.NewHTMLExtractor().Extract(t.Context(), key, []byte(`<html lang="en"><title>Form</title><main><h1>Form</h1><button></button><input><img srcset="/a 1x, /b 2x"></main>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = NewCrawlStore(db).SavePage(t.Context(), crawl.PageRecord{RunID: id, RawURL: key, NormalizedURL: key, ContentType: "text/html", StatusCode: 200, Images: p.Images, Accessibility: p.Accessibility, IsInternal: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := NewIssueRunner(db)
+	if _, err := runner.Run(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{"unnamed_button", "unlabelled_form_field", "missing_image_alt"} {
+		for _, replay := range []bool{false, true} {
+			r, err := QueryRun(db, QueryFilter{RunID: id, IssueCode: code, EvaluateInMemory: replay})
+			if err != nil || r.TotalMatched != 1 {
+				t.Error(code, r, err)
+			}
+		}
+		if _, err := runner.RunWithOptions(t.Context(), id, IssueRunOptions{RuleCodes: []string{code}}); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// "Wait" says nothing about the page. It is neither broken nor a network error,
+// and whether it can be indexed is not known.
+func TestDeferredAddresses(t *testing.T) {
+	db, id := setupIssueRunnerDB(t)
+	defer db.Close()
+	busy := 429
+	for path, a := range map[string]storage.URLAttempt{"forwarded": {ErrorType: "rate_limited"}, "asked": {StatusCode: &busy, ErrorType: "client_error"}} {
+		a.RunID, a.AttemptNumber = id, 1
+		a.RawURL = "https://a.test/" + path
+		a.NormalizedURL = a.RawURL
+		if err := db.InsertAttempts([]storage.URLAttempt{a}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for status, want := range map[string]int{"broken": 0, "network": 0, "0": 0, "blocked": 1, "rate_limited": 1, "4xx": 1} {
+		got, err := QueryRun(db, QueryFilter{RunID: id, StatusFilter: status, URLContains: "a.test"})
+		if err != nil || got.TotalMatched != want {
+			t.Errorf("%s: %d, want %d, %v", status, got.TotalMatched, want, err)
+		}
+	}
+	attempts, err := db.ListAttempts(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decisions, _, err := indexDocuments(nil, attempts, "2026-01-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, d := range decisions {
+		if strings.HasPrefix(d.URL, "https://a.test/") {
+			seen++
+			if d.Crawl != "unknown" {
+				t.Errorf("%s: %s", d.URL, d.Crawl)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Errorf("%d decisions", seen)
+	}
+}

@@ -163,7 +163,7 @@ saved_pages already stored
 adapter.IssueRunner.Run(run_id)
       │
       ├─ load saved pages, links, attempts and any run-bound site check
-      ├─ run extraction-issues-v14
+      ├─ run extraction-issues-v16
       └─ replace stored deterministic findings
 ```
 
@@ -220,7 +220,7 @@ Example output shape:
 ```text
 Deterministic issue analysis for run 1
   State:          completed
-  Rule version:   extraction-issues-v14
+  Rule version:   extraction-issues-v16
   Pages scanned:  12
   Issues found:   7
   Rows inserted:  7
@@ -313,10 +313,18 @@ adding a catalog entry with evidence fields
 
 ## Current rule set
 
+Version 15 uses `unlabelled_link_element` alone when the page has a link
+name check. It accepts link text, image alt text, a title, an ARIA label,
+a reference to text on the page or an SVG title. A missing or blank label
+target does not count. Give each unnamed link a name and crawl again.
+Rechecking saved counts cannot resolve old references or test visibility.
+For older pages without a name check, `empty_anchor_text` still flags
+internal text links with no stored text. Check those by hand.
+
 Rule version:
 
 ```text
-extraction-issues-v14
+extraction-issues-v16
 ```
 
 | Code | Category | Severity | Why it exists |
@@ -560,7 +568,7 @@ Current Wave 2A rules:
 ```text
 broken_internal_link
   -> internal target has a known broken exact-target outcome in this run
-     (HTTP 4xx/5xx or stored fetch error)
+     (HTTP 4xx except 429, HTTP 5xx or a stored fetch error)
 
 internal_link_to_redirect
   -> internal target's exact target URL returned 3xx in this run
@@ -1086,3 +1094,55 @@ Expected:
 ```text
 import graph ok
 ```
+
+With v16, HTTP 429 means the site limited requests. Page fetches use the
+configured retries and wait for Retry-After (one second to one hour).
+A final 429 keeps its status and records rate_limited. Try again later.
+It no longer counts as a broken link when you rerun rules on saved data.
+
+Rule set v16 uses url-v4 to compare canonical URLs. A tilde and %7E now match. Request spelling stays separate. Start a new baseline after crawling again.
+
+### Static checks in version 16
+
+On successful HTML pages, unnamed_button and unlabelled_form_field are
+accessibility warnings. Each counts affected pages among pages with that
+kind of control. Give buttons a clear action. Use a label wrapped around a
+field or match its for attribute to the field ID. Check that each
+aria-labelledby points to text. A placeholder alone does not count.
+The checks also consider titles, aria-label, button text, image alt text,
+SVG titles and native input button names. Hidden controls are skipped.
+An image with only srcset contributes one image to missing_image_alt.
+
+The accessibility score covers only the static checks that ran. It cannot
+prove WCAG conformance. Check the rendered page with a keyboard and screen
+reader. Older captures lack control counts. Crawl again to add these checks.
+
+Version 17 resolves names from referenced SVG titles, text and ARIA labels.
+Inert content cannot supply a name. New snapshots record unnamed destinations.
+Older snapshots lack this detail, so a newly observed target is first seen.
+
+Version 18 includes an observed empty body in `thin_content` on indexable
+HTML pages. Check the source before scripts run. A page can still show
+text in a browser. Older captures without the `empty_body` flag keep
+their previous treatment.
+
+Version 19 adds three SEO warnings. Each counts once per saved HTML page.
+Check the preferred URL on every page in a `canonical_cycle`. For
+`canonical_target_broken`, check the actual response. Redirect failures
+and HTTP errors other than 429 count. Unvisited addresses stay unknown.
+`invalid_hreflang` checks language tags on alternate links in HTML and
+response headers. Sitemap declarations stay in the locale report.
+
+A scalar JSON-LD block such as `null` now triggers `jsonld_invalid`.
+The stored `valid` field still describes JSON syntax. A short type name
+needs a recognized context. An explicit vocabulary URL also works.
+This checks the declaration only. Reports on earlier rule versions retain
+their old structured data counts. Recheck a new baseline before comparing.
+
+Version 20 counts links by scheme, host and port. A missing redirect
+destination is a broken link. Failed redirects no longer prompt advice
+to link directly to the destination. Crawl again to refresh link counts.
+
+Version 21 uses URL comparison version 6. It removes dot segments from
+comparison keys and keeps escaped slashes. A base address in the body
+is ignored. A stray percent sign in a link becomes `%25`.

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
+	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -184,6 +186,25 @@ func TestSortedIssueCodes(t *testing.T) {
 	}
 }
 
+func TestBuildVersionFallbacks(t *testing.T) {
+	info := &debug.BuildInfo{Main: debug.Module{Version: "(devel)"}, Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "abc123"}}}
+	read := func() (*debug.BuildInfo, bool) { return info, info != nil }
+	if got := buildVersion("dev", read); got != "abc123" {
+		t.Fatal(got)
+	}
+	info.Main.Version = "v1.0.0"
+	if got := buildVersion("dev", read); got != "v1.0.0" {
+		t.Fatal(got)
+	}
+	if got := buildVersion("2.0", read); got != "2.0" {
+		t.Fatal(got)
+	}
+	info = nil
+	if got := buildVersion("dev", read); got != "dev" {
+		t.Fatal(got)
+	}
+}
+
 func TestVersionCommand(t *testing.T) {
 	if err := run([]string{"version"}); err != nil {
 		t.Fatalf("run version: %v", err)
@@ -231,6 +252,9 @@ func TestFailedReportRegistrationSurfacesError(t *testing.T) {
 	if err = db.SetRunState(r.ID, "completed"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.InsertPages([]storage.SavedPage{{RunID: r.ID, RawURL: s.BaseURL, NormalizedURL: s.BaseURL, ContentType: "text/html", StatusCode: 200}}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = db.Conn().Exec(`CREATE TRIGGER fail_package BEFORE INSERT ON report_packages BEGIN SELECT RAISE(ABORT,'registration fixture'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -240,5 +264,67 @@ func TestFailedReportRegistrationSurfacesError(t *testing.T) {
 	err = run([]string{"--db", path, "report", "generate", "--run", "1", "--out", filepath.Join(dir, "private")})
 	if err == nil || !strings.Contains(err.Error(), "registration fixture") {
 		t.Fatalf("expected package registration failure, got %v", err)
+	}
+}
+
+func TestUnknownFilters(t *testing.T) {
+	for _, tt := range []struct{ args, nearest, other string }{
+		{"query --run 1 --severity warnng", "warning", "info"},
+		{"query --run 1 --category Accesibility", "Accessibility", "SEO"},
+		{"query --run 1 --issue missing_titl", "missing_title", "missing_h1"},
+		{"crawl rules --rule missing_titl", "missing_title", "missing_h1"},
+		{"crawl issues --run 1 --rule missing_h1,missing_titl", "missing_title", "missing_h1"},
+	} {
+		err := run(append([]string{"--db", filepath.Join(t.TempDir(), "absent.db")}, strings.Fields(tt.args)...))
+		if err == nil || !strings.Contains(err.Error(), "Did you mean "+tt.nearest+"?") || !strings.Contains(err.Error(), tt.other) {
+			t.Errorf("%s: %v", tt.args, err)
+		}
+	}
+}
+func TestHelpAndDirtyBuild(t *testing.T) {
+	for _, args := range [][]string{{"help", "help"}, {"-h", "--help"}} {
+		if err := run(args); err != nil {
+			t.Error(err)
+		}
+	}
+	if got := buildVersion("dev", func() (*debug.BuildInfo, bool) {
+		return &debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.modified", Value: "true"}}}, true
+	}); got != "abc+dirty" {
+		t.Error(got)
+	}
+}
+func TestListNeverCreatesDatabase(t *testing.T) {
+	for _, args := range [][]string{{"project", "list"}, {"crawl", "status", "--run", "1"}, {"crawl", "list", "--project", "one"}} {
+		path := filepath.Join(t.TempDir(), "absent.db")
+		_ = run(append([]string{"--db", path}, args...))
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Error(args, err)
+		}
+	}
+}
+
+func TestMissingValuesDoNotCreateProjects(t *testing.T) {
+	for _, args := range [][]string{
+		{"project", "init", "--slug", "--name", "Test"},
+		{"project", "init", "--slug", "safe", "--url"},
+		{"project", "init", "--slug", "../bad"},
+		{"project", "init", "--slug", "safe", "--bogus", "1"},
+		{"project", "init", "--slug", "safe", "--url", "file:///bad"},
+		{"project", "list", "--bogus"},
+		{"crawl", "list", "--project"},
+		{"crawl", "status", "--run", "1", "--bogus"},
+		{"analytics", "summary", "--site", "1", "--format"},
+	} {
+		path := filepath.Join(t.TempDir(), "test.db")
+		err := run(append([]string{"--db", path}, args...))
+		if err == nil || (!strings.Contains(err.Error(), "--") && !strings.Contains(err.Error(), "slug") && !strings.Contains(err.Error(), "URL")) {
+			t.Errorf("%v: %v", args, err)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("%v opened a database", args)
+		}
+	}
+	if _, _, err := extractGlobalFlags([]string{"--db", "crawl", "run", "http://127.0.0.1:1"}); err == nil {
+		t.Error("lost crawl subcommand")
 	}
 }

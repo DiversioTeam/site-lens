@@ -26,6 +26,7 @@ const (
 
 // Config is the top-level configuration structure.
 type Config struct {
+	MaxURLsSpecified bool                         `json:"-"`
 	EntityProfiles   []seo.EntityProfile          `json:"entity_profiles,omitempty"`
 	LocaleProfiles   map[string]seo.LocaleProfile `json:"locale_profiles,omitempty"`
 	LocaleThresholds []seo.LocaleThreshold        `json:"locale_thresholds,omitempty"`
@@ -136,6 +137,7 @@ func Default() *Config {
 			MaxDurationSeconds:   DefaultMaxDurationSeconds,
 			MaxDepth:             3,
 			MaxURLs:              5000,
+			Growth:               seo.GrowthLimits{MaxSessionPaths: 5, MaxCalendarPages: 12},
 			Delay:                1.0,
 			FollowRedirects:      true,
 			CrawlExternal:        false,
@@ -169,6 +171,14 @@ func Load(path string) (*Config, error) {
 
 	if len(bytes.TrimSpace(data)) == 0 || bytes.TrimSpace(data)[0] != '{' {
 		return nil, fmt.Errorf("expected a configuration object")
+	}
+	var explicit struct {
+		Crawl struct {
+			Limit *int `json:"max_urls"`
+		}
+	}
+	if err := json.Unmarshal(data, &explicit); err == nil {
+		cfg.MaxURLsSpecified = explicit.Crawl.Limit != nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()

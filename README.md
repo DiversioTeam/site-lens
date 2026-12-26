@@ -4,7 +4,9 @@
 
 # Site Lens
 
-**Audit websites for technical SEO, WCAG accessibility, and AI/GEO search readiness — from a single static Go binary, completely local-first.**
+**Audit websites for technical SEO, static accessibility checks, and AI/GEO search readiness — from a single static Go binary, completely local-first.**
+
+The accessibility score covers only the static checks that ran. It cannot prove WCAG conformance. Test with a keyboard and a screen reader.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.26.12%2B-00ADD8.svg)](./go.mod)
@@ -15,7 +17,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/pipeline-dark.svg" />
-    <img src="./docs/assets/pipeline-light.svg" alt="Site Lens end-to-end pipeline: Target Site, Preview, or Sitemap flows through the Crawler and HTML5 Extractor, into the 45-rule SEO, WCAG, and AI/GEO Analysis Engine, into a Pure-Go Local SQLite Evidence DB, producing Offline HTML Reports, Run Diffs and Queries, and CI Release Gates." width="960" />
+    <img src="./docs/assets/pipeline-light.svg" alt="Site Lens end-to-end pipeline: Target Site, Preview, or Sitemap flows through the Crawler and HTML5 Extractor, into the 50-rule SEO, WCAG, and AI/GEO Analysis Engine, into a Pure-Go Local SQLite Evidence DB, producing Offline HTML Reports, Run Diffs and Queries, and CI Release Gates." width="960" />
   </picture>
 </p>
 
@@ -23,9 +25,14 @@
 
 ---
 
+Links such as `/article.php?id=13` have no query limit by default.
+[Calendar and session limits](docs/crawl-growth.md) allow twelve pages per calendar
+and five session IDs per path. If a limit leaves addresses out, look for
+`budget` and the count beside each setting.
+
 ## What You Get
 
-Every audit produces **self-contained offline HTML reports** (zero external CDNs, zero telemetry) backed by a local SQLite database you can query, diff, and gate in CI.
+A successful `site-lens audit` writes **self-contained offline HTML reports** (zero external CDNs, zero telemetry) backed by a local SQLite database you can query, diff, and gate in CI.
 
 ### Executive Stakeholder Report (`stakeholder.html`)
 
@@ -51,8 +58,8 @@ Modern website audits usually fracture across slow desktop crawlers, paid SaaS d
 
 1. **Deterministic single static binary, zero SaaS lock-in.**
    Compiles with `CGO_ENABLED=0` and pure-Go SQLite (`modernc.org/sqlite`). Core audits need no account, API key, Node runtime, or browser binary — every fact stays on your machine or CI runner.
-2. **Technical SEO, WCAG accessibility, and AI/GEO in one pass.**
-   45 deterministic, versioned built-in rules (`site-lens crawl rules`) and 8 customizable site profiles inspect redirects, broken links, canonicals, `noindex`/`X-Robots-Tag`, landmarks, heading hierarchy, missing `alt`, typed JSON-LD, `/llms.txt`, and AI crawler policies in a single crawl.
+2. **Technical SEO, static accessibility checks, and AI/GEO in one pass.**
+   50 deterministic, versioned built-in rules (`site-lens crawl rules`) and 8 customizable site profiles inspect redirects, broken links, canonicals, `noindex`/`X-Robots-Tag`, landmarks, heading hierarchy, missing `alt`, typed JSON-LD, `/llms.txt`, and AI crawler policies in a single crawl.
 3. **Honest, coverage-aware diffs and CI release gates.**
    Run-over-run comparisons distinguish confirmed repairs from skipped or unobserved URLs so missing pages never look like "fixed issues." `site-lens check` enforces versioned release contracts with explicit CI exit codes (`0`, `1`, `2`, `3`).
 4. **Local-first privacy with safe redacted sharing.**
@@ -64,10 +71,10 @@ Modern website audits usually fracture across slow desktop crawlers, paid SaaS d
 
 Search is no longer just traditional web indexing. Teams increasingly need to allow AI search and user-triggered retrieval (`OAI-SearchBot`, `Claude-SearchBot`, `PerplexityBot`, `ChatGPT-User`) while keeping deliberate control over model-training crawlers (`GPTBot`, `ClaudeBot`, `Google-Extended`, `CCBot`).
 
-Run a live crawler policy and `/llms.txt` inspection in one command:
+Check the local site’s crawler rules and optional `/llms.txt` file. The sample output below shows how the decisions can vary on another site.
 
 ```sh
-site-lens crawl ai-readiness https://example.org/
+site-lens crawl ai-readiness http://127.0.0.1:8000/
 ```
 
 ```text
@@ -112,7 +119,60 @@ Catch broken links, accidental `noindex` directives, missing canonicals, or unin
 | `3` | `incomplete` | Missing evidence, wrong revision, or insufficient crawl coverage |
 | `1` | `execution_error` | Invalid flags, malformed contract, database error, or output failure |
 
+### Fail CI when a page loses its title
+
+Use a fresh working folder so the run numbers start at 1. Put
+`site-lens` on your path. In one terminal, serve a small local site.
+Keep the database and contract outside the served folder.
+
+```sh
+mkdir site
+printf '%s\n' '<title>Shop</title><h1>Shop</h1>' > site/index.html
+python3 -m http.server 18761 --bind 127.0.0.1 --directory site
+```
+
+In a second terminal in the same folder, run this script. It checks an
+unchanged page first, then removes only its title.
+
+```sh
+set -e
+cat > title.json <<'JSON'
+{
+  "version": 1,
+  "environment": "production",
+  "base_origin": "http://127.0.0.1:18761",
+  "target_origin": "http://127.0.0.1:18761",
+  "minimum_coverage_percent": 100,
+  "routes": [
+    {"path": "/", "family": "page", "owner": "web", "visibility": "public"}
+  ]
+}
+JSON
+
+site-lens --db title.db crawl run http://127.0.0.1:18761/ --max-urls 1 --revision local
+site-lens --db title.db crawl run http://127.0.0.1:18761/ --max-urls 1 --revision local
+site-lens --db title.db check --base 1 --target 2 --contract title.json --format markdown
+
+printf '%s\n' '<h1>Shop</h1>' > site/index.html
+site-lens --db title.db crawl run http://127.0.0.1:18761/ --max-urls 1 --revision local
+site-lens --db title.db check --base 1 --target 3 --contract title.json --format markdown
+```
+
+With `--revision`, even a redirect counts as a page response. If the crawl saves no HTML, it prints the reason and exits 0 so `check` can decide. Without a page response or without `--revision`, an empty crawl exits 1. A robots response alone does not count.
+
+Each crawl exits 0. The first check exits 0. The last check prints
+`missing_title` for `/` and exits 2, which fails the job. Exit 1 means
+the command could not run. Exit 3 means there was too little evidence.
+Stop the server with Ctrl+C.
+
+In CI, serve your baseline and candidate in turn at the same address.
+Use one crawl per build and the check with `--target 2`. Here
+`production` means both builds use the same origin. Other release
+checks also run. See [release checks](docs/release-checks.md).
+
 ### GitHub Actions Release Gate Example
+
+Before using this template, save a [route inventory](docs/route-inventory.md#a-first-inventory) as `routes.json` and copy the [preview contract](testdata/release/preview.json) to `release-contract.json`. Set both origins and the expected paths. Replace the baseline address below, set `PREVIEW_URL` and remove the expired sample waiver. Use a build of this branch to try the changes listed under Unreleased.
 
 ```yaml
 name: Site Lens Release Gate
@@ -154,6 +214,18 @@ See [Release Checks](docs/release-checks.md) for the full contract schema, previ
 
 <a id="quick-start"></a>
 ## 10-Second Quick Start
+
+If you have a local site on port 8000, run the command below. Otherwise use an address you have permission to test. Open the printed
+`stakeholder.html` file to see what to fix first.
+
+```sh
+site-lens audit http://127.0.0.1:8000/
+```
+
+The audit checks sitemaps and tries up to 100 pages. If the limit leaves
+pages waiting, the report has no score. Try the suggested `--max-urls`.
+New links can increase the number you need. The report goes in a new
+`./site-lens-report-<host>-<date>` folder.
 
 Try Site Lens completely offline — **no target website or network access required**:
 
@@ -212,9 +284,9 @@ sh scripts/install.sh
 
 ### Build from source
 
+From the root of a checkout, run the following commands.
+
 ```sh
-git clone https://github.com/DiversioTeam/site-lens.git
-cd site-lens
 go build -o ./site-lens ./cmd/site-lens
 ./site-lens version
 ```
@@ -223,36 +295,42 @@ go build -o ./site-lens ./cmd/site-lens
 
 ## Progressive Workflows
 
-Replace `https://example.org/` with an authorized site or local preview URL, and substitute the printed run IDs.
+Run these examples from the checkout with a local site on port 8000. Use the run IDs printed by your commands. Choose a new folder for each export.
 
 ### 1. First site audit & offline HTML reports
 
 ```sh
-# Crawl up to 50 URLs (depth 2) and run all 45 deterministic rules automatically
-site-lens crawl run https://example.org/ --max-urls 50 --depth 2 --discover-sitemaps
-
-# Generate a self-contained offline report bundle without mutating the database
-site-lens report generate --run 1 --out ./first-report --read-only
+site-lens audit http://127.0.0.1:8000/ --max-urls 50 --out ./first-report
 ```
 
 ### 2. AI/GEO crawler policies & recorded answer citation checks
 
 ```sh
 # Live robots.txt matrix across 11 AI crawlers + /llms.txt inspection
-site-lens crawl ai-readiness https://example.org/ --format json
+site-lens crawl ai-readiness http://127.0.0.1:8000/ --format json
 
 # Query stored AI/GEO findings and per-URL provider policies offline
 site-lens query --run 1 --category AI/GEO --format json --read-only
 site-lens query --run 1 --policy --limit 250 --format json --read-only
+```
 
-# Verify recorded AI answers against captured source passages
-site-lens review answers --run 1 --questions ./panel.json --file ./answers.json --out ./answer-review --read-only
+To verify recorded answers, use a [question panel and matching observations](docs/answers.md) for the same run. To try the sample recording, start this server from the checkout in a separate terminal.
+
+```sh
+python3 -m http.server 8787 --bind 127.0.0.1 --directory testdata/retrieval/site
+```
+
+Use a new `answers.db` so the sample’s run ID is 1. Stop the server with Ctrl+C after the crawl.
+
+```sh
+site-lens --db answers.db crawl run http://127.0.0.1:8787/ --delay 0
+site-lens --db answers.db review answers --run 1 --questions testdata/retrieval/panel.json --file testdata/review/answers.json --out ./answer-review --read-only
 ```
 
 ### 3. Accessibility & technical SEO triage
 
 ```sh
-# Inspect all 45 built-in rules and remediation details
+# Inspect all 50 built-in rules and remediation details
 site-lens crawl rules
 site-lens crawl rules --rule missing_image_alt
 
@@ -262,23 +340,25 @@ site-lens query --run 1 --status broken --format json --read-only
 site-lens query --run 1 --status 3xx --format json --read-only
 ```
 
-### 4. Compare builds & enforce a release contract
+### 4. Compare builds and check a release
+
+Follow [the local title-loss example](#fail-ci-when-a-page-loses-its-title) in a fresh folder. After the last check exits 2, inspect what changed.
 
 ```sh
-site-lens --db release.db crawl run https://example.org/ --revision release-26 --inventory ./routes.json
-site-lens --db release.db crawl run https://example.org/ --revision release-27 --inventory ./routes.json
-
-site-lens --db release.db compare --base 1 --target 2 --format markdown --read-only
-site-lens --db release.db check --base 1 --target 2 --contract ./testdata/release/production.json --format markdown
+site-lens --db title.db compare --base 1 --target 3 --format markdown --read-only
 ```
 
+For your own site, copy the [production contract](testdata/release/production.json). Set both origins, the candidate revision and every expected path. To check pages that links might miss, save the [inventory example](docs/route-inventory.md#a-first-inventory) as `routes.json`, edit its paths and add `--inventory ./routes.json` to both crawls.
+
 ### 5. Site profiles, link graph & safe team export
+
+Use a site with a `/docs/` page and a new `profile.db`. The graph, overlap and export commands use the first audit in your default database.
 
 ```sh
 # Validate and evaluate one of the 8 built-in site profiles
 site-lens profile validate --file profiles/documentation.json
-site-lens crawl run https://example.org/docs/ --profile profiles/documentation.json --max-urls 50
-site-lens review profile --run 1 --file profiles/documentation.json --format markdown
+site-lens --db profile.db crawl run http://127.0.0.1:8000/docs/ --profile profiles/documentation.json --max-urls 50
+site-lens --db profile.db review profile --run 1 --file profiles/documentation.json --format markdown
 
 # Inspect shortest link paths, navigation bottlenecks, and near-duplicate content offline
 site-lens query --run 1 --graph --format markdown --read-only
@@ -292,7 +372,7 @@ site-lens report export --run 1 --out ./shareable-summary
 
 ## Offline Report Bundles
 
-Site Lens separates **private local engineering bundles** (`report generate`, `chmod 0700`) from **redacted shareable summaries** (`report export`, aggregate counters only) so raw URLs, internal referrers, and local crawl databases never leak accidentally.
+Keep detailed reports and databases private. Use `report export` for a summary with counts only. Choose an output path separate from the database and its `-wal` and `-shm` files. Review a summary before sharing it.
 
 <p align="center">
   <picture>
@@ -319,7 +399,7 @@ Site Lens enforces strict package isolation checked mechanically on every commit
 - **`cmd/site-lens/`** — sole composition root wiring CLI commands, flags, and adapters.
 - **`internal/adapter/` & `internal/review/`** — dependency-inversion bridges (`CrawlStore`, `IssueRunner`, `ReportLoader`) plus shared release-desk, profile, and review workflows.
 - **`internal/crawl/`** — scheduler, HTTP fetcher, `robots.txt` & sitemap parsers, backoff, and live AI readiness (strictly isolated from storage, extraction, and reporting).
-- **`internal/extract/`** — deterministic HTML5 extractor, content signals, and 45 versioned issue rules.
+- **`internal/extract/`** — deterministic HTML5 extractor, content signals, and 50 versioned issue rules.
 - **`internal/storage/`** — pure-Go SQLite persistence (`modernc.org/sqlite`), additive schema migrations, and typed JSON payload validation (strictly isolated from crawler, extraction, and reporting).
 - **`internal/report/` & `internal/analytics/`** — deterministic health scoring, run-over-run diffs, offline HTML/Markdown/JSON rendering, and provider-agnostic GSC/GA4/AI referral loaders.
 - **`pkg/seo/`, `pkg/filter/`, `internal/normalize/`** — dependency-light public domain types, include/exclude filter DSL, and canonical URL identity.
@@ -333,7 +413,7 @@ Read the full architecture, data flows, and locked design decisions in [docs/arc
 | Area | What Site Lens Checks & Produces | Guide |
 | --- | --- | --- |
 | **Technical SEO** | Redirect chains, broken internal/external links, canonical conflicts, `noindex`/`nosnippet` meta and `X-Robots-Tag` headers, titles, descriptions, social tags, template leaks, stale years | [Issue rules](docs/extraction-issue-rules.md) |
-| **Accessibility & Speed** | Missing `<html lang>`, missing `<main>`, heading skips, missing/multiple `<h1>`, missing image `alt`, empty links, plus imported axe, Lighthouse, and PageSpeed Insights field data | [Experience & a11y](docs/experience.md) |
+| **Accessibility & Speed** | Missing `<html lang>`, missing `<main>`, heading skips, missing/multiple `<h1>`, missing image `alt`, empty links, unnamed buttons, unlabelled fields, plus imported axe, Lighthouse, and PageSpeed Insights field data | [Experience & a11y](docs/experience.md) |
 | **AI/GEO & Citations** | Provider crawler policy matrix (search vs. user-request vs. training), `/llms.txt`, typed JSON-LD coverage, local passage BM25/exact retrieval benchmarks, recorded answer citation verification | [Answers](docs/answers.md) · [Provider policy](docs/provider-policy.md) · [Retrieval](docs/retrieval.md) |
 | **Site Architecture** | Shortest paths to key pages, navigation bottlenecks, disconnected clusters, link-addition simulations, and near-duplicate content overlap | [Graph](docs/graph.md) · [Overlap](docs/overlap.md) |
 | **Structured Data & Claims** | Compare JSON-LD entities/offers with visible page text and verify prices, dates, and research figures against dated approvals | [Entities](docs/entities.md) · [Claims](docs/claims.md) |
@@ -350,11 +430,12 @@ Global flags `--db <path>` (default `~/.site-lens/site-lens.db`) and `--config <
 <details>
 <summary><strong>Expand full CLI command summary</strong></summary>
 
-```sh
+```text
 # Built-in offline walkthrough
 site-lens demo [--out <new-dir>]
 
 # Projects & Crawling
+site-lens audit <url> [--max-urls <n>] [--delay <seconds>] [--out <new-folder>]
 site-lens project init --slug <slug> [--name <name>] [--url <url>]
 site-lens project list
 site-lens crawl run <url> [--max-urls <n>] [--depth <n>] [--delay <s>] [--workers <n>] \
@@ -373,7 +454,7 @@ site-lens report export --run <id> --out <new-dir> [--re-eval]
 site-lens report export-links --run <id> --out <new-file.jsonl> [--read-only]
 site-lens compare --base <id> --target <id> [--locales] [--format markdown|json] [--read-only] [--re-eval]
 site-lens query --run <id> [--indexing|--policy|--inventory|--locales|--entities|--render|--overlap|--graph] \
-  [--issue <code>] [--category <cat>] [--severity <sev>] [--status <all|code|3xx|4xx|5xx|broken|blocked>] \
+  [--issue <code>] [--category <cat>] [--severity <sev>] [--status <all|code|2xx|3xx|4xx|5xx|broken|blocked|network|error>] \
   [--format text|markdown|json] [--read-only] [--re-eval]
 site-lens check --base <id> --target <id> --contract <file.json> [--format json|markdown] [--out <new-file.json>] [--re-eval]
 

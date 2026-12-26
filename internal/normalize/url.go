@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const Version = "url-v3"
+const Version = "url-v6"
 
 // HTTPHost returns a canonical DNS spelling with an optional non-default
 // port. Do not copy a comparison key's redacted query into a request.
@@ -18,6 +18,15 @@ func HTTPHost(u *url.URL) (string, error) {
 		return "", err
 	}
 	return stripDefaultPort(hostPort(host, u.Port()), u.Scheme), nil
+}
+
+// Origin returns the scheme and canonical host including any non-default port.
+func Origin(u *url.URL) string {
+	host, err := HTTPHost(u)
+	if err != nil || host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + host
 }
 
 // Normalize builds a comparison key without modifying the request. Keep the
@@ -39,6 +48,11 @@ func Normalize(raw string) (string, error) {
 		u.Host = host
 	}
 	u.RawPath = PathKey(*u)
+	// Use escaped segments so %2F and repeated slashes keep their meaning.
+	if u.Host != "" && strings.Contains(u.RawPath, "/.") {
+		u = u.ResolveReference(u)
+	}
+	u.RawQuery = comparisonEscapes(u.RawQuery)
 
 	// HTTP origin-form serializes an empty request target as "/".
 	if u.Host != "" && u.Path == "" && (u.Scheme == "https" || u.Scheme == "http") {
@@ -87,4 +101,26 @@ func stripDefaultPort(host, scheme string) string {
 		return strings.TrimSuffix(host, ":443")
 	}
 	return host
+}
+
+// Escape bytes in place so repeated keys, escapes and literal plus signs survive.
+func EscapeQuery(raw string) string {
+	const hex = "0123456789ABCDEF"
+	var out strings.Builder
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		badEscape := false
+		if c == '%' {
+			_, err := url.PathUnescape(raw[i:min(i+3, len(raw))])
+			badEscape = err != nil
+		}
+		if badEscape || c <= ' ' || c >= 127 || strings.ContainsRune("\"<>#'\\^`{|}", rune(c)) {
+			out.WriteByte('%')
+			out.WriteByte(hex[c>>4])
+			out.WriteByte(hex[c&15])
+		} else {
+			out.WriteByte(c)
+		}
+	}
+	return out.String()
 }

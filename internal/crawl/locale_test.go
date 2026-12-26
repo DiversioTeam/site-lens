@@ -41,10 +41,14 @@ func TestLocaleOriginAndPolicy(t *testing.T) {
 	}
 }
 
-func TestLocaleRequestHeaderAndCookieFreeRedirect(t *testing.T) {
+func TestLocaleRequestHeaderAndSameOriginCookie(t *testing.T) {
 	const profile = "fr-CA,fr;q=0.9"
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Accept-Language") != profile || r.Header.Get("Cookie") != "" {
+		wantCookie := "locale=other"
+		if r.URL.Path == "/start" {
+			wantCookie = ""
+		}
+		if r.Header.Get("Accept-Language") != profile || r.Header.Get("Cookie") != wantCookie {
 			t.Errorf("profile request %v", r.Header)
 		}
 		if r.URL.Path == "/start" {

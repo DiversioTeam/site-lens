@@ -52,6 +52,10 @@ func reusableTag(h http.Header) string {
 }
 
 func (o *Orchestrator) fetchCandidate(ctx context.Context, raw, key string) (*FetchResult, error) {
+	if a := o.scheduler.seedResult; a != nil && a.RawURL == raw {
+		o.scheduler.seedResult = nil
+		return a, nil
+	}
 	var prior *PriorDocument
 	if o.config.RevalidateRunID > 0 && o.renderer == nil && !unsafeCheckpointValue(raw) {
 		var err error

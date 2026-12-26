@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -824,3 +825,129 @@ func TestTransitionRun_InvalidStates(t *testing.T) {
 }
 
 func intPtr(i int) *int { return &i }
+
+func TestPoolIntegrity(t *testing.T) {
+	for _, memory := range []bool{true, false} {
+		var db *DB
+		var err error
+		if memory {
+			db, err = OpenTemp()
+		} else {
+			db, err = Open(filepath.Join(t.TempDir(), "pool.db"))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		for range 2 {
+			conn, err := db.conn.Conn(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			var enabled, count int
+			if err := conn.QueryRowContext(t.Context(), "PRAGMA foreign_keys").Scan(&enabled); err != nil || enabled != 1 {
+				t.Error(memory, enabled, err)
+			}
+			if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM issues").Scan(&count); err != nil {
+				t.Error(memory, err)
+			}
+		}
+	}
+}
+func TestRefuseForeignDatabase(t *testing.T) {
+	for _, ddl := range []string{"CREATE TABLE bookmarks(url TEXT)", "CREATE TABLE projects(id INTEGER); CREATE TABLE runs(id INTEGER)", "PRAGMA application_id=1234;CREATE TABLE saved_pages(id INTEGER)"} {
+		path := filepath.Join(t.TempDir(), "other.db")
+		raw, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = raw.Exec(ddl); err != nil {
+			t.Fatal(err)
+		}
+		raw.Close()
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, open := range []func(string) (*DB, error){OpenReadOnly, Open} {
+			if db, err := open(path); err == nil {
+				db.Close()
+				t.Error("opened foreign file")
+			}
+			after, err := os.ReadFile(path)
+			if err != nil || string(after) != string(before) {
+				t.Error("changed foreign file", err)
+			}
+		}
+	}
+}
+func TestSharedDatabaseWriters(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "shared.db")
+	start := make(chan struct{})
+	done := make(chan error, 2)
+	for _, slug := range []string{"one", "two"} {
+		go func() {
+			<-start
+			db, err := Open(path)
+			if err == nil {
+				defer db.Close()
+				var ms int
+				if err = db.Conn().QueryRow("PRAGMA busy_timeout").Scan(&ms); err == nil && ms < 1000 {
+					err = fmt.Errorf("timeout %d", ms)
+				}
+				if err == nil {
+					_, err = db.CreateProject(slug, slug, "")
+				}
+			}
+			done <- err
+		}()
+	}
+	close(start)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+}
+func TestStoppedWhenWriterDied(t *testing.T) {
+	db, id := setupExtractionJSONRun(t)
+	defer db.Close()
+	if _, err := db.TransitionRun(id, "queued", "running"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Conn().Exec("UPDATE run_owners SET pid=2147483647 WHERE run_id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	r, err := db.GetRun(id)
+	if err != nil || r.State != "stopped" {
+		t.Fatal(r, err)
+	}
+}
+
+// A release before application IDs that is still open keeps its first tables in
+// the journal. It is a Site Lens database all the same.
+func TestLegacyDatabaseInItsJournal(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	raw.SetMaxOpenConns(1)
+	for _, statement := range []string{
+		"PRAGMA journal_mode=WAL", "PRAGMA wal_autocheckpoint=0",
+		"CREATE TABLE saved_pages(id INTEGER PRIMARY KEY, run_id INTEGER, normalized_url TEXT, raw_url TEXT, status_code INTEGER, robots_meta TEXT, meta_tags_json TEXT, text_hash TEXT, js_rendered INTEGER)",
+	} {
+		if _, err := raw.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	uri, err := sqliteFileURI(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDatabase(path, uri, false); err != nil {
+		t.Fatal(err)
+	}
+}

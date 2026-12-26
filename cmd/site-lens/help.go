@@ -6,6 +6,15 @@ import (
 )
 
 var commandHelpText = map[string]string{
+	"audit": `site-lens audit — Crawl a site and write an offline report
+
+Usage:
+  site-lens audit <url> [--max-urls <n>] [--delay <s>] [--out <new-folder>]
+
+Checks sitemaps and tries up to 100 pages by default. If pages are still
+waiting at the limit, there is no score. Raise --max-urls and try again.
+Open stakeholder.html in ./site-lens-report-<host>-<date> or your new folder.
+`,
 	"demo": `site-lens demo — Run an offline two-crawl verification demo
 
 Usage:
@@ -141,16 +150,39 @@ Usage:
 `,
 }
 
-func requestsHelp(args []string) bool {
-	for _, arg := range args {
-		if arg == "-h" || arg == "--help" {
+func requestsHelp(command string, args []string) bool {
+	for i, arg := range args {
+		switch arg {
+		case "--help":
+			return true
+		case "-h":
+			// A single dash can start a value, including a file named -h.
+			if i > 0 && strings.HasPrefix(args[i-1], "--") && !strings.Contains(args[i-1], "=") && !isSwitch(command, args[i-1]) {
+				continue
+			}
 			return true
 		}
 	}
 	return len(args) > 0 && args[0] == "help"
 }
 
+func isSwitch(command, flag string) bool {
+	switch flag {
+	case "--inventory":
+		return command == "query"
+	case "--discover-sitemaps", "--pause-on-interrupt", "--capture-validators",
+		"--once", "--foreground", "--dry-run", "--read-only", "--re-eval", "--update-current",
+		"--overlap", "--graph", "--render", "--locales", "--entities", "--policy", "--indexing", "--history":
+		return true
+	}
+	return false
+}
+
 func printCommandHelp(command string) bool {
+	if command == "help" || command == "-h" || command == "--help" {
+		printUsage()
+		return true
+	}
 	text, ok := commandHelpText[strings.ToLower(strings.TrimSpace(command))]
 	if !ok {
 		return false

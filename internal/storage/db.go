@@ -7,8 +7,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 
-	_ "modernc.org/sqlite"
+	"errors"
+	"modernc.org/sqlite"
+	"time"
 )
 
 // savedPagesTableName is kept as a named constant because the migration helpers
@@ -74,6 +77,21 @@ func sqliteFileURI(path string) (string, error) {
 // Open opens (or creates) the SQLite database at the given path,
 // applies the schema, and enables WAL mode.
 func Open(path string) (*DB, error) {
+	// Switching journal modes can return BUSY without invoking the busy handler.
+	for attempt := 1; ; attempt++ {
+		db, err := openOnce(path)
+		var sqliteErr *sqlite.Error
+		if !errors.As(err, &sqliteErr) || sqliteErr.Code()&255 != 5 {
+			return db, err
+		}
+		if attempt == 4 {
+			return nil, fmt.Errorf("the database is busy, wait for the other writer and try again")
+		}
+		time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
+	}
+}
+
+func openOnce(path string) (*DB, error) {
 	if path == ":memory:" {
 		return OpenTemp()
 	}
@@ -85,19 +103,22 @@ func Open(path string) (*DB, error) {
 		return nil, fmt.Errorf("create db dir: %w", err)
 	}
 
-	conn, err := sql.Open("sqlite", uri+"?_journal_mode=WAL&_foreign_keys=on")
+	if err := checkDatabase(path, uri, true); err != nil {
+		return nil, err
+	}
+	conn, err := sql.Open("sqlite", uri+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate")
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
 
-	// Enable WAL and foreign keys at connection level too (belt and suspenders)
+	if _, err := conn.Exec(fmt.Sprintf("PRAGMA application_id=%d", applicationID)); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	// WAL persists on disk. Foreign keys must be enabled on every connection.
 	if _, err := conn.Exec("PRAGMA journal_mode=WAL"); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("enable WAL: %w", err)
-	}
-	if _, err := conn.Exec("PRAGMA foreign_keys=ON"); err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("enable foreign keys: %w", err)
 	}
 
 	db := &DB{conn: conn, path: path}
@@ -110,16 +131,15 @@ func Open(path string) (*DB, error) {
 	return db, nil
 }
 
+var memoryID atomic.Uint64
+
 // OpenTemp opens an in-memory database for testing.
 func OpenTemp() (*DB, error) {
-	conn, err := sql.Open("sqlite", ":memory:?_journal_mode=WAL&_foreign_keys=on")
+	// Each pool shares a schema internally and stays isolated from other pools.
+	uri := fmt.Sprintf("file:temp-%d?mode=memory&cache=shared&_pragma=foreign_keys(1)", memoryID.Add(1))
+	conn, err := sql.Open("sqlite", uri)
 	if err != nil {
 		return nil, fmt.Errorf("open in-memory db: %w", err)
-	}
-
-	if _, err := conn.Exec("PRAGMA foreign_keys=ON"); err != nil {
-		conn.Close()
-		return nil, err
 	}
 
 	db := &DB{conn: conn, path: ":memory:"}
@@ -241,4 +261,56 @@ func (db *DB) savedPagesHasColumn(columnName string) (bool, error) {
 		return false, fmt.Errorf("read %s columns: %w", savedPagesTableName, err)
 	}
 	return false, nil
+}
+
+// SLNS. Inspect the main file without creating journals or shared memory.
+// Older releases have no ID but share the saved page extraction schema.
+const applicationID = 0x534c4e53
+
+func checkDatabase(path, uri string, create bool) error {
+	info, err := os.Stat(path)
+	if create && (os.IsNotExist(err) || err == nil && info.Size() == 0) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("choose a regular Site Lens database file")
+	}
+	known, err := recognized(uri + "?mode=ro&immutable=1")
+	if err != nil || known {
+		return err
+	}
+	// An older release that is still open can hold its first tables in the journal
+	// alone. The probe above does not read that one.
+	for _, suffix := range []string{"-wal", "-journal"} {
+		if side, err := os.Stat(path + suffix); err == nil && side.Size() > 0 {
+			if known, err := recognized(uri + "?mode=ro"); err != nil || known {
+				return err
+			}
+			break
+		}
+	}
+	return fmt.Errorf("this file is not a Site Lens database, choose a Site Lens database or a new path")
+}
+
+func recognized(dsn string) (bool, error) {
+	probe, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return false, err
+	}
+	defer probe.Close()
+	var id int
+	if probe.QueryRow("PRAGMA application_id").Scan(&id) != nil {
+		return false, nil
+	}
+	if id != 0 {
+		return id == applicationID, nil
+	}
+	var count int
+	err = probe.QueryRow(`SELECT count(*) FROM pragma_table_info('saved_pages')
+WHERE name IN ('run_id','normalized_url','raw_url','status_code','robots_meta','meta_tags_json','text_hash','js_rendered')
+AND EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='saved_pages')`).Scan(&count)
+	return err == nil && count == 8, nil
 }

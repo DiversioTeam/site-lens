@@ -355,3 +355,105 @@ func TestIncompleteBodyWithholdsScoresAndCannotResolveFindings(t *testing.T) {
 		})
 	}
 }
+
+func TestComparisonOpening(t *testing.T) {
+	before := sampledRun(1, "/a", "/b")
+	before.Issues = []seo.DetectedIssue{finding("/a", extract.IssueCodeBrokenInternalLink), finding("/b", extract.IssueCodeMissingTitle)}
+	for _, u := range []string{"/x", "/y"} {
+		before.Links = append(before.Links, LinkFact{SourceURL: "/a", TargetURL: u, IsInternal: true})
+		before.Attempts = append(before.Attempts, AttemptFact{URL: u, StatusCode: new(404)})
+	}
+	after := before
+	after.RunID = 2
+	after.Pages = after.Pages[:1]
+	after.Issues = after.Issues[:1]
+	out := RenderDiffMarkdown(Compare(before, after))
+	t.Log(out)
+	for _, want := range []string{"Pages 2 → 1", "Issues 2 → 1", "change -1", "New 0", "Fixed 0", "Still there 2", "Not looked at again 1", "individual links"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+}
+
+func TestPriorityMeansUrgency(t *testing.T) {
+	run := sampledRun(1, "/home")
+	run.Issues = []seo.DetectedIssue{finding("/home", extract.IssueCodeMissingH1), finding("/home", extract.IssueCodeTemplateVariableLeak), finding("/home", extract.IssueCodeStaleYearInTitle)}
+	run.Attempts = append(run.Attempts, AttemptFact{URL: "/old", StatusCode: new(404)})
+	r := Build(run, BuildOptions{})
+	for _, f := range r.PriorityFixes {
+		want := map[string]string{"broken_urls": "P1", "missing_h1": "P1", "template_variable_leak": "P0", "stale_year_in_title": "P2"}[f.Code]
+		if f.Priority != want {
+			t.Errorf("%s %s want %s", f.Code, f.Priority, want)
+		}
+	}
+	html, err := RenderStakeholderHTML(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, out := range []string{html, RenderMarkdown(r)} {
+		for _, want := range []string{"P0 · Fix first", "P1 · Plan a fix", "P2 · Review"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %s", want)
+			}
+		}
+	}
+	run.Discovery = &seo.Discovery{Inventory: []seo.RouteIntent{{URL: "/old", Priority: 1}}}
+	if got := Build(run, BuildOptions{}).PriorityFixes[0]; got.Code != "broken_key_urls" || got.Priority != "P0" {
+		t.Errorf("broken key page: %+v", got)
+	}
+}
+
+func TestIncrementalTrend(t *testing.T) {
+	runs := []RunSnapshot{{RunID: 1, RuleVersion: "a", ConfigJSON: "{}"}, {RunID: 2, RuleVersion: "b", ConfigJSON: "{}"}}
+	var trend TrendBuilder
+	for _, r := range runs {
+		trend.Add(r)
+	}
+	if !reflect.DeepEqual(trend.Points, BuildTrend(runs)) || trend.Points[1].BreakReason == "" {
+		t.Fatal(trend.Points)
+	}
+}
+
+func TestStaticAccessibilityScope(t *testing.T) {
+	r := sampledRun(1, "/form")
+	r.Pages[0].Accessible.Controls = &seo.ControlNames{Buttons: 1, UnnamedButtons: 1, Fields: 1, UnlabelledFields: 1}
+	r.Issues = []seo.DetectedIssue{finding("/form", extract.IssueCodeUnnamedButton), finding("/form", extract.IssueCodeUnlabelledFormField)}
+	data := Build(r, BuildOptions{})
+	if data.Health.Accessibility == nil || *data.Health.Accessibility >= 100 {
+		t.Fatal(data.Health)
+	}
+	html, err := RenderStakeholderHTML(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(data)
+	for _, out := range []string{RenderMarkdown(data), html, string(raw)} {
+		for _, want := range []string{"static checks", "WCAG conformance", "button names", "field labels"} {
+			if !strings.Contains(out, want) {
+				t.Error("missing", want)
+			}
+		}
+	}
+	if strings.Contains(RenderMarkdown(Build(sampledRun(2, "/old"), BuildOptions{})), "button names") {
+		t.Error("legacy page claims control evidence")
+	}
+}
+
+func TestComparisonNamesTheSetting(t *testing.T) {
+	base := sampledRun(1, "/a")
+	target := sampledRun(2, "/a")
+	for raw, want := range map[string]string{
+		`{"seed_url":"https://example.test/private-value"}`: "starting address",
+		`{"growth":{"max_query_variants":2}}`:               "max_query_variants",
+		`{"user_agent":"private-value"}`:                    "user_agent",
+		`{"follow_redirects":true}`:                         "follow_redirects",
+	} {
+		target.ConfigJSON = raw
+		d := Compare(base, target)
+		t.Log(d.IncompatibleReason)
+		if !strings.Contains(d.IncompatibleReason, want) || strings.Contains(d.IncompatibleReason, "private-value") {
+			t.Error(want)
+		}
+	}
+}

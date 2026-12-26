@@ -71,3 +71,5 @@ go test -race ./internal/crawl -run '^TestBatch' -count=10
 The tests use synthetic transports with explicit synchronization to
 exercise concurrent fetches, ordered storage, same-host and budget
 fallbacks, rate limits, cancellation and a pause followed by resume.
+
+At startup the CLI shows how many pages can start together and why. With the default retries and redirects, it reads one page at a time.

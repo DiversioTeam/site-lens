@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"bytes"
+	"debug/buildinfo"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,6 +28,25 @@ func TestCheckExternal(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build CLI: %v\n%s", err, out)
 	}
+	t.Run("build version", func(t *testing.T) {
+		info, err := buildinfo.ReadFile(binary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := info.Main.Version
+		if want == "" || want == "(devel)" {
+			want = "dev"
+			for _, setting := range info.Settings {
+				if setting.Key == "vcs.revision" {
+					want = setting.Value
+				}
+			}
+		}
+		out, err := exec.Command(binary, "version").CombinedOutput()
+		if err != nil || !strings.Contains(string(out), want) {
+			t.Fatalf("got %q (%v), want %s", out, err, want)
+		}
+	})
 	db := filepath.Join(dir, "fixture.db")
 	missing := filepath.Join(dir, "missing.db")
 	contract := filepath.Join(dir, "release.json")

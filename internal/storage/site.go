@@ -82,3 +82,17 @@ func (db *DB) DeleteSite(id int64) error {
 	}
 	return nil
 }
+
+// ResolveSite uses a single write statement so two new crawls share a site.
+func (db *DB) ResolveSite(projectID int64, baseURL, domain string) (*Site, error) {
+	_, err := db.conn.Exec(`INSERT INTO sites(project_id,base_url,base_domain)
+SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM sites WHERE project_id=? AND base_domain=?)`, projectID, baseURL, domain, projectID, domain)
+	if err != nil {
+		return nil, err
+	}
+	var id int64
+	if err = db.conn.QueryRow("SELECT id FROM sites WHERE project_id=? AND base_domain=? ORDER BY id LIMIT 1", projectID, domain).Scan(&id); err != nil {
+		return nil, err
+	}
+	return db.GetSite(id)
+}

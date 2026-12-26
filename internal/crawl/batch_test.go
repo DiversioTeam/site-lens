@@ -127,7 +127,7 @@ func TestBatchLimitsAndFallbackNeverDispatch(t *testing.T) {
 			r := parseRobotsTxt([]byte("User-agent: *\nCrawl-delay: 40\n"), now)
 			r.maxAge = time.Hour
 			r.status = 200
-			r.lastRequest = now
+			o.scheduler.robots.last[first] = now
 			o.scheduler.robots.rules[first] = r
 		},
 		"queue priority": func(o *Orchestrator) {
@@ -257,5 +257,24 @@ func TestBatchRecordsServerPacing(t *testing.T) {
 	if !handled || err != nil || len(store.attempts) != 2 || o.backoff.domains["a.example"].consecutiveErrors != 1 ||
 		o.scheduler.policy.retryAt["https://a.example"].IsZero() || o.notBefore.IsZero() || o.failedAttempts != 1 {
 		t.Fatalf("lost retry policy: %v %+v", err, o.stats())
+	}
+}
+
+func TestDeferLongWaitOnly(t *testing.T) {
+	paths := []string{"https://a.example/a", "https://a.example/b", "https://b.example/c"}
+	o, store := testBatch(t, paths, func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "a.example" {
+			resp := batchResponse(r, 429)
+			resp.Header.Set("Retry-After", "7200")
+			return resp, nil
+		}
+		return batchResponse(r, 200), nil
+	})
+	o.fetcher.retries = 1
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	_, err := o.Run(ctx, 1)
+	if err != nil || len(store.pages) != 1 || o.dispositions[paths[1]] != "rate_limited" {
+		t.Fatal(err, o.dispositions)
 	}
 }

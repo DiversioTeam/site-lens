@@ -1,11 +1,14 @@
 package crawl
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
+	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -15,6 +18,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"golang.org/x/net/html/charset"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
 )
@@ -71,7 +76,7 @@ const (
 //
 // The mutex protects three things that change over time:
 //   - rules: downloaded and parsed robots.txt files
-//   - each rules.lastRequest: the last reserved Crawl-delay slot
+//   - policy refreshes (paceMu guards dispatch times separately)
 //   - test overrides such as client/now when tests configure them before use
 //
 // Cache key choice matters. We use the full origin, not just the domain:
@@ -81,7 +86,10 @@ const (
 //
 // That mirrors how browsers and servers scope /robots.txt.
 type robotsCache struct {
+	policy    *requestPolicy
 	mu        sync.Mutex
+	paceMu    sync.Mutex
+	last      map[string]time.Time
 	rules     map[string]*robotsRules
 	ttl       time.Duration
 	client    *http.Client
@@ -94,16 +102,17 @@ type robotsCache struct {
 // An unavailable response is retained briefly so a queue of thousands of
 // pending URLs cannot hammer an unreachable origin.
 type robotsRules struct {
-	sitemaps    []string
-	hasHTML     bool
-	status      int
-	failure     string
-	cause       error
-	maxAge      time.Duration
-	fetchedAt   time.Time
-	allowAll    bool
-	groups      []robotsGroup
-	lastRequest time.Time
+	sitemaps  []string
+	hasHTML   bool
+	status    int
+	failure   string
+	detail    string // The kind of network error behind "unreachable".
+	cause     error
+	maxAge    time.Duration
+	fetchedAt time.Time
+	allowAll  bool
+	groups    []robotsGroup
+	origin    string
 }
 
 // robotsGroup is one robots.txt record:
@@ -156,6 +165,7 @@ func newRobotsCache(userAgents ...string) *robotsCache {
 	}
 
 	return &robotsCache{
+		last:      make(map[string]time.Time),
 		rules:     make(map[string]*robotsRules),
 		ttl:       defaultRobotsTTL,
 		client:    &http.Client{Timeout: defaultRobotsFetchTimeout},
@@ -177,6 +187,26 @@ func (c *robotsCache) IsAllowed(rawURL, userAgent string) bool {
 // policy. The HTTP transport additionally paces redirects and retries.
 func (c *robotsCache) authorize(ctx context.Context, rawURL string, pace bool) error {
 	rules, target := c.rulesFor(ctx, rawURL)
+	if err := c.checkRules(ctx, rules, target); err != nil {
+		return err
+	}
+	if pace {
+		delay := rules.crawlDelayFor(c.userAgent)
+		for ctx.Err() == nil {
+			wait := c.pace(rules.origin, delay, false)
+			if wait == 0 {
+				return nil
+			}
+			if err := waitForRequest(ctx, wait); err != nil {
+				return err
+			}
+		}
+		return context.Cause(ctx)
+	}
+	return nil
+}
+
+func (c *robotsCache) checkRules(ctx context.Context, rules *robotsRules, target string) error {
 	if cause := context.Cause(ctx); cause != nil {
 		return cause
 	}
@@ -184,13 +214,10 @@ func (c *robotsCache) authorize(ctx context.Context, rawURL string, pace bool) e
 		if rules.cause != nil {
 			return rules.cause
 		}
-		return fmt.Errorf("%w: %s (HTTP %d)", ErrRobotsUnavailable, rules.failure, rules.status)
+		return rules.unavailable()
 	}
 	if !rules.isAllowed(target, c.userAgent) {
 		return errRobotsDenied
-	}
-	if pace {
-		return waitForRequest(ctx, c.reserveDelay(rules, c.userAgent))
 	}
 	return nil
 }
@@ -201,30 +228,23 @@ func (c *robotsCache) WaitUntil(rawURL string) time.Duration {
 }
 
 func (c *robotsCache) reserveDelay(rules *robotsRules, userAgent string) time.Duration {
-	delay := rules.crawlDelayFor(userAgent)
+	return c.pace(rules.origin, rules.crawlDelayFor(userAgent), true)
+}
+
+// Only explicit reservations may claim a future slot. A live request
+// checks again after sleeping so cancellation never delays the next one.
+func (c *robotsCache) pace(origin string, delay time.Duration, reserve bool) time.Duration {
 	if delay <= 0 {
 		return 0
 	}
 
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
+	c.paceMu.Lock()
+	defer c.paceMu.Unlock()
 	now := c.currentTime()
-	if rules.lastRequest.IsZero() {
-		rules.lastRequest = now
-		return 0
+	wait := max(0, c.last[origin].Add(delay).Sub(now))
+	if wait == 0 || reserve {
+		c.last[origin] = now.Add(wait)
 	}
-
-	elapsed := now.Sub(rules.lastRequest)
-	if elapsed >= delay {
-		rules.lastRequest = now
-		return 0
-	}
-
-	wait := delay - elapsed
-	// Reserve the next request slot. This keeps concurrent callers from all
-	// receiving the same short wait and then stampeding the origin together.
-	rules.lastRequest = now.Add(wait)
 	return wait
 }
 
@@ -237,6 +257,10 @@ func (c *robotsCache) reserveDelay(rules *robotsRules, userAgent string) time.Du
 //
 // The target is what Allow/Disallow patterns match against.
 func (c *robotsCache) rulesFor(ctx context.Context, rawURL string) (*robotsRules, string) {
+	return c.rulesForRequest(ctx, rawURL, false)
+}
+
+func (c *robotsCache) rulesForRequest(ctx context.Context, rawURL string, yield bool) (*robotsRules, string) {
 	origin, robotsURL, target, ok := robotsRequestParts(rawURL)
 	if !ok {
 		return &robotsRules{failure: "invalid_origin", cause: ErrOutOfScope}, ""
@@ -244,14 +268,37 @@ func (c *robotsCache) rulesFor(ctx context.Context, rawURL string) (*robotsRules
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.currentTime()
-	if rules, ok := c.rules[origin]; ok && !robotsRulesExpired(now, rules.fetchedAt, min(c.ttl, rules.maxAge)) {
+	previous := c.rules[origin]
+	retrying := previous != nil && previous.failure == "retry_pending"
+	if rules := previous; rules != nil && !retrying && !robotsRulesExpired(now, rules.fetchedAt, min(c.ttl, rules.maxAge)) {
 		return rules, target
 	}
 	rules := c.fetchRulesLocked(ctx, robotsURL, now)
-	if ctx.Err() == nil {
-		if previous := c.rules[origin]; previous != nil {
-			rules.lastRequest = previous.lastRequest
+	// The shared transport waits for Retry-After before the second request.
+	retryRate := rules.failure == "rate_limited" && rules.maxAge <= time.Minute
+	if retryRate && !retrying && yield {
+		// No page was sent. Make the scheduler try a different site first.
+		rules.failure, rules.cause = "retry_pending", errRetryRobots
+		rules.maxAge = defaultRobotsTTL
+	} else if !retrying && (rules.failure == "partial_response" || retryRate) && ctx.Err() == nil {
+		rules = c.fetchRulesLocked(ctx, robotsURL, c.currentTime())
+	}
+	if rules.failure == "rate_limited" {
+		rules.cause = errors.Join(ErrRobotsUnavailable, errDeferred)
+		if c.policy != nil {
+			c.policy.mu.Lock()
+			c.policy.deferred[origin] = rules.maxAge.String()
+			if until := c.currentTime().Add(rules.maxAge); until.After(c.policy.retryAt[origin]) {
+				c.policy.retryAt[origin] = until
+			}
+			c.policy.mu.Unlock()
 		}
+	}
+	if ctx.Err() == nil {
+		if rules.selectRules(c.userAgent).crawlDelay > 30*time.Second {
+			log.Printf("%s asks for a Crawl-delay longer than 30 seconds. Using 30 seconds.", origin)
+		}
+		rules.origin = origin
 		c.rules[origin] = rules
 	}
 	return rules, target
@@ -273,13 +320,18 @@ func (c *robotsCache) fetchRulesLocked(ctx context.Context, robotsURL string, no
 	defer resp.Body.Close()
 	result.status = resp.StatusCode
 	switch {
-	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
-		result.allowAll = true
-		result.failure = ""
+	case resp.StatusCode == http.StatusPartialContent || resp.StatusCode == 200 && resp.Header.Get("Content-Range") != "":
+		result.failure = "partial_response"
+		return result
 	case resp.StatusCode == http.StatusTooManyRequests:
 		result.failure = "rate_limited"
 		result.maxAge = retryAfter(resp.Header.Get("Retry-After"), now)
 		return result
+	case resp.StatusCode >= 400 && resp.StatusCode < 500:
+		// RFC 9309, 2.3.1.3: "unavailable" means that there are no rules.
+		// File hosts answer 403 for a file that does not exist.
+		result.allowAll = true
+		result.failure = ""
 	case resp.StatusCode < 200 || resp.StatusCode >= 300:
 		return result
 	default:
@@ -289,28 +341,56 @@ func (c *robotsCache) fetchRulesLocked(ctx context.Context, robotsURL string, no
 			return result
 		}
 		if len(body) > defaultRobotsMaxSize {
-			result.failure = "oversize"
+			// RFC 9309, 2.5 allows to stop here. The last line may be half of one.
+			body = body[:defaultRobotsMaxSize]
+			end := bytes.LastIndexAny(body, "\r\n") + 1
+			if comment := bytes.IndexByte(body[end:], '#'); comment >= 0 {
+				end += comment
+			}
+			body = body[:end]
+		}
+		if bytes.IndexByte(body, 0) >= 0 {
+			result.failure = "invalid_encoding" // UTF-16, or no text at all.
 			return result
 		}
-		if !utf8.Valid(body) {
-			result.failure = "invalid_encoding"
-			return result
+		// Keep raw path bytes for comparison with percent escapes.
+		_, params, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+		label := params["charset"]
+		if label == "" || strings.EqualFold(label, "utf-8") {
+			label = "windows-1252"
 		}
-		result = parseRobotsTxt(body, now)
+		result = parseRobotsEncoding(body, now, label)
+		if result.hasHTML && cleanContentType(resp.Header.Get("Content-Type")) == "text/html" {
+			result = &robotsRules{fetchedAt: now, hasHTML: true, allowAll: true}
+		}
 		result.status = resp.StatusCode
 	}
 	result.maxAge = robotsMaxAge(resp.Header.Get("Cache-Control"))
 	return result
 }
 
+// unavailable names the answer, or the network error when there was none.
+func (r *robotsRules) unavailable() error {
+	if r.status == 0 && r.detail != "" {
+		return fmt.Errorf("%w: %s (%s)", ErrRobotsUnavailable, r.failure, r.detail)
+	}
+	return fmt.Errorf("%w: %s (HTTP %d)", ErrRobotsUnavailable, r.failure, r.status)
+}
+
 func (r *robotsRules) recordFailure(err error) {
+	r.detail = string(classifyFetchError(err))
 	switch {
+	case errors.Is(err, errEncoding):
+		r.failure = "invalid_encoding"
+	case errors.Is(err, ErrOriginBudget):
+		r.failure = "origin_budget"
+		r.cause = ErrOriginBudget
 	case errors.Is(err, ErrRequestBudget):
 		r.failure = "budget"
 		r.cause = ErrRequestBudget
 	case errors.Is(err, ErrOutOfScope):
 		r.failure = "scope"
-		r.cause = ErrOutOfScope
+		r.cause = fmt.Errorf("robots.txt: %w", err)
 	case errors.Is(err, context.DeadlineExceeded):
 		r.failure = "timeout"
 	}
@@ -380,6 +460,9 @@ func robotsRequestParts(rawURL string) (origin, robotsURL, target string, ok boo
 // A user-agent line starts another group only after a rule. Unknown records
 // (including Sitemap) cannot change grouping under RFC 9309 section 2.2.4.
 func parseRobotsTxt(body []byte, fetchedAt time.Time) *robotsRules {
+	return parseRobotsEncoding(body, fetchedAt, "windows-1252")
+}
+func parseRobotsEncoding(body []byte, fetchedAt time.Time, label string) *robotsRules {
 	rules := &robotsRules{fetchedAt: fetchedAt, hasHTML: htmlDocumentLine.Match(body)}
 	var current robotsGroup
 	var hasGroup bool
@@ -440,12 +523,23 @@ func parseRobotsTxt(body []byte, fetchedAt time.Time) *robotsRules {
 			// Empty Disallow means "allow all" for this group.
 			if strings.HasPrefix(value, "/") {
 				current.rules = append(current.rules, newRobotsRule(value, false))
+				// Preserve byte escapes and also deny the spelling produced by HTML decoding.
+				if !utf8.ValidString(value) {
+					enc, name := charset.Lookup(label)
+					if enc == nil || name == "replacement" || strings.HasPrefix(name, "utf-16") {
+						return &robotsRules{failure: "invalid_encoding", fetchedAt: fetchedAt}
+					}
+					decoded, err := enc.NewDecoder().String(value)
+					if err != nil {
+						return &robotsRules{failure: "invalid_encoding", fetchedAt: fetchedAt}
+					}
+					current.rules = append(current.rules, newRobotsRule(decoded, false))
+				}
 			}
 		case "crawl-delay":
 			if !hasGroup || len(current.agents) == 0 {
 				continue
 			}
-			seenDirective = true
 			if delay, ok := parseCrawlDelay(value); ok {
 				current.crawlDelay = delay
 				current.hasCrawlDelay = true
@@ -476,8 +570,7 @@ func normalizeRobotsAgent(agent string) string {
 //	Crawl-delay: 1    -> 1s
 //	Crawl-delay: 0.5  -> 500ms
 //
-// Bad values are ignored. That is safer than treating a malformed delay as an
-// infinite wait or as a hard crawl failure.
+// Keep long values for reporting. Apply the cap when selecting a delay.
 func parseCrawlDelay(value string) (time.Duration, bool) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -490,9 +583,8 @@ func parseCrawlDelay(value string) (time.Duration, bool) {
 
 	const maxDuration = time.Duration(1<<63 - 1)
 	if seconds > float64(maxDuration)/float64(time.Second) {
-		return 0, false
+		return maxDuration, true
 	}
-
 	return time.Duration(seconds * float64(time.Second)), true
 }
 
@@ -625,7 +717,7 @@ func (r *robotsRules) crawlDelayFor(userAgent string) time.Duration {
 	if r == nil || r.allowAll {
 		return 0
 	}
-	return r.selectRules(userAgent).crawlDelay
+	return min(30*time.Second, r.selectRules(userAgent).crawlDelay)
 }
 
 // selectRules picks the rules that apply to a crawler.
@@ -719,7 +811,17 @@ func (s *Scheduler) RobotsSitemaps(ctx context.Context, rawURL string) ([]string
 		return nil, rules.cause
 	}
 	if rules.failure != "" {
-		return nil, fmt.Errorf("%w: %s (HTTP %d)", ErrRobotsUnavailable, rules.failure, rules.status)
+		return nil, rules.unavailable()
 	}
 	return slices.Clone(rules.sitemaps), nil
+}
+
+func (r *robotsRules) simulationFailure() string {
+	if r.hasHTML && r.allowAll {
+		return "html_fallback"
+	}
+	if r.allowAll && r.status != 404 && r.status != 410 && r.status >= 400 {
+		return fmt.Sprintf("client_error_%d", r.status)
+	}
+	return r.failure
 }

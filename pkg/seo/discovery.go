@@ -16,19 +16,22 @@ type RouteIntent struct {
 // Manifest represents one fetched (or deferred) input document. Partial
 // manifests cannot provide negative evidence that a route is missing.
 type Manifest struct {
-	URL            string `json:"url"`
-	FinalURL       string `json:"final_url,omitempty"`
-	Parent         string `json:"parent,omitempty"`
-	Kind           string `json:"kind,omitempty"`
-	HTTPStatus     int    `json:"http_status,omitempty"`
-	Count          int    `json:"count"`
-	Lastmod        string `json:"lastmod,omitempty"`
-	InvalidLastmod bool   `json:"invalid_lastmod,omitempty"`
-	PartialReason  string `json:"partial_reason,omitempty"`
+	LocationErrors []string `json:"location_errors,omitempty"`
+	Format         string   `json:"format,omitempty"`
+	URL            string   `json:"url"`
+	FinalURL       string   `json:"final_url,omitempty"`
+	Parent         string   `json:"parent,omitempty"`
+	Kind           string   `json:"kind,omitempty"`
+	HTTPStatus     int      `json:"http_status,omitempty"`
+	Count          int      `json:"count"`
+	Lastmod        string   `json:"lastmod,omitempty"`
+	InvalidLastmod bool     `json:"invalid_lastmod,omitempty"`
+	PartialReason  string   `json:"partial_reason,omitempty"`
 }
 
 // Membership preserves duplicate occurrences even if a URL is scheduled once.
 type Membership struct {
+	LocationErrors []string            `json:"location_errors,omitempty"`
 	URL            string              `json:"url"`
 	Manifest       int                 `json:"manifest_index"`
 	Position       int                 `json:"position"`

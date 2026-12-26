@@ -1,9 +1,13 @@
 package storage
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"syscall"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -96,7 +100,7 @@ func (db *DB) GetRun(id int64) (*Run, error) {
 	if err != nil {
 		return nil, err
 	}
-	return r, nil
+	return r, db.checkOwner(r)
 }
 
 // ListRuns returns runs for a site, most recent first.
@@ -126,6 +130,11 @@ func (db *DB) ListRuns(siteID int64) ([]*Run, error) {
 		}
 		runs = append(runs, r)
 	}
+	for _, r := range runs {
+		if err := db.checkOwner(r); err != nil {
+			return nil, err
+		}
+	}
 	return runs, rows.Err()
 }
 
@@ -141,47 +150,51 @@ func (db *DB) ListRuns(siteID int64) ([]*Run, error) {
 //	running  -> failed
 func (db *DB) TransitionRun(id int64, from, to string) (*Run, error) {
 	var result sql.Result
-	var err error
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
 
 	switch {
 	case from == "queued" && to == "running":
-		result, err = db.conn.Exec(`
+		result, err = tx.Exec(`
 			UPDATE runs SET state = ?, started_at = datetime('now')
 			WHERE id = ? AND state = ?
 		`, to, id, from)
 
 	case from == "running" && to == "paused":
-		result, err = db.conn.Exec(`
+		result, err = tx.Exec(`
 			UPDATE runs SET state = ?, paused_at = datetime('now')
 			WHERE id = ? AND state = ?
 		`, to, id, from)
 
 	case from == "paused" && to == "running":
-		result, err = db.conn.Exec(`
+		result, err = tx.Exec(`
 			UPDATE runs SET state = ?, resumed_at = datetime('now')
 			WHERE id = ? AND state = ?
 		`, to, id, from)
 
 	case from == "running" && to == "stopping":
-		result, err = db.conn.Exec(`
+		result, err = tx.Exec(`
 			UPDATE runs SET state = ?
 			WHERE id = ? AND state = ?
 		`, to, id, from)
 
 	case from == "stopping" && to == "stopped":
-		result, err = db.conn.Exec(`
+		result, err = tx.Exec(`
 			UPDATE runs SET state = ?, stopped_at = datetime('now')
 			WHERE id = ? AND state = ?
 		`, to, id, from)
 
 	case from == "running" && to == "completed":
-		result, err = db.conn.Exec(`
+		result, err = tx.Exec(`
 			UPDATE runs SET state = ?, completed_at = datetime('now')
 			WHERE id = ? AND state = ?
 		`, to, id, from)
 
 	case from == "running" && to == "failed":
-		result, err = db.conn.Exec(`
+		result, err = tx.Exec(`
 			UPDATE runs SET state = ?, failed_at = datetime('now')
 			WHERE id = ? AND state = ?
 		`, to, id, from)
@@ -198,6 +211,14 @@ func (db *DB) TransitionRun(id int64, from, to string) (*Run, error) {
 		return nil, fmt.Errorf("run %d: cannot transition from %s to %s (state mismatch or already transitioned)", id, from, to)
 	}
 
+	if to == "running" {
+		if err := recordOwner(tx, id); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 	return db.GetRun(id)
 }
 
@@ -245,4 +266,45 @@ func UnmarshalConfig(s string) (*seo.RuntimeConfig, error) {
 		return nil, err
 	}
 	return cfg, nil
+}
+
+func hostID() []byte {
+	name, err := os.Hostname()
+	if err != nil {
+		return []byte{}
+	}
+	id := sha256.Sum256([]byte(name))
+	return id[:]
+}
+func recordOwner(tx *sql.Tx, id int64) error {
+	_, err := tx.Exec("INSERT OR REPLACE INTO run_owners(run_id,host,pid) VALUES(?,?,?)", id, hostID(), os.Getpid())
+	return err
+}
+
+// Report a dead local writer without modifying read-only snapshots. Never
+// infer death from elapsed time, a foreign machine or missing legacy data.
+func (db *DB) checkOwner(r *Run) error {
+	if r.State != "running" && r.State != "stopping" {
+		return nil
+	}
+	var pid int
+	host := hostID()
+	if len(host) == 0 {
+		return nil
+	}
+	err := db.conn.QueryRow("SELECT pid FROM run_owners WHERE run_id=? AND host=?", r.ID, host).Scan(&pid)
+	if err != nil || pid <= 0 || pid == os.Getpid() {
+		return nil
+	}
+	process, err := os.FindProcess(pid)
+	if err != nil {
+		return nil
+	}
+	defer process.Release()
+	if err := process.Signal(syscall.Signal(0)); !errors.Is(err, os.ErrProcessDone) && !errors.Is(err, syscall.ESRCH) {
+		return nil
+	}
+	r.State = "stopped"
+	return db.conn.QueryRow(`SELECT count(*),count(CASE WHEN error_type NOT IN ('','redirect') THEN 1 END),
+ (SELECT count(*) FROM saved_pages WHERE run_id=?) FROM url_attempts WHERE run_id=?`, r.ID, r.ID).Scan(&r.Attempted, &r.FailedAttempts, &r.SavedPages)
 }

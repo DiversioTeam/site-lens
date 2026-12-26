@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -236,6 +237,25 @@ func ParseSnapshotJSON(data []byte, fallbackSource seo.AnalyticsSource) (seo.Ana
 	}
 	if strings.TrimSpace(snap.PeriodStart) == "" || strings.TrimSpace(snap.PeriodEnd) == "" {
 		return seo.AnalyticsSnapshot{}, fmt.Errorf("analytics snapshot requires period_start and period_end (YYYY-MM-DD)")
+	}
+	start, startErr := time.Parse(time.DateOnly, snap.PeriodStart)
+	end, endErr := time.Parse(time.DateOnly, snap.PeriodEnd)
+	if startErr != nil || endErr != nil || start.Year() < 1 || end.Year() < 1 || start.After(end) {
+		return seo.AnalyticsSnapshot{}, fmt.Errorf("use real dates in YYYY-MM-DD order with period_start on or before period_end")
+	}
+	m := snap.Metrics
+	if min(m.Clicks, m.Impressions, m.ExternalBacklinks, m.ReferringDomains, m.Views, m.Sessions, m.ActiveUsers, m.KeyEvents, m.OrganicSessions, m.OrganicKeyEvents, m.AIReferralSessions, m.AIReferralKeyEvents, m.AIUniqueLandingURLs) < 0 {
+		return seo.AnalyticsSnapshot{}, fmt.Errorf("use counts of zero or more in metrics")
+	}
+	for i, p := range snap.TopPages {
+		if min(p.Clicks, p.Impressions, p.ExternalBacklinks, p.ReferringDomains, p.Views, p.Sessions, p.KeyEvents, p.AIReferralSessions, p.AIKeyEvents) < 0 {
+			return seo.AnalyticsSnapshot{}, fmt.Errorf("use counts of zero or more in top_pages entry %d", i+1)
+		}
+	}
+	for i, e := range snap.AIEngines {
+		if min(e.Sessions, e.Users, e.KeyEvents) < 0 {
+			return seo.AnalyticsSnapshot{}, fmt.Errorf("use counts of zero or more in ai_engines entry %d", i+1)
+		}
 	}
 	if snap.Metrics.AIReferralSessions > 0 && snap.Metrics.AIReferralConvRate == 0 && snap.Metrics.AIReferralKeyEvents > 0 {
 		snap.Metrics.AIReferralConvRate = float64(snap.Metrics.AIReferralKeyEvents) / float64(snap.Metrics.AIReferralSessions)

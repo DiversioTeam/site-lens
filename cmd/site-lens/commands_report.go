@@ -184,6 +184,11 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 	}
 	defer db.Close()
 
+	if compareRunID == nil {
+		if err := requireReportPages(db, runID); err != nil {
+			return err
+		}
+	}
 	data, err := adapter.LoadReportData(db, runID, adapter.ReportLoadOptions{
 		CompareRunID:       compareRunID,
 		EvaluateInMemory:   reEval,
@@ -240,18 +245,37 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 		updateCurrent = boolFlag(flags, "update-current")
 	}
 
-	manifest, err := report.WritePackage(data, outDir, updateCurrent)
+	manifest, err := saveBundle(db, data, outDir, updateCurrent, readOnly)
 	if err != nil {
 		return err
+	}
+	fmt.Printf("Report package generated for %s (run #%d)\n", data.Site.BaseDomain, data.Run.ID)
+	fmt.Printf("  Directory:        %s\n", manifest.PackageDir)
+	fmt.Printf("  Health Scores:    Overall=%s  SEO=%s  Tech=%s  A11y=%s  AI/GEO=%s\n",
+		report.FormatScore(data.Health.Overall), report.FormatScore(data.Health.SEO), report.FormatScore(data.Health.Technical), report.FormatScore(data.Health.Accessibility), report.FormatScore(data.Health.AIGEO))
+	if data.Health.UnavailableReason != "" {
+		fmt.Printf("  Scores unavailable: %s\n", data.Health.UnavailableReason)
+	}
+	fmt.Printf("  Files:            %s\n", strings.Join(manifest.Files, ", "))
+	if manifest.CurrentLink != "" {
+		fmt.Printf("  Current pointer:  %s\n", manifest.CurrentLink)
+	}
+	return nil
+}
+
+func saveBundle(db *storage.DB, data report.ReportData, outDir string, updateCurrent, readOnly bool) (*report.PackageManifest, error) {
+	manifest, err := writePackage(db.Path(), data, outDir, updateCurrent)
+	if err != nil {
+		return nil, err
 	}
 
 	if !readOnly {
 		proj, projErr := db.GetProjectBySlug(data.Project.Slug)
 		if projErr != nil {
-			return fmt.Errorf("look up report project: %w", projErr)
+			return nil, fmt.Errorf("look up report project: %w", projErr)
 		}
 		if proj == nil {
-			return fmt.Errorf("report project missing")
+			return nil, fmt.Errorf("report project missing")
 		}
 		reportType := "full"
 		if data.Diff != nil {
@@ -272,22 +296,11 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 			RawDataJSON:     manifest.RawDataFile,
 		})
 		if saveErr != nil {
-			return fmt.Errorf("record report package: %w", saveErr)
+			return nil, fmt.Errorf("record report package: %w", saveErr)
 		}
 	}
 
-	fmt.Printf("Report package generated for %s (run #%d)\n", data.Site.BaseDomain, data.Run.ID)
-	fmt.Printf("  Directory:        %s\n", manifest.PackageDir)
-	fmt.Printf("  Health Scores:    Overall=%s  SEO=%s  Tech=%s  A11y=%s  AI/GEO=%s\n",
-		report.FormatScore(data.Health.Overall), report.FormatScore(data.Health.SEO), report.FormatScore(data.Health.Technical), report.FormatScore(data.Health.Accessibility), report.FormatScore(data.Health.AIGEO))
-	if data.Health.UnavailableReason != "" {
-		fmt.Printf("  Scores unavailable: %s\n", data.Health.UnavailableReason)
-	}
-	fmt.Printf("  Files:            %s\n", strings.Join(manifest.Files, ", "))
-	if manifest.CurrentLink != "" {
-		fmt.Printf("  Current pointer:  %s\n", manifest.CurrentLink)
-	}
-	return nil
+	return manifest, nil
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -380,6 +393,20 @@ func cmdQuery(args []string, globalFlags map[string]string) error {
 		return err
 	}
 	flags, _ := parseFlags(args)
+	if raw, ok := flags["status"]; ok {
+		status := strings.ToLower(strings.TrimSpace(raw))
+		switch status {
+		case "all", "2xx", "3xx", "4xx", "5xx", "broken", "error", "blocked", "network", "0", "robots_denied", "robots_unavailable", "budget_exceeded", "filtered_out", "out_of_scope", "rate_limited":
+		default:
+			if code, err := strconv.Atoi(status); err != nil || len(status) != 3 || code < 100 || code > 599 {
+				return fmt.Errorf("invalid --status. Use all, 100–599, 2xx, 3xx, 4xx, 5xx, broken, error, blocked, network, 0, robots_denied, robots_unavailable, budget_exceeded, filtered_out, out_of_scope or rate_limited")
+			}
+		}
+	}
+	filterErr := validateIssueFilters(flags)
+	if filterErr != nil && (flags["issue"] == "" || boolFlag(flags, "re-eval")) {
+		return filterErr
+	}
 	runID, err := requiredRunID("query", flags)
 	if err != nil {
 		return err
@@ -429,6 +456,21 @@ func cmdQuery(args []string, globalFlags map[string]string) error {
 	}
 	defer db.Close()
 
+	if filterErr != nil {
+		_, n, err := db.QueryIssues(runID, flags["issue"], "", "", "", 1)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return filterErr
+		}
+		code := flags["issue"]
+		delete(flags, "issue")
+		if err := validateIssueFilters(flags); err != nil {
+			return err
+		}
+		flags["issue"] = code
+	}
 	result, err := adapter.QueryRun(db, adapter.QueryFilter{
 		ProjectOrigin: flags["project-origin"],
 		LinkPlan:      plan,
@@ -645,11 +687,21 @@ func cmdAnalytics(args []string, globalFlags map[string]string) error {
 	if _, requested := fl["read-only"]; requested && (sub == "import" || sub == "import-observations" || sub == "fetch") {
 		return fmt.Errorf("analytics %s cannot write with --read-only", sub)
 	}
+	specs := map[string]struct{ values, switches string }{
+		"import-observations": {"site file data", ""},
+		"fetch":               {"site file token-env", ""},
+		"observations":        {"site source scope", "history read-only"},
+		"compare":             {"site base target", "read-only"},
+		"import":              {"site file source", ""},
+		"summary":             {"site format", "read-only"},
+	}
+	if spec, ok := specs[sub]; ok {
+		if err := validateFlags(args, spec.values, spec.switches, 1); err != nil {
+			return fmt.Errorf("analytics %s: %w", sub, err)
+		}
+	}
 	switch sub {
 	case "import-observations", "fetch", "observations", "compare":
-		if len(positional) != 1 {
-			return fmt.Errorf("analytics %s: unexpected arguments", sub)
-		}
 		return cmdObservations(sub, fl, globalFlags)
 	case "import":
 		return cmdAnalyticsImport(fl, globalFlags)
@@ -798,4 +850,33 @@ func lookupSiteByRef(db *storage.DB, ref string) (*storage.Site, error) {
 		return match, nil
 	}
 	return nil, fmt.Errorf("site %q not found", ref)
+}
+
+// Check saved rows even when a run stopped before its counters were updated.
+// Comparisons and release checks handle missing evidence separately.
+func requireReportPages(db *storage.DB, id int64) error {
+	_, pages, _, err := db.AttemptPageStats(id)
+	if err != nil {
+		return fmt.Errorf("count saved pages: %w", err)
+	}
+	if pages > 0 {
+		return nil
+	}
+	r, err := db.GetRun(id)
+	if err != nil {
+		return err
+	}
+	if r == nil {
+		return fmt.Errorf("run %d not found", id)
+	}
+	attempts, err := db.ListAttempts(id)
+	if err != nil {
+		return err
+	}
+	coverage, err := db.RunCoverage(id)
+	if err != nil {
+		return err
+	}
+	reason := noPagesReason(attempts, false, coverage.CompletionReason)
+	return fmt.Errorf("run %d saved no pages. There is nothing to report. %s", id, reason)
 }

@@ -1,6 +1,7 @@
 package crawl
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/xml"
@@ -10,6 +11,10 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"golang.org/x/net/html/charset"
+	"golang.org/x/text/encoding/unicode"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -142,7 +147,64 @@ func validLastmod(raw, kind string) bool {
 // are seeds. Nested media extension locations cannot become page candidates.
 func streamManifest(ctx context.Context, r io.Reader, m *seo.Manifest, visit func(xmlEntry) error) error {
 	bounded := &io.LimitedReader{R: r, N: defaultSitemapMaxSize + 1}
-	dec := xml.NewDecoder(bounded)
+	br := bufio.NewReader(bounded)
+	bom, _ := br.Peek(3)
+	utf16 := bytes.HasPrefix(bom, []byte{0xff, 0xfe}) || bytes.HasPrefix(bom, []byte{0xfe, 0xff})
+	if utf16 {
+		br = bufio.NewReader(unicode.UTF16(unicode.LittleEndian, unicode.ExpectBOM).NewDecoder().Reader(br))
+	} else if bytes.Equal(bom, []byte("\xef\xbb\xbf")) {
+		br.Discard(3)
+	}
+	for {
+		first, err := br.Peek(1)
+		if err != nil || !bytes.ContainsAny(first, " \t\r\n") {
+			break
+		}
+		br.Discard(1)
+	}
+	if first, _ := br.Peek(1); len(first) > 0 && first[0] != '<' {
+		m.Kind = "urlset"
+		m.Format = "text"
+		lines := bufio.NewScanner(br)
+		lines.Buffer(make([]byte, 8192+2), 8192+2)
+		for lines.Scan() {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if bounded.N <= 0 {
+				return errors.New("manifest exceeds 50 MiB after decompression")
+			}
+			raw := strings.TrimSpace(lines.Text())
+			if raw == "" {
+				continue
+			}
+			if _, err := absoluteSitemapURL("", raw); err != nil || !utf8.ValidString(raw) || strings.ContainsAny(raw, " \t\r") || len(raw) > 8192 {
+				return errors.New("use one full HTTP or HTTPS URL per line in a UTF-8 text sitemap")
+			}
+			if m.Count >= maxManifestEntries {
+				return fmt.Errorf("manifest exceeds %d entries", maxManifestEntries)
+			}
+			m.Count++
+			if err := visit(xmlEntry{Loc: raw}); err != nil {
+				return err
+			}
+		}
+		if bounded.N <= 0 {
+			return errors.New("manifest exceeds 50 MiB after decompression")
+		}
+		return lines.Err()
+	}
+	dec := xml.NewDecoder(br)
+	dec.CharsetReader = func(label string, input io.Reader) (io.Reader, error) {
+		if utf16 && strings.HasPrefix(strings.ToLower(label), "utf-16") {
+			return input, nil
+		}
+		enc, name := charset.Lookup(label)
+		if utf16 || enc == nil || name == "replacement" {
+			return nil, errors.New("check the XML character encoding")
+		}
+		return enc.NewDecoder().Reader(input), nil
+	}
 	var stack []xml.Name
 	var namespace string
 	for {

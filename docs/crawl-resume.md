@@ -25,10 +25,10 @@ site-lens --db audit.db report generate --run 1 --read-only --out review
   current invocation. Failed requests and denials count. The original
   `--max-urls` is a ceiling across the entire run. Reaching it or draining
   the queue ends collection. Check `crawl status` before resuming.
-- `--pause-on-interrupt` turns the first Ctrl-C into a pause request. It
-  can wait for discovery, the current page, its browser observation or
-  the current [batch](crawl-workers.md). A second Ctrl-C or SIGTERM
-  cancels the run. Without this option, Ctrl-C cancels as usual.
+- The first Ctrl-C or SIGTERM asks the crawler to pause. Wait for discovery,
+  the current page, its browser observation or the current [batch](crawl-workers.md).
+  The command prints how to resume. A second signal cancels the run.
+  Older scripts can keep using `--pause-on-interrupt`.
 - A successful pause returns exit code zero and reports `paused` plus
   the remaining queue size. Reports mark incomplete coverage and withhold
   health scores. Final provider checks and the saved issue evaluation run
@@ -75,13 +75,17 @@ Only a deliberately **paused** run with a valid checkpoint can resume.
 A killed process, power failure, stopped or failed run has no guaranteed
 recovery point. Page writes occur during the run. The pause transaction
 does not rewind earlier writes. Preserve the original database and start
-a fresh run after a hard interruption. A crash just after a resume can
-leave the run marked running. Do not edit its state to simulate a pause.
+a fresh run after a hard interruption. When the recorded process on this computer is gone,
+list and status show the run as stopped. They leave the database unchanged.
+Older runs and runs from other computers may lack this evidence.
+Use the original executable and settings to resume an older checkpoint.
 
 The scheduler snapshot is limited to 60 MiB, the enclosing checkpoint
-and paused coverage to 64 MiB each. Recognized credentials, redacted
-request placeholders, invalid queue records and oversize state can prevent
-a safe pause. Prefer a limited inventory of public URLs and a private
+and paused coverage to 64 MiB each. Waiting addresses with sign-in parameters such as `code`, `key`, `sid`
+or `token` are left out. Only a masked address stays in the list of skipped links.
+Pause and resume show the count. The run ends with `budget` even if all
+other pages were read. Start a new crawl to read those links.
+Invalid records and large queues can still prevent a safe pause. Prefer a limited inventory of public URLs and a private
 working directory. A checkpoint failure is reported as an error. See the
 [checkpoint measurements](checkpoint-scale.md) and [SQLite storage
 benchmark](crawl-scale.md) before choosing a large sample.

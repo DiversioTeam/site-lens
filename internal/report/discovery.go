@@ -3,6 +3,7 @@ package report
 import (
 	"cmp"
 	"fmt"
+	"github.com/DiversioTeam/site-lens/internal/extract"
 	"slices"
 	"strings"
 
@@ -233,7 +234,7 @@ func (ctx routeContext) evaluate(row *RouteCheck) {
 		row.flag("conflict", "product_noindex")
 	}
 	observed := (decisions[url].Crawl == "fetched" || e.observedSuccess(url)) && !e.incompleteBody(url) && row.Observed != "extraction_failed"
-	broken := a.StatusCode != nil && *a.StatusCode >= 400 || seo.AttemptStatus(a.ErrorType).IsRedirectFailure()
+	broken := a.StatusCode != nil && *a.StatusCode >= 400 && *a.StatusCode != 429 || seo.AttemptStatus(a.ErrorType).IsRedirectFailure()
 	switch {
 	case broken:
 		row.flag("conflict", "broken_destination")
@@ -279,6 +280,9 @@ func (row *RouteCheck) inspectMemberships(manifests []seo.Manifest) (bool, bool)
 		} else {
 			feedCount++
 		}
+		for _, reason := range m.LocationErrors {
+			row.flag("conflict", reason)
+		}
 		if m.InvalidLastmod {
 			row.flag("conflict", "invalid_lastmod")
 		}
@@ -316,7 +320,7 @@ func (ctx routeContext) checkCanonicalTarget(row *RouteCheck) {
 		target := row.Canonical
 		dest := e.attempts[target]
 		switch {
-		case dest.StatusCode != nil && *dest.StatusCode >= 400 || seo.AttemptStatus(dest.ErrorType).IsRedirectFailure():
+		case dest.StatusCode != nil && *dest.StatusCode >= 400 && *dest.StatusCode != 429 || seo.AttemptStatus(dest.ErrorType).IsRedirectFailure():
 			row.TargetState = "broken"
 			row.flag("conflict", "canonical_target_broken")
 		case redirected(dest):
@@ -401,30 +405,7 @@ func (row *RouteCheck) checkIntent(listed, hasSitemap, partial, observed, moved,
 
 // The graph has at most one unambiguous outgoing edge per document.
 // Walk iteratively with memoized finished paths, including long chains.
-func canonicalCycles(edges map[string]string) map[string]bool {
-	done, cycles := map[string]bool{}, map[string]bool{}
-	for start := range edges {
-		if done[start] {
-			continue
-		}
-		pos := map[string]int{}
-		var path []string
-		for u := start; u != "" && u != edges[u] && !done[u]; u = edges[u] {
-			if i, seen := pos[u]; seen {
-				for _, v := range path[i:] {
-					cycles[v] = true
-				}
-				break
-			}
-			pos[u] = len(path)
-			path = append(path, u)
-		}
-		for _, v := range path {
-			done[v] = true
-		}
-	}
-	return cycles
-}
+func canonicalCycles(edges map[string]string) map[string]bool { return extract.CanonicalCycles(edges) }
 
 // DiscoveryMarkdown is a bounded digest. The full machine-readable report
 // includes every source and every row, including unobserved inventory URLs.
@@ -453,6 +434,9 @@ func discoveryMarkdown(d *DiscoveryAudit, limit int) string {
 		b.WriteString("Some discovery sources are incomplete. Missing entries cannot be confirmed.\n\n")
 	}
 	for _, m := range d.Manifests[:min(len(d.Manifests), 12)] {
+		for _, reason := range m.LocationErrors {
+			fmt.Fprintf(&b, "- Source %s · %s\n", discoveryCode(m.URL), reason)
+		}
 		if m.PartialReason != "" || m.InvalidLastmod {
 			fmt.Fprintf(&b, "- Source %s · %s · invalid lastmod %t\n", discoveryCode(m.URL), m.PartialReason, m.InvalidLastmod)
 		}

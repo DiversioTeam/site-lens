@@ -67,8 +67,18 @@ references, calendar dates and label bounds. Use one UTF-8 JSON object up to
 sensitive query parameters are rejected. The maximum is 10,000 routes and
 10,000 waivers. Keep configuration files out of public artifacts.
 
+The six required fields are `version`, `environment`, `base_origin`,
+`target_origin`, `minimum_coverage_percent` and `routes`. Each route
+needs `path`, `family`, `owner` and `visibility`. A redirect also needs
+`migration_target`. Each optional waiver needs `path`, `code`, `owner`,
+`reason` and `expires`. Try the [complete title check](../README.md#fail-ci-when-a-page-loses-its-title).
+
 | Setting | Behavior |
 |---|---|
+| `version` | Use the number 1. |
+| `environment` | Use `production` for one origin or `preview` for two distinct origins. |
+| `minimum_coverage_percent` | Choose a whole number from 1 to 100. |
+| `routes` | List at least one page to check. |
 | `base_origin`, `target_origin` | Exact scheme, hostname and port. Both must match the stored run seeds. Production requires the same origin. Preview requires two distinct origins. Default ports normalize. |
 | `source_revision` | Optional expected target identifier. When supplied it must match the crawl's recorded revision. |
 | `routes[].path` | Exact origin-relative path starting with one slash. Query order matters. No fragments, dot segments or wildcard expansion. |

@@ -1,8 +1,8 @@
 package report
 
 import (
+	"cmp"
 	"encoding/json"
-	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/DiversioTeam/site-lens/internal/analytics"
 	"github.com/DiversioTeam/site-lens/internal/extract"
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -27,6 +28,8 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	if generatedAt == "" {
 		generatedAt = time.Now().UTC().Format(time.RFC3339)
 	}
+	progress := seo.SummarizeCrawl(current.Scheduled, current.Attempted, current.SavedPagesCount, current.CompletionReason, current.Dispositions)
+	current.CompletionReason = progress.Reason
 	currentEvidence := indexRun(current)
 	ruleVersion := strings.TrimSpace(opts.RuleVersion)
 	if ruleVersion == "" {
@@ -42,8 +45,25 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	sevCounts, catCounts, codeCounts, groups := buildIssueGroups(currentEvidence)
 	health := computeHealthScores(coverage, groups, currentEvidence.unavailableReason())
 	aiGEO := buildAIGEOSummary(currentEvidence, codeCounts)
-	a11y := buildAccessibilitySummary(codeCounts)
-	priorityFixes := buildPriorityFixes(brokenURLs, groups, coverage.ObservedURLs)
+	a11y := buildAccessibilitySummary(currentEvidence, codeCounts)
+	var runtime seo.RuntimeConfig
+	parsed := json.Unmarshal([]byte(current.ConfigJSON), &runtime) == nil
+	seed := cmp.Or(runtime.SeedURL, current.BaseURL)
+	if u, err := normalize.Normalize(seed); err == nil {
+		seed = u
+	}
+	keyPages := map[string]bool{seed: true}
+	if dest := currentEvidence.attempts[seed].FinalURL; dest != "" {
+		keyPages[dest] = true
+	}
+	if current.Discovery != nil {
+		for _, route := range current.Discovery.Inventory {
+			if route.Priority > 0 {
+				keyPages[route.URL] = true
+			}
+		}
+	}
+	priorityFixes := buildPriorityFixes(brokenURLs, groups, coverage.ObservedURLs, keyPages)
 
 	data := ReportData{
 		Rendering:      current.Rendering,
@@ -71,6 +91,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			BaseDomain: current.BaseDomain,
 		},
 		Run: RunSummary{
+			Notices:          progress.Notices,
 			ID:               current.RunID,
 			State:            current.State,
 			CompletionReason: current.CompletionReason,
@@ -79,10 +100,10 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			CompletedAt:      current.CompletedAt,
 			Discovered:       current.Discovered,
 			Scheduled:        current.Scheduled,
-			Attempted:        current.Attempted,
-			SavedPages:       current.SavedPagesCount,
-			FailedAttempts:   current.FailedAttempts,
-			DepthReached:     current.DepthReached,
+			Attempted:        progress.Read, Waiting: progress.Waiting,
+			SavedPages:     progress.Saved,
+			FailedAttempts: current.FailedAttempts,
+			DepthReached:   current.DepthReached,
 		},
 		Health:         health,
 		Coverage:       coverage,
@@ -95,8 +116,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 		Accessibility:  a11y,
 	}
 
-	var runtime seo.RuntimeConfig
-	if json.Unmarshal([]byte(current.ConfigJSON), &runtime) == nil && runtime.SeedURL != "" {
+	if parsed && runtime.SeedURL != "" {
 		safe := effectiveSettings(runtime)
 		data.Run.Settings = &safe
 	}
@@ -127,37 +147,50 @@ func BuildTrend(runs []RunSnapshot) []TrendPoint {
 		return ordered[i].RunID < ordered[j].RunID
 	})
 
-	points := make([]TrendPoint, 0, len(ordered))
-	for i, run := range ordered {
-		e := indexRun(run)
-		var breakReason string
-		if i > 0 {
-			breakReason = incompatible(evidence{run: ordered[i-1]}, e)
-		}
-		cov, _ := buildCoverage(e)
-		_, _, codeCounts, groups := buildIssueGroups(e)
-		health := computeHealthScores(cov, groups, e.unavailableReason())
-		aiGEO := buildAIGEOSummary(e, codeCounts)
-
-		dateLabel := run.CreatedAt
-		if len(dateLabel) >= 10 {
-			dateLabel = dateLabel[:10]
-		}
-		points = append(points, TrendPoint{
-			BreakReason:          breakReason,
-			RunID:                run.RunID,
-			RuleVersion:          e.ruleVersion(),
-			NormalizationVersion: run.NormalizationVersion,
-			Date:                 dateLabel,
-			State:                run.State,
-			SavedPages:           cov.SavedHTMLPages,
-			BrokenURLs:           cov.BrokenURLCount,
-			TotalIssues:          len(run.Issues),
-			Health:               health,
-			JSONLDPercent:        aiGEO.StructuredDataCoverage,
-		})
+	var trend TrendBuilder
+	for _, run := range ordered {
+		trend.Add(run)
 	}
-	return points
+	return trend.Points
+}
+
+// TrendBuilder keeps the previous settings for comparison and releases
+// each run's page and link data after computing its point.
+type TrendBuilder struct {
+	Points   []TrendPoint
+	previous RunSnapshot
+}
+
+// Add accepts a run in chronological order.
+func (t *TrendBuilder) Add(run RunSnapshot) {
+	e := indexRun(run)
+	var breakReason string
+	if len(t.Points) > 0 {
+		breakReason, _ = compatibility(evidence{run: t.previous}, e)
+	}
+	t.previous = RunSnapshot{SiteID: run.SiteID, BaseDomain: run.BaseDomain, RuleVersion: e.ruleVersion(), NormalizationVersion: run.NormalizationVersion, ConfigJSON: run.ConfigJSON}
+	cov, _ := buildCoverage(e)
+	_, _, codeCounts, groups := buildIssueGroups(e)
+	health := computeHealthScores(cov, groups, e.unavailableReason())
+	aiGEO := buildAIGEOSummary(e, codeCounts)
+
+	dateLabel := run.CreatedAt
+	if len(dateLabel) >= 10 {
+		dateLabel = dateLabel[:10]
+	}
+	t.Points = append(t.Points, TrendPoint{
+		BreakReason:          breakReason,
+		RunID:                run.RunID,
+		RuleVersion:          e.ruleVersion(),
+		NormalizationVersion: run.NormalizationVersion,
+		Date:                 dateLabel,
+		State:                run.State,
+		SavedPages:           cov.SavedHTMLPages,
+		BrokenURLs:           cov.BrokenURLCount,
+		TotalIssues:          len(run.Issues),
+		Health:               health,
+		JSONLDPercent:        aiGEO.StructuredDataCoverage,
+	})
 }
 
 func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
@@ -494,8 +527,8 @@ func buildAIGEOSummary(e evidence, codeCounts map[string]int) AIGEOSummary {
 	}
 }
 
-func buildAccessibilitySummary(codeCounts map[string]int) AccessibilitySummary {
-	return AccessibilitySummary{
+func buildAccessibilitySummary(e evidence, codeCounts map[string]int) AccessibilitySummary {
+	out := AccessibilitySummary{
 		MissingH1:             codeCounts[extract.IssueCodeMissingH1],
 		MultipleH1:            codeCounts[extract.IssueCodeMultipleH1],
 		MissingHTMLLang:       codeCounts[extract.IssueCodeHTMLLangMissing],
@@ -506,12 +539,64 @@ func buildAccessibilitySummary(codeCounts map[string]int) AccessibilitySummary {
 		MultipleMainLandmarks: codeCounts[extract.IssueCodeMultipleMainLandmarks],
 		HeadingLevelSkips:     codeCounts[extract.IssueCodeHeadingLevelSkip],
 	}
+	out.Scope = "The accessibility score covers only the static checks that ran. It cannot prove WCAG conformance. Test the page with a keyboard and a screen reader."
+	var buttons, fields int
+	for _, page := range e.pages {
+		if c := page.Accessible.Controls; c != nil {
+			buttons += c.UnnamedButtons
+			fields += c.UnlabelledFields
+		}
+	}
+	var checks []string
+	for _, check := range []struct{ code, label string }{
+		{extract.IssueCodeHTMLLangMissing, "page language"},
+		{extract.IssueCodeMainLandmarkMissing, "main landmarks"},
+		{extract.IssueCodeHeadingLevelSkip, "heading order"},
+		{extract.IssueCodeUnlabelledLink, "link names"},
+		{extract.IssueCodeEmptyAnchorText, "link text"},
+		{extract.IssueCodeMissingImageAlt, "image alt attributes"},
+		{extract.IssueCodeUnnamedButton, "button names"},
+		{extract.IssueCodeUnlabelledFormField, "field labels"},
+	} {
+		if e.denominator(check.code) == 0 {
+			continue
+		}
+		checks = append(checks, check.label)
+		switch check.code {
+		case extract.IssueCodeUnnamedButton:
+			out.UnnamedButtons = &buttons
+		case extract.IssueCodeUnlabelledFormField:
+			out.UnlabelledFields = &fields
+		}
+	}
+	if len(checks) > 0 {
+		out.Scope += " Checks covered " + strings.Join(checks, ", ") + "."
+	}
+	return out
 }
 
-func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, observedURLs int) []PriorityFix {
+func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, observedURLs int, keyPages map[string]bool) []PriorityFix {
 	fixes := make([]PriorityFix, 0, maxPriorityFixes)
 
-	if len(broken) > 0 {
+	byPriority := map[string][]BrokenURLEntry{}
+	for _, entry := range broken {
+		priority := "P1"
+		if keyPages[entry.URL] {
+			priority = "P0"
+		}
+		byPriority[priority] = append(byPriority[priority], entry)
+	}
+	for _, priority := range []string{"P0", "P1"} {
+		broken := byPriority[priority]
+		if len(broken) == 0 {
+			continue
+		}
+		title := "Restore broken pages"
+		code, severity := "broken_urls", seo.IssueWarning
+		if priority == "P0" {
+			title = "Restore broken key pages"
+			code, severity = "broken_key_urls", seo.IssueError
+		}
 		samples := make([]string, 0, 5)
 		for i := 0; i < len(broken) && i < 5; i++ {
 			samples = append(samples, broken[i].URL)
@@ -521,11 +606,11 @@ func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, obs
 			pct = round1(math.Min(100.0, float64(len(broken))*100.0/float64(observedURLs)))
 		}
 		fixes = append(fixes, PriorityFix{
-			Priority:     "P0",
-			Code:         "broken_urls",
-			Title:        fmt.Sprintf("Fix %d broken URLs (4xx/5xx or fetch errors)", len(broken)),
+			Priority:     priority,
+			Code:         code,
+			Title:        title,
 			Category:     seo.IssueCategoryTechnical,
-			Severity:     seo.IssueError,
+			Severity:     severity,
 			Affected:     len(broken),
 			AffectedPct:  pct,
 			WhyItMatters: "Broken URLs drop user journeys, leak backlink and crawl equity, and prevent search and AI engines from citing affected destinations.",
@@ -538,17 +623,9 @@ func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, obs
 	}
 
 	for _, g := range groups {
-		if len(fixes) >= maxPriorityFixes {
-			break
-		}
 		priority := "P2"
 		switch {
 		case g.Severity == seo.IssueError:
-			priority = "P0"
-		case g.Code == extract.IssueCodeBrokenInternalLink ||
-			g.Code == extract.IssueCodeRawMarkupPollution ||
-			g.Code == extract.IssueCodeAISearchCrawlerBlocked ||
-			(g.Severity == seo.IssueWarning && g.AffectedPct >= 20):
 			priority = "P0"
 		case g.Severity == seo.IssueWarning:
 			priority = "P1"

@@ -20,8 +20,11 @@ func RenderMarkdown(data ReportData) string {
 	fmt.Fprintf(&b, "- **Rule Engine:** `%s` | **Score Model:** `%s`\n\n",
 		data.Provenance.RuleVersion, data.Provenance.ScoreModel)
 
+	for _, note := range data.Run.Notices {
+		fmt.Fprintln(&b, note+"\n")
+	}
 	if data.Run.CompletionReason != "" {
-		fmt.Fprintf(&b, "Crawl stopped with reason %s. %d requests had an observed outcome. %d URLs redirected.\n\n", data.Run.CompletionReason, data.Coverage.ObservedURLs, data.Coverage.RedirectURLCount)
+		fmt.Fprintf(&b, "Crawl stopped with reason %s. %d waiting. %d requests had an observed outcome. %d URLs redirected.\n\n", data.Run.CompletionReason, data.Run.Waiting, data.Coverage.ObservedURLs, data.Coverage.RedirectURLCount)
 	}
 	fmt.Fprintf(&b, "HTML restrictions · %d noindex, %d nosnippet. Header evidence for %d of %d saved pages.\n\n",
 		data.Coverage.NoindexPages, data.Coverage.NoSnippetPages, data.Coverage.HTMLWithHeaderEvidence, data.Coverage.SavedHTMLPages)
@@ -56,14 +59,18 @@ func RenderMarkdown(data ReportData) string {
 	writeScoreRow(&b, "AI / GEO Readiness", data.Health.AIGEO, data.Diff != nil, func() *int { return data.Diff.AIGEOScoreDelta })
 	b.WriteString("\n")
 
+	fmt.Fprintln(&b, data.Accessibility.Scope)
+	b.WriteString("\n")
 	if data.Diff != nil {
 		b.WriteString(RenderDiffMarkdown(*data.Diff))
 		b.WriteString("\n")
 	}
 
 	b.WriteString(DiscoveryMarkdown(data.Discovery))
-	b.WriteString("## Top Priority Fixes\n\n")
-	if len(data.PriorityFixes) == 0 {
+	b.WriteString("## Top Priority Fixes\n\n" + priorityGuide + "\n\n")
+	if len(data.PriorityFixes) == 0 && data.Coverage.SavedHTMLPages == 0 {
+		b.WriteString("No pages to check. Review the crawl and try again.\n\n")
+	} else if len(data.PriorityFixes) == 0 {
 		b.WriteString("No deterministic issues detected in this run.\n\n")
 	} else {
 		b.WriteString("| Priority | Control | Category | Affected | Share |\n")
@@ -75,9 +82,16 @@ func RenderMarkdown(data ReportData) string {
 		b.WriteString("\n")
 	}
 
+	counts := data.Coverage.DispositionCounts
+	deferred, incomplete := counts["rate_limited"]+counts["robots_unavailable"], counts["incomplete_body"]+counts["file_too_large"]
+	if deferred+incomplete > 0 {
+		fmt.Fprintf(&b, "%d deferred, %d incomplete. Inspect responses with `site-lens query --run %d --status all`.\n\n", deferred, incomplete, data.Run.ID)
+	}
 	b.WriteString("## Broken URLs & Fetch Failures\n\n")
-	if len(data.BrokenURLs) == 0 {
-		b.WriteString("No HTTP, redirect or network failures recorded.\n\n")
+	if len(data.BrokenURLs) == 0 && data.Coverage.SavedHTMLPages == 0 {
+		b.WriteString("No pages to check. Review the saved attempts.\n\n")
+	} else if len(data.BrokenURLs) == 0 {
+		b.WriteString("No confirmed broken URLs.\n\n")
 	} else {
 		b.WriteString("| URL | Status / Error | Referring Internal Pages |\n")
 		b.WriteString("|---|---|---:|\n")
@@ -149,6 +163,12 @@ func RenderMarkdown(data ReportData) string {
 		b.WriteString(ExperienceMarkdown(data.Experience))
 	}
 	b.WriteString("## Accessibility Snapshot\n\n")
+	if n := data.Accessibility.UnnamedButtons; n != nil {
+		fmt.Fprintf(&b, "- **%d** unnamed buttons\n", *n)
+	}
+	if n := data.Accessibility.UnlabelledFields; n != nil {
+		fmt.Fprintf(&b, "- **%d** fields without a label\n", *n)
+	}
 	fmt.Fprintf(&b, "- Missing `<h1>`: **%d** | Multiple `<h1>`: **%d** | Missing `<html lang>`: **%d**\n",
 		data.Accessibility.MissingH1, data.Accessibility.MultipleH1, data.Accessibility.MissingHTMLLang)
 	fmt.Fprintf(&b, "- Images missing `alt`: **%d** | Empty anchor text: **%d** | Unlabelled links: **%d**\n",
@@ -227,12 +247,28 @@ func RenderDiffMarkdown(diff RunDiff) string {
 		fmt.Fprintf(&b, "Comparison unavailable. %s.\n", diff.IncompatibleReason)
 		return b.String()
 	}
-	fmt.Fprintf(&b, "- **Saved Pages:** %s | **Broken URLs:** %s | **Total Issues:** %s\n",
-		signedDelta(diff.SavedPagesDelta), signedDelta(diff.BrokenURLsDelta), signedDelta(diff.TotalIssuesDelta))
+	if diff.DiscoveryNote != "" {
+		fmt.Fprintln(&b, diff.DiscoveryNote+"\n")
+	}
+	if totals := diff.Totals; totals != nil {
+		fmt.Fprintf(&b, "- Pages %d → %d (change %s) · Issues %d → %d (change %s)\n", totals.BasePages, totals.TargetPages, signedDelta(diff.SavedPagesDelta), totals.BaseIssues, totals.TargetIssues, signedDelta(diff.TotalIssuesDelta))
+	} else {
+		fmt.Fprintf(&b, "- Changes in totals · Pages %s · Issues %s\n", signedDelta(diff.SavedPagesDelta), signedDelta(diff.TotalIssuesDelta))
+	}
+	if c := diff.FindingCounts; len(c) > 0 {
+		fmt.Fprintf(&b, "- New %d · Fixed %d · Still there %d · Not looked at again %d\n", c["introduced"], c["fixed"], c["still_failing"], c["unobserved"])
+		if c["first_seen"]+c["moved"]+c["withdrawn"] > 0 {
+			fmt.Fprintf(&b, "- First seen without an earlier check %d · Moved %d · Withdrawn %d\n", c["first_seen"], c["moved"], c["withdrawn"])
+		}
+		if diff.CountsTargets() {
+			b.WriteString("- Issue totals group findings. Changes count individual links and other affected items separately.\n")
+		}
+	}
+	fmt.Fprintf(&b, "\n- Change in broken addresses %s\n", signedDelta(diff.BrokenURLsDelta))
 	if diff.ScoreUnavailableReason != "" {
 		fmt.Fprintf(&b, "- Score changes unavailable. %s.\n", diff.ScoreUnavailableReason)
 	} else {
-		fmt.Fprintf(&b, "- **Scores:** Overall %s | SEO %s | Technical %s | Accessibility %s | AI/GEO %s\n",
+		fmt.Fprintf(&b, "- **Score changes** · Overall %s | SEO %s | Technical %s | Accessibility %s | AI/GEO %s\n",
 			scoreDelta(diff.OverallScoreDelta), scoreDelta(diff.SEOScoreDelta), scoreDelta(diff.TechnicalScoreDelta),
 			scoreDelta(diff.A11yScoreDelta), scoreDelta(diff.AIGEOScoreDelta))
 	}
@@ -241,13 +277,8 @@ func RenderDiffMarkdown(diff RunDiff) string {
 		diff.ComparablePages, u.Added, u.Removed, u.Moved, u.Withdrawn, u.Unobserved)
 	fmt.Fprintf(&b, "- **Broken URLs** · %d newly broken, %d first seen broken, %d still broken, %d fixed, %d unobserved\n",
 		u.NewlyBroken, u.FirstSeenBroken, u.StillBroken, u.FixedBroken, u.UnobservedBroken)
-	if len(diff.FindingCounts) > 0 {
-		c := diff.FindingCounts
-		fmt.Fprintf(&b, "- **Findings** · %d introduced, %d first seen, %d still failing, %d fixed, %d moved, %d withdrawn, %d unobserved\n",
-			c["introduced"], c["first_seen"], c["still_failing"], c["fixed"], c["moved"], c["withdrawn"], c["unobserved"])
-	}
 	if len(diff.IssueCodeDeltas) > 0 {
-		b.WriteString("\n| Control | Baseline | Target | Delta |\n|---|---:|---:|---:|\n")
+		b.WriteString("\n| Check | Before | After | Change |\n|---|---:|---:|---:|\n")
 		limit := len(diff.IssueCodeDeltas)
 		if limit > 10 {
 			limit = 10

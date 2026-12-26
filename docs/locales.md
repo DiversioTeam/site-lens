@@ -9,7 +9,7 @@ can legitimately differ from the main language of the HTML.
 ## Compare two language profiles
 
 A profile supplies an explicit Accept-Language header for page requests.
-Each crawl is cookie-free, including redirected requests. The same IP
+Only redirects within one origin can share cookies. The same IP
 location and crawler identity are used. A language preference alone cannot
 simulate geolocation, a browser session, an account or a regional point
 of presence.
@@ -98,8 +98,8 @@ collect reciprocal evidence and check the [scope restrictions](crawler-robots.md
 
 ## Unicode and limitations
 
-The `url-v3` comparison key uses [IDNA lookup](https://pkg.go.dev/golang.org/x/net/idna)
-to join Unicode and punycode hosts. It normalizes the hex case of escaped
+The `url-v6` comparison key uses [IDNA lookup](https://pkg.go.dev/golang.org/x/net/idna)
+to join Unicode and punycode hosts. It decodes unreserved query and path bytes. It normalizes escaped
 path bytes, preserves encoded separators and repeated slashes, and keeps
 the query's original order. The locale report can display both the DNS
 spelling and a Unicode companion. Inspect the DNS spelling when similar
@@ -133,3 +133,5 @@ The synthetic fixtures exercise region and script subtags, UTF-8 paths
 with escaped separators, profile redirects, cookie isolation, clustered
 alternate links, partial discovery, restricted targets and stored versus
 read-only rule evaluation.
+
+A valid x-default link to the selector itself counts as a self-reference. Language pairs still need their own return links.

@@ -32,13 +32,8 @@ func pauseAfter(flags map[string]string) (int, error) {
 	return n, nil
 }
 
-// With explicit opt-in the first interrupt requests a durable boundary. A
-// second interrupt or SIGTERM retains the CLI's ordinary cancellation path.
+// Either signal requests a pause. A second signal cancels the run.
 func crawlContext(flags map[string]string) (context.Context, func(), <-chan struct{}) {
-	if !boolFlag(flags, "pause-on-interrupt") {
-		ctx, stop := signalContext()
-		return ctx, stop, nil
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	pause := make(chan struct{})
 	signals := make(chan os.Signal, 2)
@@ -47,11 +42,7 @@ func crawlContext(flags map[string]string) (context.Context, func(), <-chan stru
 		select {
 		case <-ctx.Done():
 			return
-		case s := <-signals:
-			if s != os.Interrupt {
-				cancel()
-				return
-			}
+		case <-signals:
 			close(pause)
 			fmt.Fprintln(os.Stderr, "Pause requested. Finishing the current operation. Interrupt again to stop.")
 		}
@@ -118,16 +109,19 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	if run == nil || run.State != string(seo.RunPaused) {
 		return fmt.Errorf("crawl resume: run %d must be paused", id)
 	}
+	settings, err := storage.UnmarshalConfig(run.ConfigJSON)
+	if err != nil || settings.SeedURL == "" {
+		return fmt.Errorf("run %d uses incompatible saved settings", id)
+	}
+	if settings.NormalizationVersion != normalize.Version {
+		return fmt.Errorf("run %d was paused with another URL comparison version (%s). Start a new crawl", id, settings.NormalizationVersion)
+	}
 	cp, err := db.LoadCheckpoint(id)
 	if err != nil {
 		return err
 	}
 	if cp == nil {
 		return fmt.Errorf("run %d has no durable checkpoint", id)
-	}
-	settings, err := storage.UnmarshalConfig(run.ConfigJSON)
-	if err != nil || settings.SeedURL == "" || settings.NormalizationVersion != normalize.Version {
-		return fmt.Errorf("run %d uses incompatible saved settings", id)
 	}
 	if revision, ok := flags["revision"]; ok && (!config.ValidRevision(revision) || revision != settings.SourceRevision) {
 		return fmt.Errorf("run %d source revision differs from --revision", id)
@@ -143,8 +137,8 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	if err != nil {
 		return err
 	}
-	raw, u, err := ensureHTTPURL(settings.SeedURL)
-	if err != nil || site == nil || u.Host != site.BaseDomain || raw != settings.SeedURL {
+	raw, _, err := ensureHTTPURL(settings.SeedURL)
+	if err != nil || site == nil || raw != settings.SeedURL || !matchesSavedSeed(site.BaseDomain, *settings) {
 		return fmt.Errorf("run %d has inconsistent seed and site", id)
 	}
 	if settings.RevalidateRunID > 0 {
@@ -197,5 +191,17 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	defer stop()
 	progress := crawl.ProgressOptions{PauseAfter: chunk, PauseRequested: pause, ConfigHash: hash, Resume: cp, ClosedFrontier: true}
 	fmt.Printf("Resuming run %d after %d attempts\n", id, run.Attempted)
-	return executeCrawl(ctx, db, cfg, run, *settings, scheduler, renderer, priorities, progress)
+	return executeCrawl(ctx, db, cfg, run, *settings, scheduler, renderer, priorities, progress, nil)
+}
+
+func matchesSavedSeed(domain string, cfg seo.RuntimeConfig) bool {
+	_, u, err := ensureHTTPURL(cfg.SeedURL)
+	if err != nil {
+		return false
+	}
+	if cfg.OriginalSeedURL == "" {
+		return u.Host == domain
+	}
+	_, original, err := ensureHTTPURL(cfg.OriginalSeedURL)
+	return err == nil && original.Host == domain && crawl.SeedPartner(original, u)
 }
