@@ -48,8 +48,9 @@ site-lens audit example.org
 An audit tries up to 100 addresses by default. To change the limit, use
 `site-lens audit example.org --max-urls 15`.
 
-To keep the audit database in this folder, use the same `--db` path
-for the audit, resume and comparison commands.
+Optional: to keep the audit database in this folder instead of your home
+folder, start each command with the same `--db` path. Do not repeat an audit
+only for this.
 
 ```sh
 site-lens --db ./site-lens.db audit example.org

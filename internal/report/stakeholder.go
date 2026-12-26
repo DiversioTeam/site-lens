@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"slices"
 	"sort"
@@ -406,7 +407,8 @@ func changeText(f FindingChange) string {
 // several reviews that started at different pages.
 func startAddress(d ReportData) string {
 	for _, s := range []string{d.Run.StartURL, d.Site.BaseURL} {
-		if webAddress(s) {
+		// A server on the author's own computer is gone for everyone else.
+		if u, err := url.Parse(s); err == nil && webAddress(s) && u.Hostname() != "localhost" && !net.ParseIP(u.Hostname()).IsLoopback() {
 			return s
 		}
 	}

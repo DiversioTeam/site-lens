@@ -133,3 +133,13 @@ func TestOwnerReportSaysWhatHappened(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalServerIsNoLink(t *testing.T) {
+	for address, linked := range map[string]bool{"http://127.0.0.1:8080/": false, "http://[::1]/": false, "http://localhost:3000/": false, "https://site.test/": true} {
+		d := ReportData{Site: SiteSummary{BaseURL: address, BaseDomain: "name"}}
+		html, err := RenderStakeholderHTML(d)
+		if err != nil || strings.Contains(html, `<h1><a href=`) != linked {
+			t.Error(address, err)
+		}
+	}
+}
