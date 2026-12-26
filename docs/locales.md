@@ -114,7 +114,9 @@ and unknown confidence. These labels are independent of the HTML language.
 The classifier does not translate text or infer a country from a script.
 
 [Unicode text segmentation guidance](https://www.unicode.org/reports/tr29/)
-describes scripts requiring language-specific treatment. For substantial
+describes scripts requiring language-specific treatment. Site Lens skips
+word counts for Chinese, Japanese, Korean, Thai, Lao, Khmer, Burmese,
+Tibetan and Dzongkha. A page can also be skipped based on its text. For substantial
 Han or kana content, Site Lens uses character tokens from a bounded
 200,000-byte sample for topic signals. For unsupported dictionary
 segmentation, such as Thai, the locale word count stays null. Both cases

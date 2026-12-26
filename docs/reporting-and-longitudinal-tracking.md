@@ -90,6 +90,17 @@ For a completed run with pages and a known full set of checks,
 `sample_health` applies the same weights to the observations even when
 coverage is incomplete. Only `health` feeds comparisons and trends. A measured zero is still a score.
 
+For version 26 checks, `coverage.distinct_pages` counts each exact body
+once and leaves out forwarding pages. If the full text hash is missing,
+the address identifies the page. `saved_html_pages` still counts saved
+addresses. Only distinct content pages enter the word count median.
+A run of forwarding pages alone has no score or median.
+
+A finding counts once per check and body. The highest severity applies.
+The examples retain address evidence. A search check uses only addresses
+open to search. The report names a field such as titles only when that
+field further limits the sample. A forwarding warning shows a count alone.
+
 The third score model starts each part at 100. For each penalty,
 including broken addresses, multiply by (1 − penalty / 100). Round
 only the final part. Five warnings on every page give 37. The report
@@ -98,7 +109,7 @@ shares out the points each part lost among its findings. The comparison and
 trend builders rescore each saved run with this model.
 
 Error, warning and informational control weights are 35, 18 and 7. The
-penalty uses the share of all saved HTML pages that a check affects. One
+penalty uses the share of distinct content pages that a check affects. One
 faulty form on a site with 20 pages takes a twentieth of the weight. The
 tables count differently: `issue_groups[].scope` and `eligible_count` name
 the pages a check can apply to, such as pages with forms.
@@ -128,7 +139,11 @@ site-lens compare --base 1 --target 2 --format json --read-only --re-eval
   cannot reconstruct evidence absent from the original crawl.
 - `comparable_pages` counts shared HTML pages. Score changes are null when
   either score is unavailable, no HTML page overlaps or a baseline URL was
-  not retested. `score_unavailable_reason` explains the gap. Count deltas
+  not retested. A skipped extra address for the same tested body can
+  still allow a score comparison. A change in the alias warning count
+  with incomplete address coverage withholds the search score change.
+  Check the original addresses before claiming a repair.
+  `score_unavailable_reason` explains the gap. Count deltas
   describe changes in sample size and findings, not verified fixes.
 - A formerly broken URL needs a direct, successful 2xx retest to enter
   `fixed_broken_urls`. A successful redirect to a new destination is a move.

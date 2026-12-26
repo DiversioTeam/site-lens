@@ -18,6 +18,15 @@ files and results outside the repository.
 
 ## Version 26
 
+The forwarding warning replaces content checks on a short HTML refresh.
+Recheck the destination after changing to a server redirect. The examples
+cover self links, loops, blocked targets and pauses. Check the address
+count before treating a repeated element as a shared template.
+Review script bindings in a browser. Heading placeholders are warnings
+at most. A missing main area without navigation and occasional search
+exclusions are informational. Check the starting address separately.
+An HTML fallback or a redirect away from a guide counts as a missing guide.
+
 One revision covers the changes below. No codes were retired. The local
 fixtures check the examples, not precision on a representative sample.
 The new preferred address warnings distinguish a redirect back
@@ -160,7 +169,7 @@ publisher's intent. A deliberate training exclusion can be correct.
 
 The [source registry](../internal/ruleaudit/catalog.go) freezes 42 codes
 from `fda8690` at `extraction-issues-v11`. All 42 are still present in
-`extraction-issues-v26`. Fourteen additional codes are active, giving 56
+`extraction-issues-v26`. Fifteen additional codes are active, giving 57
 total. **No code was removed or renamed in this comparison.** The retirement
 and alias lists are empty. This comparison covers identifiers. Eligibility,
 scoring or severity can change while an identifier survives.
@@ -176,6 +185,7 @@ scoring or severity can change while an identifier survives.
 | `invalid_hreflang` | Invalid alternate language tags |
 | `page_alias` | Identical page text at unrelated addresses |
 | `placeholder_only_field` | A text field named only by its hint (information) |
+| `meta_refresh_redirect` | A page that forwards within ten seconds |
 | `nosnippet` | Observed preview restrictions |
 | `search_crawler_blocked` | Access to the pages read under robots.txt |
 | `unnamed_button` | Button names in visible HTML |

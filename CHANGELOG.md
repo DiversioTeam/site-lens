@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Rule version 26 follows HTML refreshes of up to ten seconds. Forwarding pages get one warning. The destination keeps its depth and starting path after a pause.
+- Score model `deterministic-v3` and version 26 findings count identical pages once. Reports show how many addresses share the page and which pages each check covers.
+- Script bindings in headings and page text no longer trigger template warnings. Only a title, description or their Open Graph counterparts can raise a template error.
+- A missing main area without navigation is a note. So is a search exclusion, unless it affects the starting page or a majority of pages.
+- Audits skip feed requests. A guide that opens a web page or redirects away from `llms.txt` counts as missing. Check the original HTTP status.
+- Terminal progress names robots.txt and sitemaps, keeps the page count during delays and ends before the next message. Word counts require reliable spaces between words.
+
 - Audits skip obvious downloads and check the starting path first. Links to skipped files still count. The summary counts saved pages outside that path.
 - The report shows when one template change could fix many pages. It gives common problems priority over rare ones. It names the pages counted and shows which fields have only a hint.
 - The same text at two addresses calls for one preferred address or a redirect. Directory indexes and pages that already agree need no rewrite. Length checks are hints. Replace leftover sample text.

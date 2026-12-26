@@ -515,4 +515,10 @@ an HTML marker for robots and a bounded body classification for the
 optional guide. No response body is retained. Historical checks lacking
 the companion table or row have unknown document types.
 
+A short HTML refresh saves its resolved destination in
+`content_signals_json.refresh_url`. New pages also record
+`accessibility_json.client_template` and `accessibility_json.has_navigation`.
+An absent flag means the check was unavailable. A fresh crawl collects
+these facts. Reading a report leaves the stored rows untouched.
+
 New pages store controls in accessibility_json. Counts cover buttons, unnamed buttons, fields and unlabelled fields. Absence means the page was not checked. No input values are stored by these checks.
