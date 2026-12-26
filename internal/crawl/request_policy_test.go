@@ -485,3 +485,17 @@ func TestOneRevalidationPerPageRequest(t *testing.T) {
 		t.Fatalf("revalidation: %v stats=%+v policies=%d pages=%d coverage=%+v", err, stats, policyHits.Load(), pageHits.Load(), store.coverage)
 	}
 }
+
+func TestLocalPreviewNames(t *testing.T) {
+	if !loopbackHost("preview.a.LOCALHOST.") || loopbackHost("badlocalhost") {
+		t.Fatal("wrong preview scope")
+	}
+	p := newRequestPolicy(seo.RuntimeConfig{SeedURL: "http://a.localhost/", CrawlExternal: true})
+	if p.checkURL("http://b.localhost/", false) == nil {
+		t.Fatal("another local origin allowed")
+	}
+	_, err := policyDial(context.Background(), "tcp", "127.0.0.1:1")
+	if !errors.Is(err, ErrOutOfScope) || !strings.Contains(err.Error(), "localhost") {
+		t.Fatal(err)
+	}
+}

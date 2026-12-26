@@ -78,6 +78,12 @@ func noPagesReason(attempts []storage.URLAttempt, includeServerText bool) string
 	case seo.AttemptRobotsUnavailable:
 		return "Its robots.txt could not be read, so nobody can tell what may be crawled. Open /robots.txt in a browser to see what it answers, and try again later."
 	case seo.AttemptOutOfScope:
+		if strings.Contains(first.ErrorMessage, "Use localhost") {
+			return "This name points to this computer. Use localhost or 127.0.0.1."
+		}
+		if strings.Contains(first.ErrorMessage, "robots.txt") {
+			return "The robots.txt address is outside the allowed sites. Check where it redirects."
+		}
 		return "It leads to a different host, port, scheme or a private network. Open it in a browser, and crawl the address that you see there."
 	case seo.AttemptBudgetExceeded:
 		return "The limit on requests, bytes or time was used up before the first page. Raise it in the configuration."

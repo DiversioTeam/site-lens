@@ -167,3 +167,6 @@ registered name and its www address. History stays under the original name.
 Update absolute inventory addresses, provider settings, revalidation or a
 render plan before changing sites. External crawls and crawls with an
 explicit sitemap on the original site keep their starting address.
+
+A preview name ending in `.localhost` connects to 127.0.0.1. Only the exact
+seed origin is allowed. For other local aliases use 127.0.0.1 or localhost.

@@ -101,7 +101,8 @@ func requestOrigin(u *url.URL) (string, error) {
 }
 
 func loopbackHost(host string) bool {
-	if strings.EqualFold(host, "localhost") {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
 		return true
 	}
 	ip, err := netip.ParseAddr(host)
@@ -204,12 +205,18 @@ func policyDial(ctx context.Context, network, addr string) (net.Conn, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, defaultDialTimeout)
 	defer cancel()
+	if strings.HasSuffix(strings.ToLower(strings.TrimSuffix(host, ".")), ".localhost") {
+		host = "127.0.0.1"
+	}
 	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	if err != nil {
 		return nil, err
 	}
 	local, _ := ctx.Value(localPreviewKey{}).(bool)
 	for _, ip := range ips {
+		if !local && ip.Unmap().IsLoopback() {
+			return nil, fmt.Errorf("%w: this name points to this computer. Use localhost or 127.0.0.1", ErrOutOfScope)
+		}
 		if !(local && ip.Unmap().IsLoopback() || !local && publicDestination(ip)) {
 			return nil, ErrOutOfScope
 		}

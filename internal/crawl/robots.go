@@ -348,7 +348,7 @@ func (r *robotsRules) recordFailure(err error) {
 		r.cause = ErrRequestBudget
 	case errors.Is(err, ErrOutOfScope):
 		r.failure = "scope"
-		r.cause = ErrOutOfScope
+		r.cause = fmt.Errorf("robots.txt: %w", err)
 	case errors.Is(err, context.DeadlineExceeded):
 		r.failure = "timeout"
 	}
