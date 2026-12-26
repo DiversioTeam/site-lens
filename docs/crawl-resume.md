@@ -16,9 +16,11 @@ Keep the report folder in place. Resume updates the files if they are unchanged
 and writable. Otherwise it prints a new folder.
 A second Ctrl+C exits immediately and can leave the report incomplete.
 
-HTTP 429 means the site asked for a slower pace. The countdown shows the
-next try. If two addresses on the same host in a row still get 429 after
-retries, the audit pauses only if it can still read another address. Give the site time before resuming. The two
+HTTP 429 or 503 with a valid Retry-After means the site asked for a slower
+pace. A 429 without a wait time also gets a short delay. The countdown
+shows the next try. After two such refusals in a row on the same host,
+the audit pauses only if it can still read another address. Give the site
+time before resuming. The two
 refused addresses count as failed. Resume continues with the waiting list.
 Use a new audit to check those two addresses again.
 

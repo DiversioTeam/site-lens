@@ -587,7 +587,7 @@ Current Wave 2A rules:
 ```text
 broken_internal_link
   -> internal target has a known broken exact-target outcome in this run
-     (HTTP 4xx except 429, HTTP 5xx or a stored fetch error)
+     (HTTP 4xx except 429, HTTP 5xx except 503 with a valid Retry-After, or a stored fetch error)
 
 internal_link_to_redirect
   -> internal target's exact target URL returned 3xx in this run
@@ -1171,3 +1171,12 @@ The finding stays on searchable pages. Search advice skips excluded pages.
 When only some pages opt out, the score still measures the same content
 across the sample so removing pages from search cannot earn points.
 When all pages opt out, there is no search or overall score.
+
+Version 25 adds `search_crawler_blocked`. Check the web search rules in
+robots.txt. Blocking the starting page or more than half the pages raises
+the warning to an error. A training restriction alone adds no finding on
+a new crawl. Earlier single-path observations keep their original meaning.
+
+Generic `unavailable_after` dates use the saved run time. A deadline
+that has passed has the same effect as noindex. Dates may include a comma.
+A temporary 503 with Retry-After is not evidence of a broken destination.

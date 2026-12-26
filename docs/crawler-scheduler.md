@@ -240,3 +240,12 @@ The audit stops after 1,000 sitemap page entries or 20 times the page
 limit, whichever is greater. Other request and file limits still apply.
 Use `audit --no-sitemaps` to follow links alone. This still respects
 robots.txt. The order for `crawl run` has not changed.
+
+A request limit can remove an address before a page attempt. The saved
+reason is `request_limit`. The address contributes to `run.left_out`,
+not `run.waiting`. A page limit can leave addresses queued. Addresses
+denied by robots.txt appear in `run.not_allowed`. An address read may
+be a file or a redirect to a page already saved.
+
+After a redirect the crawler slows down requests to the host that
+answered. The same wait applies when another redirect reaches that host.

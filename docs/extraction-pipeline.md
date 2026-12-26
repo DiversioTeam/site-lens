@@ -776,3 +776,9 @@ Version 24 saves examples for up to 200 distinct internal destinations.
 It marks nearby text and leaves out examples of single main headings
 and landmarks. An image without alt can use its title for its name.
 A label ignores control text. Crawl again to refresh these observations.
+
+Version 25 reads the first HTML title even after the head ends. The
+visible outline includes heading roles and levels. Focusable headings and
+headings with global ARIA properties keep their meaning when marked
+presentational. Open a closed dialog to check its contents separately.
+Width estimates compose Korean syllables and group joined emoji.

@@ -175,3 +175,41 @@ func TestRepeatedRobotsRateLimitRetriesRemaining(t *testing.T) {
 		}
 	})
 }
+func TestRedirectBackoff(t *testing.T) {
+	for _, code := range []int{429, 503} {
+		synctest.Test(t, func(t *testing.T) {
+			cfg := seo.RuntimeConfig{SeedURL: "https://a.test/start", CrawlExternal: true, FollowRedirects: true}
+			s := NewScheduler(cfg, nil)
+			for _, u := range []string{cfg.SeedURL, "https://a.test/next", "https://b.test/end"} {
+				if err := s.AddSeed(u, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f := NewFetcher(FetcherConfig{})
+			start := time.Now()
+			f.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/start":
+					resp := batchResponse(r, 302)
+					resp.Header.Set("Location", "https://b.test/busy")
+					return resp, nil
+				case "/busy":
+					return batchResponse(r, code), nil
+				case "/next":
+					if time.Since(start) > 0 {
+						t.Error("slowed the source", time.Since(start))
+					}
+				case "/end":
+					if time.Since(start) == 0 {
+						t.Error("no wait on destination")
+					}
+				}
+				return batchResponse(r, 200), nil
+			})
+			o := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: newTestStore(), Progress: ProgressOptions{ClosedFrontier: true}})
+			if _, err := o.Run(t.Context(), 1); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

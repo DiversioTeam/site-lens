@@ -282,6 +282,8 @@ func NewOrchestrator(cfg OrchestratorConfig) *Orchestrator {
 	f := *cfg.Fetcher
 	client := *f.client
 	client.Transport = cfg.Scheduler.PageTransport(client.Transport)
+	backoff := newBackoffTracker()
+	client.Transport.(*policyTransport).backoff = backoff
 	client.Transport.(*policyTransport).yieldRobots = true
 	f.client = &client
 	f.stopAtRedirect = !cfg.Config.FollowRedirects
@@ -294,7 +296,7 @@ func NewOrchestrator(cfg OrchestratorConfig) *Orchestrator {
 		scheduler:    cfg.Scheduler,
 		fetcher:      &f,
 		extractor:    cfg.Extractor,
-		backoff:      newBackoffTracker(),
+		backoff:      backoff,
 		store:        cfg.Store,
 		logger:       cfg.Logger,
 	}
@@ -585,17 +587,6 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 			result = &FetchResult{RawURL: raw}
 			result.setError(err)
 		} else {
-			domain := extractDomain(raw)
-			if wait := o.backoff.WaitUntil(domain); wait > 0 {
-				if err := waitWithNotice(ctx, wait, 0, "Retrying in"); err != nil {
-					if context.Cause(ctx) == ErrInterrupt {
-						o.scheduler.queue.putBack(item)
-						return o.stats(), ErrInterrupt
-					}
-					o.dispositions[key] = "unobserved"
-					return o.stats(), err
-				}
-			}
 			result, err = o.fetchCandidate(ctx, raw, key)
 			if context.Cause(ctx) == ErrInterrupt {
 				o.scheduler.queue.putBack(item)
@@ -608,11 +599,6 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 			if result.retryRobots {
 				o.scheduler.queue.putBack(item)
 				continue
-			}
-			if result.Status == seo.AttemptServerError || result.Status.IsNetworkError() || result.StatusCode == 429 {
-				o.backoff.RecordError(domain)
-			} else {
-				o.backoff.RecordSuccess(domain)
 			}
 		}
 		if err := o.commitResult(ctx, runID, key, depth, result); err != nil {
@@ -643,6 +629,15 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 
 // commitResult runs only in frontier order, including after parallel I/O.
 func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string, depth int, result *FetchResult) error {
+	// The final hop can belong to a different host from the queued address.
+	if n := len(result.Hops); n > 0 {
+		domain := extractDomain(result.Hops[n-1].RequestURL)
+		if result.Status == seo.AttemptServerError || result.Status.IsNetworkError() || result.rateLimited {
+			o.backoff.RecordError(domain)
+		} else if result.StatusCode > 0 {
+			o.backoff.RecordSuccess(domain)
+		}
+	}
 	o.maxDepth = max(o.maxDepth, depth)
 	var extraction seo.PageExtraction
 	var err error

@@ -285,6 +285,7 @@ func (c *redirectCookies) state(u *url.URL) string {
 }
 
 type policyTransport struct {
+	backoff     *backoffTracker
 	cookies     *redirectCookies
 	timeout     time.Duration
 	s           *Scheduler
@@ -452,6 +453,13 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		cancel()
 		return nil, err
+	}
+	if t.backoff != nil {
+		if wait := t.backoff.WaitUntil(extractDomain(req.URL.String())); wait > 0 {
+			if err := waitWithNotice(ctx, wait, 0, "Retrying in"); err != nil {
+				return fail(err)
+			}
+		}
 	}
 	if !t.lookup && !t.robotsFile {
 		if err := waitWithNotice(ctx, time.Until(p.lookupUntil), 0, "Waiting between requests for"); err != nil {

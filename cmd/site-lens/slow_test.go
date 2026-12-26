@@ -284,3 +284,31 @@ func TestLeftOutByLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestLongWaitAtRequestLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		interruptRun(t)
+		if err := os.WriteFile("cfg", []byte(`{"crawl":{"max_requests":3,"max_requests_per_origin":3,"retries":1}}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/robots.txt":
+				http.NotFound(w, r)
+			case "/":
+				fmt.Fprint(w, `<html><a href="/a">A</a><a href="/b">B</a></html>`)
+			case "/a":
+				w.Header().Set("Retry-After", "61")
+				w.WriteHeader(503)
+			default:
+				t.Error("over limit", r.URL)
+			}
+		})
+		out := ordinaryCLI(t, "--config", "cfg", "audit", "http://127.0.0.1:9876", "--no-sitemaps", "--delay", "0", "--out", "rep")
+		if strings.Contains(out, "Resume") || !strings.Contains(out, "1 address left out because of the limit") || !strings.Contains(out, "Try again later") || !strings.Contains(out, "0 waiting") {
+			t.Error(out)
+		}
+		checkAuditReport(t, "rep/stakeholder.html", out, false)
+	})
+}

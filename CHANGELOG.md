@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Rule version 25 reports blocked web search crawlers and counts access on the pages saved. Training access is a choice. It also handles expired search instructions, accessible heading levels, closed dialogs, misplaced titles and joined characters.
+- Retry-After on HTTP 503 now gives a wait instead of a broken page. Short robots.txt refusals can recover. Redirects slow down the host that answered. Request limits now show how many addresses were left out.
+
 - Resume after a long wait or a write error. Check the printed time and report path. The second interrupt exits immediately.
 - Revalidation keeps the settled site history within one project. Reports separate pages, addresses and robots.txt denials.
 - Rule version 24 corrects control and image names, heading examples and canonical loops. Search exclusions no longer appear as fixes.

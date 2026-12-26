@@ -184,3 +184,14 @@ Examples inside the page give no rules. Simulated access stays unknown.
 Page requests and the seed lookup keep cookies only during one redirect
 chain on the same origin. A change of host, port or scheme drops them.
 Retries and new pages start without cookies. Cookie headers are never saved.
+
+For each crawler, new audits count the saved pages allowed or blocked
+by the last recorded rules for their host. No simulated crawler sends a
+request. See `pages`, `blocked_pages`, `unknown_pages` and `start_blocked`
+in the crawler records. The older `allowed` field refers to the tested
+path. Missing rules remain unknown when retrieval failed.
+
+HTTP 503 with a valid Retry-After uses the same timing as HTTP 429 for
+pages, robots.txt and sitemaps. A short robots.txt refusal gets a retry.
+Only a wait sent by the site appears as Retry-After. If requests are
+still limited, try again later.
