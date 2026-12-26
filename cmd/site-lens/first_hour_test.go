@@ -150,7 +150,7 @@ func TestAuditAdviceAndMarkup(t *testing.T) {
 	out, err := captureStdout(t, func() error {
 		return run([]string{"--db", "test.db", "--config", "settings.json", "audit", srv.URL, "--out", "report", "--max-urls", "1"})
 	})
-	if err != nil || strings.Contains(out, "Try --max") || !strings.Contains(out, "another host") {
+	if err != nil || strings.Contains(out, "Try --max") || !strings.Contains(out, "another host") || !strings.Contains(out, "https://elsewhere.test/map.xml") {
 		t.Error(err, out)
 	}
 	capped, err := captureStdout(t, func() error {

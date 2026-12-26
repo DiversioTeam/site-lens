@@ -2,6 +2,7 @@ package crawl
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -274,5 +275,33 @@ func TestExactAuditLimit(t *testing.T) {
 	_, err := s.readManifest(t.Context(), 0, s.config.SeedURL, strings.NewReader("<urlset>"+strings.Repeat("<url><loc>https://site.test/page</loc></url>", 1000)+"</urlset>"))
 	if err != nil || s.discovery.SampleLimit != 0 || len(s.discovery.Memberships) != 1000 {
 		t.Fatal(err, s.discovery.SampleLimit, len(s.discovery.Memberships))
+	}
+}
+
+func TestRobotsSitemapScheme(t *testing.T) {
+	for _, tc := range []struct{ origin, declared string }{
+		{"https://site.test", "http://site.test:80"},
+		{"http://site.test", "https://site.test:443"},
+		{"https://site.test", "http://site.test"},
+	} {
+		s := NewScheduler(seo.RuntimeConfig{SeedURL: tc.origin + "/"}, nil)
+		hits := map[string]int{}
+		s.setAuxTransport(syntheticSite(t, map[string]string{
+			tc.origin + "/robots.txt": "200 Sitemap: " + tc.declared + "/pages.xml\nSitemap: https://other.test/map.xml\nSitemap: https://site.test:8443/map.xml",
+			tc.origin + "/pages.xml":  "200 <urlset><url><loc>" + tc.origin + "/shop</loc></url></urlset>",
+		}, hits))
+		if err := s.DiscoverSitemaps(t.Context(), tc.origin+"/"); err != nil || len(s.discovery.Memberships) != 1 || len(hits) != 2 || s.discovery.Manifests[1].PartialReason != "scope" || s.discovery.Manifests[2].PartialReason != "scope" {
+			t.Error(err, hits, s.discovery)
+		}
+	}
+}
+
+func TestImageMembership(t *testing.T) {
+	s := NewScheduler(seo.RuntimeConfig{SeedURL: "https://site.test/"}, nil)
+	s.discovery.Manifests = []seo.Manifest{{}}
+	_, err := s.readManifest(t.Context(), 0, s.config.SeedURL, strings.NewReader(`<urlset xmlns:image="http://schema.test/schemas/sitemap-image/1.1"><url><loc>https://site.test/shop</loc><image:image><image:loc>https://site.test/photo</image:loc></image:image></url></urlset>`))
+	raw, _ := json.Marshal(s.discovery.Memberships)
+	if err != nil || !strings.Contains(string(raw), `"has_images":true`) || strings.Contains(string(raw), "photo") {
+		t.Error(err, string(raw))
 	}
 }

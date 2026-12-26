@@ -162,8 +162,13 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 	if partial {
 		for _, m := range data.Discovery.Manifests {
 			if m.PartialReason == "scope" && m.URL != "" && !sameOrigin(m.URL, settings.SeedURL) {
-				fmt.Print(" A sitemap is on another host. Check its address in robots.txt.")
-				break
+				_, site, _ := ensureHTTPURL(settings.SeedURL)
+				_, other, err := ensureHTTPURL(m.URL)
+				reason := "it uses a different port or scheme"
+				if err == nil && site != nil && other.Hostname() != site.Hostname() {
+					reason = "it is on another host"
+				}
+				fmt.Printf(" Skipped %s because %s. Check the sitemap address.", m.URL, reason)
 			}
 		}
 	} else if stats.QueueLen > 0 && stats.Attempted == settings.MaxURLs && data.Health.UnavailableReason == "Crawl ended with untested URLs" {

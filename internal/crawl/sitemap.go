@@ -190,6 +190,8 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 		s.discovery.Manifests = append(s.discovery.Manifests, seo.Manifest{URL: robotsURL, Kind: "robots", PartialReason: "policy_unavailable"})
 		return nil
 	}
+	site, _ := url.Parse(seed)
+	siteHost, _ := normalize.HTTPHost(site)
 	for _, ref := range refs {
 		if s.discovery.SampleLimit > 0 {
 			break
@@ -205,6 +207,13 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 			continue
 		}
 		abs = MoveSitemap(abs, s.config.OriginalSeedURL, s.config.SeedURL)
+		// Only rewrite declarations. Keep redirects and child requests under
+		// the normal policy. Compare hosts without default ports.
+		declared, _ := url.Parse(abs)
+		if host, err := normalize.HTTPHost(declared); err == nil && host == siteHost {
+			declared.Scheme, declared.Host = site.Scheme, site.Host
+			abs = declared.String()
+		}
 		if err = s.loadManifest(ctx, manifestRef{url: abs, parent: robotsURL}, s.manifestsSeen, 0, true); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -361,7 +370,7 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 		if err != nil {
 			return errors.New("invalid sitemap URL")
 		}
-		member := seo.Membership{LocationErrors: warnings, URL: key, Manifest: id, Position: m.Count, Lastmod: modified, InvalidLastmod: !validLastmod(modified, m.Kind)}
+		member := seo.Membership{HasImages: entry.hasImages, LocationErrors: warnings, URL: key, Manifest: id, Position: m.Count, Lastmod: modified, InvalidLastmod: !validLastmod(modified, m.Kind)}
 		for _, alt := range entry.Links {
 			if !strings.EqualFold(alt.Rel, "alternate") || alt.Lang == "" || alt.Href == "" {
 				continue
