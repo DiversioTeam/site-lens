@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -604,6 +605,45 @@ func TestEachCopyIsJudgedAlone(t *testing.T) {
 	}
 }
 
+// A comparison that covers every page knows that both copies are repaired.
+func TestRepairOfEveryCopyLeavesNothingOpen(t *testing.T) {
+	const a, b, c = "https://site.test/a", "https://site.test/b", "https://site.test/c"
+	for _, code := range []string{"duplicate_title", "duplicate_meta_description", "duplicate_content_normalized", "canonical_cycle"} {
+		for _, open := range []string{"", a, b} {
+			before, after := sampledRun(1, a, b, c), sampledRun(2, a, b, c)
+			for i := range before.Pages[:2] {
+				before.Pages[i].TextHash = strings.Repeat("a", 64)
+				before.Issues = append(before.Issues, finding(before.Pages[i].URL, code))
+			}
+			for i := range after.Pages {
+				p, digit := &after.Pages[i], fmt.Sprint(i+1)
+				p.Title, p.MetaDescription, p.WordCount = "Boats "+digit, "Boats for hire "+digit, 500
+				p.NormalizedTokenHash, p.CanonicalURL, p.CanonicalCount = strings.Repeat(digit, 64), p.URL, 1
+			}
+			want := map[string]string{a: "fixed"}
+			if open != "" && code == "canonical_cycle" {
+				for i := range after.Pages {
+					if after.Pages[i].URL == open {
+						after.Pages[i].CanonicalURL, after.Pages[i].CanonicalCount = c, 1
+						after.Issues = []seo.DetectedIssue{finding(open, "canonical_target_redirect")}
+					}
+				}
+				want = map[string]string{a: "fixed", b: "fixed"}
+				want[open] = "still_failing"
+			}
+			got := map[string]string{}
+			for _, f := range Compare(before, after).FindingChanges {
+				if f.Code == code {
+					got[f.URL] = f.Change
+				}
+			}
+			if !maps.Equal(got, want) {
+				t.Error(code, open, got)
+			}
+		}
+	}
+}
+
 func TestPreferredPageClosedToSearch(t *testing.T) {
 	const a, b = "https://site.test/a", "https://site.test/b"
 	before, after := sampledRun(1, a, b), sampledRun(2, a, b)
@@ -892,7 +932,11 @@ func TestNextPreferredAddressMustWork(t *testing.T) {
 		"in circles":   {func(r *RunSnapshot) { r.Issues = []seo.DetectedIssue{finding(a, "canonical_cycle")} }, "still_failing"},
 		"redirects":    {func(r *RunSnapshot) { r.Issues = []seo.DetectedIssue{finding(a, "canonical_target_redirect")} }, "still_failing"},
 		"names itself": {func(r *RunSnapshot) { r.Pages[0].CanonicalURL = a }, "fixed"},
-		"is gone":      {func(r *RunSnapshot) { r.Pages[0].CanonicalURL, r.Pages[0].CanonicalCount = "", 0 }, "fixed"},
+		"a second one": {func(r *RunSnapshot) {
+			r.Pages[0].CanonicalURL, r.Pages[0].CanonicalCount = a, 2
+			r.Issues = []seo.DetectedIssue{finding(a, "canonical_invalid")}
+		}, "still_failing"},
+		"is gone": {func(r *RunSnapshot) { r.Pages[0].CanonicalURL, r.Pages[0].CanonicalCount = "", 0 }, "fixed"},
 	} {
 		before, after := sampledRun(1, a, b, c), sampledRun(2, a, b, c)
 		before.Pages[0].CanonicalURL, before.Pages[0].CanonicalCount = c, 1

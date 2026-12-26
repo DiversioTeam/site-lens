@@ -576,7 +576,7 @@ func (e evidence) replacement(k FindingChange) string {
 			return "still_failing"
 		}
 	case extract.IssueCodeCanonicalTargetBroken, "canonical_target_chain", "canonical_target_redirect", "canonical_target_return", extract.IssueCodeCanonicalCycle:
-		if page.CanonicalURL == "" {
+		if page.CanonicalURL == "" && !e.misdirected[page.URL] {
 			break // The page names no other address any more.
 		}
 		fallthrough
@@ -584,8 +584,10 @@ func (e evidence) replacement(k FindingChange) string {
 		a, asked := e.attempts[page.CanonicalURL]
 		other, read := e.pages[page.CanonicalURL]
 		switch {
+		case e.misdirected[page.URL]:
+			return "still_failing"
 		case page.CanonicalURL == page.URL:
-		case page.CanonicalURL == "" || e.misdirected[page.URL] || asked && (e.broken(a) || redirected(a)):
+		case page.CanonicalURL == "" || asked && (e.broken(a) || redirected(a)):
 			return "still_failing"
 		case !read || other.NoIndex || !e.observedSuccess(page.CanonicalURL):
 			return "unobserved"
@@ -613,27 +615,28 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 		d.FindingCounts[change]++
 		d.FindingChanges = append(d.FindingChanges, k)
 	}
+	known := target.knows(base.pages)
 	for k, u := range before.chosen {
 		page := k
 		if still, ok := before.remains(k, after); ok {
 			k.URL = still
 			add(k, "still_failing")
 		} else {
-			judge := func(u string, known bool) string {
+			judge := func(u string) string {
 				k.URL = u
 				if state := target.missingFinding(k, known); state != "fixed" {
 					return state
 				}
 				return target.replacement(k)
 			}
-			change, copies := judge(u, target.knows(base.pages)), before.pages[page]
+			change, copies := judge(u), before.pages[page]
 			if k.Code == "page_alias" {
 				copies = nil
 			}
 			slices.Sort(copies)
 			// Begin with a copy that was repaired, whatever its address.
 			for _, other := range copies {
-				if (change == "still_failing" || change == "unobserved") && target.pages[other].URL != "" && judge(other, false) == "fixed" {
+				if (change == "still_failing" || change == "unobserved") && target.pages[other].URL != "" && judge(other) == "fixed" {
 					u, change = other, "fixed"
 				}
 			}
@@ -644,7 +647,7 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 				if change != "fixed" || other == u {
 					continue
 				}
-				if state := judge(other, false); state == "unobserved" || state == "still_failing" {
+				if state := judge(other); state == "unobserved" || state == "still_failing" {
 					add(k, state)
 				}
 			}
