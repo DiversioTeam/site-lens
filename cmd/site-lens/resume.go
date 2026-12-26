@@ -109,16 +109,19 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	if run == nil || run.State != string(seo.RunPaused) {
 		return fmt.Errorf("crawl resume: run %d must be paused", id)
 	}
+	settings, err := storage.UnmarshalConfig(run.ConfigJSON)
+	if err != nil || settings.SeedURL == "" {
+		return fmt.Errorf("run %d uses incompatible saved settings", id)
+	}
+	if settings.NormalizationVersion != normalize.Version {
+		return fmt.Errorf("run %d was paused with another URL comparison version (%s). Start a new crawl", id, settings.NormalizationVersion)
+	}
 	cp, err := db.LoadCheckpoint(id)
 	if err != nil {
 		return err
 	}
 	if cp == nil {
 		return fmt.Errorf("run %d has no durable checkpoint", id)
-	}
-	settings, err := storage.UnmarshalConfig(run.ConfigJSON)
-	if err != nil || settings.SeedURL == "" || settings.NormalizationVersion != normalize.Version {
-		return fmt.Errorf("run %d uses incompatible saved settings", id)
 	}
 	if revision, ok := flags["revision"]; ok && (!config.ValidRevision(revision) || revision != settings.SourceRevision) {
 		return fmt.Errorf("run %d source revision differs from --revision", id)
