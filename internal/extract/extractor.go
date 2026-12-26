@@ -2,7 +2,6 @@ package extract
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -740,16 +739,16 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 					rememberElement(out, IssueCodeMultipleMainLandmarks, n, labels)
 				}
 			}
-			if level := headingLevel(n); level > 0 && (level == 1 || !styles.hides(n)) {
-				if name := accessibleName(n, labels); name != "" {
+			if level := headingLevel(n); level > 0 {
+				if styles.hides(n) {
+					// A heading in a closed popup counts only when it is alone.
+					if level == 1 && hiddenH1 == "" {
+						hiddenH1 = accessibleName(n, labels)
+					}
+				} else if name := accessibleName(n, labels); name != "" {
 					low = low || level >= 4
 					switch level {
 					case 1:
-						// A heading in a closed popup counts only when it is alone.
-						if styles.hides(n) {
-							hiddenH1 = cmp.Or(hiddenH1, name)
-							break
-						}
 						out.H1Count++
 						rememberElement(out, IssueCodeMultipleH1, n, labels)
 						if out.H1 == "" {

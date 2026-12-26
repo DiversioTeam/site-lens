@@ -84,7 +84,7 @@ func loadingText(text string) bool {
 	if strings.Trim(text, ". …") == "" {
 		return true
 	}
-	for _, wait := range []string{"please wait", "loading", "please wait", "wird geladen", "lädt", "chargement", "cargando", "caricamento", "carregando", "laden...", "laden…", "ładowanie", "読み込み", "加载", "로딩", "загрузка", "جارٍ التحميل", "جاري التحميل", "טוען"} {
+	for _, wait := range []string{"loading", "please wait", "wird geladen", "lädt", "chargement", "cargando", "caricamento", "carregando", "laden...", "laden…", "ładowanie", "読み込み", "加载", "로딩", "загрузка", "جارٍ التحميل", "جاري التحميل", "טוען"} {
 		if before, after, ok := strings.Cut(text, wait); ok {
 			rest := strings.FieldsFunc(strings.ReplaceAll(before+" "+after, "please wait", " "), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsMark(r) })
 			return len(rest) <= 2
