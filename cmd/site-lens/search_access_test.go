@@ -22,13 +22,16 @@ func TestSearchAccess(t *testing.T) {
 			fmt.Fprint(w, "User-agent: Googlebot\nUser-agent: Bingbot\nDisallow: /\nUser-agent: GPTBot\nUser-agent: OAI-SearchBot\nDisallow: /p\n")
 		case "/":
 			fmt.Fprint(w, "<html>")
-			for i := range 11 {
+			for i := range 12 {
 				fmt.Fprintf(w, "<a href='/p%d'>link</a>", i)
 			}
 		case "/llms.txt":
 			http.NotFound(w, r)
+		case "/p11":
+			// A second address for /p0 must not increase the blocked count.
+			fmt.Fprint(w, "<html>Page /p0</html>")
 		default:
-			fmt.Fprint(w, "<html>Page</html>")
+			fmt.Fprintf(w, "<html>Page %s</html>", r.URL.Path)
 		}
 	})
 	ordinaryCLI(t, "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
