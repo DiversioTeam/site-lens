@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/DiversioTeam/site-lens/internal/crawl"
@@ -42,5 +43,42 @@ func TestStoredHTTPEncoding(t *testing.T) {
 	issues, err := QueryRun(db, QueryFilter{RunID: id, IssueCode: "charset_missing", EvaluateInMemory: true})
 	if err != nil || issues.TotalMatched != 0 {
 		t.Fatal(issues, err)
+	}
+}
+
+func TestStoredHTMLFailures(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/":
+			w.Header()["Content-Type"] = nil
+			fmt.Fprint(w, "<!doctype html><title>Home</title><a href='/deep'>a</a><a href='/image'>b</a>")
+		case "/deep":
+			fmt.Fprint(w, strings.Repeat("<div>", 600))
+		case "/image":
+			fmt.Fprint(w, "\x89PNG\r\n\x1a\n\x00\x00<title>image</title>")
+		}
+	}))
+	defer srv.Close()
+	db, id := setupIssueRunnerRun(t, "badhtml")
+	defer db.Close()
+	cfg := seo.RuntimeConfig{MaxURLs: 3, MaxDepth: 1, SeedURL: srv.URL}
+	s := crawl.NewScheduler(cfg, nil)
+	if err := s.AddSeed(srv.URL, 0); err != nil {
+		t.Fatal(err)
+	}
+	o := crawl.NewOrchestrator(crawl.OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: crawl.NewFetcher(crawl.FetcherConfig{}), Extractor: extract.NewHTMLExtractor(), Store: NewCrawlStore(db)})
+	stats, err := o.Run(t.Context(), id)
+	if err != nil || stats.SavedPages != 1 || stats.FailedAttempts != 2 {
+		t.Fatal(stats, err)
+	}
+	rows, err := db.ListAttempts(id)
+	if err != nil || len(rows) != 3 {
+		t.Fatal(rows, err)
+	}
+	for _, a := range rows {
+		if a.StatusCode == nil || *a.StatusCode != 200 || a.ErrorType != "" && (a.ErrorType != "extraction_failed" || a.ErrorMessage == "") || a.RawURL != srv.URL && a.ErrorType == "" {
+			t.Fatal(a)
+		}
 	}
 }

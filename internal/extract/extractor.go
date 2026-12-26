@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"sort"
@@ -112,6 +113,12 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 	default:
 	}
 
+	// Look at signatures before character decoding can obscure them.
+	// A generic binary guess can also be valid UTF-16, so check NULs later.
+	kind := http.DetectContentType(body)
+	if strings.HasPrefix(kind, "image/") || strings.HasPrefix(kind, "audio/") || strings.HasPrefix(kind, "video/") || kind == "application/pdf" || kind == "application/zip" {
+		return seo.PageExtraction{}, fmt.Errorf("expected HTML but found %s. Check the file type", kind)
+	}
 	enc, name, certain := charset.DetermineEncoding(body, contentType)
 	source := "inferred"
 	switch {
@@ -125,6 +132,9 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 		return seo.PageExtraction{}, fmt.Errorf("decode HTML: %w", err)
 	}
 	body = bytes.TrimPrefix(bytes.ToValidUTF8(body, []byte("�")), []byte("\xef\xbb\xbf"))
+	if bytes.IndexByte(body, 0) >= 0 {
+		return seo.PageExtraction{}, fmt.Errorf("the page contains binary data. Check the file type and character encoding")
+	}
 	root, err := html.Parse(bytes.NewReader(body))
 	if err != nil {
 		return seo.PageExtraction{}, fmt.Errorf("parse HTML: %w", err)

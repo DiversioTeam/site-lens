@@ -97,6 +97,8 @@ func noPagesReason(attempts []storage.URLAttempt, includeServerText bool) string
 		return "The connection failed. Check the address, and that the site is up."
 	case seo.AttemptSSLError:
 		return "Its certificate cannot be trusted, so the connection was closed. A browser would warn as well."
+	case seo.AttemptExtractionFailed:
+		return "The HTML could not be read. Check the file type and how deeply the tags are nested."
 	case seo.AttemptFileTooLarge:
 		return "The page is larger than this program reads."
 	case seo.AttemptRedirectLoop, seo.AttemptRedirectLimit:

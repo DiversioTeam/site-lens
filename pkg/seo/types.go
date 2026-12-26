@@ -33,6 +33,7 @@ const (
 	AttemptConnRefused       AttemptStatus = "conn_refused"
 	AttemptSSLError          AttemptStatus = "ssl_error"
 	AttemptConnError         AttemptStatus = "connection_error"
+	AttemptExtractionFailed  AttemptStatus = "extraction_failed"
 	AttemptFileTooLarge      AttemptStatus = "file_too_large"
 	AttemptRobotsDenied      AttemptStatus = "robots_denied"
 	AttemptFilteredOut       AttemptStatus = "filtered_out"

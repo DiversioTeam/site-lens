@@ -511,6 +511,24 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 // commitResult runs only in frontier order, including after parallel I/O.
 func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string, depth int, result *FetchResult) error {
 	o.maxDepth = max(o.maxDepth, depth)
+	var extraction seo.PageExtraction
+	var err error
+	if result.IsHTML() {
+		if result.Reused != nil {
+			extraction = *result.Reused
+		} else if decoder, ok := o.extractor.(interface {
+			ExtractResponse(context.Context, string, []byte, string) (seo.PageExtraction, error)
+		}); ok {
+			extraction, err = decoder.ExtractResponse(ctx, result.FinalURL, result.Body, result.DocumentType)
+		} else {
+			extraction, err = o.extractor.Extract(ctx, result.FinalURL, result.Body)
+		}
+		if err != nil {
+			result.Status = seo.AttemptExtractionFailed
+			result.ErrorMessage = normalize.Redact(err.Error())
+			o.logger.Printf("Could not read HTML at %s: %s", key, result.ErrorMessage)
+		}
+	}
 	if err := o.recordAttempt(ctx, runID, key, result); err != nil {
 		return err
 	}
@@ -518,7 +536,7 @@ func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string
 		return ErrRequestBudget
 	}
 	if result.IsHTML() {
-		if err := o.saveHTML(ctx, runID, key, depth, result); err != nil {
+		if err := o.saveHTML(ctx, runID, key, depth, result, extraction); err != nil {
 			return err
 		}
 	}
@@ -547,26 +565,11 @@ func FormatProgress(read, limit, saved, scheduled int) string {
 
 // Save document facts and resolve relative links at the final response URL.
 // The attempt and inbound edge keep the original requested identity.
-func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, depth int, result *FetchResult) error {
+func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, depth int, result *FetchResult, extraction seo.PageExtraction) error {
 	pageURL := result.FinalURL
 	pageKey, err := normalize.Normalize(pageURL)
 	if err != nil {
 		return fmt.Errorf("final URL: %w", err)
-	}
-	var extraction seo.PageExtraction
-	if result.Reused != nil {
-		extraction = *result.Reused
-	} else if decoder, ok := o.extractor.(interface {
-		ExtractResponse(context.Context, string, []byte, string) (seo.PageExtraction, error)
-	}); ok {
-		extraction, err = decoder.ExtractResponse(ctx, pageURL, result.Body, result.DocumentType)
-	} else {
-		extraction, err = o.extractor.Extract(ctx, pageURL, result.Body)
-	}
-	if err != nil {
-		o.dispositions[key] = "extraction_failed"
-		o.failedAttempts++
-		return nil
 	}
 	internalLinksCount, externalLinksCount := recomputeExtractedLinkCounts(pageKey, extraction.Links)
 	inserted, err := o.store.SavePage(ctx, PageRecord{
@@ -731,6 +734,8 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 	}
 	disposition := "failed"
 	switch r.Status {
+	case seo.AttemptExtractionFailed:
+		disposition = string(r.Status)
 	case seo.AttemptSuccess:
 		disposition = "fetched"
 	case seo.AttemptRedirect:

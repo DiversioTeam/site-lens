@@ -394,8 +394,11 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 				result.RedirectChain = append(result.RedirectChain, hop.RequestURL)
 				follow = true
 			}
-		} else if isHTMLContent(result.ContentType) && result.Status == seo.AttemptSuccess {
+		} else if (isHTMLContent(result.ContentType) || result.DocumentType == "") && result.Status == seo.AttemptSuccess {
 			f.readHTML(result, resp.Body)
+			if result.DocumentType == "" && result.Status == seo.AttemptSuccess {
+				result.ContentType = cleanContentType(http.DetectContentType(result.Body))
+			}
 		}
 		resp.Body.Close()
 		hop.ElapsedMs = time.Since(start).Milliseconds()
