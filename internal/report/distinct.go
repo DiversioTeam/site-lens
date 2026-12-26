@@ -16,10 +16,18 @@ func (e *evidence) indexContent() {
 	e.identity = map[string]string{}
 	e.addresses = map[string][]string{}
 	group := ruleNumber(e.ruleVersion()) >= 26
+	var keys map[string]string
+	if group {
+		identities := make([]extract.PageIdentity, 0, len(e.pages))
+		for _, p := range e.pages {
+			identities = append(identities, p.identity())
+		}
+		keys = extract.PageKeys(identities)
+	}
 	for u, p := range e.pages {
 		key := u
 		if group {
-			key = extract.PageKey(u, p.TextHash)
+			key = keys[u]
 		}
 		e.identity[u] = key
 		old := e.distinct[key]
@@ -33,6 +41,11 @@ func (e *evidence) indexContent() {
 	for _, a := range e.addresses {
 		slices.Sort(a)
 	}
+}
+
+func (p PageFact) identity() extract.PageIdentity {
+	return extract.PageIdentity{URL: p.URL, TextHash: p.TextHash, Title: p.Title, Description: p.MetaDescription,
+		Canonical: p.CanonicalURL, TextUnits: p.TextUnits, Images: p.Images}
 }
 
 func (e evidence) subject(u string) string {

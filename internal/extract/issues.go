@@ -992,13 +992,12 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		}
 		searchable = append(searchable, page)
 	}
-	logical, aliases, extra := pageAliases(searchable)
-	titleGroups := duplicateGroups(logical, func(page IssuePage) string { return comparableText(page.Title) })
-	metaDescriptionGroups := duplicateGroups(logical, func(page IssuePage) string { return comparableText(page.MetaDescription) })
-	contentGroups := duplicateGroups(logical, func(page IssuePage) string {
-		return page.normalizedContentDuplicateKey(e.DuplicateContentMinWordCount)
-	})
-
+	identities := make([]PageIdentity, len(eligible))
+	for i, page := range eligible {
+		identities[i] = page.Identity()
+	}
+	keys := PageKeys(identities)
+	logical, aliases, extra := pageAliases(searchable, keys)
 	edges := map[string]string{}
 	for _, p := range eligible {
 		target := p.CanonicalURL
@@ -1010,11 +1009,24 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		}
 	}
 	cycles := CanonicalCycles(edges)
+	// A filtered list that names the full list may share its title.
+	deferred := map[string]bool{}
+	for _, p := range logical {
+		if target := edges[p.URL]; target != "" && directoryAddress(target) != directoryAddress(p.URL) && !cycles[p.URL] && !p.canonicalFails() {
+			deferred[p.URL] = true
+		}
+	}
+	separate := slices.DeleteFunc(slices.Clone(logical), func(p IssuePage) bool { return deferred[p.URL] })
+	titleGroups := duplicateGroups(separate, func(page IssuePage) string { return comparableText(page.Title) })
+	metaDescriptionGroups := duplicateGroups(separate, func(page IssuePage) string { return comparableText(page.MetaDescription) })
+	contentGroups := duplicateGroups(separate, func(page IssuePage) string {
+		return page.normalizedContentDuplicateKey(e.DuplicateContentMinWordCount)
+	})
 	skips := map[string][]string{}
 	skipKeys := map[string]string{}
 	for _, p := range eligible {
 		if p.Accessibility.HeadingOutlineEvaluated && len(p.Accessibility.HeadingLevelSkips) > 0 {
-			key := PageKey(p.URL, p.TextHash)
+			key := keys[p.URL]
 			skipKeys[p.URL] = key
 			for _, k := range p.Accessibility.Locators[IssueCodeHeadingLevelSkip] {
 				if !slices.Contains(skips[key], k) {
@@ -1037,13 +1049,9 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 			issues = append(issues, e.issue(page, IssueCodeCanonicalCycle, "canonical_url="+edges[page.URL]))
 		}
 		if target := edges[page.URL]; target != "" && target != page.URL {
-			status := 0
-			if page.CanonicalStatus != nil {
-				status = *page.CanonicalStatus
-			}
-			failure := seo.AttemptStatus(page.CanonicalError)
+			status := page.canonicalStatus()
 			switch {
-			case failure.IsRedirectFailure() || failure.IsNetworkError() || status >= 400 && !seo.RetryLater(status, page.CanonicalError):
+			case page.canonicalFails():
 				issues = append(issues, e.issue(page, IssueCodeCanonicalTargetBroken, fmt.Sprintf("canonical_url=%s status=%d error=%s", target, status, page.CanonicalError)))
 			case page.CanonicalMoved || page.CanonicalRedirect != 0 || status >= 300 && status < 400 && status != 304 || page.CanonicalFinal != "" && page.CanonicalFinal != target:
 				code := "canonical_target_redirect"
@@ -1087,7 +1095,7 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 			}
 		}
 		issues = append(issues, local...)
-		if extra[page.URL] {
+		if extra[page.URL] || deferred[page.URL] {
 			continue
 		}
 		if key := comparableText(page.Title); key != "" && len(titleGroups[key]) > 1 {
@@ -1718,6 +1726,18 @@ func textLengths(raw string) (int, int) {
 // duplicateGroups builds one map from comparable duplicate keys to pages. This
 // is the intentional first duplicate heuristic: cheap O(n) grouping before we
 // ever add heavier similarity algorithms.
+func (p IssuePage) canonicalStatus() int {
+	if p.CanonicalStatus == nil {
+		return 0
+	}
+	return *p.CanonicalStatus
+}
+
+func (p IssuePage) canonicalFails() bool {
+	failure, status := seo.AttemptStatus(p.CanonicalError), p.canonicalStatus()
+	return failure.IsRedirectFailure() || failure.IsNetworkError() || status >= 400 && !seo.RetryLater(status, p.CanonicalError)
+}
+
 func duplicateGroups(pages []IssuePage, keyFunc func(IssuePage) string) map[string][]IssuePage {
 	groups := make(map[string][]IssuePage)
 	for _, page := range pages {

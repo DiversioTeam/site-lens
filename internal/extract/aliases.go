@@ -1,8 +1,12 @@
 package extract
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -12,14 +16,13 @@ import (
 // Similar wording alone cannot establish that two addresses are interchangeable.
 func ExactContentKey(hash string) string { return comparableContentHash(hash) }
 
-func pageAliases(pages []IssuePage) ([]IssuePage, map[string][]IssuePage, map[string]bool) {
+func pageAliases(pages []IssuePage, keys map[string]string) ([]IssuePage, map[string][]IssuePage, map[string]bool) {
 	var logical []IssuePage
 	aliases := map[string][]IssuePage{}
 	extra := map[string]bool{}
 	first := map[string]string{}
 	for _, p := range pages {
-		key := ExactContentKey(p.TextHash)
-		if key != "" {
+		if key := keys[p.URL]; key != p.URL {
 			if first[key] == "" {
 				first[key] = p.URL
 			} else {
@@ -67,12 +70,89 @@ func joinedAddresses(group []IssuePage) bool {
 	return len(addresses) <= 1
 }
 
-// PageKey falls back to the address when there is no exact body evidence.
-func PageKey(address, hash string) string {
-	if key := ExactContentKey(hash); key != "" {
-		return "text:" + key
+// PageIdentity holds the facts that decide whether two addresses show the
+// same page.
+type PageIdentity struct {
+	URL, TextHash, Title, Description, Canonical string
+	TextUnits                                    int // Zero means the length was not recorded.
+	Images                                       []seo.ImageReference
+}
+
+// A script-only page often saves the same short notice at every address.
+const minimumCopyText = 20
+
+// TextUnits counts words, or pairs of characters in text without spaces.
+func TextUnits(words int, text string) int {
+	if words > 0 {
+		return words
 	}
-	return address
+	return utf8.RuneCountInString(text) / 2
+}
+
+// Identity returns the facts that show whether two addresses are copies.
+func (p IssuePage) Identity() PageIdentity {
+	return PageIdentity{URL: p.URL, TextHash: p.TextHash, Title: p.Title, Description: p.MetaDescription,
+		Canonical: p.CanonicalURL, TextUnits: TextUnits(p.WordCount, p.MainText), Images: p.Images}
+}
+
+func (p PageIdentity) content() string {
+	text := ExactContentKey(p.TextHash)
+	if text == "" || p.TextUnits > 0 && p.TextUnits < minimumCopyText {
+		return ""
+	}
+	sum := sha256.New()
+	add := func(s string) { fmt.Fprintf(sum, "%d:%s", len(s), s) }
+	add(text)
+	add(comparableText(normalize.Redact(p.Title)))
+	add(comparableText(normalize.Redact(p.Description)))
+	for _, i := range p.Images {
+		// Queries often hold a size or a cache number.
+		address, _, _ := strings.Cut(normalize.Redact(i.URL), "?")
+		add(address)
+		add(i.Alt)
+	}
+	return "page:" + hex.EncodeToString(sum.Sum(nil))
+}
+
+// PageKeys gives addresses of the same page one key. Any other address is its
+// own key. Pages that name different preferred addresses stay separate, even
+// when their saved content is the same.
+func PageKeys(pages []PageIdentity) map[string]string {
+	keys := make(map[string]string, len(pages))
+	groups := map[string][]PageIdentity{}
+	for _, p := range pages {
+		keys[p.URL] = p.URL
+		if key := p.content(); key != "" {
+			groups[key] = append(groups[key], p)
+		}
+	}
+	for key, group := range groups {
+		preferred := map[string]bool{}
+		for _, p := range group {
+			if target := p.preferred(); target != "" {
+				preferred[target] = true
+			}
+		}
+		for _, p := range group {
+			target := p.preferred()
+			switch {
+			case len(preferred) < 2:
+				keys[p.URL] = key
+			case target != "":
+				keys[p.URL] = key + " " + target
+			case preferred[directoryAddress(p.URL)]:
+				keys[p.URL] = key + " " + directoryAddress(p.URL)
+			}
+		}
+	}
+	return keys
+}
+
+func (p PageIdentity) preferred() string {
+	if target, err := normalize.Normalize(p.Canonical); err == nil && target != "" {
+		return directoryAddress(target)
+	}
+	return ""
 }
 
 // IssueCounts keeps the highest severity observed per check and distinct

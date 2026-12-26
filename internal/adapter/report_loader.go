@@ -264,6 +264,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 			URL:                 normalize.Redact(p.NormalizedURL),
 			MetaDescription:     normalize.Redact(p.MetaDescription),
 			TextHash:            p.TextHash,
+			TextUnits:           extract.TextUnits(p.WordCount, p.MainText),
 			Accessible:          payloads.Accessibility,
 			Images:              payloads.Images,
 			RefreshURL:          payloads.ContentSignals.RefreshURL,

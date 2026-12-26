@@ -773,7 +773,7 @@ func TestDistinctIssueSummaryKeepsEachAddress(t *testing.T) {
 	q := p
 	q.RawURL = "https://site.test/b"
 	q.NormalizedURL = q.RawURL
-	q.CanonicalURL = q.RawURL
+	q.CanonicalURL = ""
 	if _, err := db.InsertPages([]storage.SavedPage{p, q}); err != nil {
 		t.Fatal(err)
 	}

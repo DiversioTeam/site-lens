@@ -76,6 +76,7 @@ type PageFact struct {
 	Title               string
 	MetaDescription     string
 	TextHash            string
+	TextUnits           int
 	NormalizedTokenHash string
 	Images              []seo.ImageReference
 	Accessible          seo.AccessibilitySignals

@@ -1,7 +1,9 @@
 package extract
 
 import (
+	"cmp"
 	"fmt"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 	"os"
 	"slices"
 	"strings"
@@ -230,7 +232,7 @@ func TestOnlyTemplateSkipIsLighter(t *testing.T) {
 
 func TestPageAliases(t *testing.T) {
 	a := contentSignalIssuePage(1, "https://site.test/", "Our full opening times", "Hours for the coming week", strings.Repeat("a", 64), 100, strings.Repeat("b", 64))
-	for _, path := range []string{"index.html", "copy", "preferred"} {
+	for _, path := range []string{"index.html", "copy", "preferred", "other"} {
 		b := a
 		b.ID++
 		b.URL += path
@@ -238,15 +240,88 @@ func TestPageAliases(t *testing.T) {
 		if path == "preferred" {
 			b.CanonicalURL = a.URL
 		}
+		if path == "copy" {
+			b.CanonicalURL = ""
+		}
 		var got []string
 		for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{a, b}) {
 			if strings.HasPrefix(i.Code, "duplicate_") || i.Code == "page_alias" {
 				got = append(got, i.Code)
 			}
 		}
-		if path == "copy" && fmt.Sprint(got) != "[page_alias]" || path != "copy" && len(got) != 0 {
+		want := map[string]string{"copy": "[page_alias]", "other": "[duplicate_title duplicate_meta_description duplicate_content_normalized duplicate_title duplicate_meta_description duplicate_content_normalized]"}[path]
+		if fmt.Sprint(got) != cmp.Or(want, "[]") {
 			t.Error(path, got)
 		}
+	}
+}
+
+func TestCopiesNeedTheSameContent(t *testing.T) {
+	base := PageIdentity{URL: "https://site.test/a", TextHash: strings.Repeat("a", 64), Title: "Chairs", Description: "Our chairs", TextUnits: 90,
+		Images: []seo.ImageReference{{URL: "https://site.test/chair.jpg?w=200", Alt: "Chair"}}}
+	for name, tc := range map[string]struct {
+		change func(*PageIdentity)
+		copies bool
+	}{
+		"address only": {func(*PageIdentity) {}, true},
+		"image size": {func(p *PageIdentity) {
+			p.Images = []seo.ImageReference{{URL: "https://site.test/chair.jpg?w=900", Alt: "Chair"}}
+		}, true},
+		"title":       {func(p *PageIdentity) { p.Title = "Tables" }, false},
+		"description": {func(p *PageIdentity) { p.Description = "Our tables" }, false},
+		"image": {func(p *PageIdentity) {
+			p.Images = []seo.ImageReference{{URL: "https://site.test/table.jpg", Alt: "Chair"}}
+		}, false},
+		"image text": {func(p *PageIdentity) {
+			p.Images = []seo.ImageReference{{URL: "https://site.test/chair.jpg", Alt: "Table"}}
+		}, false},
+		"names itself":        {func(p *PageIdentity) { p.Canonical = p.URL }, true},
+		"names the other one": {func(p *PageIdentity) { p.Canonical = "https://site.test/a" }, true},
+	} {
+		other := base
+		other.URL = "https://site.test/b"
+		tc.change(&other)
+		if keys := PageKeys([]PageIdentity{base, other}); (keys[base.URL] == keys[other.URL]) != tc.copies {
+			t.Error(name, keys)
+		}
+	}
+
+	// Two regions can share every word. Both name themselves on purpose.
+	uk, us, plain := base, base, base
+	uk.URL, us.URL, plain.URL = "https://site.test/uk/", "https://site.test/us/", "https://site.test/us/index.html"
+	uk.Canonical, us.Canonical = uk.URL, us.URL
+	keys := PageKeys([]PageIdentity{uk, us, plain, base})
+	if keys[uk.URL] == keys[us.URL] || keys[us.URL] != keys[plain.URL] || keys[base.URL] != base.URL {
+		t.Error(keys)
+	}
+
+	// The notice of a page built by a script is no evidence of a copy.
+	base.TextUnits = 7
+	other := base
+	other.URL = "https://site.test/b"
+	if keys := PageKeys([]PageIdentity{base, other}); keys[base.URL] == keys[other.URL] {
+		t.Error("script notice", keys)
+	}
+}
+
+func TestSharedTitleNeedsSeparatePages(t *testing.T) {
+	list := contentSignalIssuePage(1, "https://site.test/news", "News", "Everything we wrote this year", strings.Repeat("a", 64), 100, strings.Repeat("b", 64))
+	filter := contentSignalIssuePage(2, "https://site.test/news?topic=1", "News", "Everything we wrote this year", strings.Repeat("c", 64), 100, strings.Repeat("d", 64))
+	filter.CanonicalURL = list.URL
+	shared := func(pages ...IssuePage) bool {
+		codes := issueCodes(NewIssueRuleEngine().AnalyzePages(pages))
+		return slices.Contains(codes, "duplicate_title") || slices.Contains(codes, "duplicate_meta_description")
+	}
+	if shared(list, filter) {
+		t.Error("a filtered list that names the full list")
+	}
+	filter.CanonicalStatus = new(404)
+	if !shared(list, filter) {
+		t.Error("the preferred address does not work")
+	}
+	filter.CanonicalURL, filter.CanonicalStatus = filter.URL, nil
+	if !shared(list, filter) {
+		t.Error("two separate pages")
 	}
 }
 

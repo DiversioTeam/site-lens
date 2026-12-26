@@ -203,16 +203,16 @@ func (r *IssueRunner) RunWithOptions(ctx context.Context, runID int64, options I
 	if err != nil {
 		return IssueAnalysisResult{}, err
 	}
-	identity := make(map[string]string, len(inputs))
+	var identities []extract.PageIdentity
 	byURL := make(map[string]*extract.IssuePage, len(inputs))
 	for i := range inputs {
 		p := &inputs[i]
 		byURL[p.URL] = p
 		if p.ContentSignals.RefreshURL == "" {
-			identity[p.URL] = extract.PageKey(p.URL, p.TextHash)
+			identities = append(identities, p.Identity())
 		}
 	}
-	counts := extract.CountIssues(issues, identity)
+	counts := extract.CountIssues(issues, extract.PageKeys(identities))
 	result := IssueAnalysisResult{RuleVersion: r.engine.RuleVersion, SavedPagesScanned: len(pages), IssuesFound: counts.Total, SeverityCounts: counts.Severity, CategoryCounts: counts.Category, CodeCounts: counts.Code}
 	for _, issue := range issues {
 		if p := byURL[issue.URL]; p != nil {

@@ -143,8 +143,9 @@ func TestAliasGroupEvidence(t *testing.T) {
 	for j := range 5 {
 		p := visitorPage(t, "<h1>Title</h1><h3 id=skip>Skip</h3>")
 		p.TextHash = strings.Repeat("a", 64)
+		p.WordCount = 90
 		p.URL += string(rune('a' + j))
-		p.CanonicalURL = p.URL
+		p.CanonicalURL = ""
 		if j == 0 {
 			p.RobotsMeta = "noindex"
 		}
