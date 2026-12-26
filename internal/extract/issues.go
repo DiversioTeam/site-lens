@@ -1030,7 +1030,7 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 				}
 				issues = append(issues, e.issue(page, code, target+" → "+page.CanonicalFinal))
 			case !cycles[page.URL] && edges[target] != "" && edges[target] != target:
-				page.CanonicalStatus = nil
+				page.CanonicalMoved = true // One finding for this tag is enough.
 				issues = append(issues, e.issue(page, "canonical_target_chain", target+" → "+edges[target]))
 			}
 		}
@@ -1041,11 +1041,20 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 			}
 		}
 		local := e.pageLocalIssues(page)
-		if peers := aliases[page.URL]; len(peers) > 1 || extra[page.URL] {
+		if peers := aliases[page.URL]; len(peers) > 1 {
+			joined := joinedAddresses(peers)
 			local = slices.DeleteFunc(local, func(i seo.DetectedIssue) bool {
-				return i.Code == IssueCodeCanonicalDiffers || i.Code == IssueCodeCanonicalMissing
+				switch i.Code {
+				case IssueCodeCanonicalMissing:
+					// page_alias asks for the same tag. Extra addresses repeat it.
+					return !joined || extra[page.URL]
+				case IssueCodeCanonicalDiffers:
+					target, _ := normalize.Normalize(page.CanonicalURL)
+					return slices.ContainsFunc(peers, func(p IssuePage) bool { return p.URL == target })
+				}
+				return false
 			})
-			if len(peers) > 1 && !joinedAddresses(peers) {
+			if !joined && !extra[page.URL] {
 				issues = append(issues, e.issue(page, "page_alias", strings.Join(duplicateExampleURLs(peers), " and ")))
 			}
 		}
@@ -1276,6 +1285,10 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	} else if !validHTTPCanonicalURL(page.CanonicalURL) {
 		issues = append(issues, e.issue(page, IssueCodeCanonicalInvalid,
 			fmt.Sprintf("canonical_url=%q", strings.TrimSpace(page.CanonicalURL))))
+	} else if canonicalHostDiffers(page.URL, page.CanonicalURL) && page.CanonicalStatus == nil && page.CanonicalError == "" && !page.CanonicalMoved && page.CanonicalRedirect == 0 {
+		// Crawls stay on their host. The two addresses are evidence enough.
+		issues = append(issues, e.issue(page, IssueCodeCanonicalHostDiffers,
+			fmt.Sprintf("page_url=%q canonical_url=%q", strings.TrimSpace(page.URL), strings.TrimSpace(page.CanonicalURL))))
 	} else if page.CanonicalStatus != nil && *page.CanonicalStatus == 200 && !page.CanonicalMoved && page.CanonicalRedirect == 0 && (page.CanonicalFinal == "" || !canonicalPointsToDifferentURL(page.CanonicalFinal, page.CanonicalURL)) {
 		hostDiffers := canonicalHostDiffers(page.URL, page.CanonicalURL)
 		if canonicalPointsToDifferentURL(page.URL, page.CanonicalURL) && !hostDiffers {

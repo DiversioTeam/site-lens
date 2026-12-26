@@ -83,11 +83,12 @@ type PlainFinding struct {
 	Examples                 []string
 	Harm, Affected           int
 	Element                  string
+	NeverRare                bool // about the whole site or a key page
 }
 
 func plainFindings(data ReportData) []PlainFinding {
 	var rows []PlainFinding
-	add := func(code, priority, scope string, examples []string, count int) {
+	add := func(code, priority, scope string, examples []string, count int, neverRare bool) {
 		text, ok := explanations[code]
 		if !ok {
 			text = explanation{"An earlier check found a problem.", "Ask the site team who may be affected."}
@@ -104,11 +105,11 @@ func plainFindings(data ReportData) []PlainFinding {
 		case "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element", "missing_image_alt":
 			harm = 1
 		}
-		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count, ""})
+		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count, "", neverRare})
 	}
 	for _, f := range data.PriorityFixes {
 		if f.Code == "broken_urls" || f.Code == "broken_key_urls" {
-			add(f.Code, f.Priority, fmt.Sprintf("%d of %d addresses checked", f.Affected, data.Coverage.ObservedURLs), f.SampleURLs, f.Affected)
+			add(f.Code, f.Priority, fmt.Sprintf("%d of %d addresses checked", f.Affected, data.Coverage.ObservedURLs), f.SampleURLs, f.Affected, f.Code == "broken_key_urls")
 		}
 	}
 	var previewURLs []string
@@ -172,7 +173,7 @@ func plainFindings(data ReportData) []PlainFinding {
 			examples = examples[:min(len(examples), affected)]
 			scope = strings.TrimSuffix(scope, ".") + fmt.Sprintf(". Fix %d and review the other %d.", affected, g.InfoPages)
 		}
-		add(g.Code, priority, scope, examples, affected)
+		add(g.Code, priority, scope, examples, affected, g.Scope == "site")
 		row := &rows[len(rows)-1]
 		for _, ex := range g.Examples[:min(len(examples), 3)] {
 			if len(ex.Elements) > 0 {
@@ -209,7 +210,7 @@ func plainFindings(data ReportData) []PlainFinding {
 		if previewEligible != data.Coverage.SavedHTMLPages {
 			scope += " open to search"
 		}
-		add("previews", previewPriority, scope, previewURLs, n)
+		add("previews", previewPriority, scope, previewURLs, n, false)
 		var parts []string
 		for _, name := range []string{"title", "description", "image"} {
 			if missing["og_"+name+"_missing"] {
@@ -232,8 +233,8 @@ func plainFindings(data ReportData) []PlainFinding {
 		}
 		// Use a band to keep the ordering transitive. Search exclusions can
 		// make a whole page unreachable even on a large site.
-		rareA := a.Harm < 2 && a.Affected*5 < data.Coverage.SavedHTMLPages
-		rareB := b.Harm < 2 && b.Affected*5 < data.Coverage.SavedHTMLPages
+		rareA := !a.NeverRare && a.Harm < 2 && a.Affected*5 < data.Coverage.SavedHTMLPages
+		rareB := !b.NeverRare && b.Harm < 2 && b.Affected*5 < data.Coverage.SavedHTMLPages
 		if rareA != rareB {
 			return rareB
 		}
