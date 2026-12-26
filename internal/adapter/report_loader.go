@@ -343,28 +343,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	if err != nil {
 		return report.RunSnapshot{}, fmt.Errorf("load experience: %w", err)
 	}
-	// Keep the content sample fixed when a page asks to leave search.
-	// Only the ordinary, filtered findings appear in reports and storage.
-	var scoreIssues []seo.DetectedIssue
-	excluded := 0
-	for _, p := range pageFacts {
-		if p.NoIndex {
-			excluded++
-		}
-	}
-	if version >= 24 && excluded > 0 && excluded < len(pageFacts) {
-		inputs, err := issuePagesFromRunData(pages, links, attempts, controls)
-		if err != nil {
-			return report.RunSnapshot{}, err
-		}
-		engine := extract.NewIssueRuleEngine()
-		engine.IncludeExcludedForScoring = true
-		scoreIssues, err = evaluateRun(engine, run, inputs, attempts, siteAI, extract.IssueAnalysisOptions{})
-		if err != nil {
-			return report.RunSnapshot{}, err
-		}
-	}
-	snap := report.RunSnapshot{ScoreIssues: scoreIssues,
+	snap := report.RunSnapshot{
 		CapturedValidators:   settings.CaptureValidators,
 		Rendering:            report.RenderEvidence(settings.Render, renders),
 		Experience:           experience,

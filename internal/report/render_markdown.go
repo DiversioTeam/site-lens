@@ -111,7 +111,7 @@ func RenderMarkdown(data ReportData) string {
 	counts := data.Coverage.DispositionCounts
 	deferred, incomplete := counts["rate_limited"]+counts["robots_unavailable"], counts["incomplete_body"]+counts["file_too_large"]
 	if deferred+incomplete > 0 {
-		fmt.Fprintf(&b, "%d deferred, %d incomplete. Inspect responses with `site-lens query --run %d --status all`.\n\n", deferred, incomplete, data.Run.ID)
+		fmt.Fprintf(&b, "%d deferred, %d incomplete. Inspect responses with `site-lens query --run %d --status all` and the same `--db` as for this report.\n\n", deferred, incomplete, data.Run.ID)
 	}
 	b.WriteString("## Broken URLs & Fetch Failures\n\n")
 	if len(data.BrokenURLs) == 0 && data.Coverage.SavedHTMLPages == 0 {
@@ -305,7 +305,7 @@ func RenderDiffMarkdown(diff RunDiff) string {
 			scoreDelta(diff.A11yScoreDelta), scoreDelta(diff.AIGEOScoreDelta))
 	}
 	u := diff.URLCounts
-	fmt.Fprintf(&b, "- **URL coverage** · %d shared HTML pages, %d added, %d removed, %d moved, %d withdrawn, %d unobserved\n",
+	fmt.Fprintf(&b, "- **URL coverage** · %d shared HTML addresses, %d added, %d removed, %d moved, %d withdrawn, %d unobserved\n",
 		diff.ComparablePages, u.Added, u.Removed, u.Moved, u.Withdrawn, u.Unobserved)
 	fmt.Fprintf(&b, "- **Broken URLs** · %d newly broken, %d first seen broken, %d still broken, %d fixed, %d unobserved\n",
 		u.NewlyBroken, u.FirstSeenBroken, u.StillBroken, u.FixedBroken, u.UnobservedBroken)

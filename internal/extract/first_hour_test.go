@@ -544,6 +544,7 @@ func TestFrameworkTemplatesInScripts(t *testing.T) {
 		`<h1>Offers for {{ customer }}</h1>`:                                                            true,
 		`<h1>Offers for {{ customer }}</h1><script type="text/x-template"><p>x</p></script>`:            false,
 		`<h1>Offers for {{ customer }}</h1><script type="text/template"><p>x</p></script>`:              false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/mustache"><p>x</p></script>`:              false,
 		`<h1>Offers for {{ customer }}</h1><script type="text/x-handlebars-template"><p>x</p></script>`: false,
 		`<h1>Offers for {{ customer }}</h1><script type="text/ng-template"><p>x</p></script>`:           false,
 		`<h1>Offers for {{ customer }}</h1><script type="text/javascript">run()</script>`:               true,
@@ -573,19 +574,34 @@ func TestRepeatedFieldID(t *testing.T) {
 	}
 }
 
-// The score keeps pages that left search, but a copy among them asks for no preferred address.
-func TestClosedCopyCostsNoScore(t *testing.T) {
-	a := contentSignalIssuePage(1, "https://site.test/guide", "Our full opening times", "Hours for the coming week", strings.Repeat("a", 64), 100, strings.Repeat("b", 64))
-	b := a
-	b.ID, b.URL, b.RobotsMeta = 2, a.URL+"/print", "noindex"
-	a.CanonicalURL, b.CanonicalURL = "", ""
-	for _, replay := range []bool{false, true} {
-		engine := NewIssueRuleEngine()
-		engine.IncludeExcludedForScoring = replay
-		for _, i := range engine.AnalyzePages([]IssuePage{a, b}) {
-			if i.Code == "page_alias" {
-				t.Error(replay, i.URL, i.Details)
-			}
+func TestCopyEvidence(t *testing.T) {
+	if n := TextUnits(0, "\u66f8"); n != 1 {
+		t.Error("one character is a known length", n)
+	}
+	for _, tc := range []struct {
+		a, b string
+		same bool
+	}{{"/photo?id=rose&w=100", "/photo?id=herb&w=100", false}, {"/photo.jpg?w=100", "/photo.jpg?w=200&v=3", true}, {"/photo?id=rose&W=100", "/photo?id=rose", true}} {
+		if got := imageKey("https://site.test"+tc.a) == imageKey("https://site.test"+tc.b); got != tc.same {
+			t.Error(tc)
 		}
+	}
+	// The order of the links must not decide which copy speaks for the page.
+	a := contentSignalIssuePage(1, "https://site.test/a", "Store", "", strings.Repeat("a", 64), 100, strings.Repeat("b", 64))
+	b := a
+	b.ID, b.URL = 2, "https://site.test/b"
+	a.CanonicalURL, b.CanonicalURL = b.URL, b.URL
+	for _, pages := range [][]IssuePage{{a, b}, {b, a}} {
+		keys := PageKeys([]PageIdentity{a.Identity(), b.Identity()})
+		if logical, _, extra := pageAliases(pages, keys); len(logical) != 1 || logical[0].URL != b.URL || !extra[a.URL] || extra[b.URL] {
+			t.Error(logical, extra)
+		}
+	}
+}
+
+func TestDeclaredFeeds(t *testing.T) {
+	d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<head><link rel="alternate" type="application/rss+xml" href="/latest"></head><a href="/latest">Subscribe</a><a type="application/feed+json" href="/json">JSON</a><a href="/about">About</a>`))
+	if err != nil || len(d.Links) != 3 || !d.Links[0].Feed || !d.Links[1].Feed || d.Links[2].Feed {
+		t.Error(err, d.Links)
 	}
 }

@@ -241,13 +241,15 @@ func (q *urlQueue) popSample(blocked map[string]string) queueItem {
 		}
 		rank := 0
 		if normalize.OutsideSeedPath(q.seed, item.NormURL) {
-			rank += 3
+			rank += 4
 		}
 		if item.Priority != math.MaxInt {
 			rank++
 			// Read other pages before one more view of the same list.
 			path, _, view := strings.Cut(item.NormURL, "?")
-			if q.segments[pathSegment(item.NormURL)] >= q.quota || view && q.segments["?"+path] > 0 {
+			if view && q.segments["?"+path] > 0 {
+				rank += 2
+			} else if q.segments[pathSegment(item.NormURL)] >= q.quota {
 				rank++
 			}
 		}

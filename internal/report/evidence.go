@@ -225,6 +225,11 @@ func (e evidence) excluded(a AttemptFact) bool {
 }
 
 func (e evidence) observedSuccess(url string) bool {
+	if _, forwards := e.forward[url]; forwards {
+		// The visitor sees the last page. It can be missing, or lead back.
+		_, saved := e.pages[normalize.Destination(url, e.forward)]
+		return saved
+	}
 	a, ok := e.attempts[url]
 	if !ok {
 		_, saved := e.pages[url]

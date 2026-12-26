@@ -1045,6 +1045,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 			return err
 		}
 		if audit == nil {
+			status.clear()
 			fmt.Printf("%s forwards to %s, so that one is crawled.\n", normalize.Redact(rawURL), normalize.Redact(settled))
 		}
 		for i := range sitemapURLs {

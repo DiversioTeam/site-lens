@@ -293,3 +293,31 @@ func TestSearchAccessKeepsSeparatePages(t *testing.T) {
 		t.Error("a blocked regional page is missing")
 	}
 }
+
+func TestForwardingDestinations(t *testing.T) {
+	audit := func(pages map[string]string) string {
+		t.Chdir(t.TempDir())
+		fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+			body, ok := pages[r.URL.Path]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			fmt.Fprint(w, body)
+		})
+		ordinaryCLI(t, "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
+		html, _ := os.ReadFile("rep/summary.md")
+		return string(html)
+	}
+	refresh := `<html><meta http-equiv="refresh" content="0;url=%s">`
+	// The only destination is closed to everyone.
+	got := audit(map[string]string{"/": fmt.Sprintf(refresh, "/b"), "/robots.txt": "User-agent: *\nDisallow: /b\n"})
+	if strings.Contains(got, "allowed") && !strings.Contains(got, "blocked") {
+		t.Error(got)
+	}
+	// The preferred address sends visitors back, so nobody should link to it.
+	got = audit(map[string]string{"/": `<html><a href="/a">A</a>`, "/a": `<html><link rel="canonical" href="/b">Page`, "/b": fmt.Sprintf(refresh, "/a")})
+	if strings.Contains(got, "internal_link_to_noncanonical_url") || !strings.Contains(got, "canonical_target_re") {
+		t.Error(got)
+	}
+}

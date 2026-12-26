@@ -228,3 +228,54 @@ func TestElementBelongsToAShownExample(t *testing.T) {
 		t.Error(row)
 	}
 }
+
+func TestForwardingIsNoRepair(t *testing.T) {
+	const home, a, b = "https://site.test/", "https://site.test/a", "https://site.test/b"
+	base := sampledRun(1, home)
+	base.Attempts = append(base.Attempts, AttemptFact{URL: a, StatusCode: new(404)})
+	base.Links = []LinkFact{{SourceURL: home, TargetURL: a, IsInternal: true}}
+	base.Issues = []seo.DetectedIssue{finding(home, "broken_internal_link")}
+	for name, want := range map[string]int{"back": 0, "gone": 0, "page": 1} {
+		target := sampledRun(2, home)
+		target.Links = base.Links
+		target.Pages = append(target.Pages, PageFact{URL: a, ContentType: "text/html", StatusCode: 200, RefreshURL: b})
+		target.Attempts = append(target.Attempts, AttemptFact{URL: a, StatusCode: new(200)}, AttemptFact{URL: b, StatusCode: new(200)})
+		end := PageFact{URL: b, ContentType: "text/html", StatusCode: 200}
+		switch name {
+		case "back":
+			end.RefreshURL = a
+			target.Pages = append(target.Pages, end)
+		case "gone":
+			target.Attempts[len(target.Attempts)-1].StatusCode = new(404)
+		case "page":
+			target.Pages = append(target.Pages, end)
+		}
+		if d := Compare(base, target); d.URLCounts.FixedBroken != want || d.FindingCounts["fixed"] != want {
+			t.Error(name, d.URLCounts, d.FindingCounts)
+		}
+	}
+}
+
+func TestCopiesInSummaries(t *testing.T) {
+	r := sampledRun(1, "https://site.test/", "https://site.test/a", "https://site.test/b")
+	r.Pages[0].WordCount = 5
+	for i := 1; i < 3; i++ {
+		r.Pages[i].TextHash, r.Pages[i].WordCount, r.Pages[i].TextUnits = strings.Repeat("a", 64), 23, 23
+		r.Pages[i].Accessible.Controls = &seo.ControlNames{Buttons: i - 1, UnnamedButtons: i - 1, Fields: 1, UnlabelledFields: i - 1}
+	}
+	d := Build(r, BuildOptions{})
+	if *d.Coverage.MedianWordCount != 14 {
+		t.Error(*d.Coverage.MedianWordCount)
+	}
+	if d.Accessibility.UnnamedButtons == nil || *d.Accessibility.UnnamedButtons != 1 || *d.Accessibility.UnlabelledFields != 1 {
+		t.Error("the defect at one copy is missing")
+	}
+	// A closed page gets no row, so it costs no points either.
+	r.Pages[2].NoIndex = true
+	note := finding("https://site.test/b", "noindex_robots_meta")
+	note.Severity = seo.IssueInfo
+	r.Issues = []seo.DetectedIssue{note}
+	if d := Build(r, BuildOptions{}); *d.Health.SEO != 100 || len(plainFindings(d)) != 0 {
+		t.Error(*d.Health.SEO)
+	}
+}

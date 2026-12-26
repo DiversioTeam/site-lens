@@ -265,6 +265,14 @@ func TestSampleReadsOtherPagesBeforeViews(t *testing.T) {
 	for range 4 {
 		got = append(got, q.popSample(nil).NormURL)
 	}
+	// Unread pages of a section that filled its share still come before another view.
+	q.quota = 1
+	for _, u := range []string{"https://site.test/news?topic=3", "https://site.test/news/one"} {
+		q.items = append(q.items, queueItem{RawURL: u, NormURL: u, Depth: 1})
+	}
+	if u := q.popSample(nil).NormURL; u != "https://site.test/news/one" {
+		t.Error(u)
+	}
 	if want := "https://site.test/about https://site.test/item?id=1 https://site.test/news?topic=1 https://site.test/news?topic=2"; strings.Join(got, " ") != want {
 		t.Error(got)
 	}

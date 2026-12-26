@@ -312,3 +312,27 @@ func TestLongWaitAtRequestLimit(t *testing.T) {
 		checkAuditReport(t, "rep/stakeholder.html", out, false)
 	})
 }
+
+// An error after a refusal earns no further tries.
+func TestAuditTriesARefusedAddressOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		interruptRun(t)
+		hits := 0
+		fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/":
+				fmt.Fprint(w, `<html><a href="/a">A</a></html>`)
+			case "/a":
+				hits++
+				w.WriteHeader(map[bool]int{true: 429, false: 500}[hits == 1])
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		ordinaryCLI(t, "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
+		if hits != 2 {
+			t.Error(hits)
+		}
+	})
+}

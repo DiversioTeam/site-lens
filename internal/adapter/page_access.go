@@ -1,9 +1,11 @@
 package adapter
 
 import (
+	"cmp"
 	"fmt"
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/internal/storage"
 )
 
@@ -37,6 +39,21 @@ func PageAccessURLs(db *storage.DB, runID int64, seedKey string) (string, [][]st
 	inputs, err := issuePagesFromRunData(pages, nil, attempts, controls)
 	if err != nil {
 		return "", nil, err
+	}
+	// A start that forwards by HTML is judged by its destination, which can be
+	// an address that was never read.
+	forward, spelling := map[string]string{}, map[string]string{}
+	for i, p := range inputs {
+		if next := p.ContentSignals.RefreshURL; next != "" {
+			key, _ := normalize.Normalize(next)
+			forward[p.URL] = key
+			spelling[key] = next
+		}
+		spelling[p.URL] = pages[i].RawURL
+	}
+	key, _ := normalize.Normalize(cmp.Or(start, seedKey))
+	if dest := normalize.Destination(key, forward); dest != key {
+		start = spelling[dest]
 	}
 	var identities []extract.PageIdentity
 	var requested []string

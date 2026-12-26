@@ -232,7 +232,7 @@ func (t *TrendBuilder) Add(run RunSnapshot) {
 		NormalizationVersion: run.NormalizationVersion,
 		Date:                 dateLabel,
 		State:                run.State,
-		SavedPages:           cov.SavedHTMLPages,
+		SavedPages:           cov.PageCount(),
 		BrokenURLs:           cov.BrokenURLCount,
 		TotalIssues:          issueCount(codeCounts),
 		Health:               health,
@@ -389,7 +389,11 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		medianWords = nil
 	} else if len(wordCounts) > 0 {
 		sort.Ints(wordCounts)
-		medianWords = &wordCounts[len(wordCounts)/2]
+		middle := len(wordCounts) / 2
+		*medianWords = wordCounts[middle]
+		if len(wordCounts)%2 == 0 {
+			*medianWords = (wordCounts[middle-1] + wordCounts[middle]) / 2
+		}
 	} else if htmlCount == 0 && len(e.forward) > 0 {
 		medianWords = nil
 	}
@@ -398,7 +402,7 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		avgRespMs = totalRespMs / respSamples
 	}
 
-	return CoverageSummary{DistinctPages: new(len(e.distinct)), ForwardingPages: len(e.forward), mostlyClosed: (len(e.distinct)-len(e.addresses))*2 > len(e.distinct), noSearch: ruleNumber(e.ruleVersion()) >= 24 && htmlCount > 0 && noindexCount == htmlCount,
+	return CoverageSummary{DistinctPages: new(len(e.distinct)), ForwardingPages: len(e.forward), mostlyClosed: (len(e.distinct)-len(e.addresses))*2 > len(e.distinct), openPages: len(e.addresses), noSearch: ruleNumber(e.ruleVersion()) >= 24 && htmlCount > 0 && noindexCount == htmlCount,
 		ConditionalRequests: conditional, RevalidatedPages: revalidated, ValidationRetries: fallbacks,
 		NoSnippetPages:            noSnippetCount,
 		HTMLWithHeaderEvidence:    headerCount,
@@ -533,20 +537,9 @@ func buildIssueGroups(e evidence) (
 }
 
 func (e evidence) scoreGroups(groups []IssueGroupSummary) []IssueGroupSummary {
-	if e.run.ScoreIssues != nil {
-		e.run.Issues = e.run.ScoreIssues
-		e.pages = maps.Clone(e.pages)
-		for url, page := range e.pages {
-			page.NoIndex = false
-			e.pages[url] = page
-		}
-		e.indexContent()
-		_, _, _, groups = buildIssueGroups(e)
-	}
-	// Count the union before examples are capped. The scoring sample can
-	// include pages excluded from search and therefore absent from the table.
+	// Count the union before examples are capped.
 	if count := e.incompletePreviews(); count > 0 {
-		groups = append(slices.Clip(groups), IssueGroupSummary{Code: "previews", Category: seo.IssueCategorySocial, Severity: seo.IssueInfo, Count: count, EligibleCount: max(count, len(e.distinct))})
+		groups = append(slices.Clip(groups), IssueGroupSummary{Code: "previews", Category: seo.IssueCategorySocial, Severity: seo.IssueInfo, Count: count, EligibleCount: max(count, len(e.addresses))})
 	}
 	return groups
 }
@@ -573,6 +566,9 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		if previewRule(g.Code) || g.Code == extract.IssueCodeTwitterCardMissing {
 			continue
 		}
+		if g.Severity == seo.IssueInfo && (g.Code == extract.IssueCodeNoindexRobotsMeta || g.Code == extract.IssueCodeXRobotsNoindex) {
+			continue // A few closed pages are normal and get no row.
+		}
 		urgent[g.Code] = g.Severity != seo.IssueInfo
 		if g.Code == extract.IssueCodeAITrainingCrawlerBlocked || g.Code == extract.IssueCodeLLMSTxtMissing || g.Code == extract.IssueCodeNoSnippet {
 			continue // Publisher choices and optional guides do not reduce health.
@@ -580,7 +576,11 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		// A fault in a part that few pages have must not count as a fault of the site.
 		pages := g.EligibleCount
 		if g.Scope != "site" {
-			pages = max(pages, cov.SavedHTMLPages)
+			sample := cov.SavedHTMLPages
+			if cov.openPages > 0 && extract.SearchOnly(g.Code) {
+				sample = cov.openPages
+			}
+			pages = max(pages, sample)
 		}
 		rate := math.Min(1.0, float64(g.Count)/float64(pages))
 		weight := 18.0
@@ -719,10 +719,18 @@ func buildAccessibilitySummary(e evidence, codeCounts map[string]int) Accessibil
 			}
 			*out.EmailLinks += *n
 		}
+	}
+	// Copies count once, but a control can lack its name at one address only.
+	worst := map[string][2]int{}
+	for u, page := range e.pages {
 		if c := page.Accessible.Controls; c != nil {
-			buttons += c.UnnamedButtons
-			fields += c.UnlabelledFields
+			n := worst[e.subject(u)]
+			worst[e.subject(u)] = [2]int{max(n[0], c.UnnamedButtons), max(n[1], c.UnlabelledFields)}
 		}
+	}
+	for _, n := range worst {
+		buttons += n[0]
+		fields += n[1]
 	}
 	var checks []string
 	for _, check := range []struct{ code, label string }{

@@ -17,18 +17,28 @@ import (
 func ExactContentKey(hash string) string { return comparableContentHash(hash) }
 
 func pageAliases(pages []IssuePage, keys map[string]string) ([]IssuePage, map[string][]IssuePage, map[string]bool) {
+	// Speak for a page at the address it prefers. The order of links must not
+	// change the findings.
+	speaker := map[string]string{}
+	self := map[string]bool{}
+	for _, p := range pages {
+		key := keys[p.URL]
+		if key == p.URL {
+			continue
+		}
+		target, _ := normalize.Normalize(p.CanonicalURL)
+		own := target == p.URL
+		if old := speaker[key]; old == "" || own && !self[key] || own == self[key] && p.URL < old {
+			speaker[key], self[key] = p.URL, own
+		}
+	}
 	var logical []IssuePage
 	aliases := map[string][]IssuePage{}
 	extra := map[string]bool{}
-	first := map[string]string{}
 	for _, p := range pages {
-		if key := keys[p.URL]; key != p.URL {
-			if first[key] == "" {
-				first[key] = p.URL
-			} else {
-				extra[p.URL] = true
-			}
-			aliases[first[key]] = append(aliases[first[key]], p)
+		if name := speaker[keys[p.URL]]; name != "" {
+			extra[p.URL] = p.URL != name
+			aliases[name] = append(aliases[name], p)
 		}
 		if !extra[p.URL] {
 			logical = append(logical, p)
@@ -86,7 +96,7 @@ func TextUnits(words int, text string) int {
 	if words > 0 {
 		return words
 	}
-	return utf8.RuneCountInString(text) / 2
+	return (utf8.RuneCountInString(text) + 1) / 2
 }
 
 // Identity returns the facts that show whether two addresses are copies.
@@ -106,12 +116,28 @@ func (p PageIdentity) content() string {
 	add(comparableText(normalize.Redact(p.Title)))
 	add(comparableText(normalize.Redact(p.Description)))
 	for _, i := range p.Images {
-		// Queries often hold a size or a cache number.
-		address, _, _ := strings.Cut(normalize.Redact(i.URL), "?")
-		add(address)
+		add(imageKey(i.URL))
 		add(i.Alt)
 	}
 	return "page:" + hex.EncodeToString(sum.Sum(nil))
+}
+
+// imageKey drops the parts of a query that change how an image is delivered.
+// Any other part can name a different picture.
+func imageKey(raw string) string {
+	u, err := url.Parse(normalize.Redact(raw))
+	if err != nil {
+		return raw
+	}
+	q := u.Query()
+	for name := range q {
+		switch strings.ToLower(name) {
+		case "w", "h", "width", "height", "size", "sz", "resize", "fit", "crop", "dpr", "q", "quality", "auto", "format", "fm", "strip", "ssl", "v", "ver", "version", "t", "ts", "timestamp", "cb", "cache", "itok":
+			q.Del(name)
+		}
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 // PageKeys gives addresses of the same page one key. Any other address is its

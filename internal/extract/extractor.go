@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -391,6 +392,16 @@ func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.Pag
 	sourceOrigin := normalize.Origin(source)
 	sourceKey, _ := normalize.Normalize(pageURL)
 
+	// A page can declare its feeds in the head and link to them without a type.
+	feeds := map[string]bool{}
+	for n := range root.Descendants() {
+		if n.Type == html.ElementNode && n.Data == "link" && feedType(n) {
+			if u, _, ok := resolveHTTPLink(base, attr(n, "href")); ok {
+				feeds[u] = true
+			}
+		}
+	}
+
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
 		if n.Type == html.ElementNode && (n.Data == "a" || n.Data == "area") {
@@ -424,10 +435,8 @@ func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.Pag
 				} else {
 					out.ExternalLinksCount++
 				}
-				media, _, _ := strings.Cut(strings.ToLower(attr(n, "type")), ";")
-				media = strings.TrimSpace(media)
 				out.Links = append(out.Links, seo.ExtractedLink{
-					Feed:         media == "application/rss+xml" || media == "application/atom+xml",
+					Feed:         feedType(n) || feeds[linkURL],
 					URL:          linkURL,
 					AnchorText:   cleanText(text),
 					IsInternal:   isInternal,
@@ -1220,10 +1229,22 @@ func utf8Valid(s string) bool {
 	return utf8.ValidString(s)
 }
 
+func feedType(n *html.Node) bool {
+	media, _, _ := strings.Cut(strings.ToLower(attr(n, "type")), ";")
+	switch strings.TrimSpace(media) {
+	case "application/rss+xml", "application/atom+xml", "application/feed+json":
+		return true
+	}
+	return false
+}
+
 // A browser ignores a script with an unknown type. Frameworks keep templates there.
 func scriptTemplate(n *html.Node) bool {
+	if n.Data != "script" {
+		return false
+	}
 	kind := strings.ToLower(attr(n, "type"))
-	return n.Data == "script" && strings.Contains(kind, "template")
+	return slices.ContainsFunc([]string{"template", "mustache", "handlebars"}, func(s string) bool { return strings.Contains(kind, s) })
 }
 
 func clientBinding(n *html.Node) bool {

@@ -144,15 +144,13 @@ func TestStakeholderContrast(t *testing.T) {
 	}
 }
 
-// The loader can supply the original sample separately for scoring when
-// one page is excluded from search. Keep the public count filtered.
-func TestPreviewScoreKeepsSample(t *testing.T) {
+// A page closed to search costs no search points, as no row explains them.
+func TestSearchScoreFitsTheRows(t *testing.T) {
 	r := sampledRun(1, "/", "/private")
 	r.Pages[1].NoIndex = true
 	r.Issues = []seo.DetectedIssue{finding("/", "og_title_missing")}
-	r.ScoreIssues = []seo.DetectedIssue{r.Issues[0], finding("/private", "og_image_missing")}
 	d := Build(r, BuildOptions{})
-	if *d.Health.SEO != 93 || d.Coverage.IncompletePreviews != 1 || plainFindings(d)[0].Request != "Add a title for shared links" {
+	if *d.Health.SEO != 97 || d.Coverage.IncompletePreviews != 1 || plainFindings(d)[0].Request != "Add a title for shared links" {
 		t.Error(*d.Health.SEO, d.Coverage.IncompletePreviews)
 	}
 }

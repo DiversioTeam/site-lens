@@ -510,6 +510,12 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 			inputs[i].CanonicalFinal = a.final
 			if j, saved := inputIndexByURL[key]; saved && a.statusCode != nil && *a.statusCode == 200 && !a.moved && a.redirectStatus == 0 && (a.final == "" || a.final == key) && (a.errorType == "" || a.errorType == string(seo.AttemptSuccess)) {
 				target := inputs[j]
+				if next := target.ContentSignals.RefreshURL; next != "" {
+					// The preferred page sends visitors on, like a redirect.
+					inputs[i].CanonicalMoved = true
+					inputs[i].CanonicalFinal, _ = normalize.Normalize(next)
+					continue
+				}
 				self, _ := normalize.Normalize(target.CanonicalURL)
 				if !target.ExcludedFromSearch() && target.StatusCode == 200 && (self == key || len(target.Canonicals) == 0 && target.CanonicalURL == "") {
 					canonicalByURL[p.URL] = key

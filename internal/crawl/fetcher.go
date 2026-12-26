@@ -244,6 +244,7 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 	}
 	start := time.Now()
 	var history []seo.ResponseHop
+	tries := f.retries + 1
 	for try := 1; ; try++ {
 		result := f.fetchOnce(ctx, transport, rawURL, try, history, prior)
 		// Only the initial request may carry this validator. In particular,
@@ -255,7 +256,6 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 		if result.rateLimited && result.ErrorMessage != "" {
 			retry = false
 		}
-		tries := f.retries + 1
 		if policy, ok := transport.(*policyTransport); ok && result.rateLimited && policy.s.config.Audit {
 			// Somebody is waiting for the sample. Other pages may still open.
 			tries = min(tries, 2)

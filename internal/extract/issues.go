@@ -863,7 +863,6 @@ type IssueLink struct {
 // back into production defaults before any issue rows are emitted.
 type IssueRuleEngine struct {
 	// Score the same content regardless of publication choices. Never publish this pass as findings.
-	IncludeExcludedForScoring    bool
 	RuleVersion                  string
 	ThinContentWordThreshold     int
 	DuplicateContentMinWordCount int
@@ -992,10 +991,8 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		if !page.ExcludedFromSearch() {
 			open[keys[page.URL]] = true
 		} else {
-			if !e.IncludeExcludedForScoring {
-				excluded[page.URL] = true
-				continue
-			}
+			excluded[page.URL] = true
+			continue
 		}
 		searchable = append(searchable, page)
 	}
@@ -1073,10 +1070,7 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 			}
 		}
 		local := e.pageLocalIssues(page)
-		// A replay for the score also holds pages that left search. They need
-		// no preferred address.
-		peers := slices.DeleteFunc(slices.Clone(aliases[page.URL]), IssuePage.ExcludedFromSearch)
-		if len(peers) > 1 {
+		if peers := aliases[page.URL]; len(peers) > 1 {
 			joined := joinedAddresses(peers)
 			local = slices.DeleteFunc(local, func(i seo.DetectedIssue) bool {
 				switch i.Code {
@@ -1311,9 +1305,6 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 			code = IssueCodeXRobotsNoindex
 		}
 		issues = append(issues, e.issue(page, code, robotsEvidence(meta.NoIndex, header.NoIndex)))
-	}
-	if e.IncludeExcludedForScoring {
-		noIndex = false
 	}
 	if noSnippet {
 		issues = append(issues, e.issue(page, IssueCodeNoSnippet, robotsEvidence(meta.NoSnippet, header.NoSnippet)))

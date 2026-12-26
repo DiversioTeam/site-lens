@@ -5,6 +5,7 @@
 - Rule version 26 follows HTML refreshes of up to ten seconds. Forwarding pages get one warning. The destination keeps its depth and starting path after a pause.
 - Score model `deterministic-v3` and version 26 findings count identical pages once. Reports show how many addresses share the page and which pages each check covers.
 - Pages count as copies only when their text, title, description, images and preferred address agree. Pages that name another preferred address no longer count towards shared titles and descriptions. Copies closed to search no longer make a site look hidden.
+- Scores use only the pages and findings in the tables, so each reason has a row. A page closed to search no longer costs hidden points, and comparisons show no search change when the open pages differ.
 - Comparisons count each page once. A copy that now forwards or fails settles the finding. A new copy no longer reads as a repaired canonical tag. The navigation graph follows HTML refreshes.
 - An audit tries a refused address (HTTP 429) only once more, and the owner report no longer calls it failed. A sample reads other pages before another view of the same list. Printed commands repeat the path that started the program.
 - Script bindings in headings no longer trigger template warnings. Only a title, description or their Open Graph counterparts can raise a template error.

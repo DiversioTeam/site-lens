@@ -20,7 +20,6 @@ const (
 
 // RunSnapshot is the storage-agnostic input representing one crawl run.
 type RunSnapshot struct {
-	ScoreIssues          []seo.DetectedIssue `json:"-"`
 	CapturedValidators   bool
 	Rendering            *RenderAudit
 	Experience           *ExperienceSummary
@@ -234,6 +233,7 @@ type CoverageSummary struct {
 	OutsideSeedPath           *int `json:"outside_seed_path,omitempty"`
 	StartExcluded             bool `json:"start_excluded,omitempty"`
 	noSearch, mostlyClosed    bool
+	openPages                 int
 	ForwardingPages           int               `json:"forwarding_pages,omitempty"`
 	IncompletePreviews        int               `json:"incomplete_preview_pages,omitempty"`
 	UnreadOmitted             int               `json:"unread_omitted"`
