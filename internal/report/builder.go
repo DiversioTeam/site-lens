@@ -86,6 +86,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 		}
 	}
 	priorityFixes := buildPriorityFixes(brokenURLs, groups, coverage.ObservedURLs, keyPages)
+	keyBroken := slices.ContainsFunc(priorityFixes, func(f PriorityFix) bool { return f.Code == "broken_key_urls" })
 
 	refused, later := 0, 0
 	for _, a := range current.Attempts {
@@ -105,6 +106,18 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			reason = scriptOnlyReason
 		}
 		sample = computeHealthScores(coverage.forScore(), scoreGroups, reason)
+	}
+	if keyBroken {
+		// Name the broken key page in the words of its row.
+		for _, causes := range []map[string][]string{health.Causes, sample.Causes} {
+			for _, list := range causes {
+				for i, text := range list {
+					if text == explanations["broken_urls"].Problem {
+						list[i] = explanations["broken_key_urls"].Problem
+					}
+				}
+			}
+		}
 	}
 	data := ReportData{
 		SampleHealth:   sample,
@@ -481,10 +494,14 @@ func buildIssueGroups(e evidence) (
 		if severityRank(iss.Severity) > severityRank(g.Severity) {
 			g.Severity = iss.Severity
 		}
-		mixed := iss.Code == extract.IssueCodeHeadingLevelSkip || iss.Code == extract.IssueCodeUnlabelledLink || iss.Code == extract.IssueCodeThinContent || iss.Code == extract.IssueCodeMainLandmarkMissing
+		mixed := iss.Code == extract.IssueCodeHeadingLevelSkip || iss.Code == extract.IssueCodeUnlabelledLink || iss.Code == extract.IssueCodeThinContent || iss.Code == extract.IssueCodeMainLandmarkMissing || iss.Code == extract.IssueCodeNoindexRobotsMeta || iss.Code == extract.IssueCodeXRobotsNoindex
 		if mixed {
 			g.InfoPages = counts.Info[iss.Code]
 		}
+		if !strings.Contains(iss.Details, "reason=outside_head") {
+			g.otherReason = true
+		}
+		g.loops = g.loops || strings.HasPrefix(iss.Details, extract.ForwardingLoop)
 		if locators[iss.Code] == nil {
 			locators[iss.Code] = map[string][]string{}
 		}
@@ -515,6 +532,7 @@ func buildIssueGroups(e evidence) (
 	for _, g := range grouped {
 		g.Scope = subjectScope(g.Code)
 		g.TemplateElement, g.TemplatePages = extract.RepeatedElement(locators[g.Code])
+		g.templateOnly = extract.OnlyElement(locators[g.Code], g.TemplateElement)
 		// Stored findings can outlive the optional input fields used today.
 		// A positive result itself establishes that its subject was evaluated.
 		if g.Code == "meta_refresh_redirect" {
@@ -605,7 +623,11 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		}
 		penalty := rate * weight
 		if g.Severity == seo.IssueWarning && g.InfoPages > 0 {
-			penalty -= 11 * float64(g.InfoPages) / float64(pages)
+			share := float64(g.InfoPages) / float64(pages)
+			penalty -= 11 * share
+			if g.Code == extract.IssueCodeNoindexRobotsMeta || g.Code == extract.IssueCodeXRobotsNoindex {
+				penalty -= 7 * share // A note about a closed page costs nothing.
+			}
 		}
 
 		switch g.Category {

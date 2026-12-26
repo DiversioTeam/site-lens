@@ -48,8 +48,8 @@ site-lens audit example.org --max-urls 15
 This reads up to 15 addresses. Without `--max-urls`, an audit tries up to 100.
 
 The audit keeps its history in `~/.site-lens/site-lens.db`. To keep it in this
-folder instead, start each command with the same `--db` path. There is no need
-to repeat an audit only for this.
+folder instead, start each command with the same `--db` path. Choose this
+before your first audit. The two databases do not share their history.
 
 ```sh
 site-lens --db ./site-lens.db audit example.org --max-urls 15

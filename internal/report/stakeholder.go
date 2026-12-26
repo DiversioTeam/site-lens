@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/DiversioTeam/site-lens/internal/extract"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -173,10 +174,18 @@ func plainFindings(data ReportData) []PlainFinding {
 		}
 		// Some of these pages have a fault of their own.
 		if g.TemplatePages > 0 && (g.InfoPages == 0 || priority != "P1") {
-			scope += fmt.Sprintf(". The same element on %d of these %d pages. One change to the shared layout may fix them all.", g.TemplatePages, g.Count)
+			on := fmt.Sprintf("%d of these %d pages", g.TemplatePages, g.Count)
+			if g.TemplatePages == g.Count {
+				on = "all of them"
+			}
+			if g.templateOnly {
+				scope += ". The same element on " + on + ". One change to the shared layout may fix them all."
+			} else {
+				scope += ". One element repeats on " + on + ". Start with the shared layout, then check for others."
+			}
 		}
 		affected := g.Count
-		if g.InfoPages > 0 && priority == "P1" {
+		if g.InfoPages > 0 && priority != "P2" {
 			affected -= g.InfoPages
 			examples = examples[:min(len(examples), affected)]
 			scope = strings.TrimSuffix(scope, ".") + fmt.Sprintf(". Fix %d of these pages and review the other %d.", affected, g.InfoPages)
@@ -189,6 +198,14 @@ func plainFindings(data ReportData) []PlainFinding {
 				// Skips store the previous heading followed by the one that jumps.
 				if g.Code == "heading_level_skip" && len(ex.Elements) > 1 {
 					element = ex.Elements[1]
+				}
+				// Show the element that the scope talks about.
+				if strings.Contains(scope, "shared layout") {
+					if i := slices.IndexFunc(ex.Elements, func(s string) bool { return extract.SameElement(s, g.TemplateElement) }); i >= 0 {
+						element = ex.Elements[i]
+					} else {
+						element = g.TemplateElement
+					}
 				}
 				// Say the cause in words. The shortened example can lose it.
 				if before, _, ok := strings.Cut(element, ". An earlier element has the same ID"); ok {
@@ -220,8 +237,8 @@ func plainFindings(data ReportData) []PlainFinding {
 		if g.Code == "unnamed_button" && strings.HasPrefix(row.Element, "<input") {
 			row.Term = "value"
 		}
-		if strings.HasPrefix(row.Element, "<input") && (strings.Contains(row.Element, `type="checkbox"`) || strings.Contains(row.Element, `type="radio"`)) {
-			row.Impact = "Screen reader users may not know what it switches."
+		if tag := strings.ToLower(row.Element); strings.HasPrefix(tag, "<input") && (strings.Contains(tag, `type="checkbox"`) || strings.Contains(tag, `type="radio"`)) {
+			row.Impact = strings.Replace(row.Impact, explanations[g.Code].Impact, "Screen reader users may not know what it switches.", 1)
 		}
 		g.describeExamples(row, examples)
 	}
@@ -325,7 +342,7 @@ var terms = map[string]string{
 	"placeholder_only_field":            "label",
 	"unnamed_button":                    "aria-label",
 	"script_only_content":               "server-side rendering",
-	"unlabelled_link_element":           "aria-label",
+	"unlabelled_link_element":           "alt, aria-label",
 	"llms_txt_missing":                  "llms.txt",
 }
 
@@ -388,7 +405,7 @@ var actions = map[string]string{
 	"main_landmark_missing":             "Mark the main content",
 	"multiple_main_landmarks":           "Mark just one main content area",
 	"heading_level_skip":                "Put headings in order without skipping levels",
-	"unlabelled_link_element":           "Give unnamed links a name",
+	"unlabelled_link_element":           "Give unnamed links a name and remove empty ones",
 	"empty_anchor_text":                 "Check links with no text",
 }
 
@@ -527,6 +544,9 @@ func eligiblePages(code string) string {
 	case "thin_content":
 		return " with a word count"
 	}
+	if !extract.SearchOnly(code) {
+		return " that we could check"
+	}
 	return " open to search"
 }
 
@@ -543,10 +563,10 @@ func closedPages(d ReportData) []string {
 			}
 		}
 	}
-	total := len(out)
+	total := max(len(out), d.Coverage.NoindexPages)
 	for _, g := range d.IssueGroups {
-		if g.closed() {
-			total = max(total, g.Count)
+		if (g.Code == extract.IssueCodeNoindexRobotsMeta || g.Code == extract.IssueCodeXRobotsNoindex) && !g.closed() {
+			total = len(out) // Other closed pages have a row of their own.
 		}
 	}
 	out = out[:min(len(out), 5)]

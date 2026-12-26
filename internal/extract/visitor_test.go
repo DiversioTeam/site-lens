@@ -51,10 +51,12 @@ func TestClientBindings(t *testing.T) {
 }
 
 func TestNavigationBeforeContent(t *testing.T) {
+	links := strings.Repeat("<a href='/'>Link</a> ", 6)
 	list := "<ul>" + strings.Repeat("<li><a href='/'>Link</a>", 6) + "</ul>"
 	for html, want := range map[string]string{
-		"<p>Hello</p>": "info", "<nav>Menu</nav>": "warning", "<div role=navigation>Links": "warning",
-		"<header><a href='/'>Home</a></header>": "warning", list + "<h1>Title": "warning", "<p>Story</p>" + list: "info",
+		"<p>Hello</p>": "info", "<nav>Menu</nav>": "info", "<header><a href='/'>Home</a></header>": "info",
+		"<nav>" + links + "</nav>": "warning", "<div role=navigation>" + links + "</div>": "warning", "<h1>Title</h1><header>" + links + "</header>": "warning",
+		list + "<h1>Title": "warning", "<p>Free delivery</p>" + list: "warning", "<p>" + strings.Repeat("story ", 30) + "</p>" + list: "info",
 	} {
 		checkVisitorRule(t, html, IssueCodeMainLandmarkMissing, want)
 	}

@@ -219,11 +219,11 @@ func pathSegment(raw string) string {
 
 // Prefer breadth first. Once a section has half the allowance, let
 // other sections go first. Still fill the sample on a single-section site.
-var campaign = regexp.MustCompile(`[?&](utm_[a-z]+|gclid|fbclid|msclkid)=`)
+var campaign = regexp.MustCompile(`[?&](utm_[a-z_]+|gclid|fbclid|msclkid)=`)
 
 func (q *urlQueue) popSample(blocked map[string]string) queueItem {
 	best, last := -1, -1
-	bestRank := 10
+	bestRank := math.MaxInt
 	for i, item := range q.items {
 		if len(blocked) > 0 {
 			origin, _, _, _ := robotsRequestParts(item.RawURL)
@@ -248,7 +248,7 @@ func (q *urlQueue) popSample(blocked map[string]string) queueItem {
 		}
 		if item.Priority != math.MaxInt {
 			if campaign.MatchString(item.NormURL) {
-				rank += 3 // The same page, seen through an advert.
+				rank += 8 // The same page, seen through an advert.
 			}
 			rank++
 			// Read other pages before one more view of the same list.

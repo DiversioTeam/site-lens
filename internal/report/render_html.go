@@ -245,7 +245,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   {{range .FindingChanges}}{{with changeText .}}<p>{{.}}</p>{{end}}{{end}}
   </section>{{end}}{{if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews differ in their pages, settings or checks, or one is unfinished.</p>{{end}}{{end}}
  <h2>What we checked</h2>
-  <p>We did not test speed, forms, payments or how the pages look.</p>
+  <p>We read each page as the server sent it, before any scripts ran. We did not test speed, forms, payments or how the pages look.</p>
   <section class="grid grid-3">
     <div class="card">
       <div class="mono muted">PAGES AND LINKS</div>
@@ -265,13 +265,13 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       {{if index . "sign_in"}}<p>We left out links that may contain private sign-in details.</p>{{end}}
       {{end}}
       {{with .Discovery}}{{if .InventoryCount}}<p>Inventory supplied by the site team. {{.InventoryCount}} addresses.</p>{{end}}
-      {{if .Partial}}<p>We could not check the full list of pages.</p>{{end}}{{end}}
+      {{if .SampleLimit}}<p>We read only part of the site’s list of pages. That is enough for a sample.</p>{{else if .Partial}}<p>We could not check the full list of pages.</p>{{end}}{{end}}
     </div>
     <div class="card">
       <div class="mono muted">READING AND NAVIGATION</div>
       <div class="kv"><span>Words per page (median)</span><strong>{{with .Coverage.MedianWordCount}}{{.}}{{else}}{{uncountedWords .Coverage}}{{end}}</strong></div>
       <div class="kv"><span>Pages without a main heading</span><strong>{{.Accessibility.MissingH1}}</strong></div>
-      <div class="kv"><span>Pages with images that lack the alt attribute</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
+      <div class="kv"><span>Pages with visible images that lack a text description</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
       <p>Automated checks can miss barriers. Try the site with a keyboard and a screen reader.</p>
     </div>
     <div class="card">
@@ -281,7 +281,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>{{.Name}}{{if eq .Name "Collectors of training text"}}<br>Your choice, no fault.{{end}}</span>{{if .State}}<strong>{{.State}}</strong>{{end}}</div>
       {{if not .State}}<details><summary>Access varies by service</summary>{{range .Members}}<div class="kv"><span>{{.UserAgent}}</span><strong>{{.AccessSummary}}</strong></div>{{end}}</details>{{end}}
       {{end}}
-      {{if .RobotsHasHTML}}<p>robots.txt includes part of a web page. Ask the site team to serve only crawler instructions there.</p>{{end}}
+      {{if .RobotsHasHTML}}<p>The address /robots.txt opens a web page or includes part of one. Ask the site team to serve only crawler instructions there.</p>{{end}}
       {{if eq .LLMSTxtKind "html"}}<p>The optional guide at /llms.txt opens a web page. Check that address if you meant to publish a text guide.</p>{{else if .DocumentNotes}}{{range .DocumentNotes}}{{if containsGuide .}}<p>{{.}}</p>{{end}}{{end}}{{end}}
       {{else with .AIGEO.PausedAccess}}<p>Access in robots.txt for the pages saved so far</p>
       {{range groupCrawlers .}}<div>{{.Name}}{{if eq .Name "Collectors of training text"}} (Your choice, no fault.){{end}} — {{if .State}}{{.State}}{{else}}{{range .Members}}{{.UserAgent}} {{.AccessSummary}} {{end}}{{end}}</div>{{end}}

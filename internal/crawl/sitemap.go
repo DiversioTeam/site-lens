@@ -196,6 +196,10 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 		if s.discovery.SampleLimit > 0 {
 			break
 		}
+		if s.enoughSitemaps() {
+			s.discovery.Manifests[len(s.discovery.Manifests)-1].PartialReason = "sample_limit"
+			break
+		}
 		if len(s.discovery.Manifests) >= maxRunManifests {
 			s.discovery.Partial = true
 			break
@@ -229,6 +233,22 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 type manifestRef struct {
 	locationErrors       []string
 	url, parent, lastmod string
+}
+
+// enoughSitemaps ends discovery for a small audit. Each file costs a request.
+func (s *Scheduler) enoughSitemaps() bool {
+	if !s.config.Audit || s.config.MaxURLs <= 0 || len(s.discovery.Manifests) < 20 || s.discovery.SampleLimit > 0 {
+		return s.discovery.SampleLimit > 0
+	}
+	distinct := map[string]bool{}
+	for _, m := range s.discovery.Memberships {
+		distinct[m.URL] = true
+	}
+	if len(distinct) < 5*s.config.MaxURLs {
+		return false
+	}
+	s.discovery.SampleLimit, s.discovery.Partial = s.sampleEntries, true
+	return true
 }
 
 var errSampleLimit = errors.New("sitemap sample complete")
@@ -301,9 +321,7 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 		if d.SampleLimit > 0 {
 			break
 		}
-		// Each file costs a request. A small sample needs only a few of them.
-		if s.config.Audit && s.config.MaxURLs > 0 && len(d.Manifests) >= 20 && s.sampleEntries >= 5*s.config.MaxURLs {
-			d.SampleLimit, d.Partial = s.sampleEntries, true
+		if s.enoughSitemaps() {
 			d.Manifests[id].PartialReason = "sample_limit"
 			break
 		}

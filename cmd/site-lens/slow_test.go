@@ -365,8 +365,51 @@ func TestAuditReadsFewSitemapsAndNamesTheTime(t *testing.T) {
 			}
 		})
 		out := ordinaryCLI(t, "audit", "https://site.test", "--max-urls", "3", "--delay", "0", "--out", "rep")
-		if maps > 20 || !strings.Contains(out, "That takes about 16 minutes.") {
+		if maps > 20 || !strings.Contains(out, "That takes at least 16 minutes.") {
 			t.Error(maps, out)
 		}
 	})
+}
+
+// Files named one by one count like files in an index. Repeated addresses do not.
+func TestAuditSitemapSamples(t *testing.T) {
+	for name, tc := range map[string]struct {
+		direct, repeat bool
+		maps           int
+	}{"direct": {true, false, 20}, "repeated": {false, true, 40}} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			maps := 0
+			fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+				var i int
+				fmt.Sscanf(r.URL.Path, "/map%d.xml", &i)
+				switch {
+				case r.URL.Path == "/robots.txt" && tc.direct:
+					for i := range 40 {
+						fmt.Fprintf(w, "Sitemap: https://site.test/map%d.xml\n", i)
+					}
+				case r.URL.Path == "/robots.txt":
+					fmt.Fprint(w, "Sitemap: https://site.test/index.xml\n")
+				case r.URL.Path == "/index.xml":
+					fmt.Fprint(w, "<sitemapindex>")
+					for i := range 40 {
+						fmt.Fprintf(w, "<sitemap><loc>https://site.test/map%d.xml</loc></sitemap>", i)
+					}
+					fmt.Fprint(w, "</sitemapindex>")
+				case strings.HasPrefix(r.URL.Path, "/map"):
+					maps++
+					if tc.repeat && i < 30 {
+						i = 0
+					}
+					fmt.Fprintf(w, "<urlset><url><loc>https://site.test/p%d</loc></url></urlset>", i)
+				default:
+					fmt.Fprint(w, "<html><title>Page</title><p>Text</p></html>")
+				}
+			})
+			out := ordinaryCLI(t, "audit", "https://site.test", "--max-urls", "3", "--delay", "0", "--out", "rep")
+			if maps != tc.maps || !strings.Contains(out, "3 read") {
+				t.Error(maps, out)
+			}
+		})
+	}
 }

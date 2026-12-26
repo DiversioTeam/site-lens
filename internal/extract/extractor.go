@@ -665,10 +665,10 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 				return
 			}
 			switch tag {
-			case "nav":
-				navigation = true
-			case "article", "main", "p", "h1":
+			case "article", "main", "h1":
 				content = true
+			case "p":
+				content = content || len(strings.Fields(textContent(n))) >= 20
 			case "a":
 				if attr(n, "href") != "" {
 					linksSeen++
@@ -680,11 +680,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 				}
 				if attr(n, "href") != "" && !navigation {
 					for parent := n.Parent; parent != nil; parent = parent.Parent {
-						if parent.Data == "header" {
-							navigation = true
-							break
-						}
-						if !content && (parent.Data == "ul" || parent.Data == "ol") {
+						if menu := parent.Data == "header" || parent.Data == "nav" || strings.EqualFold(strings.TrimSpace(attr(parent, "role")), "navigation"); menu || !content && (parent.Data == "ul" || parent.Data == "ol") {
 							listLinks[parent]++
 							if listLinks[parent] > 5 {
 								navigation = true
@@ -694,7 +690,6 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 					}
 				}
 			}
-			navigation = navigation || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "navigation")
 			if tag == "main" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "main") {
 				mainCount++
 				rememberElement(out, IssueCodeMultipleMainLandmarks, n, labels)
@@ -748,7 +743,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 					}
 					if accessibleName(n, labels) != "" {
 						named = append(named, target)
-					} else {
+					} else if !nameUnsure(n) {
 						unlabelledCount++
 						rememberElement(out, IssueCodeUnlabelledLink, n, labels)
 						targets = append(targets, target)

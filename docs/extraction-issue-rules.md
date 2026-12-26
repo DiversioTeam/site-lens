@@ -345,7 +345,8 @@ The table gives the default severity. The following checks use page evidence.
   the report gives no score. Site Lens does not run scripts by default.
 - An image of at most one pixel, or a fixed and fully transparent one, needs
   no text description. A missing main area is information when one of the
-  first five links skips to the content.
+  first five links skips to the content or no more than five links form a menu.
+- `meta_refresh_redirect` is an error when the pages forward in a circle.
 
 Version 23 reads names from text, image descriptions and ARIA labels.
 The first named main heading supplies the saved H1. Hidden headings do
@@ -1174,6 +1175,11 @@ aria-labelledby points to text. A placeholder alone does not count.
 The checks also consider titles, aria-label, button text, image alt text,
 SVG titles and native input button names. Hidden controls are skipped.
 An image with only srcset contributes one image to missing_image_alt.
+
+These checks stay silent when the saved HTML cannot settle the question. That
+covers a button or link with words in a `hidden` child, a control whose own
+class is `hidden`, `is-hidden`, `d-none` or `display-none` on every screen size,
+and a field named as a spam trap, such as `honeypot`. Check those in a browser.
 
 The accessibility score covers only the static checks that ran. It cannot
 prove WCAG conformance. Check the rendered page with a keyboard and screen

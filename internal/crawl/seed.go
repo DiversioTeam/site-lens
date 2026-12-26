@@ -106,8 +106,8 @@ func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.Ro
 	}
 	// Some servers add www. over plain HTTP and only then return to HTTPS.
 	// Ask the same name over HTTPS, as a browser user would end up there.
-	if next, err := url.Parse(result.FinalURL); err == nil && u.Scheme == "https" && next.Scheme == "http" && next.Port() == "" && next.Hostname() != u.Hostname() {
-		next.Scheme = "https"
+	if next, err := url.Parse(result.FinalURL); err == nil && u.Scheme == "https" && next.Scheme == "http" && (next.Port() == "" || next.Port() == "80") && next.Hostname() != u.Hostname() {
+		next.Scheme, next.Host = "https", next.Hostname()
 		if SeedPartner(u, next) {
 			if r := f.fetchOnce(ctx, transport, next.String(), 1, nil, nil); r.StatusCode >= 200 && r.StatusCode < 300 && strings.HasPrefix(r.FinalURL, "https://") {
 				result = r

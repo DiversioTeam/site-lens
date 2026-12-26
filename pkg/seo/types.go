@@ -427,7 +427,7 @@ func (s SiteAIReadiness) DocumentNotes() []string {
 	case "non_text":
 		notes = append(notes, "The /llms.txt body is not readable UTF-8 text.")
 	case "partial":
-		notes = append(notes, "Only part of /llms.txt was available. Guide content is unverified.")
+		notes = append(notes, "We did not read all of /llms.txt. This check stops after 512 KB.")
 	case "empty":
 		// An absent optional file has its own finding.
 		if s.LLMSTxtStatus >= 300 {

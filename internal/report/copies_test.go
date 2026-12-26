@@ -400,3 +400,59 @@ func TestForwardingPagesKeepTheComparison(t *testing.T) {
 		t.Error(d.FixedBrokenURLs, d.UnobservedBrokenURLs)
 	}
 }
+
+func TestHintsAndCausesStayApart(t *testing.T) {
+	const home, a = "https://site.test/", "https://site.test/a"
+	closed := func(code string) ReportData {
+		r := sampledRun(1, home, a, "https://site.test/b", "https://site.test/c", "https://site.test/d")
+		r.BaseURL = home
+		r.Pages[0].NoIndex, r.Pages[1].NoIndex = true, true
+		note := finding(a, code)
+		note.Severity = seo.IssueInfo
+		r.Issues = []seo.DetectedIssue{finding(home, "noindex_robots_meta"), note}
+		return Build(r, BuildOptions{})
+	}
+	meta, header := closed("noindex_robots_meta"), closed("x_robots_noindex")
+	if *meta.Health.SEO != *header.Health.SEO || !strings.Contains(plainFindings(meta)[0].Scope, "Fix 1 of these pages and review the other 1.") {
+		t.Error(*meta.Health.SEO, *header.Health.SEO, plainFindings(meta)[0].Scope)
+	}
+
+	r := sampledRun(1)
+	for i := range 11 {
+		url := fmt.Sprintf("https://site.test/%d", i)
+		r.Pages = append(r.Pages, sampledRun(1, url).Pages...)
+		issue := finding(url, "canonical_invalid")
+		issue.Details = "source=html reason=outside_head"
+		if i == 10 {
+			issue.Details = "source=html reason=invalid_target"
+		}
+		r.Issues = append(r.Issues, issue)
+	}
+	if row := plainFindings(Build(r, BuildOptions{}))[0]; row.Problem != explanations["canonical_invalid"].Problem {
+		t.Error("two causes were given one repair", row.Problem)
+	}
+
+	r = sampledRun(1, home, a)
+	r.BaseURL = home
+	r.Pages = r.Pages[1:]
+	r.Attempts[0].StatusCode = new(404)
+	d := Build(r, BuildOptions{})
+	if got := d.Health.Causes["technical"]; len(got) == 0 || got[0] != plainFindings(d)[0].Problem {
+		t.Error(got, plainFindings(d))
+	}
+
+	r = sampledRun(1, home)
+	loop := finding(home, "meta_refresh_redirect")
+	loop.Severity, loop.Details = seo.IssueError, "forwards in a circle to "+a
+	r.Issues = []seo.DetectedIssue{loop}
+	if row := plainFindings(Build(r, BuildOptions{}))[0]; strings.Contains(row.Request, "301") || row.Priority != "P0" {
+		t.Error("a permanent loop was recommended", row)
+	}
+
+	r = sampledRun(1, home)
+	r.Issues = []seo.DetectedIssue{finding(home, "unlabelled_form_field")}
+	r.Pages[0].Accessible.Elements = map[string][]string{"unlabelled_form_field": {`<input id="all" type="CHECKBOX"> no name. An earlier element has the same ID, so a label for this ID does not reach this field`}}
+	if row := plainFindings(Build(r, BuildOptions{}))[0]; !strings.Contains(row.Impact, "what it switches") || !strings.Contains(row.Impact, "same ID") {
+		t.Error(row.Impact)
+	}
+}

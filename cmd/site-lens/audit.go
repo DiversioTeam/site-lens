@@ -189,12 +189,19 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 		if n > min(settings.MaxRequests, settings.MaxRequestsPerOrigin) || stats.QueueLen > remaining {
 			fmt.Printf(" Check the request limits first (max_requests %d, max_requests_per_origin %d).", settings.MaxRequests, settings.MaxRequestsPerOrigin)
 		} else if len(stats.Notices) == 0 && data.Coverage.DispositionCounts["rate_limited"] == 0 && data.Coverage.DispositionCounts["robots_unavailable"] == 0 {
+			if data.Discovery != nil && data.Discovery.SampleLimit > 0 {
+				fmt.Print(" The site has more addresses than we counted.")
+			}
 			fmt.Printf(" Try --max-urls %d to check more pages.", n)
 			// People plan their day around a slow site.
-			if wait := time.Duration(n) * pace; wait >= 90*time.Minute {
-				fmt.Printf(" That takes about %.0f hours.", math.Ceil(wait.Hours()))
+			wait := time.Duration(n) * pace
+			if limit := time.Duration(settings.MaxDurationSeconds) * time.Second; limit > 0 && wait > limit {
+				fmt.Print(" Raise max_duration_seconds as well.")
+			}
+			if wait >= 90*time.Minute {
+				fmt.Printf(" That takes at least %.0f hours.", math.Ceil(wait.Hours()))
 			} else if wait >= 2*time.Minute {
-				fmt.Printf(" That takes about %.0f minutes.", math.Ceil(wait.Minutes()))
+				fmt.Printf(" That takes at least %.0f minutes.", math.Ceil(wait.Minutes()))
 			}
 		}
 	}

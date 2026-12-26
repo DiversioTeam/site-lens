@@ -37,7 +37,7 @@ func TestOrderTemplateAndRareBarrier(t *testing.T) {
 		data.IssueGroups = append(data.IssueGroups, g)
 	}
 	rows := FirstRequests(data, 3)
-	if rows[2].Affected != 1 || !strings.Contains(rows[0].Scope, "The same element on 13 of these 15 pages. One change to the shared layout may fix them all.") {
+	if rows[2].Affected != 1 || !strings.Contains(rows[0].Scope, "One element repeats on 13 of these 15 pages. Start with the shared layout, then check for others.") {
 		t.Fatal(rows)
 	}
 }

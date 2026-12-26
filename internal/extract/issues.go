@@ -966,10 +966,21 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 
 	issues := make([]seo.DetectedIssue, 0)
 	eligible := make([]IssuePage, 0, len(pages))
+	forward := map[string]string{}
+	for _, page := range pages {
+		if page.eligibleForHTMLRules() && page.ContentSignals.RefreshURL != "" {
+			forward[page.URL], _ = normalize.Normalize(page.ContentSignals.RefreshURL)
+		}
+	}
 	for _, page := range pages {
 		if page.eligibleForHTMLRules() {
 			if dest := page.ContentSignals.RefreshURL; dest != "" {
-				issues = append(issues, e.issue(page, "meta_refresh_redirect", normalize.Redact(dest)))
+				i := e.issue(page, "meta_refresh_redirect", normalize.Redact(dest))
+				if forward[normalize.Destination(page.URL, forward)] != "" {
+					i.Severity = seo.IssueError
+					i.Details = ForwardingLoop + " " + i.Details
+				}
+				issues = append(issues, i)
 				continue
 			}
 			eligible = append(eligible, page)
@@ -1148,7 +1159,7 @@ func SearchOnly(code string) bool {
 		"page_alias", IssueCodeDuplicateTitle, IssueCodeDuplicateMetaDescription, IssueCodeDuplicateContentNormalized,
 		"canonical_target_chain", "canonical_target_redirect", "canonical_target_return", IssueCodeCanonicalCycle, IssueCodeCanonicalTargetBroken, IssueCodeCanonicalMissing, IssueCodeCanonicalInvalid,
 		IssueCodeCanonicalConflict, IssueCodeCanonicalDiffers, IssueCodeCanonicalHostDiffers,
-		IssueCodeInternalLinkToNoncanonical, IssueCodeInvalidHreflang, IssueCodeThinContent, IssueCodeScriptOnly, IssueCodeAnswerReadinessWeak,
+		IssueCodeInternalLinkToNoncanonical, IssueCodeInvalidHreflang, IssueCodeThinContent, IssueCodeAnswerReadinessWeak,
 		IssueCodeStructuredDataMissing, IssueCodeJSONLDInvalid, IssueCodeOGTitleMissing, IssueCodeOGDescriptionMissing,
 		IssueCodeOGImageMissing, IssueCodeTwitterCardMissing:
 		return true
@@ -1156,11 +1167,14 @@ func SearchOnly(code string) bool {
 	return false
 }
 
+// ForwardingLoop starts the details of a page that never leads anywhere.
+const ForwardingLoop = "forwards in a circle to"
+
 // NeedsContent names the findings that scripts can settle after the page has
 // loaded. They say nothing about a page that arrives without content.
 func NeedsContent(code string) bool {
 	switch code {
-	case IssueCodeMissingTitle, IssueCodeTitleTooLong, IssueCodeTitleTooShort, IssueCodeStaleYearInTitle, IssueCodeDuplicateTitle,
+	case IssueCodeTemplateVariableLeak, IssueCodeMissingTitle, IssueCodeTitleTooLong, IssueCodeTitleTooShort, IssueCodeStaleYearInTitle, IssueCodeDuplicateTitle,
 		IssueCodeMissingMetaDescription, IssueCodeMetaDescriptionTooShort, IssueCodeMetaDescriptionTooLong, IssueCodeDuplicateMetaDescription,
 		IssueCodeMissingH1, IssueCodeMainLandmarkMissing, IssueCodeThinContent, IssueCodeAnswerReadinessWeak, IssueCodeStructuredDataMissing, IssueCodeCanonicalMissing:
 		return true
@@ -1405,7 +1419,8 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 			fmt.Sprintf("markers=%s", strings.Join(markers, ", "))))
 	}
 	if wordsKnown && page.hasTextSignal() && !noIndex && !noSnippet && page.WordCount >= e.ThinContentWordThreshold &&
-		len(page.H2) == 0 && len(page.H3) == 0 && !typed {
+		len(page.H2) == 0 && len(page.H3) == 0 && !typed &&
+		!slices.ContainsFunc(page.Accessibility.HeadingLevelSkips, func(s string) bool { return s[len(s)-1] >= '4' }) {
 		issues = append(issues, e.issue(page, IssueCodeAnswerReadinessWeak,
 			fmt.Sprintf("word_count=%d h2=0 h3=0 valid_structured_data=false", page.WordCount)))
 	}
