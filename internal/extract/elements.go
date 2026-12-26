@@ -48,7 +48,11 @@ func elementExample(n *html.Node, ids map[string]*html.Node) string {
 		if !hasAttr(n, key) {
 			continue
 		}
-		v := exampleText(attr(n, key))
+		v := attr(n, key)
+		if key == "href" || key == "src" || slices.Contains(lazySources, key) {
+			v = normalize.RedactURL(v) // A space does not end it.
+		}
+		v = exampleText(v)
 		if (key == "href" || key == "src") && strings.HasPrefix(strings.ToLower(v), "data:") {
 			continue
 		}

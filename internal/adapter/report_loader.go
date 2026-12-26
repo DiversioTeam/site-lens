@@ -120,7 +120,7 @@ func LoadReportData(db *storage.DB, runID int64, opts ReportLoadOptions) (report
 		for i := range snaps {
 			for j := range snaps[i].TopPages {
 				page := &snaps[i].TopPages[j]
-				page.URL = normalize.Redact(page.URL)
+				page.URL = normalize.RedactURL(page.URL)
 			}
 		}
 		buildOpts.Analytics = snaps
@@ -255,7 +255,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	}
 	// Older read-only snapshots can contain unredacted URL examples.
 	for i := range issues {
-		issues[i].URL = normalize.Redact(issues[i].URL)
+		issues[i].URL = normalize.RedactURL(issues[i].URL)
 		issues[i].Details = normalize.Redact(issues[i].Details)
 	}
 	version, _ := strconv.Atoi(strings.TrimPrefix(ruleVersion, extractionIssueRuleVersionPrefix))
@@ -268,15 +268,15 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		}
 		hasValidJSONLD, invalidJSONLD := extract.JSONLDStats(payloads.JSONLD, legacyJSONLD)
 		meta := extract.RobotsMetaDirectives(p.RobotsMeta, payloads.MetaTags)
-		control := controls[normalize.Redact(p.NormalizedURL)]
+		control := controls[normalize.RedactURL(p.NormalizedURL)]
 		header, observed := control.header, control.observed
 		for i := range payloads.Images {
-			payloads.Images[i].URL = normalize.Redact(payloads.Images[i].URL)
+			payloads.Images[i].URL = normalize.RedactURL(payloads.Images[i].URL)
 		}
 		pageFacts = append(pageFacts, report.PageFact{
 			AlternateCount: len(payloads.Hreflang) + len(control.alternates), JSONLDCount: len(payloads.JSONLD),
 			ID:                  p.ID,
-			URL:                 normalize.Redact(p.NormalizedURL),
+			URL:                 normalize.RedactURL(p.NormalizedURL),
 			MetaDescription:     normalize.Redact(p.MetaDescription),
 			TextHash:            p.TextHash,
 			TextUnits:           extract.TextUnits(p.WordCount, p.MainText),
@@ -316,9 +316,9 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	linkFacts := make([]report.LinkFact, 0, len(links))
 	for _, l := range links {
 		linkFacts = append(linkFacts, report.LinkFact{
-			SourceURL:  normalize.Redact(l.SourceURL),
+			SourceURL:  normalize.RedactURL(l.SourceURL),
 			AnchorText: normalize.Redact(l.AnchorText),
-			TargetURL:  normalize.Redact(l.TargetURL),
+			TargetURL:  normalize.RedactURL(l.TargetURL),
 			IsInternal: l.IsInternal,
 			Placement:  l.Placement,
 		})
@@ -376,7 +376,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		ProjectSlug:          projectSlug,
 		ProjectName:          projectName,
 		SiteID:               site.ID,
-		BaseURL:              normalize.Redact(site.BaseURL),
+		BaseURL:              normalize.RedactURL(site.BaseURL),
 		BaseDomain:           site.BaseDomain,
 		RunID:                run.ID,
 		State:                run.State,
@@ -708,10 +708,10 @@ func mapAttempts(attempts []storage.URLAttempt) ([]report.AttemptFact, error) {
 				return nil, fmt.Errorf("decode redirect chain: %w", err)
 			}
 			for i := range chain {
-				chain[i] = normalize.Redact(chain[i])
+				chain[i] = normalize.RedactURL(chain[i])
 			}
 		}
-		finalURL := normalize.Redact(a.FinalURL)
+		finalURL := normalize.RedactURL(a.FinalURL)
 		if finalURL != "" {
 			finalURL, err = normalize.Normalize(finalURL)
 			if err != nil {
@@ -727,7 +727,7 @@ func mapAttempts(attempts []storage.URLAttempt) ([]report.AttemptFact, error) {
 			FinalURL:           finalURL,
 			Redirected:         a.RedirectStatus() != 0 || len(chain) > 0,
 			Hops:               a.Hops,
-			URL:                normalize.Redact(a.NormalizedURL),
+			URL:                normalize.RedactURL(a.NormalizedURL),
 			StatusCode:         a.StatusCode,
 			ErrorType:          a.ErrorType,
 			ErrorMessage:       normalize.Redact(a.ErrorMessage),
@@ -792,7 +792,7 @@ func queryStored(db *storage.DB, f QueryFilter) (QueryResult, bool, error) {
 	result.Issues, result.TotalMatched, err = db.QueryIssues(run.ID, strings.TrimSpace(f.IssueCode), strings.ToLower(strings.TrimSpace(f.Category)), strings.ToLower(strings.TrimSpace(f.Severity)), contains, limit)
 	for i := range result.Issues {
 		issue := &result.Issues[i]
-		issue.URL = normalize.Redact(issue.URL)
+		issue.URL = normalize.RedactURL(issue.URL)
 		issue.Details = normalize.Redact(issue.Details)
 	}
 	return result, true, err

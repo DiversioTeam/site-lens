@@ -746,14 +746,14 @@ func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, de
 	}
 	internalLinksCount, externalLinksCount := recomputeExtractedLinkCounts(pageKey, extraction.Links)
 	refresh := extraction.ContentSignals.RefreshURL
-	extraction.ContentSignals.RefreshURL = normalize.Redact(refresh)
+	extraction.ContentSignals.RefreshURL = normalize.RedactURL(refresh)
 	inserted, err := o.store.SavePage(ctx, PageRecord{
 		Passages:           extraction.Passages,
 		Indexing:           extraction.Indexing,
 		RunID:              runID,
-		RawURL:             normalize.Redact(pageURL),
+		RawURL:             normalize.RedactURL(pageURL),
 		NormalizedURL:      pageKey,
-		CanonicalURL:       normalize.Redact(extraction.CanonicalURL),
+		CanonicalURL:       normalize.RedactURL(extraction.CanonicalURL),
 		StatusCode:         result.StatusCode,
 		ContentType:        result.ContentType,
 		ContentLength:      result.ContentLength,
@@ -803,7 +803,7 @@ func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, de
 		}
 		// The stored form of a private value cannot be requested. An ordinary
 		// link can still lead to the real address.
-		if redactedToken.MatchString(preferred) || normalize.Redact(preferred) != preferred {
+		if redactedToken.MatchString(preferred) || normalize.RedactURL(preferred) != preferred {
 			preferred = ""
 		}
 		if refresh != "" {
@@ -859,7 +859,7 @@ func (o *Orchestrator) recordLinksAndDiscover(ctx context.Context, runID int64,
 	for _, link := range links {
 		targetNorm, targetDomain, isInternal, ok, err := classifyExtractedLink(sourceOrigin, link)
 		if err != nil {
-			o.logger.Printf("skipping a link that is no address, %q on %s: %v", normalize.Redact(link.URL), normURL, normalize.Redact(err.Error()))
+			o.logger.Printf("skipping a link that is no address, %q on %s: %v", normalize.RedactURL(link.URL), normURL, normalize.Redact(err.Error()))
 			continue
 		}
 		if !ok {
@@ -885,7 +885,7 @@ func (o *Orchestrator) recordLinksAndDiscover(ctx context.Context, runID int64,
 			continue
 		}
 		if err := o.scheduler.AddDiscovered(link.URL, rawURL, depth, isInternal); err != nil {
-			o.logger.Printf("could not queue the link %q on %s: %v", normalize.Redact(link.URL), normURL, normalize.Redact(err.Error()))
+			o.logger.Printf("could not queue the link %q on %s: %v", normalize.RedactURL(link.URL), normURL, normalize.Redact(err.Error()))
 		}
 	}
 
@@ -903,10 +903,10 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 	}
 	a := AttemptRecord{
 		RunID:             runID,
-		RawURL:            normalize.Redact(r.RawURL),
+		RawURL:            normalize.RedactURL(r.RawURL),
 		NormalizedURL:     key,
 		AttemptNumber:     1,
-		FinalURL:          normalize.Redact(r.FinalURL),
+		FinalURL:          normalize.RedactURL(r.FinalURL),
 		Hops:              r.Hops,
 		ContentType:       r.ContentType,
 		ContentLength:     r.ContentLength,

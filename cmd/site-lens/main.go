@@ -665,7 +665,7 @@ func cmdProjectInit(flags map[string]string, globalFlags map[string]string) erro
 	fmt.Printf("Created project %q (id=%d, name=%q)\n", proj.Slug, proj.ID, proj.Name)
 
 	if u != nil {
-		site, err := db.CreateSite(proj.ID, normalize.Redact(normalizedURL), u.Host, "")
+		site, err := db.CreateSite(proj.ID, normalize.RedactURL(normalizedURL), u.Host, "")
 		if err != nil {
 			return fmt.Errorf("create site: %w", err)
 		}
@@ -877,7 +877,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		EntityProfiles: cfg.EntityProfiles,
 		SourceRevision: flags["revision"], IncludeRules: len(cfg.Crawl.Filters.Include), ExcludeRules: len(cfg.Crawl.Filters.Exclude),
 		DiscoverSitemaps:     boolFlag(flags, "discover-sitemaps"),
-		SeedURL:              normalize.Redact(rawURL),
+		SeedURL:              normalize.RedactURL(rawURL),
 		NormalizationVersion: normalize.Version,
 		MaxRequests:          cfg.Crawl.MaxRequests,
 		MaxRequestsPerOrigin: cfg.Crawl.MaxRequestsPerOrigin,
@@ -961,7 +961,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		runtimeCfg.UserAgent = config.Default().Crawl.UserAgent
 	}
 	for _, sitemapURL := range sitemapURLs {
-		runtimeCfg.SitemapURLs = append(runtimeCfg.SitemapURLs, normalize.Redact(sitemapURL))
+		runtimeCfg.SitemapURLs = append(runtimeCfg.SitemapURLs, normalize.RedactURL(sitemapURL))
 	}
 	chunk, err := pauseAfter(flags)
 	if err != nil {
@@ -1001,7 +1001,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	if err != nil {
 		return err
 	}
-	site, err := resolveSite(db, proj.ID, normalize.Redact(rawURL), domain)
+	site, err := resolveSite(db, proj.ID, normalize.RedactURL(rawURL), domain)
 	if err != nil {
 		return err
 	}
@@ -1083,21 +1083,21 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		}
 		if audit == nil {
 			status.clear()
-			fmt.Printf("%s forwards to %s, so that one is crawled.\n", normalize.Redact(rawURL), normalize.Redact(settled))
+			fmt.Printf("%s forwards to %s, so that one is crawled.\n", normalize.RedactURL(rawURL), normalize.RedactURL(settled))
 		}
 		for i := range sitemapURLs {
 			sitemapURLs[i] = crawl.MoveSitemap(sitemapURLs[i], rawURL, settled)
-			runtimeCfg.SitemapURLs[i] = normalize.Redact(sitemapURLs[i])
+			runtimeCfg.SitemapURLs[i] = normalize.RedactURL(sitemapURLs[i])
 		}
 		if rawURL, parsedURL, err = ensureHTTPURL(settled); err != nil {
 			return fmt.Errorf("invalid URL %q: %w", settled, err)
 		}
-		site, err = resolveSite(db, proj.ID, normalize.Redact(rawURL), parsedURL.Host)
+		site, err = resolveSite(db, proj.ID, normalize.RedactURL(rawURL), parsedURL.Host)
 		if err != nil {
 			return err
 		}
-		runtimeCfg.OriginalSeedURL = normalize.Redact(originalSeed)
-		runtimeCfg.SeedURL = normalize.Redact(rawURL)
+		runtimeCfg.OriginalSeedURL = normalize.RedactURL(originalSeed)
+		runtimeCfg.SeedURL = normalize.RedactURL(rawURL)
 		if audit != nil {
 			audit.host = parsedURL.Hostname()
 		}
@@ -1518,7 +1518,7 @@ func cmdCrawlIssues(flags map[string]string, globalFlags map[string]string) erro
 	}
 	printIssueAnalysisResult(result)
 	for _, ex := range result.Examples {
-		fmt.Println(ex.Code, normalize.Redact(ex.URL))
+		fmt.Println(ex.Code, normalize.RedactURL(ex.URL))
 		for _, element := range ex.Elements {
 			fmt.Println(" ", element)
 		}
@@ -1805,12 +1805,12 @@ func readSitemaps(ctx context.Context, sched *crawl.Scheduler, sitemapURLs []str
 		var sitemapErr error
 		for _, sitemapURL := range sitemapURLs {
 			status.clear()
-			fmt.Printf("Loading sitemap: %s\n", normalize.Redact(sitemapURL))
+			fmt.Printf("Loading sitemap: %s\n", normalize.RedactURL(sitemapURL))
 			if err := sched.AddSitemapContext(ctx, sitemapURL); err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
-				sitemapErr = fmt.Errorf("could not read sitemap %q: %w", normalize.Redact(sitemapURL), err)
+				sitemapErr = fmt.Errorf("could not read sitemap %q: %w", normalize.RedactURL(sitemapURL), err)
 				status.clear()
 				fmt.Fprintln(os.Stderr, sitemapErr)
 			}

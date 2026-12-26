@@ -67,7 +67,7 @@ var (
 	errInvalidFrontier = errors.New("invalid or incompatible scheduler checkpoint")
 	redactedToken      = regexp.MustCompile(`(?i)redacted-[0-9a-f]{32}`)
 	// An identifier must fill its field, because the rest may belong to the secret.
-	partlyRedacted = regexp.MustCompile(`(?i)[?&#].*redacted-[0-9a-f]{32}(?:[^&;#']|'[^&;#),.\]}])`)
+	partlyRedacted = regexp.MustCompile(`(?i)[?&#].*redacted-[0-9a-f]{32}(?:[^&;#']|'['),.\]}]*[^&;#'),.\]}])`)
 )
 
 // A digest in a query parameter is an evidence identifier, never a request

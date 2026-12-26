@@ -810,7 +810,7 @@ func cmdAnalyticsSummary(flags map[string]string, globalFlags map[string]string)
 	for i := range snaps {
 		for j := range snaps[i].TopPages {
 			item := &snaps[i].TopPages[j]
-			item.URL = normalize.Redact(item.URL)
+			item.URL = normalize.RedactURL(item.URL)
 		}
 	}
 	summary := analytics.SummarizeLongitudinal(snaps)

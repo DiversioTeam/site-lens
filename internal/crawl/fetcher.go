@@ -340,7 +340,7 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 		req.Header.Set("Accept-Language", f.acceptLang)
 
 		start := time.Now()
-		hop := seo.ResponseHop{Sequence: len(result.Hops) + 1, Parent: len(result.Hops), Try: try, RequestURL: normalize.Redact(requestURL)}
+		hop := seo.ResponseHop{Sequence: len(result.Hops) + 1, Parent: len(result.Hops), Try: try, RequestURL: normalize.RedactURL(requestURL)}
 		if prior != nil && requestURL == prior.Headers.RequestURL && len(result.RedirectChain) == 0 {
 			req.Header.Set("If-None-Match", prior.Tag)
 			hop.Conditional = true
@@ -381,7 +381,7 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 		for _, v := range resp.Header.Values("Link") {
 			hop.Links = append(hop.Links, normalize.Redact(v))
 		}
-		hop.Location = normalize.Redact(resp.Header.Get("Location"))
+		hop.Location = normalize.RedactURL(resp.Header.Get("Location"))
 		follow := false
 		if resp.StatusCode == http.StatusNotModified {
 			resp.Body.Close()
@@ -420,7 +420,7 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 				location.RawQuery = normalize.EscapeQuery(location.RawQuery)
 				location.Fragment = ""
 				next = location.String()
-				hop.ResolvedURL = normalize.Redact(next)
+				hop.ResolvedURL = normalize.RedactURL(next)
 				destination, locErr = normalize.Normalize(next)
 			}
 			downgrade := locErr == nil && req.URL.Scheme == "https" && location.Scheme == "http"

@@ -156,7 +156,7 @@ func crawlerPolicies(rules *robotsRules, target string, web bool) []seo.AICrawle
 // Remember decisions only for requests that lose information on disk.
 // The raw target never enters the map or a checkpoint.
 func (s *Scheduler) rememberPrivateAccess(raw string) {
-	safe := normalize.Redact(raw)
+	safe := normalize.RedactURL(raw)
 	if safe == raw {
 		return
 	}
@@ -225,7 +225,7 @@ func redactedTarget(target string) string {
 	if path, _, query := strings.Cut(target, "?"); query {
 		return normalize.Redact(path) + "?[redacted]"
 	}
-	return normalize.Redact(target)
+	return normalize.RedactURL(target)
 }
 
 // A wildcard can span the query delimiter, including when it is absent

@@ -145,7 +145,7 @@ func (s *Scheduler) AddSitemapContext(ctx context.Context, rawURL string) error 
 	if err := s.policy.checkURL(rawURL, true); err != nil {
 		s.discovery.Partial = true
 		if len(s.discovery.Manifests) < maxRunManifests {
-			s.discovery.Manifests = append(s.discovery.Manifests, seo.Manifest{URL: normalize.Redact(rawURL), PartialReason: "scope"})
+			s.discovery.Manifests = append(s.discovery.Manifests, seo.Manifest{URL: normalize.RedactURL(rawURL), PartialReason: "scope"})
 		}
 		return err
 	}
@@ -265,7 +265,7 @@ func (s *Scheduler) otherSitemaps(foreign []string, robotsURL string) {
 		if len(s.discovery.Manifests) >= maxRunManifests {
 			return
 		}
-		s.discovery.Manifests = append(s.discovery.Manifests, seo.Manifest{URL: normalize.Redact(u), Parent: robotsURL, PartialReason: reason})
+		s.discovery.Manifests = append(s.discovery.Manifests, seo.Manifest{URL: normalize.RedactURL(u), Parent: robotsURL, PartialReason: reason})
 	}
 }
 
@@ -319,7 +319,7 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 	}
 	phase(ctx, fmt.Sprintf("Reading sitemaps, file %d", len(d.Manifests)+1), 0)
 	id := len(d.Manifests)
-	d.Manifests = append(d.Manifests, seo.Manifest{LocationErrors: ref.locationErrors, URL: normalize.Redact(sitemapAddress(ref.url)), Parent: normalize.Redact(ref.parent), Lastmod: ref.lastmod, InvalidLastmod: !validLastmod(ref.lastmod, "sitemapindex")})
+	d.Manifests = append(d.Manifests, seo.Manifest{LocationErrors: ref.locationErrors, URL: normalize.RedactURL(sitemapAddress(ref.url)), Parent: normalize.RedactURL(ref.parent), Lastmod: ref.lastmod, InvalidLastmod: !validLastmod(ref.lastmod, "sitemapindex")})
 	manifest := &d.Manifests[id]
 	fail := func(reason string, err error) error {
 		d.Partial = true
@@ -356,7 +356,7 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 		return fail("http_error", fmt.Errorf("HTTP %d", resp.StatusCode))
 	}
 	base := resp.Request.URL.String()
-	manifest.FinalURL = normalize.Redact(base)
+	manifest.FinalURL = normalize.RedactURL(base)
 	visited[sitemapVisitKey(base)] = true
 	// Defer recursion until the entire parent document has been validated and
 	// closed. Go's transport may already have decoded Content-Encoding: gzip.
@@ -464,7 +464,7 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 				d.Partial = true
 				continue
 			}
-			ref := seo.HreflangReference{Lang: alt.Lang, URL: normalize.Redact(href)}
+			ref := seo.HreflangReference{Lang: alt.Lang, URL: normalize.RedactURL(href)}
 			raw, parseErr := url.Parse(alt.Href)
 			switch {
 			case parseErr != nil || strings.ContainsAny(alt.Href, "# \r\n\t"):

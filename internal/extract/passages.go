@@ -131,7 +131,7 @@ func (w *passageWriter) walk(n *html.Node) {
 	w.current.Excluded = excluded || hasAttr(n, "data-nosnippet")
 	if name == "a" && !w.current.Excluded && len(w.current.Links) < 12 {
 		if u, _, ok := resolveHTTPLinkMustParse(w.base, attr(n, "href")); ok && len(u) <= 2048 {
-			w.current.Links = append(w.current.Links, normalize.Redact(u))
+			w.current.Links = append(w.current.Links, normalize.RedactURL(u))
 		}
 	}
 	for child := n.FirstChild; child != nil; child = child.NextSibling {

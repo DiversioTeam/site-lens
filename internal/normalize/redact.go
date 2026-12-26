@@ -24,7 +24,7 @@ var (
 	digestValue = regexp.MustCompile(`^redacted-[a-f0-9]{32}$`)
 	// One address and nothing else. In text, a quote or a space ends an address.
 	oneAddress  = regexp.MustCompile(`^(?:(?:[A-Za-z][A-Za-z0-9+.-]*:)?//|[/?])\S*$`)
-	hostAndPort = regexp.MustCompile(`^[^:()\[\],']+:[0-9]+[()\[\],']`)
+	hostAndPort = regexp.MustCompile(`^(?:localhost|[^:()\[\],']+\.[^:()\[\],']+):[0-9]+[()\[\],]`)
 )
 
 // Redact removes URL userinfo and replaces known credential parameters with
@@ -183,8 +183,8 @@ func encodedSecret(value string) bool {
 				host = after[:i]
 			}
 			// Words between an address and an email address are a sentence.
-			user, _, ok := strings.Cut(host, "@")
-			if ok && !besideEmail(user) && (strings.Contains(user, ":") || !strings.ContainsAny(user, " \t\r\n")) {
+			at := strings.LastIndexByte(host, '@')
+			if user := host[:max(at, 0)]; at >= 0 && !besideEmail(user) && (strings.Contains(user, ":") || !strings.ContainsAny(user, " \t\r\n")) {
 				return true
 			}
 			rest = after
@@ -248,5 +248,5 @@ var brackets = strings.NewReplacer("[", ".", "]", "")
 // uses of that word, as in policy=shipping, are short.
 func credential(key, value string) bool {
 	key = strings.ToLower(brackets.Replace(key))
-	return credentialKey.MatchString(key) || key == "policy" && len(value) >= 40 && !strings.Contains(value, "redacted-")
+	return credentialKey.MatchString(key) || key == "policy" && len(value) >= 40
 }

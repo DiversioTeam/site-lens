@@ -15,12 +15,12 @@ import (
 func init() {
 	sqlite.MustRegisterDeterministicScalarFunction("lens_destination", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		raw, _ := args[0].(string)
-		key, _ := normalize.Normalize(normalize.Redact(raw))
+		key, _ := normalize.Normalize(normalize.RedactURL(raw))
 		return key, nil
 	})
 	sqlite.MustRegisterDeterministicScalarFunction("lens_url", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		raw, _ := args[0].(string)
-		return normalize.Redact(raw), nil
+		return normalize.RedactURL(raw), nil
 	})
 	sqlite.MustRegisterDeterministicScalarFunction("lens_lower", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		raw, _ := args[0].(string)
