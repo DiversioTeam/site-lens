@@ -794,6 +794,11 @@ func TestLazyImagesNeedDescriptions(t *testing.T) {
 		`<img width="1" height="1" src="data:image/gif;base64,R0lGODlhAQABAAAA" data-lazy-src="/b.jpg">`: "https://site.test/b.jpg",
 		`<img src="data:image/png;base64,abcd">`:                                                         "data:image",
 		`<img src="data:image/gif;base64,R0lGODlhAQABAAAA">`:                                             "",
+		`<img data-srcset="/c.jpg, /c-2x.jpg 2x">`:                                                       "https://site.test/c.jpg",
+		`<img data-srcset="/d.jpg,/e.jpg">`:                                                              "https://site.test/d.jpg,/e.jpg",
+		"<img data-lazy-srcset='\n\t/f.jpg\t1x,\n /g.jpg 2x'>":                                           "https://site.test/f.jpg",
+		`<img data-srcset="data:image/gif;base64,R0lGODlhAQAB 1x, /h.jpg 2x">`:                           "https://site.test/h.jpg",
+		`<img data-src="/with space.jpg">`:                                                               "https://site.test/with%20space.jpg",
 		`<noscript><img src="/twin.jpg"></noscript>`:                                                     "",
 	} {
 		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(body))
@@ -856,6 +861,7 @@ func TestSeveralTitles(t *testing.T) {
 		"<title></title>" + good:                "multiple_titles warning",
 		"<title>» About</title>" + good:         "multiple_titles warning",
 		good + good:                             "",
+		"<!--title-->" + good:                   "",
 		good:                                    "",
 		"<title></title><title> </title>":       "missing_title warning",
 		good + "<svg><title>Icon</title></svg>": "",

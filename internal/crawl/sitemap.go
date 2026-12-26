@@ -225,7 +225,13 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 			abs = declared.String()
 		}
 		if otherOwner(site, declared) && s.policy.checkURL(abs, false) != nil {
-			foreign = append(foreign, abs)
+			if u, err := normalize.Normalize(abs); err == nil {
+				abs = u
+			}
+			if key := sitemapVisitKey(abs); !s.manifestsSeen[key] {
+				s.manifestsSeen[key] = true
+				foreign = append(foreign, abs)
+			}
 			continue
 		}
 		if err = s.loadManifest(ctx, manifestRef{url: abs, parent: robotsURL}, s.manifestsSeen, 0, true); err != nil {

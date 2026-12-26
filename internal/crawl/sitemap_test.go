@@ -311,7 +311,7 @@ func TestSitemapsOfOtherSites(t *testing.T) {
 		s := NewScheduler(seo.RuntimeConfig{SeedURL: "https://site.test/"}, nil)
 		hits := map[string]int{}
 		s.setAuxTransport(syntheticSite(t, map[string]string{
-			"https://site.test/robots.txt": "200 Sitemap: https://other.test/a.xml\nSitemap: https://site.test/pages.xml\nSitemap: https://another.test/b.xml",
+			"https://site.test/robots.txt": "200 Sitemap: https://other.test/a.xml\nSitemap: https://site.test/pages.xml\nSitemap: https://another.test/b.xml\nSitemap: https://OTHER.test:443/a.xml",
 			"https://site.test/pages.xml":  own,
 		}, hits))
 		if err := s.DiscoverSitemaps(t.Context(), "https://site.test/"); err != nil {

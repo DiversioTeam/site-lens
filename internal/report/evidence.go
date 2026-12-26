@@ -226,7 +226,10 @@ func (a AttemptFact) leavesSite() bool {
 		return false
 	}
 	for _, h := range slices.Backward(a.Hops) {
-		if h.StatusCode/100 == 3 {
+		if h.StatusCode/100 == 3 && h.StatusCode != 304 {
+			if from, err := url.Parse(h.RequestURL); err == nil && from.Hostname() != "" {
+				start = from
+			}
 			next, err := url.Parse(h.ResolvedURL)
 			return err == nil && next.Hostname() != "" && !strings.EqualFold(next.Hostname(), start.Hostname())
 		}

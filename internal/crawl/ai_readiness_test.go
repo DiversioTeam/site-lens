@@ -333,3 +333,31 @@ func TestNamedBlockOfOneSection(t *testing.T) {
 		}
 	}
 }
+
+// The order of the pages must not decide whether a block looks deliberate.
+func TestWildcardBlockIsNotHiddenByNamedBlock(t *testing.T) {
+	const wild, named = "https://site.test/closed", "https://blog.site.test/closed"
+	for _, tc := range []struct {
+		start string
+		pages [][]string
+		want  bool
+	}{
+		{"https://site.test/", [][]string{{wild}, {named}}, false},
+		{"https://site.test/", [][]string{{named}, {wild}}, false},
+		{"https://site.test/", [][]string{{named, wild}}, false},
+		{"https://site.test/", [][]string{{wild, named}}, false},
+		{wild, [][]string{{named}}, false},
+		{"https://site.test/", [][]string{{named}, {named + "/a"}}, true},
+	} {
+		s := NewScheduler(seo.RuntimeConfig{}, nil)
+		s.robots.rules["https://site.test"] = parseRobotsTxt([]byte("User-agent: *\nDisallow: /closed"), time.Time{})
+		s.robots.rules["https://blog.site.test"] = parseRobotsTxt([]byte("User-agent: OAI-SearchBot\nDisallow: /closed"), time.Time{})
+		var check seo.SiteAIReadiness
+		s.CountPageAccess(&check, tc.start, tc.pages)
+		for _, p := range check.Crawlers {
+			if p.UserAgent == "OAI-SearchBot" && p.Named != tc.want {
+				t.Error(tc, p)
+			}
+		}
+	}
+}

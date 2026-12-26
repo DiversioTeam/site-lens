@@ -985,7 +985,7 @@ func headTitles(root *html.Node) []string {
 	var titles []string
 	differ := false
 	for c := range head.ChildNodes() {
-		if c.Data == "title" && c.Namespace == "" && len(titles) < 5 {
+		if c.Type == html.ElementNode && c.Data == "title" && c.Namespace == "" && len(titles) < 5 {
 			titles = append(titles, cleanText(textContent(c)))
 			differ = differ || titles[len(titles)-1] != titles[0]
 		}

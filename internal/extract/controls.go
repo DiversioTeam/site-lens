@@ -17,7 +17,28 @@ func imageSource(base string, n *html.Node) string {
 	if u, _, ok := resolveHTTPLinkMustParse(base, attr(n, "src")); ok {
 		return u
 	}
-	set := attr(n, "srcset")
+	if u := srcsetSource(base, attr(n, "srcset")); u != "" {
+		return u
+	}
+	for _, key := range lazySources {
+		if strings.HasSuffix(key, "srcset") {
+			if u := srcsetSource(base, attr(n, key)); u != "" {
+				return u
+			}
+		} else if u, _, ok := resolveHTTPLinkMustParse(base, attr(n, key)); ok {
+			return u
+		}
+	}
+	// An embedded picture has no address. A one-pixel GIF is a placeholder.
+	if src := strings.TrimSpace(attr(n, "src")); strings.HasPrefix(strings.ToLower(src), "data:image/") && !strings.Contains(src, "R0lGODlhAQAB") {
+		return "data:image"
+	}
+	return ""
+}
+
+// srcsetSource returns the first usable candidate. A comma inside an address
+// belongs to it, as in the HTML standard.
+func srcsetSource(base, set string) string {
 	for set != "" {
 		set = strings.TrimLeft(set, ", \t\n\r\f")
 		end := strings.IndexAny(set, " \t\n\r\f")
@@ -32,16 +53,6 @@ func imageSource(base string, n *html.Node) string {
 		if u, _, ok := resolveHTTPLinkMustParse(base, strings.TrimRight(raw, ",")); ok {
 			return u
 		}
-	}
-	for _, key := range lazySources {
-		raw, _, _ := strings.Cut(strings.TrimSpace(attr(n, key)), " ")
-		if u, _, ok := resolveHTTPLinkMustParse(base, raw); raw != "" && ok {
-			return u
-		}
-	}
-	// An embedded picture has no address. A one-pixel GIF is a placeholder.
-	if src := strings.TrimSpace(attr(n, "src")); strings.HasPrefix(strings.ToLower(src), "data:image/") && !strings.Contains(src, "R0lGODlhAQAB") {
-		return "data:image"
 	}
 	return ""
 }

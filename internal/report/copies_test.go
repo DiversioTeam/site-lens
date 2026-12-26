@@ -538,9 +538,23 @@ func TestOwnerReportNamesOtherSitesAndSkipsOptionalFiles(t *testing.T) {
 	if rows := plainFindings(d); len(rows) != 1 || rows[0].Problem != "The page has more than one title." {
 		t.Error(rows)
 	}
-	words := 100
-	r.Issues, r.Pages[0].WordCount, r.Pages[0].ContentWords = []seo.DetectedIssue{finding(home, "answer_readiness_weak")}, 900, &words
-	if g := Build(r, BuildOptions{}).IssueGroups; len(g) == 1 && g[0].EligibleCount > 1 {
+	// The menu makes the second page long. It is no candidate for the finding.
+	r = sampledRun(1, home, home+"menu")
+	r.Pages[0].WordCount, r.Pages[0].ContentWords = 900, new(800)
+	r.Pages[1].WordCount, r.Pages[1].ContentWords = 900, new(100)
+	r.Issues = []seo.DetectedIssue{finding(home, "answer_readiness_weak")}
+	if g := Build(r, BuildOptions{}).IssueGroups; len(g) != 1 || g[0].EligibleCount != 1 {
 		t.Error(g)
+	}
+}
+
+func TestMoveToPlainHTTPIsAFault(t *testing.T) {
+	for next, want := range map[string]bool{"http://blog.site.test/step": false, "https://other.test/step": true} {
+		a := AttemptFact{URL: "https://site.test/go", ErrorType: "out_of_scope", Hops: []seo.ResponseHop{
+			{RequestURL: "https://site.test/go", StatusCode: 302, ResolvedURL: "https://blog.site.test/step"},
+			{RequestURL: "https://blog.site.test/step", StatusCode: 302, ResolvedURL: next}}}
+		if a.leavesSite() != want {
+			t.Error(next)
+		}
 	}
 }
