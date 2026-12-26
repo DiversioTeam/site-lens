@@ -107,7 +107,7 @@ def inspect(path):
         return {"tables": [name for name, in tables], "page_columns": [col[1] for col in columns]}
 
 
-def replay(binary, db, out, env):
+def replay(binary, db, out, env, run_key=True):
     prior = digest(db.read_bytes())
     call([binary, "--db", db, "report", "generate", "--run", "1", "--read-only", "--out", out],
          db.parent, env)
@@ -123,10 +123,13 @@ def replay(binary, db, out, env):
     require(manifest["provenance"] == report["provenance"] and manifest["report_date"] == stamp[:10],
             "Inconsistent report manifest")
     require(Path(manifest["package_dir"]) == out, "Wrong output path in manifest")
+    if run_key:  # Releases up to 0.3.0 do not write one.
+        require(re.fullmatch("[a-f0-9]{64}", manifest.get("run_key", "")), "Wrong run key in manifest")
     # Keep every historical observation, denominator, version and sample.
     # Only the output directory and generation clock vary between invocations.
     report["provenance"]["generated_at"] = STAMP
     manifest["provenance"]["generated_at"] = STAMP
+    manifest["run_key"] = "fixture"
     manifest["package_dir"], manifest["report_date"] = "fixture", STAMP[:10]
     hashes = {"report.json": digest(canonical(report)), "manifest.json": digest(canonical(manifest))}
     for name in ("summary.md", "technical.html", "stakeholder.html"):
@@ -152,12 +155,12 @@ def exercise(work, binary, previous, env):
         backup(saved, upgraded)
         expected = replay(binary, original, directory / "original-report", env)
         if label == "v3" and previous:
-            legacy = replay(previous, original, directory / "prior-report", env)
+            legacy = replay(previous, original, directory / "prior-report", env, run_key=False)
             recorded = json.loads((FIXTURES / "report-v1.json").read_bytes())
             require(legacy["report.json"] == digest(canonical(recorded)),
                     "Previous binary does not reproduce the archived report-v1 fixture")
         for step in ("upgrade", "reopen"):
-            call([binary, "--db", upgraded, "crawl", "status", "--run", "1"], directory, env)
+            call([binary, "--db", upgraded, "analytics", "summary", "--site", "example.org"], directory, env)
             schema = inspect(upgraded)
             require({"crawl_checkpoints", "link_occurrences", "page_validators"} <= set(schema["tables"])
                     and {"indexing_json", "h1_count", "accessibility_json"} <= set(schema["page_columns"]),
@@ -171,7 +174,7 @@ def exercise(work, binary, previous, env):
         require(replay(binary, restored, directory / "restored-report", env) == expected,
                 f"Restored report differs for {label}")
         if label == "v3" and previous:
-            require(replay(previous, restored, directory / "prior-restored", env) == legacy,
+            require(replay(previous, restored, directory / "prior-restored", env, run_key=False) == legacy,
                     "Previous reader produced a different restored report")
         hashes[label] = expected
         print(f"{label} passed read-only replay, upgrade, reopen and restore", flush=True)

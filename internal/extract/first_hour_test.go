@@ -1053,7 +1053,7 @@ func TestShareImageMustBeAnAddress(t *testing.T) {
 }
 
 func TestSliderArrowsNameThemselves(t *testing.T) {
-	for class, want := range map[string]int{"splide__arrow splide__arrow--next": 0, "swiper-button-prev": 0, "arrow next": 1} {
+	for class, want := range map[string]int{"splide__arrow splide__arrow--next": 0, "swiper-button-prev": 0, "swiper-button-buy": 1, "arrow next": 1} {
 		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<button class="`+class+`"><svg></svg></button>`))
 		if err != nil {
 			t.Fatal(err)
