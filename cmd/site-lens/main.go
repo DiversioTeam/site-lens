@@ -1271,7 +1271,7 @@ func crawlPipeline(db *storage.DB, cfg *config.Config, run *storage.Run, runtime
 	}, &issueResult
 }
 
-var errPagesAtStake = errors.New("going back would remove saved pages")
+var errWorkAtStake = errors.New("going back would remove saved pages")
 
 func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *storage.Run, runtimeCfg seo.RuntimeConfig, sched *crawl.Scheduler, renderer crawl.PageRenderer, priorities []string, progress crawl.ProgressOptions, audit *auditOptions) error {
 	if progress.ConfigHash != "" {
@@ -1298,11 +1298,12 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	}
 	if err != nil && err != context.Canceled {
 		if stats != nil {
-			// Pause if that costs no page. Otherwise keep everything as it is,
-			// because only a resume that passed its checks may read pages again.
+			// Pause if nothing happened since the recovery point. Otherwise keep
+			// everything as it is. Only a resume that passed its checks may read
+			// pages again, and it counts the requests that were already sent.
 			got, recoveryErr := db.RecoverRun(run.ID, func(_ seo.CrawlCheckpoint, r storage.Recovery) error {
-				if r.Pages > 0 {
-					return errPagesAtStake
+				if r.Pages > 0 || len(r.Requests) > 0 {
+					return errWorkAtStake
 				}
 				return nil
 			})
@@ -1457,7 +1458,7 @@ func cmdCrawlIssues(flags map[string]string, globalFlags map[string]string) erro
 		return err
 	}
 
-	if err := savedAddresses(db, runID, flags["url"], &options); err != nil {
+	if err := savedAddresses(db, run, flags["url"], &options); err != nil {
 		return err
 	}
 
@@ -1518,14 +1519,20 @@ func issueRunOptionsFromFlags(flags map[string]string) (adapter.IssueRunOptions,
 
 // An older version may have saved an address under another key. Never let
 // today's rules pick a different page of that run.
-func savedAddresses(db *storage.DB, runID int64, typed string, options *adapter.IssueRunOptions) error {
+func savedAddresses(db *storage.DB, run *storage.Run, typed string, options *adapter.IssueRunOptions) error {
 	typed = strings.TrimSpace(typed)
 	if len(options.PageURLs) == 0 {
 		return nil
 	}
+	runID := run.ID
 	version, err := db.RunNormalization(runID)
 	if err != nil {
 		return err
+	}
+	if version == "" { // A run that is still active or was killed has only its settings.
+		if cfg, err := storage.UnmarshalConfig(run.ConfigJSON); err == nil {
+			version = cfg.NormalizationVersion
+		}
 	}
 	if version == normalize.Version {
 		return nil

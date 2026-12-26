@@ -252,6 +252,16 @@ type Recovery struct {
 	Requests []string // each address the crawl had already asked for
 }
 
+// withoutRequest reports an outcome that the crawl decided on its own, so the
+// server was never asked.
+func withoutRequest(outcome string) bool {
+	switch seo.AttemptStatus(outcome) {
+	case seo.AttemptRobotsDenied, seo.AttemptRobotsUnavailable, seo.AttemptFilteredOut, seo.AttemptBudgetExceeded, seo.AttemptOutOfScope, seo.AttemptRateLimited:
+		return true
+	}
+	return false
+}
+
 func tailRequests(tx *sql.Tx, id int64) ([]string, error) {
 	rows, err := tx.Query(`SELECT a.raw_url,coalesce(h.hops_json,''),coalesce(a.error_type,'') FROM url_attempts a LEFT JOIN attempt_history h ON h.attempt_id=a.id
  WHERE a.run_id=?1 ORDER BY a.id LIMIT -1 OFFSET (SELECT attempted FROM crawl_recovery WHERE run_id=?1)`, id)
@@ -267,15 +277,12 @@ func tailRequests(tx *sql.Tx, id int64) ([]string, error) {
 		}
 		var hops []seo.ResponseHop
 		if json.Unmarshal([]byte(history), &hops) != nil || len(hops) == 0 {
-			switch seo.AttemptStatus(outcome) {
-			case seo.AttemptRobotsDenied, seo.AttemptRobotsUnavailable, seo.AttemptFilteredOut, seo.AttemptBudgetExceeded, seo.AttemptOutOfScope:
-				// The crawl decided this without asking for the page.
-			default:
-				out = append(out, raw)
-			}
+			hops = []seo.ResponseHop{{RequestURL: raw, Termination: outcome}}
 		}
 		for _, h := range hops {
-			out = append(out, h.RequestURL)
+			if h.StatusCode > 0 || !withoutRequest(h.Termination) {
+				out = append(out, h.RequestURL)
+			}
 		}
 	}
 	return out, rows.Err()

@@ -2,6 +2,7 @@ package crawl
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -18,6 +19,9 @@ func TestPauseWithAKeyInASitemapAddress(t *testing.T) {
 	}, map[string]int{}))
 	if err := s.DiscoverSitemaps(t.Context(), cfg.SeedURL); err != nil || len(s.discovery.Memberships) != 1 {
 		t.Fatal(err, s.discovery)
+	}
+	if got := s.discovery.Manifests[0].URL; !strings.HasPrefix(got, "https://site.test/map.xml?key=redacted-") {
+		t.Fatal("a reader cannot tell which sitemap this is", got)
 	}
 	raw, err := s.Snapshot()
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/DiversioTeam/site-lens/internal/report"
 	"github.com/DiversioTeam/site-lens/internal/storage"
 )
 
@@ -166,4 +167,71 @@ func TestOldAddressesStayApart(t *testing.T) {
 	if err := run([]string{"--db", "run.db", "crawl", "issues", "--run", "1", "--url", "https://site.test/a?v=%61"}); err == nil {
 		t.Error("guessed an address")
 	}
+}
+
+// A tail without a new page still holds requests that the site has answered.
+func TestSpentRequestsWaitForTheResume(t *testing.T) {
+	t.Chdir(t.TempDir())
+	threePages(t)
+	db, err := storage.Open("run.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Conn().Exec("CREATE TRIGGER refuse BEFORE INSERT ON saved_pages WHEN NEW.normalized_url LIKE '%/a' BEGIN SELECT RAISE(ABORT,'full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"--db", "run.db", "crawl", "run", "https://site.test/", "--delay", "0"}); err == nil || !strings.Contains(err.Error(), "stopped early") {
+		t.Fatal(err)
+	}
+	if ok, err := db.Recoverable(1); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+}
+
+func TestReportFolderIsNoLink(t *testing.T) {
+	t.Chdir(t.TempDir())
+	threePages(t)
+	ordinaryCLI(t, "crawl", "run", "https://site.test/", "--delay", "0")
+	if err := os.Mkdir("empty", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("empty", "link"); err != nil {
+		t.Skip(err)
+	}
+	for _, out := range []string{"link", "link/"} {
+		if err := run([]string{"--db", "run.db", "report", "generate", "--run", "1", "--out", out}); err == nil {
+			t.Error("wrote through a link")
+		}
+	}
+	if st, err := os.Lstat("link"); err != nil || st.Mode()&os.ModeSymlink == 0 {
+		t.Error("the link is gone", err)
+	}
+	if left, err := os.ReadDir("empty"); err != nil || len(left) != 0 {
+		t.Error(left, err)
+	}
+	undo, err := claimReportFolder("empty", report.ReportData{RunKey: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	undo()
+	if _, err := os.Stat("empty"); err != nil {
+		t.Error("removed a folder that was there before", err)
+	}
+}
+
+// A run that was killed has no coverage yet, only its settings.
+func TestAddressOfAnUnfinishedRun(t *testing.T) {
+	t.Chdir(t.TempDir())
+	threePages(t)
+	ordinaryCLI(t, "crawl", "run", "https://site.test/", "--delay", "0")
+	db, err := storage.Open("run.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Conn().Exec("DELETE FROM crawl_coverage"); err != nil {
+		t.Fatal(err)
+	}
+	ordinaryCLI(t, "crawl", "issues", "--run", "1", "--url", "HTTPS://site.test:443/a#top")
 }

@@ -115,6 +115,10 @@ func absoluteSitemapURL(baseURL, loc string) (string, error) {
 // A sitemap URL is an HTTP resource to fetch, so https://www.example.com/x.xml
 // and https://example.com/x.xml may legitimately be different files.
 func sitemapVisitKey(rawURL string) string {
+	return discoveryIdentity(sitemapAddress(rawURL)) // A checkpoint keeps these keys.
+}
+
+func sitemapAddress(rawURL string) string {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return rawURL
@@ -122,7 +126,7 @@ func sitemapVisitKey(rawURL string) string {
 	u.Scheme = strings.ToLower(u.Scheme)
 	u.Host = strings.ToLower(u.Host)
 	u.Fragment = ""
-	return discoveryIdentity(u.String()) // A checkpoint keeps these keys.
+	return u.String()
 }
 
 const (
@@ -315,7 +319,7 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 	}
 	phase(ctx, fmt.Sprintf("Reading sitemaps, file %d", len(d.Manifests)+1), 0)
 	id := len(d.Manifests)
-	d.Manifests = append(d.Manifests, seo.Manifest{LocationErrors: ref.locationErrors, URL: normalize.Redact(key), Parent: normalize.Redact(ref.parent), Lastmod: ref.lastmod, InvalidLastmod: !validLastmod(ref.lastmod, "sitemapindex")})
+	d.Manifests = append(d.Manifests, seo.Manifest{LocationErrors: ref.locationErrors, URL: normalize.Redact(sitemapAddress(ref.url)), Parent: normalize.Redact(ref.parent), Lastmod: ref.lastmod, InvalidLastmod: !validLastmod(ref.lastmod, "sitemapindex")})
 	manifest := &d.Manifests[id]
 	fail := func(reason string, err error) error {
 		d.Partial = true

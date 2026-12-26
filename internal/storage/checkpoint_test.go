@@ -322,6 +322,12 @@ func TestRecoveryAsksFirst(t *testing.T) {
 	if err := f.db.InsertAttempts([]URLAttempt{{RunID: f.id, RawURL: "https://example.test/closed", NormalizedURL: "https://example.test/closed", AttemptNumber: 1, ErrorType: string(seo.AttemptRobotsDenied)}}); err != nil {
 		t.Fatal(err)
 	}
+	// The redirect was asked for, its destination on another site was not.
+	const social = "https://example.test/social"
+	if err := f.db.InsertAttempts([]URLAttempt{{RunID: f.id, RawURL: social, NormalizedURL: social, AttemptNumber: 1, FinalURL: social, ErrorType: string(seo.AttemptOutOfScope),
+		Hops: []seo.ResponseHop{{Sequence: 1, Try: 1, RequestURL: social, StatusCode: 301, Termination: "redirect"}, {Sequence: 2, Parent: 1, Try: 1, RequestURL: "https://other.test/", Termination: string(seo.AttemptOutOfScope)}}}}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.db.InsertPages([]SavedPage{{RunID: f.id, RawURL: later, NormalizedURL: later, ContentType: "text/html", StatusCode: 200}}); err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +344,7 @@ func TestRecoveryAsksFirst(t *testing.T) {
 		t.Fatal(len(pages), run, err, runErr)
 	}
 	got, err := f.db.RecoverRun(f.id, accept)
-	if err != nil || got == nil || got.Pages != 1 || !reflect.DeepEqual(got.Requests, []string{later + "?1", later}) {
+	if err != nil || got == nil || got.Pages != 1 || !reflect.DeepEqual(got.Requests, []string{later + "?1", later, social}) {
 		t.Fatal(got, err)
 	}
 	f.check(t, f.db, true)

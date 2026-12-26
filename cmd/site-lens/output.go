@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -101,6 +102,9 @@ func reportRunKey(database string, data report.ReportData) (string, error) {
 }
 
 func checkReportFolder(dir string, data report.ReportData) error {
+	if st, err := os.Lstat(filepath.Clean(dir)); err == nil && !st.IsDir() {
+		return fmt.Errorf("%s is not a real folder. Choose a new or empty folder with --out", dir)
+	}
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) || err == nil && len(entries) == 0 {
 		return nil
@@ -126,7 +130,16 @@ func claimReportFolder(dir string, data report.ReportData) (func(), error) {
 	if err := checkReportFolder(dir, data); err != nil {
 		return keep, err
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(filepath.Clean(dir)), 0700); err != nil {
+		return keep, err
+	}
+	err := os.Mkdir(dir, 0700)
+	created := err == nil
+	if err != nil && !os.IsExist(err) {
+		return keep, err
+	}
+	claim, err := json.Marshal(report.PackageManifest{RunKey: data.RunKey, RunID: data.Run.ID})
+	if err != nil {
 		return keep, err
 	}
 	name := filepath.Join(dir, report.FileManifestJSON)
@@ -138,10 +151,15 @@ func claimReportFolder(dir string, data report.ReportData) (func(), error) {
 		return keep, err
 	}
 	undo := func() {
-		os.Remove(name)
-		os.Remove(dir) // Only an empty folder goes.
+		// A second report of the same run can have finished in the meantime.
+		if b, err := os.ReadFile(name); err == nil && bytes.Equal(b, claim) {
+			os.Remove(name)
+		}
+		if created {
+			os.Remove(dir) // Only an empty folder goes.
+		}
 	}
-	err = json.NewEncoder(f).Encode(report.PackageManifest{RunKey: data.RunKey, RunID: data.Run.ID})
+	_, err = f.Write(claim)
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
