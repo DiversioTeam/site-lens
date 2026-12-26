@@ -3,6 +3,7 @@ package extract
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -246,6 +247,21 @@ func TestPageAliases(t *testing.T) {
 		if path == "copy" && fmt.Sprint(got) != "[page_alias]" || path != "copy" && len(got) != 0 {
 			t.Error(path, got)
 		}
+	}
+}
+
+func TestUnrelatedCopyBesideDirectoryIndex(t *testing.T) {
+	var pages []IssuePage
+	for i, path := range []string{"", "index.html", "copy"} {
+		p := contentSignalIssuePage(int64(i+1), "https://site.test/"+path, "Our full opening times", "Hours for the coming week", strings.Repeat("a", 64), 100, strings.Repeat("b", 64))
+		p.CanonicalURL = ""
+		if path == "index.html" {
+			p.CanonicalURL = "https://site.test/"
+		}
+		pages = append(pages, p)
+	}
+	if got := issueCodes(NewIssueRuleEngine().AnalyzePages(pages)); !slices.Contains(got, "page_alias") {
+		t.Fatal(got)
 	}
 }
 
