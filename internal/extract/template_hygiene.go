@@ -1,7 +1,6 @@
 package extract
 
 import (
-	"golang.org/x/net/html"
 	"regexp"
 	"slices"
 	"sort"
@@ -167,7 +166,6 @@ func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
 		{field: "meta_description", values: []string{page.MetaDescription}},
 		{field: "h1", values: []string{page.H1}},
 		{field: "heading", values: append(slices.Clone(page.H2), page.H3...)},
-		{field: "visible_text", values: []string{page.ContentSignals.DefaultText}},
 		{field: "og:title", values: collectMetaValuesIgnoreCase(page.OGTags, "og:title")},
 		{field: "og:description", values: collectMetaValuesIgnoreCase(page.OGTags, "og:description")},
 		{field: "twitter:title", values: collectMetaValuesIgnoreCase(page.TwitterTags, "twitter:title")},
@@ -182,7 +180,7 @@ func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
 		fieldMatched := false
 		for _, raw := range c.values {
 			matches := templateVariablePattern.FindAllString(raw, -1)
-			if isDefaultText(raw) {
+			if c.field != "heading" && isDefaultText(raw) {
 				matches = []string{cleanText(raw)}
 			}
 			if len(matches) == 0 {
@@ -301,40 +299,4 @@ func isDefaultText(raw string) bool {
 		return true
 	}
 	return false
-}
-
-// Keep only a matched phrase. Inline markup does not split a paragraph.
-func defaultBlockText(root *html.Node) string {
-	var match string
-	var walk func(*html.Node, *strings.Builder)
-	walk = func(n *html.Node, b *strings.Builder) {
-		if match != "" {
-			return
-		}
-		if n.Type == html.TextNode {
-			b.WriteString(n.Data)
-			return
-		}
-		if n.Type == html.ElementNode {
-			if skippedTextElements[n.Data] || hiddenUpTo(n, n.Parent, true) || n.Data == "head" {
-				return
-			}
-			switch n.Data {
-			case "body", "main", "article", "section", "aside", "div", "header", "footer", "nav", "p", "li", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "figcaption", "dt", "dd":
-				b = &strings.Builder{}
-				defer func() {
-					if match == "" && isDefaultText(b.String()) {
-						match = cleanText(b.String())
-					}
-				}()
-			case "br":
-				b.WriteByte(' ')
-			}
-		}
-		for child := n.FirstChild; child != nil; child = child.NextSibling {
-			walk(child, b)
-		}
-	}
-	walk(root, &strings.Builder{})
-	return match
 }

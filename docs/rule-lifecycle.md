@@ -35,7 +35,8 @@ Only empty or missing text keeps the warning. Display space varies.
 
 The new field hint uses information instead of an unnamed field warning.
 The new address check replaces duplicate metadata and wording findings
-for identical text. Default text now counts as unfinished template text.
+for identical text. Default text in a title, description or main heading
+now counts as unfinished template text.
 These changes affect gates that count warnings or errors. Review a fresh
 baseline before using one for a release decision.
 

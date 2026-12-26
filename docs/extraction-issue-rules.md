@@ -1199,6 +1199,6 @@ identical text are still reviewed separately.
 
 The unfinished template check also matches “Your Custom Text Here”,
 “Add Your Heading Text Here”, “Your Title Here” and “Lorem ipsum dolor sit amet”.
-The whole title, description, heading or visible block must match,
-ignoring case and extra spaces. A mention in a sentence does not count.
-New captures save one matched block in content_signals.default_text.
+The whole title, description or main heading must match, ignoring case and
+extra spaces. Other text is not checked: website builders often keep such
+texts in the page and hide them with a style sheet.

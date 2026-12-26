@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"cmp"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -110,7 +111,7 @@ func observeControl(n *html.Node, ids map[string]*html.Node, native map[*html.No
 
 func placeholderName(n *html.Node) string {
 	if n.Data == "textarea" {
-		return cleanText(attr(n, "placeholder"))
+		return cmp.Or(cleanText(attr(n, "placeholder")), cleanText(attr(n, "aria-placeholder")))
 	}
 	if n.Data == "input" {
 		switch strings.ToLower(strings.TrimSpace(attr(n, "type"))) {
@@ -118,7 +119,7 @@ func placeholderName(n *html.Node) string {
 			return ""
 		default:
 			// Unknown input types fall back to text.
-			return cleanText(attr(n, "placeholder"))
+			return cmp.Or(cleanText(attr(n, "placeholder")), cleanText(attr(n, "aria-placeholder")))
 		}
 	}
 	return ""

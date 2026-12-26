@@ -175,7 +175,7 @@ func TestReachableFieldNames(t *testing.T) {
  <input aria-labelledby=x placeholder="ignored"><span hidden id=x>Term</span>
  <input aria-label="Phone" placeholder="ignored"><textarea title="Notes" placeholder="ignored"></textarea>
  <div hidden><input></div><input inert><div style="display:none"><input></div><input style="visibility: hidden">
- <input aria-hidden=true tabindex="-1"><input aria-hidden=true><input type=checkbox placeholder=ignored>`))
+ <input aria-hidden=true tabindex="-1"><input aria-hidden=true><input type=checkbox placeholder=ignored><input placeholder="" aria-placeholder="City">`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestReachableFieldNames(t *testing.T) {
 	p.Accessibility = doc.Accessibility
 	c := p.Accessibility.Controls
 	got := strings.Join(issueCodes(NewIssueRuleEngine().AnalyzePages([]IssuePage{p})), ",")
-	if c.Fields != 7 || c.UnlabelledFields != 2 || !strings.Contains(got, "placeholder_only_field") {
+	if c.Fields != 8 || c.UnlabelledFields != 2 || c.PlaceholderOnly != 2 || !strings.Contains(got, "placeholder_only_field") {
 		t.Fatal(c, got)
 	}
 }
@@ -260,20 +260,22 @@ func TestLengthIsAHint(t *testing.T) {
 	}
 }
 
+// Website builders keep such texts in the page and hide them with a style
+// sheet. Only a title, a description and the main heading are beyond doubt.
 func TestBuilderDefaults(t *testing.T) {
 	for html, want := range map[string]bool{
-		"<title>Your Custom Text Here</title>":                                                          true,
-		"<meta name=description content='Lorem ipsum dolor sit amet'>":                                  true,
-		"<h5>Add Your Heading Text Here</h5>":                                                           true,
-		"<p>Example</p><p>Your <b>Custom</b> Text Here</p>":                                             true,
-		"<p>About <span>Your Custom Text Here</span> and other defaults.</p>":                           false,
-		"<p hidden>Your Custom Text Here</p><div style='display:none'>Lorem ipsum dolor sit amet</div>": false,
+		"<title>Your Custom Text Here</title>":                         true,
+		"<meta name=description content='Lorem ipsum dolor sit amet'>": true,
+		"<h1>Your <b>Title</b> Here</h1>":                              true,
+		"<h5>Add Your Heading Text Here</h5>":                          false,
+		"<p>Your Custom Text Here</p>":                                 false,
+		"<h1>About “Your Custom Text Here”</h1>":                       false,
 	} {
 		d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(html))
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, tokens := detectTemplateVariableLeaks(IssuePage{Title: d.Title, MetaDescription: d.MetaDescription, ContentSignals: d.ContentSignals})
+		_, tokens := detectTemplateVariableLeaks(IssuePage{Title: d.Title, MetaDescription: d.MetaDescription, H1: d.H1, ContentSignals: d.ContentSignals})
 		if (len(tokens) > 0) != want {
 			t.Error(html, tokens)
 		}
