@@ -121,3 +121,9 @@ func TestDotSegments(t *testing.T) {
 		}
 	}
 }
+
+func TestQueryHexCase(t *testing.T) {
+	if MustNormalize("https://a.test/?q=%c3%a9") != MustNormalize("https://a.test/?q=%C3%A9") {
+		t.Error("same bytes, different keys")
+	}
+}

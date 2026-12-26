@@ -52,7 +52,7 @@ func Normalize(raw string) (string, error) {
 	if u.Host != "" && strings.Contains(u.RawPath, "/.") {
 		u = u.ResolveReference(u)
 	}
-	u.RawQuery = comparisonEscapes(u.RawQuery, false)
+	u.RawQuery = comparisonEscapes(u.RawQuery)
 
 	// HTTP origin-form serializes an empty request target as "/".
 	if u.Host != "" && u.Path == "" && (u.Scheme == "https" || u.Scheme == "http") {

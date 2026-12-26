@@ -37,7 +37,7 @@ func hexUpper(b byte) byte {
 }
 
 // Decode only unreserved octets. A slash inside a segment must stay escaped.
-func comparisonEscapes(path string, upper bool) string {
+func comparisonEscapes(path string) string {
 	if !strings.Contains(path, "%") {
 		return path
 	}
@@ -48,8 +48,6 @@ func comparisonEscapes(path string, upper bool) string {
 				c := decoded[0]
 				if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.ContainsRune("-._~", rune(c)) {
 					b.WriteByte(c)
-				} else if !upper {
-					b.WriteString(path[i : i+3])
 				} else {
 					b.WriteByte('%')
 					b.WriteByte(hexUpper(path[i+1]))
@@ -68,7 +66,7 @@ func comparisonEscapes(path string, upper bool) string {
 // A value copy keeps the request URI intact for transmission.
 func PathKey(u url.URL) string {
 	PreserveEncodedPath(&u)
-	return comparisonEscapes(u.EscapedPath(), true)
+	return comparisonEscapes(u.EscapedPath())
 }
 
 // UnicodeURL is a display companion to an encoded comparison key. Delimiters

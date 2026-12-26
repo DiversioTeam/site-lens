@@ -162,7 +162,7 @@ func TestReleaseEscapedPathEvidence(t *testing.T) {
 		{"distinct separator", "/docs/a%2fb", "/docs/a/b", ReleaseIncomplete},
 		{"distinct case", "/docs/a%2fb", "/docs/A%2Fb", ReleaseIncomplete},
 		{"distinct query order", "/docs/a%2fb?q=x&q=y", "/docs/a%2Fb?q=y&q=x", ReleaseIncomplete},
-		{"distinct query escapes", "/docs/a%2fb?q=%2f", "/docs/a%2Fb?q=%2F", ReleaseIncomplete},
+		{"equivalent query escapes", "/docs/a%2fb?q=%2f", "/docs/a%2Fb?q=%2F", ReleasePass},
 		{"missing attempt", "/docs/a%2fb", "/docs/a%2Fb", ReleaseIncomplete},
 		{"new finding", "/docs/a%2fb", "/docs/a%2Fb", ReleaseRegression},
 	} {
