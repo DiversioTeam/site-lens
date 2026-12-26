@@ -26,3 +26,14 @@ func TestBoundUnread(t *testing.T) {
 		t.Fatal(len(data.Discovery.Rows), len(data.Coverage.Dispositions))
 	}
 }
+
+func TestScoreForSample(t *testing.T) {
+	run := sampledRun(1, "/a", "/b")
+	run.CompletionReason = "budget"
+	run.Dispositions = map[string]string{"/c": "budget"}
+	d := Build(run, BuildOptions{BaselineRun: &run})
+	html, err := RenderStakeholderHTML(d)
+	if err != nil || !strings.Contains(RenderMarkdown(d), "Sample score for the 2 pages read") || d.Health.Overall != nil || d.Diff.OverallScoreDelta != nil || strings.Contains(html, "N/A") || !strings.Contains(html, "Score of the 2 pages read. The site has more.") {
+		t.Fatal(err, d.Health)
+	}
+}

@@ -43,7 +43,11 @@ func RenderMarkdown(data ReportData) string {
 	}
 	b.WriteString("## Deterministic Health Scores (0–100)\n\n")
 	if data.Health.UnavailableReason != "" {
-		fmt.Fprintf(&b, "Scores unavailable. %s.\n\n", data.Health.UnavailableReason)
+		fmt.Fprintf(&b, "Site scores unavailable. %s.\n\n", data.Health.UnavailableReason)
+		if data.SampleHealth.Overall != nil {
+			fmt.Fprintln(&b, data.SampleScoreText())
+			b.WriteString("\n")
+		}
 	}
 	b.WriteString("| Dimension | Score |")
 	if data.Diff != nil {
@@ -351,4 +355,13 @@ func statusLabel(code *int, errType string) string {
 		return errType
 	}
 	return "unknown"
+}
+
+// SampleScoreText labels the scope of a score outside the HTML report.
+func (data ReportData) SampleScoreText() string {
+	noun := "pages"
+	if data.Coverage.SavedHTMLPages == 1 {
+		noun = "page"
+	}
+	return fmt.Sprintf("Sample score for the %d %s read is %s/100.", data.Coverage.SavedHTMLPages, noun, FormatScore(data.SampleHealth.Overall))
 }

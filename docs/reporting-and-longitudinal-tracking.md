@@ -85,8 +85,10 @@ A warning stays P1 even if it affects every page.
 All five scores are nullable. An empty HTML sample, interrupted crawl,
 untested budget remainder, extraction failure, inaccessible robots policy
 or partial, unknown or mixed rule evaluation can withhold scores. Read
-`health.unavailable_reason` before interpreting them. Markdown and HTML
-use N/A, and the chart leaves gaps. A measured zero is still a score.
+`health.unavailable_reason` before interpreting them. The chart leaves gaps.
+For a completed run with pages and a known full set of checks,
+`sample_health` applies the same weights to the observations even when
+coverage is incomplete. Only `health` feeds comparisons and trends. A measured zero is still a score.
 
 Error, warning and informational control weights are 35, 18 and 7. The
 penalty uses the fraction of eligible subjects affected by each check.

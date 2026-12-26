@@ -65,7 +65,12 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	}
 	priorityFixes := buildPriorityFixes(brokenURLs, groups, coverage.ObservedURLs, keyPages)
 
+	sample := health
+	if health.Overall == nil && len(currentEvidence.pages) > 0 && current.State == "completed" && !incompleteRules(ruleVersion) {
+		sample = computeHealthScores(coverage, groups, "")
+	}
 	data := ReportData{
+		SampleHealth:   sample,
 		Rendering:      current.Rendering,
 		Experience:     current.Experience,
 		Locale:         current.Locale,

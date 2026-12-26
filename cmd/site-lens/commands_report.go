@@ -251,10 +251,14 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 	}
 	fmt.Printf("Report package generated for %s (run #%d)\n", data.Site.BaseDomain, data.Run.ID)
 	fmt.Printf("  Directory:        %s\n", manifest.PackageDir)
-	fmt.Printf("  Health Scores:    Overall=%s  SEO=%s  Tech=%s  A11y=%s  AI/GEO=%s\n",
-		report.FormatScore(data.Health.Overall), report.FormatScore(data.Health.SEO), report.FormatScore(data.Health.Technical), report.FormatScore(data.Health.Accessibility), report.FormatScore(data.Health.AIGEO))
+	if data.Health.Overall != nil {
+		fmt.Printf("  Health Scores:    Overall=%s  SEO=%s  Tech=%s  A11y=%s  AI/GEO=%s\n",
+			report.FormatScore(data.Health.Overall), report.FormatScore(data.Health.SEO), report.FormatScore(data.Health.Technical), report.FormatScore(data.Health.Accessibility), report.FormatScore(data.Health.AIGEO))
+	} else if data.SampleHealth.Overall != nil {
+		fmt.Println(" ", data.SampleScoreText())
+	}
 	if data.Health.UnavailableReason != "" {
-		fmt.Printf("  Scores unavailable: %s\n", data.Health.UnavailableReason)
+		fmt.Printf("  Site scores unavailable: %s\n", data.Health.UnavailableReason)
 	}
 	fmt.Printf("  Files:            %s\n", strings.Join(manifest.Files, ", "))
 	if manifest.CurrentLink != "" {

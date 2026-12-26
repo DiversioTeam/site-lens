@@ -145,44 +145,51 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
 
   {{with .Coverage.UnreadOmitted}}<p>{{.}} unread addresses left out of the report. The database keeps the full list.</p>{{end}}
   {{if .Coverage.ValidatorsCaptured}}<p>Stored validators · {{.Coverage.ValidatorsCaptured}}. Conditional attempts · {{.Coverage.ConditionalRequests}}. Reused after HTTP 304 · {{.Coverage.RevalidatedPages}}. Full retries requested · {{.Coverage.ValidationRetries}}. Status totals describe effective responses.</p>{{end}}
-  {{if .Health.UnavailableReason}}<p>Scores unavailable. {{.Health.UnavailableReason}}.</p>{{end}}
+  {{if .Health.UnavailableReason}}<p>Site score unavailable. {{.Health.UnavailableReason}}.</p>{{end}}
   {{with .Diff}}{{with .DiscoveryNote}}<p>{{.}}</p>{{end}}{{end}}
   {{if and .Diff .Diff.ScoreUnavailableReason}}<p>Score changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
   {{if and .Diff (not .Diff.IncompatibleReason)}}<p>{{.Diff.ComparablePages}} shared HTML pages · {{.Diff.URLCounts.FixedBroken}} broken URLs fixed · {{.Diff.URLCounts.UnobservedBroken}} broken URLs unobserved · {{.Diff.URLCounts.Moved}} moved URLs</p>{{end}}
   <p class="muted">Scores cover source checks on {{.Coverage.SavedHTMLPages}} saved HTML pages. They cannot establish search visibility, AI citations or accessibility conformance.</p>
   <p class="muted">{{.Accessibility.Scope}}</p>
+  {{$scores := .Health}}
+  {{if and (not .Health.Overall) .SampleHealth.Overall}}
+  {{$scores = .SampleHealth}}
+  <h2>Score of the {{.Coverage.SavedHTMLPages}} {{if eq .Coverage.SavedHTMLPages 1}}page{{else}}pages{{end}} read. {{if or .Run.Waiting (eq .Run.CompletionReason "budget")}}The site has more.{{else}}We could not check the whole site.{{end}}</h2>
+  {{end}}
+  {{if $scores.Overall}}
   <section class="grid grid-5">
     <div class="card">
       <div class="mono muted">OVERALL HEALTH</div>
-      <div class="score-val" style="color:{{scoreColor .Health.Overall}}">{{score .Health.Overall}}{{if .Health.Overall}}<span class="muted" style="font-size:14px">/100</span>{{end}}</div>
-      {{if .Diff}}<div class="mono muted">vs Run #{{.Diff.BaseRunID}}: {{scoreDelta .Diff.OverallScoreDelta}}</div>{{end}}
-      {{if .Health.Overall}}<div class="bar"><span style="width:{{.Health.Overall}}%;background:{{scoreColor .Health.Overall}}"></span></div>{{end}}
+      <div class="score-val" style="color:{{scoreColor $scores.Overall}}">{{score $scores.Overall}}{{if $scores.Overall}}<span class="muted" style="font-size:14px">/100</span>{{end}}</div>
+      {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">vs Run #{{.Diff.BaseRunID}}: {{scoreDelta .Diff.OverallScoreDelta}}</div>{{end}}
+      {{if $scores.Overall}}<div class="bar"><span style="width:{{$scores.Overall}}%;background:{{scoreColor $scores.Overall}}"></span></div>{{end}}
     </div>
     <div class="card">
       <div class="mono muted">SEO</div>
-      <div class="score-val" style="color:{{scoreColor .Health.SEO}}">{{score .Health.SEO}}</div>
-      {{if .Diff}}<div class="mono muted">Delta: {{scoreDelta .Diff.SEOScoreDelta}}</div>{{end}}
-      {{if .Health.SEO}}<div class="bar"><span style="width:{{.Health.SEO}}%;background:{{scoreColor .Health.SEO}}"></span></div>{{end}}
+      <div class="score-val" style="color:{{scoreColor $scores.SEO}}">{{score $scores.SEO}}</div>
+      {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Delta: {{scoreDelta .Diff.SEOScoreDelta}}</div>{{end}}
+      {{if $scores.SEO}}<div class="bar"><span style="width:{{$scores.SEO}}%;background:{{scoreColor $scores.SEO}}"></span></div>{{end}}
     </div>
     <div class="card">
       <div class="mono muted">TECHNICAL</div>
-      <div class="score-val" style="color:{{scoreColor .Health.Technical}}">{{score .Health.Technical}}</div>
+      <div class="score-val" style="color:{{scoreColor $scores.Technical}}">{{score $scores.Technical}}</div>
       <div class="mono muted">Broken URLs: {{.Coverage.BrokenURLCount}}</div>
-      {{if .Health.Technical}}<div class="bar"><span style="width:{{.Health.Technical}}%;background:{{scoreColor .Health.Technical}}"></span></div>{{end}}
+      {{if $scores.Technical}}<div class="bar"><span style="width:{{$scores.Technical}}%;background:{{scoreColor $scores.Technical}}"></span></div>{{end}}
     </div>
     <div class="card">
       <div class="mono muted">ACCESSIBILITY</div>
-      <div class="score-val" style="color:{{scoreColor .Health.Accessibility}}">{{score .Health.Accessibility}}</div>
-      {{if .Diff}}<div class="mono muted">Delta: {{scoreDelta .Diff.A11yScoreDelta}}</div>{{end}}
-      {{if .Health.Accessibility}}<div class="bar"><span style="width:{{.Health.Accessibility}}%;background:{{scoreColor .Health.Accessibility}}"></span></div>{{end}}
+      <div class="score-val" style="color:{{scoreColor $scores.Accessibility}}">{{score $scores.Accessibility}}</div>
+      {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Delta: {{scoreDelta .Diff.A11yScoreDelta}}</div>{{end}}
+      {{if $scores.Accessibility}}<div class="bar"><span style="width:{{$scores.Accessibility}}%;background:{{scoreColor $scores.Accessibility}}"></span></div>{{end}}
     </div>
     <div class="card">
       <div class="mono muted">AI / GEO READINESS</div>
-      <div class="score-val" style="color:{{scoreColor .Health.AIGEO}}">{{score .Health.AIGEO}}</div>
-      {{if .Diff}}<div class="mono muted">Delta: {{scoreDelta .Diff.AIGEOScoreDelta}}</div>{{end}}
-      {{if .Health.AIGEO}}<div class="bar"><span style="width:{{.Health.AIGEO}}%;background:{{scoreColor .Health.AIGEO}}"></span></div>{{end}}
+      <div class="score-val" style="color:{{scoreColor $scores.AIGEO}}">{{score $scores.AIGEO}}</div>
+      {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Delta: {{scoreDelta .Diff.AIGEOScoreDelta}}</div>{{end}}
+      {{if $scores.AIGEO}}<div class="bar"><span style="width:{{$scores.AIGEO}}%;background:{{scoreColor $scores.AIGEO}}"></span></div>{{end}}
     </div>
   </section>
+  {{else}}<div class="card">No score. {{.Health.UnavailableReason}}.</div>{{end}}
 
   <h2>Crawl Coverage &amp; Domain Snapshot <span class="pill pill-fact">Observed Facts</span></h2>
   <section class="grid grid-3">
@@ -201,7 +208,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     </div>
     <div class="card">
       <div class="mono muted" style="margin-bottom:8px">AI / GEO SIGNALS</div>
-      <div class="kv"><span>Typed JSON-LD Coverage</span><strong>{{if .Coverage.SavedHTMLPages}}{{pct .AIGEO.StructuredDataCoverage}}{{else}}N/A{{end}}</strong></div>
+      <div class="kv"><span>Typed JSON-LD Coverage</span><strong>{{if .Coverage.SavedHTMLPages}}{{pct .AIGEO.StructuredDataCoverage}}{{else}}No pages read{{end}}</strong></div>
       <div class="kv"><span>Invalid JSON-LD Pages</span><strong>{{.AIGEO.InvalidJSONLDPages}}</strong></div>
       <div class="kv"><span>Raw Shortcode / Markup Pollution</span><strong>{{.AIGEO.RawMarkupPollutionPages}}</strong></div>
       <div class="kv"><span>Weak Answer Structure</span><strong>{{.AIGEO.WeakAnswerReadiness}}</strong></div>
@@ -387,7 +394,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   {{if .Run.CompletionReason}}<p>Completion reason <strong>{{.Run.CompletionReason}} · {{.Run.Waiting}} waiting</strong></p>{{end}}
   {{with .Coverage.UnreadOmitted}}<p>{{.}} unread addresses left out of the report. The database keeps the full list.</p>{{end}}
   {{if .Coverage.ValidatorsCaptured}}<p>Stored validators · {{.Coverage.ValidatorsCaptured}}. Conditional attempts · {{.Coverage.ConditionalRequests}}. Reused after HTTP 304 · {{.Coverage.RevalidatedPages}}. Full retries requested · {{.Coverage.ValidationRetries}}. Status totals describe effective responses.</p>{{end}}
-  {{if .Health.UnavailableReason}}<p>Scores unavailable. {{.Health.UnavailableReason}}.</p>{{end}}
+  {{if .Health.UnavailableReason}}<p>Site score unavailable. {{.Health.UnavailableReason}}.</p>{{end}}
   {{if .Diff}}
   <h2>Run-over-Run Diff (Run #{{.Diff.BaseRunID}} &rarr; Run #{{.Diff.TargetRunID}})</h2>
   <div class="card mono" style="margin-bottom:16px">
@@ -619,7 +626,7 @@ func buildTrendSVG(points []TrendPoint) template.HTML {
 	for i, pt := range points {
 		x := float64(padL) + (plotW * float64(i) / float64(len(points)-1))
 		if pt.Health.Overall == nil {
-			fmt.Fprintf(&b, `<text x="%.1f" y="%d" text-anchor="middle" fill="#a1a1aa" font-size="11"><title>%s</title>N/A</text>`, x, height/2, template.HTMLEscapeString(pt.Health.UnavailableReason))
+			fmt.Fprintf(&b, `<text x="%.1f" y="%d" text-anchor="middle" fill="#a1a1aa" font-size="11"><title>%s</title>No score</text>`, x, height/2, template.HTMLEscapeString(pt.Health.UnavailableReason))
 		}
 		fmt.Fprintf(&b, `<text x="%.1f" y="%d" text-anchor="middle" fill="#a1a1aa" font-size="10" font-family="monospace">%s</text>`, x, height-8, template.HTMLEscapeString(pt.Date))
 	}

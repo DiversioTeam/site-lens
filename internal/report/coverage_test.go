@@ -134,7 +134,7 @@ func TestNoCoverageRendersAsUnavailable(t *testing.T) {
 	if !strings.Contains(exec, "white-space: nowrap;") || !strings.Contains(tech, "#issues-table th, #issues-table td:nth-child(1)") {
 		t.Fatal("missing nowrap guards for report badges and compact table columns")
 	}
-	if strings.Contains(exec, "44.0,18.0 940.0,18.0") || !strings.Contains(exec, "N/A") || !strings.Contains(exec, "unknown") ||
+	if strings.Contains(exec, "44.0,18.0 940.0,18.0") || strings.Contains(exec, "N/A") || !strings.Contains(exec, "unknown") ||
 		!strings.Contains(RenderMarkdown(r), "unknown on `/none`") {
 		t.Fatal("trend bridged a gap or unknown crawler misreported")
 	}

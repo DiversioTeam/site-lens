@@ -127,6 +127,7 @@ type BuildOptions struct {
 
 // ReportData is the complete, deterministic, machine-readable report structure.
 type ReportData struct {
+	SampleHealth   HealthScores                   `json:"sample_health"`
 	Profile        *seo.ProfileAudit              `json:"profile,omitempty"`
 	Overlap        *seo.OverlapAudit              `json:"overlap,omitempty"`
 	Graph          *seo.GraphAudit                `json:"graph,omitempty"`
