@@ -186,7 +186,7 @@ func (q *urlQueue) promote(key, parent string, depth int) bool {
 		if item.NormURL != key {
 			continue
 		}
-		if item.Discovered && item.Depth == 0 {
+		if item.Discovered && !item.Forward && item.Depth == 0 {
 			item.Depth = depth
 			item.Parent, _ = normalize.Normalize(parent)
 			q.items = append(slices.Delete(q.items, i, i+1), item)
@@ -291,7 +291,9 @@ func (q *urlQueue) refuses(item queueItem) bool {
 }
 
 // Promote only an admitted address. Preserve the priority across pauses.
-func (q *urlQueue) prefer(key string) {
+func (q *urlQueue) prefer(key string) { q.prioritize(key, "", 0) }
+
+func (q *urlQueue) prioritize(key, forwardedFrom string, depth int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if !q.index[key] {
@@ -302,7 +304,18 @@ func (q *urlQueue) prefer(key string) {
 			if item.Priority == 0 && q.quota == 0 {
 				q.nonzero++
 			}
-			q.items[i].Priority = math.MaxInt
+			item.Priority = math.MaxInt
+			if forwardedFrom != "" {
+				item.Depth = min(depth, item.Depth)
+				item.Parent = ""
+				item.Forward = true
+				copy(q.items[1:i+1], q.items[:i])
+				i = 0
+				if seed, _ := normalize.Normalize(q.seed); seed == forwardedFrom {
+					q.seed = key
+				}
+			}
+			q.items[i] = item
 			q.reorder = true
 			return
 		}

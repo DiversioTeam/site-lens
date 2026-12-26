@@ -62,7 +62,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"math"
 	"net/http"
 	"net/url"
 	"path"
@@ -240,30 +239,7 @@ func (s *Scheduler) forward(key, source, target string, depth int) {
 	if s.scheduleFrom(target, "", depth, discoveredCandidate, internal) != nil {
 		return
 	}
-	q := s.queue
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if !q.index[dest] {
-		return
-	}
-	for i, item := range q.items {
-		if item.NormURL != dest {
-			continue
-		}
-		if item.Priority == 0 {
-			q.nonzero++
-		}
-		item.Priority = math.MaxInt
-		item.Depth = min(depth, item.Depth)
-		item.Parent = ""
-		item.Forward = true
-		copy(q.items[1:i+1], q.items[:i])
-		q.items[0] = item
-		if seed, _ := normalize.Normalize(q.seed); seed == key {
-			q.seed = dest
-		}
-		break
-	}
+	s.queue.prioritize(dest, key, depth)
 }
 
 type candidateSource uint8

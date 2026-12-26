@@ -95,7 +95,7 @@ func applyValidatedDocument(r *FetchResult, hop *seo.ResponseHop, prior *PriorDo
 }
 
 func (o *Orchestrator) captureValidator(ctx context.Context, id int64, key string, r *FetchResult, doc seo.PageExtraction) error {
-	if !o.config.CaptureValidators || r.Validator == "" || r.StatusCode != 200 || len(r.Hops) != 1 || unsafeCheckpointValue(r.FinalURL) || doc.Passages == nil {
+	if unsafeCheckpointValue(doc.ContentSignals.RefreshURL) || !o.config.CaptureValidators || r.Validator == "" || r.StatusCode != 200 || len(r.Hops) != 1 || unsafeCheckpointValue(r.FinalURL) || doc.Passages == nil {
 		return nil
 	}
 	// The link table stores normalized targets. Never reissue a comparison

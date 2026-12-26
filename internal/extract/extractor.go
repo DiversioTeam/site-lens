@@ -1239,7 +1239,7 @@ func clientBinding(n *html.Node) bool {
 }
 
 // The first valid refresh wins, including a slow refresh or a reload.
-var refreshContent = regexp.MustCompile(`(?i)^\s*([0-9]+(?:\.[0-9]+)?)\s*(?:[;,]\s*(?:url\s*=\s*)?(.+))?$`)
+var refreshContent = regexp.MustCompile(`(?i)^\s*([0-9]+(?:\.[0-9]+)?)\s*(?:[;,]\s*(?:url\s*=\s*)?(.*))?$`)
 
 func refreshTarget(root *html.Node, pageURL, base string) string {
 	for n := range root.Descendants() {

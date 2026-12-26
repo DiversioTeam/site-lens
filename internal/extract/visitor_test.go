@@ -161,3 +161,9 @@ func TestAliasGroupEvidence(t *testing.T) {
 		t.Fatal(aliases, skips)
 	}
 }
+
+func TestEmptyRefresh(t *testing.T) {
+	for _, value := range []string{"0;url=", "0;URL = ", "0; url=''", "0; url=  ", "0;"} {
+		checkVisitorRule(t, `<meta http-equiv="refresh" content="`+value+`">`, "meta_refresh_redirect", "")
+	}
+}

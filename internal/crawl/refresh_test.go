@@ -1,6 +1,7 @@
 package crawl
 
 import (
+	"context"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 	"net/http"
 	"testing"
@@ -49,5 +50,41 @@ func TestRefreshFrontier(t *testing.T) {
 				t.Error(p.RawURL, p.Depth)
 			}
 		}
+	}
+}
+
+type validatorRecorder struct {
+	*testStore
+	saved bool
+}
+
+func (s *validatorRecorder) SaveValidator(context.Context, int64, string, string, seo.ResponseHop) error {
+	s.saved = true
+	return nil
+}
+
+func TestUnsafeRefreshCannotBeReplayed(t *testing.T) {
+	store := &validatorRecorder{testStore: newTestStore()}
+	o := Orchestrator{store: store, config: seo.RuntimeConfig{CaptureValidators: true}}
+	doc := seo.PageExtraction{Passages: &seo.PassageSet{}, ContentSignals: seo.ContentSignals{RefreshURL: "https://site.test/?token=value"}}
+	resp := &FetchResult{FinalURL: "https://site.test/", StatusCode: 200, Validator: validationTag, Hops: []seo.ResponseHop{{}}}
+	if err := o.captureValidator(t.Context(), 1, resp.FinalURL, resp, doc); err != nil || store.saved {
+		t.Fatal(err, store.saved)
+	}
+}
+
+func TestRefreshBeatsLinkAndSitemap(t *testing.T) {
+	const start = "https://site.test/old"
+	const dest = "https://site.test/next"
+	s := NewScheduler(seo.RuntimeConfig{Audit: true, SeedURL: start, MaxDepth: 3, MaxURLs: 4}, nil)
+	if err := s.schedule(dest, 0, false, true); err != nil {
+		t.Fatal(err)
+	}
+	s.forward(start, start, dest, 0)
+	if err := s.AddDiscovered(dest, start, 0, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, key, depth := s.queue.Pop(); depth != 0 || key != dest {
+		t.Fatal(key, depth)
 	}
 }
