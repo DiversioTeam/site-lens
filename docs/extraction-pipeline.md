@@ -329,8 +329,8 @@ text hash). If main-text extraction returns no usable text, downstream logic doe
 not assume the page is thin; future rules can distinguish "empty page" from
 "text extraction unavailable" once richer extraction status is stored.
 
-`issues.rule_version` records the rule set version (currently
-`extraction-issues-v9`) so future report comparisons can explain why a finding
+`issues.rule_version` records the rule set version (see the
+[current catalog](extraction-issue-rules.md)) so future report comparisons can explain why a finding
 changed.
 
 The deterministic extraction issue refresh now follows this model:

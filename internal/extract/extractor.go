@@ -177,6 +177,7 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 	extractDocumentLinks(root, pageURL, baseURL, &out, labels)
 	extractDocumentAccessibility(root, baseURL, &out, labels)
 	extractDocumentText(root, limit, &out)
+	out.ContentSignals.ScriptOnly = scriptOnly(root, &out)
 	out.ContentSignals.RefreshURL = refreshTarget(root, pageURL, baseURL)
 	out.Passages = extractPassages(root, baseURL, out.Lang, out.MetaTags, limit)
 	return out, nil
@@ -261,7 +262,7 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 					jsonLD = append(jsonLD, seo.JSONLDRecord{Raw: raw, Valid: json.Valid([]byte(raw))})
 				}
 			case "img":
-				if hiddenUpTo(n, nil, true) {
+				if hiddenUpTo(n, nil, true) || trackingPixel(n) {
 					break
 				}
 				if imageURL := imageSource(baseURL, n); imageURL != "" {
@@ -623,7 +624,8 @@ func documentIDs(root *html.Node) map[string]*html.Node {
 //     aria-label, aria-labelledby, title, or nested svg title/aria-label)
 func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.PageExtraction, labels map[string]*html.Node) {
 	mainCount := 0
-	navigation, content := false, false
+	navigation, content, skip := false, false, false
+	linksSeen, linksBefore := 0, 0
 	listLinks := map[*html.Node]int{}
 	prevHeadingLevel := 0
 	var previous, lastSkip *html.Node
@@ -632,7 +634,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	native := nativeLabels(root, labels)
 	controls := new(seo.ControlNames)
 	var targets, named []string
-	unlabelledCount := 0
+	unlabelledCount, low := 0, false
 	unlabelledExamples := make([]string, 0, maxStoredUnlabelledLinks)
 
 	var walk func(*html.Node, bool)
@@ -663,18 +665,22 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 				return
 			}
 			switch tag {
-			case "nav":
-				navigation = true
-			case "article", "main", "p", "h1":
+			case "article", "main", "h1":
 				content = true
+			case "p":
+				content = content || len(strings.Fields(textContent(n))) >= 20
 			case "a":
+				if attr(n, "href") != "" {
+					linksSeen++
+					skip = skip || linksSeen <= 5 && skipLink(root, n, labels)
+					if !content {
+						linksBefore++
+						navigation = navigation || linksBefore > 10
+					}
+				}
 				if attr(n, "href") != "" && !navigation {
 					for parent := n.Parent; parent != nil; parent = parent.Parent {
-						if parent.Data == "header" {
-							navigation = true
-							break
-						}
-						if !content && (parent.Data == "ul" || parent.Data == "ol") {
+						if menu := parent.Data == "header" || parent.Data == "nav" || strings.EqualFold(strings.TrimSpace(attr(parent, "role")), "navigation"); menu || !content && (parent.Data == "ul" || parent.Data == "ol") {
 							listLinks[parent]++
 							if listLinks[parent] > 5 {
 								navigation = true
@@ -684,13 +690,13 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 					}
 				}
 			}
-			navigation = navigation || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "navigation")
 			if tag == "main" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "main") {
 				mainCount++
 				rememberElement(out, IssueCodeMultipleMainLandmarks, n, labels)
 			}
 			if level := headingLevel(n); level > 0 {
 				if name := accessibleName(n, labels); name != "" {
+					low = low || level >= 4
 					switch level {
 					case 1:
 						out.H1Count++
@@ -738,7 +744,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 					}
 					if accessibleName(n, labels) != "" {
 						named = append(named, target)
-					} else {
+					} else if !nameUnsure(n) {
 						unlabelledCount++
 						rememberElement(out, IssueCodeUnlabelledLink, n, labels)
 						targets = append(targets, target)
@@ -768,11 +774,11 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 		LinkLocators: out.Accessibility.LinkLocators, Locators: out.Accessibility.Locators, Elements: out.Accessibility.Elements, LinkElements: out.Accessibility.LinkElements,
 		EmailLinks:     out.Accessibility.EmailLinks,
 		Controls:       controls,
-		ClientTemplate: out.Accessibility.ClientTemplate, HasNavigation: boolPtr(navigation), HasMainLandmark: boolPtr(hasMain),
+		ClientTemplate: out.Accessibility.ClientTemplate, HasNavigation: boolPtr(navigation), SkipLink: skip, HasMainLandmark: boolPtr(hasMain),
 		MainLandmarkCount:       mainCount,
-		HeadingOutlineEvaluated: true,
-		HeadingLevelSkips:       headingSkips,
-		LinkNamesEvaluated:      true, UnnamedTargets: targets, NamedTargets: named, LinkTargetsObserved: true, UnlabelledLinksEvaluated: true,
+		HeadingOutlineEvaluated: true, LowHeadings: low,
+		HeadingLevelSkips:  headingSkips,
+		LinkNamesEvaluated: true, UnnamedTargets: targets, NamedTargets: named, LinkTargetsObserved: true, UnlabelledLinksEvaluated: true,
 		UnlabelledLinksCount:   unlabelledCount,
 		UnlabelledLinkExamples: unlabelledExamples,
 	}
@@ -841,6 +847,23 @@ func presentationConflict(n *html.Node) bool {
 func accessibleName(n *html.Node, ids map[string]*html.Node) string {
 	return nameFrom(n, ids, false)
 }
+
+// sameWord reports text that runs on into an inline element, as in S<b>t</b>.
+func sameWord(a, b *html.Node) bool {
+	inline := func(n *html.Node) bool {
+		switch n.Data {
+		case "span", "b", "i", "em", "strong", "small", "sup", "sub", "u", "mark", "abbr", "font":
+			return true
+		}
+		return n.Type == html.TextNode
+	}
+	if a.NextSibling != b || a.Type != html.TextNode && b.Type != html.TextNode || !inline(a) || !inline(b) {
+		return false
+	}
+	left, right := rawTextContent(a), rawTextContent(b)
+	return left != "" && right != "" && strings.TrimRight(left, " \t\r\n\f") == left && strings.TrimLeft(right, " \t\r\n\f") == right
+}
+
 func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 	if inLabel && n.Type == html.ElementNode {
 		switch n.Data {
@@ -879,6 +902,7 @@ func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 		return cleanText(attr(n, "title"))
 	}
 	var parts []string
+	var last *html.Node
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		if hiddenUpTo(c, n, true) {
 			continue
@@ -887,7 +911,12 @@ func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 			continue
 		}
 		if part := nameFrom(c, ids, inLabel || n.Data == "label"); part != "" {
-			parts = append(parts, part)
+			if last != nil && sameWord(last, c) {
+				parts[len(parts)-1] += part
+			} else {
+				parts = append(parts, part)
+			}
+			last = c
 		}
 	}
 	if name := cleanText(strings.Join(parts, " ")); name != "" {

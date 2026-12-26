@@ -124,8 +124,22 @@ func (e evidence) ruleVersion() string {
 	return inferRuleVersion(e.run.Issues)
 }
 
+// scriptOnly reports that most pages arrived without the content to score.
+func (e evidence) scriptOnly() bool {
+	empty, all := map[string]bool{}, map[string]bool{}
+	for url, p := range e.pages {
+		all[e.subject(url)] = true
+		if p.ScriptOnly {
+			empty[e.subject(url)] = true
+		}
+	}
+	return len(empty)*2 > len(all)
+}
+
 func (e evidence) unavailableReason() string {
 	switch {
+	case e.scriptOnly():
+		return scriptOnlyReason
 	case len(e.pages) == 0:
 		if len(e.forward) > 0 {
 			return "All saved pages forward to other addresses. Check the destinations"
@@ -265,6 +279,9 @@ func (e evidence) eligible(p PageFact, code string) bool {
 	if p.NoIndex && extract.SearchOnly(code) && ruleNumber(e.ruleVersion()) >= 23 {
 		return false
 	}
+	if p.ScriptOnly && extract.NeedsContent(code) {
+		return false
+	}
 	switch code {
 	case extract.IssueCodeTitleTooShort, extract.IssueCodeTitleTooLong, extract.IssueCodeDuplicateTitle, extract.IssueCodeStaleYearInTitle:
 		return strings.TrimSpace(p.Title) != ""
@@ -343,7 +360,7 @@ func (e evidence) linkObserved(code, url string, l linkTarget) bool {
 }
 
 func (e evidence) denominator(code string) int {
-	if code == "meta_refresh_redirect" {
+	if code == "meta_refresh_redirect" || code == "meta_refresh_loop" {
 		return 0
 	}
 	if subjectScope(code) == "site" {

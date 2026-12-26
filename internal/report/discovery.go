@@ -18,10 +18,23 @@ type DiscoveryAudit struct {
 	Declared        bool           `json:"discover_sitemaps"`
 	Version         int            `json:"version"`
 	Partial         bool           `json:"partial"`
+	SampleLimit     int            `json:"sample_limit,omitempty"`
 	Manifests       []seo.Manifest `json:"manifests,omitempty"`
 	Counts          map[string]int `json:"counts"`
 	InventoryCount  int            `json:"inventory_count"`
 	Rows            []RouteCheck   `json:"routes"`
+}
+
+// SampleOnly reports discovery that stopped by choice and met no fault.
+func (d DiscoveryAudit) SampleOnly() bool {
+	stopped := false
+	for _, m := range d.Manifests {
+		stopped = stopped || m.PartialReason == "sample_limit"
+		if m.PartialReason != "" && m.PartialReason != "sample_limit" {
+			return false
+		}
+	}
+	return stopped
 }
 
 type RouteCheck struct {
@@ -67,7 +80,7 @@ func auditDiscovery(e evidence) *DiscoveryAudit {
 	}
 	hasSitemap := false
 	if d := e.run.Discovery; d != nil {
-		audit.Partial = d.Partial
+		audit.Partial, audit.SampleLimit = d.Partial, d.SampleLimit
 		audit.Declared = d.Declared
 		if len(d.Inventory) > 0 {
 			audit.InventoryCounts = map[string]int{"consistent": 0, "conflict": 0, "unknown": 0}

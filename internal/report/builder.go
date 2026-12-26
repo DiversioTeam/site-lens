@@ -86,6 +86,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 		}
 	}
 	priorityFixes := buildPriorityFixes(brokenURLs, groups, coverage.ObservedURLs, keyPages)
+	keyBroken := slices.ContainsFunc(priorityFixes, func(f PriorityFix) bool { return f.Code == "broken_key_urls" })
 
 	refused, later := 0, 0
 	for _, a := range current.Attempts {
@@ -100,7 +101,23 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	}
 	sample := health
 	if health.Overall == nil && len(currentEvidence.pages) > 0 && current.State == "completed" && !incompleteRules(ruleVersion) {
-		sample = computeHealthScores(coverage.forScore(), scoreGroups, "")
+		reason := ""
+		if currentEvidence.scriptOnly() {
+			reason = scriptOnlyReason
+		}
+		sample = computeHealthScores(coverage.forScore(), scoreGroups, reason)
+	}
+	if keyBroken {
+		// Name the broken key page in the words of its row.
+		for _, causes := range []map[string][]string{health.Causes, sample.Causes} {
+			for _, list := range causes {
+				for i, text := range list {
+					if text == explanations["broken_urls"].Problem {
+						list[i] = explanations["broken_key_urls"].Problem
+					}
+				}
+			}
+		}
 	}
 	data := ReportData{
 		SampleHealth:   sample,
@@ -477,9 +494,12 @@ func buildIssueGroups(e evidence) (
 		if severityRank(iss.Severity) > severityRank(g.Severity) {
 			g.Severity = iss.Severity
 		}
-		mixed := iss.Code == extract.IssueCodeHeadingLevelSkip || iss.Code == extract.IssueCodeUnlabelledLink || iss.Code == extract.IssueCodeThinContent || iss.Code == extract.IssueCodeMainLandmarkMissing
+		mixed := iss.Code == extract.IssueCodeHeadingLevelSkip || iss.Code == extract.IssueCodeUnlabelledLink || iss.Code == extract.IssueCodeThinContent || iss.Code == extract.IssueCodeMainLandmarkMissing || iss.Code == extract.IssueCodeNoindexRobotsMeta || iss.Code == extract.IssueCodeXRobotsNoindex
 		if mixed {
 			g.InfoPages = counts.Info[iss.Code]
+		}
+		if !strings.Contains(iss.Details, "reason=outside_head") {
+			g.otherReason = true
 		}
 		if locators[iss.Code] == nil {
 			locators[iss.Code] = map[string][]string{}
@@ -489,8 +509,9 @@ func buildIssueGroups(e evidence) (
 		switch iss.Code {
 		case extract.IssueCodeBrokenInternalLink, extract.IssueCodeInternalLinkToRedirect, extract.IssueCodeInternalLinkToNoncanonical, extract.IssueCodeEmptyAnchorText:
 			for url, link := range e.links[iss.URL] {
-				if key := a.LinkLocators[url]; key != "" && e.linkFailed(iss.Code, url, link) {
-					keys = append(keys, key)
+				// An empty locator is an unknown cause.
+				if e.linkFailed(iss.Code, url, link) {
+					keys = append(keys, a.LinkLocators[url])
 				}
 			}
 		}
@@ -511,9 +532,10 @@ func buildIssueGroups(e evidence) (
 	for _, g := range grouped {
 		g.Scope = subjectScope(g.Code)
 		g.TemplateElement, g.TemplatePages = extract.RepeatedElement(locators[g.Code])
+		g.templateOnly = extract.OnlyElement(locators[g.Code], g.TemplateElement)
 		// Stored findings can outlive the optional input fields used today.
 		// A positive result itself establishes that its subject was evaluated.
-		if g.Code == "meta_refresh_redirect" {
+		if g.Code == "meta_refresh_redirect" || g.Code == "meta_refresh_loop" {
 			out = append(out, *g)
 			continue
 		}
@@ -562,13 +584,20 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		losses[part][code] = penalty
 	}
 	urgent := map[string]bool{"broken_urls": true}
+	problems := map[string]string{}
+	for code, text := range explanations {
+		problems[code] = text.Problem
+	}
 	for _, g := range groups {
 		if previewRule(g.Code) || g.Code == extract.IssueCodeTwitterCardMissing {
 			continue
 		}
-		if g.Severity == seo.IssueInfo && (g.Code == extract.IssueCodeNoindexRobotsMeta || g.Code == extract.IssueCodeXRobotsNoindex) {
+		if g.closed() {
 			continue // A few closed pages are normal and get no row.
 		}
+		row := PlainFinding{explanation: explanations[g.Code]}
+		g.describeExamples(&row, nil)
+		problems[g.Code] = row.Problem // Use the words of the table.
 		urgent[g.Code] = g.Severity != seo.IssueInfo
 		if g.Code == extract.IssueCodeAITrainingCrawlerBlocked || g.Code == extract.IssueCodeLLMSTxtMissing || g.Code == extract.IssueCodeNoSnippet {
 			continue // Publisher choices and optional guides do not reduce health.
@@ -594,7 +623,11 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		}
 		penalty := rate * weight
 		if g.Severity == seo.IssueWarning && g.InfoPages > 0 {
-			penalty -= 11 * float64(g.InfoPages) / float64(pages)
+			share := float64(g.InfoPages) / float64(pages)
+			penalty -= 11 * share
+			if g.Code == extract.IssueCodeNoindexRobotsMeta || g.Code == extract.IssueCodeXRobotsNoindex {
+				penalty -= 7 * share // A note about a closed page costs nothing.
+			}
 		}
 
 		switch g.Category {
@@ -639,7 +672,7 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 				losses["overall"][code] += weights[key] * (100 - scores[key]) * math.Log1p(-loss/100) / math.Log(scores[key]/100)
 			}
 			// Nothing explains a full score. A rare fault can round up to it.
-			if explanations[code].Problem != "" && clampScore(shown[key]) < 100 {
+			if problems[code] != "" && clampScore(shown[key]) < 100 {
 				codes = append(codes, code)
 			}
 		}
@@ -658,7 +691,7 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 			return a < b
 		})
 		for _, code := range codes[:min(len(codes), 2)] {
-			causes[key] = append(causes[key], explanations[code].Problem)
+			causes[key] = append(causes[key], problems[code])
 		}
 	}
 	if cov.noSearch {

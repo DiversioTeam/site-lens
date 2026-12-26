@@ -62,6 +62,7 @@ type PageFact struct {
 	RefreshURL          string
 	AlternateCount      int
 	EmptyBody           bool
+	ScriptOnly          bool
 	CanonicalCount      int
 	Lang                string
 	NoIndex             bool
@@ -281,6 +282,8 @@ type IssueExample struct {
 
 // IssueGroupSummary aggregates findings for one deterministic control code.
 type IssueGroupSummary struct {
+	otherReason     bool              // whether canonical tags have more than one cause
+	templateOnly    bool              // whether the template element is the whole cause on every page
 	PageLabel       string            `json:"page_label,omitempty"`
 	TemplateElement string            `json:"template_element,omitempty"`
 	TemplatePages   int               `json:"template_pages,omitempty"`

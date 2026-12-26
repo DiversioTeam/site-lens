@@ -1,6 +1,7 @@
 package report
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -281,6 +282,86 @@ func TestCopiesInSummaries(t *testing.T) {
 	}
 }
 
+func TestPagesWithoutContentGetNoScore(t *testing.T) {
+	r := sampledRun(1, "https://site.test/", "https://site.test/a", "https://site.test/b")
+	for i := range r.Pages[:2] {
+		r.Pages[i].ScriptOnly, r.Pages[i].EmptyBody, r.Pages[i].TextHash, r.Pages[i].WordCount = true, true, "", 0
+		r.Issues = append(r.Issues, finding(r.Pages[i].URL, "script_only_content"))
+	}
+	d := Build(r, BuildOptions{})
+	html, err := RenderStakeholderHTML(d)
+	if err != nil || d.Health.Overall != nil || d.SampleHealth.Overall != nil || !strings.Contains(string(html), "found too little content to review") || !strings.Contains(string(html), "does not run scripts") {
+		t.Error(err, d.Health, d.SampleHealth)
+	}
+	if indexRun(r).denominator("missing_h1") != 1 {
+		t.Error("a page without content was counted as checked")
+	}
+	r.Pages[0].ScriptOnly = false
+	if d := Build(r, BuildOptions{}); d.Health.Overall == nil {
+		t.Error("one empty page of three hides the score", d.Health)
+	}
+}
+
+func TestClosedPagesAreNamed(t *testing.T) {
+	r := sampledRun(1)
+	for i := range 20 {
+		url := fmt.Sprintf("https://site.test/%d", i)
+		r.Pages = append(r.Pages, sampledRun(1, url).Pages...)
+		if i < 7 {
+			r.Pages[i].NoIndex = true
+			note := finding(url, "noindex_robots_meta")
+			note.Severity = seo.IssueInfo
+			r.Issues = append(r.Issues, note)
+		}
+	}
+	d := Build(r, BuildOptions{})
+	got := closedPages(d)
+	if len(got) < 2 || got[0] != "https://site.test/0" || !strings.HasSuffix(got[len(got)-1], " more") || len(plainFindings(d)) != 0 {
+		t.Error(got, plainFindings(d))
+	}
+}
+
+func TestRequestsFitTheElement(t *testing.T) {
+	for _, tc := range []struct{ code, element, request, term, impact string }{
+		{"unnamed_button", `<input type="submit"> no name`, "Give each button a name", "value", "button"},
+		{"unnamed_button", `<button> no name`, "Give each button a name", "aria-label", "button"},
+		{"unlabelled_form_field", `<input id="menu" type="checkbox"> no name`, "Label each form field", "label", "what it switches"},
+		{"placeholder_only_field", `<input id="q"> Name “Search”. An earlier element has the same ID, so a label for this ID does not reach this field`, "Give each field its own ID and its own label", "id, label", "same ID"},
+	} {
+		r := sampledRun(1, "https://site.test/")
+		r.Issues = []seo.DetectedIssue{finding("https://site.test/", tc.code)}
+		r.Pages[0].Accessible.Elements = map[string][]string{tc.code: {tc.element}}
+		row := plainFindings(Build(r, BuildOptions{}))[0]
+		if row.Request != tc.request || row.Term != tc.term || !strings.Contains(row.Impact, tc.impact) {
+			t.Errorf("%+v", row)
+		}
+	}
+	r := sampledRun(1, "https://site.test/")
+	r.Issues = []seo.DetectedIssue{finding("https://site.test/", "canonical_invalid")}
+	r.Issues[0].Details = `source=html reason=outside_head target="https://site.test/"`
+	d := Build(r, BuildOptions{})
+	if row := plainFindings(d)[0]; !strings.Contains(row.Request, "into the head") || !slices.Contains(d.Health.Causes["seo"], row.Problem) {
+		t.Errorf("%+v %v", row, d.Health.Causes)
+	}
+}
+
+func TestShareSummaryUsesTheSeverityOfTheRun(t *testing.T) {
+	r := sampledRun(1, "https://site.test/", "https://site.test/a", "https://site.test/b")
+	for _, p := range r.Pages {
+		r.Issues = append(r.Issues, finding(p.URL, "main_landmark_missing"))
+	}
+	r.Issues[2].Severity = seo.IssueInfo
+	note := finding("https://site.test/b", "noindex_robots_meta")
+	note.Severity = seo.IssueInfo
+	r.Issues = append(r.Issues, note)
+	d := Build(r, BuildOptions{})
+	for _, m := range shareView(d).Findings {
+		if want := map[string]int{"error": 0, "warning": 2, "info": 2}[m.Key]; m.Count != want {
+			t.Error(m, want)
+		}
+	}
+}
+
 // Forwarding pages were checked, wherever they lead.
 func TestForwardingPagesKeepTheComparison(t *testing.T) {
 	const home, partner, bridge, moved = "https://site.test/", "https://site.test/partner", "https://site.test/bridge", "https://site.test/moved"
@@ -317,5 +398,98 @@ func TestForwardingPagesKeepTheComparison(t *testing.T) {
 	}
 	if d := Compare(base, target); !slices.Equal(d.FixedBrokenURLs, []string{bridge}) {
 		t.Error(d.FixedBrokenURLs, d.UnobservedBrokenURLs)
+	}
+}
+
+func TestHintsAndCausesStayApart(t *testing.T) {
+	const home, a = "https://site.test/", "https://site.test/a"
+	closed := func(code string) ReportData {
+		r := sampledRun(1, home, a, "https://site.test/b", "https://site.test/c", "https://site.test/d")
+		r.BaseURL = home
+		r.Pages[0].NoIndex, r.Pages[1].NoIndex = true, true
+		note := finding(a, code)
+		note.Severity = seo.IssueInfo
+		r.Issues = []seo.DetectedIssue{finding(home, "noindex_robots_meta"), note}
+		return Build(r, BuildOptions{})
+	}
+	meta, header := closed("noindex_robots_meta"), closed("x_robots_noindex")
+	if *meta.Health.SEO != *header.Health.SEO || !strings.Contains(plainFindings(meta)[0].Scope, "Fix 1 of these pages and review the other 1.") {
+		t.Error(*meta.Health.SEO, *header.Health.SEO, plainFindings(meta)[0].Scope)
+	}
+
+	r := sampledRun(1)
+	for i := range 11 {
+		url := fmt.Sprintf("https://site.test/%d", i)
+		r.Pages = append(r.Pages, sampledRun(1, url).Pages...)
+		issue := finding(url, "canonical_invalid")
+		issue.Details = "source=html reason=outside_head"
+		if i == 10 {
+			issue.Details = "source=html reason=invalid_target"
+		}
+		r.Issues = append(r.Issues, issue)
+	}
+	if row := plainFindings(Build(r, BuildOptions{}))[0]; row.Problem != explanations["canonical_invalid"].Problem {
+		t.Error("two causes were given one repair", row.Problem)
+	}
+
+	r = sampledRun(1, home, a)
+	r.BaseURL = home
+	r.Pages = r.Pages[1:]
+	r.Attempts[0].StatusCode = new(404)
+	d := Build(r, BuildOptions{})
+	if got := d.Health.Causes["technical"]; len(got) == 0 || got[0] != plainFindings(d)[0].Problem {
+		t.Error(got, plainFindings(d))
+	}
+
+	r = sampledRun(1, home)
+	// A loop beside a page that forwards well keeps its own row and weight.
+	r = sampledRun(1, home, a)
+	loop := finding(home, "meta_refresh_loop")
+	loop.Severity = seo.IssueError
+	r.Issues = []seo.DetectedIssue{finding(a, "meta_refresh_redirect"), loop}
+	d = Build(r, BuildOptions{})
+	rows := plainFindings(d)
+	if len(rows) != 2 || rows[0].Priority != "P0" || rows[0].Examples[0] != home || strings.Contains(rows[0].Request, "301") || !strings.Contains(rows[1].Request, "301") || rows[1].Examples[0] != a {
+		t.Error("a permanent loop was recommended", rows)
+	}
+	for _, m := range shareView(d).Findings {
+		if want := map[string]int{"error": 1, "warning": 1}[m.Key]; m.Count != want {
+			t.Error(m, want)
+		}
+	}
+
+	r = sampledRun(1, home)
+	r.Issues = []seo.DetectedIssue{finding(home, "unlabelled_form_field")}
+	r.Pages[0].Accessible.Elements = map[string][]string{"unlabelled_form_field": {`<input id="all" type="CHECKBOX"> no name. An earlier element has the same ID, so a label for this ID does not reach this field`}}
+	if row := plainFindings(Build(r, BuildOptions{}))[0]; !strings.Contains(row.Impact, "what it switches") || !strings.Contains(row.Impact, "same ID") {
+		t.Error(row.Impact)
+	}
+}
+
+func TestClosedPageTotals(t *testing.T) {
+	group := func(code string, severity seo.IssueSeverity, n int) IssueGroupSummary {
+		g := IssueGroupSummary{Code: code, Severity: severity, Count: n}
+		for i := range min(n, maxIssueExamplesPerGroup) {
+			g.Examples = append(g.Examples, IssueExample{URL: fmt.Sprintf("https://site.test/%s/%d", code, i)})
+		}
+		return g
+	}
+	d := ReportData{IssueGroups: []IssueGroupSummary{group("noindex_robots_meta", seo.IssueWarning, 1), group("x_robots_noindex", seo.IssueInfo, 12)}}
+	if got := closedPages(d); len(got) != 6 || got[5] != "and 7 more" {
+		t.Error(got)
+	}
+	// Six addresses of three pages stay three pages.
+	d = ReportData{Coverage: CoverageSummary{NoindexPages: 6}, IssueGroups: []IssueGroupSummary{group("noindex_robots_meta", seo.IssueInfo, 3)}}
+	if got := closedPages(d); len(got) != 3 {
+		t.Error(got)
+	}
+}
+
+func TestSampleLimitHidesNoFault(t *testing.T) {
+	for reason, want := range map[string]bool{"": true, "http_error": false} {
+		d := DiscoveryAudit{Partial: true, SampleLimit: 20, Manifests: []seo.Manifest{{PartialReason: reason}, {PartialReason: "sample_limit"}}}
+		if d.SampleOnly() != want {
+			t.Error(reason)
+		}
 	}
 }

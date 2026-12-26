@@ -2,6 +2,7 @@ package crawl
 
 import (
 	"bufio"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -196,6 +197,10 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 		if s.discovery.SampleLimit > 0 {
 			break
 		}
+		if s.enoughSitemaps() {
+			endSample(&s.discovery.Manifests[len(s.discovery.Manifests)-1])
+			break
+		}
 		if len(s.discovery.Manifests) >= maxRunManifests {
 			s.discovery.Partial = true
 			break
@@ -229,6 +234,25 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 type manifestRef struct {
 	locationErrors       []string
 	url, parent, lastmod string
+}
+
+// endSample records why reading stopped, unless the file already had a fault.
+func endSample(m *seo.Manifest) { m.PartialReason = cmp.Or(m.PartialReason, "sample_limit") }
+
+// enoughSitemaps ends discovery for a small audit. Each file costs a request.
+func (s *Scheduler) enoughSitemaps() bool {
+	if !s.config.Audit || s.config.MaxURLs <= 0 || len(s.discovery.Manifests) < 20 || s.discovery.SampleLimit > 0 {
+		return s.discovery.SampleLimit > 0
+	}
+	distinct := map[string]bool{}
+	for _, m := range s.discovery.Memberships {
+		distinct[m.URL] = true
+	}
+	if len(distinct) < 5*s.config.MaxURLs {
+		return false
+	}
+	s.discovery.SampleLimit, s.discovery.Partial = s.sampleEntries, true
+	return true
 }
 
 var errSampleLimit = errors.New("sitemap sample complete")
@@ -292,13 +316,17 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 	if err != nil {
 		if errors.Is(err, errSampleLimit) {
 			d.Partial = true
-			d.Manifests[id].PartialReason = "sample_limit"
+			endSample(&d.Manifests[id])
 			return nil
 		}
 		return fail("invalid_or_incomplete", err)
 	}
 	for _, child := range children {
 		if d.SampleLimit > 0 {
+			break
+		}
+		if s.enoughSitemaps() {
+			endSample(&d.Manifests[id])
 			break
 		}
 		if err := s.loadManifest(ctx, child, visited, depth+1, optional); err != nil {

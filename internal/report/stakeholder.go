@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/DiversioTeam/site-lens/internal/extract"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -16,6 +17,7 @@ type explanation struct{ Problem, Impact string }
 // Each entry describes what was actually observed and who may be affected.
 // Keep the repair request in the same vocabulary as the command line.
 var explanations = map[string]explanation{
+	"meta_refresh_loop":                 {"The page forwards in a circle.", "Visitors never reach a page."},
 	"meta_refresh_redirect":             {"The page forwards with an old method.", "Visitors wait and search engines may keep the wrong address."},
 	"search_crawler_blocked":            {"The site blocks a search crawler.", "People may miss these pages in search results."},
 	"previews":                          {"Link previews are incomplete.", "People who receive a link may see a preview that leaves out key details."},
@@ -60,6 +62,7 @@ var explanations = map[string]explanation{
 	"canonical_points_to_different_url": {"The page names another address as the preferred one.", "People searching may see that page instead."},
 	"canonical_host_differs":            {"The preferred page uses a different site address.", "People searching may land on another site."},
 	"thin_content":                      {"The page has little text.", "A short page may be enough."},
+	"script_only_content":               {"The page shows no content without scripts.", "Some search engines and assistants may see an empty page. This review saw no content either."},
 	"page_alias":                        {"The same page has several addresses.", "Search engines may choose the wrong address."},
 	"duplicate_title":                   {"Several pages share a title.", "Readers may confuse them in search results."},
 	"duplicate_meta_description":        {"Several pages share a description.", "People searching may struggle to choose the right page."},
@@ -68,7 +71,7 @@ var explanations = map[string]explanation{
 	"jsonld_invalid":                    {"Some details for search engines are unreadable.", "People searching may miss useful details about the page."},
 	"raw_markup_pollution":              {"Code appears in the page text.", "Readers may see unfinished content."},
 	"answer_readiness_weak":             {"A long page has no subheadings or extra details for search services.", "Readers may struggle to find a specific answer."},
-	"main_landmark_missing":             {"The main content has no starting point for screen readers.", "Screen reader users may have to listen to every menu first."},
+	"main_landmark_missing":             {"The main content is not marked for screen readers.", "Screen reader users may have to listen to every menu first."},
 	"multiple_main_landmarks":           {"The page marks several areas as the main one.", "Screen reader users may jump to the wrong section."},
 	"heading_level_skip":                {"The order of headings skips a level.", "Readers who navigate by heading may lose their place."},
 	"unlabelled_link_element":           {"A link has no readable name.", "Screen reader users may not know where it goes."},
@@ -93,7 +96,7 @@ func harm(code string) int {
 	switch code {
 	case "noindex_robots_meta", "x_robots_noindex":
 		return 2
-	case "viewport_missing", "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element", "missing_image_alt":
+	case "viewport_missing", "script_only_content", "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element", "missing_image_alt":
 		return 1
 	}
 	return 0
@@ -122,10 +125,7 @@ func plainFindings(data ReportData) []PlainFinding {
 	previewPriority := ""
 	previewEligible, previewLabel := 0, ""
 	for _, g := range data.IssueGroups {
-		if g.Severity == seo.IssueInfo && (g.Code == "noindex_robots_meta" || g.Code == "x_robots_noindex") {
-			continue
-		}
-		if g.Code == "twitter_card_missing" {
+		if g.closed() || g.Code == "twitter_card_missing" {
 			continue
 		}
 		if g.Code == "internal_link_to_noncanonical_url" && ruleNumber(data.Provenance.RuleVersion) < 26 {
@@ -175,10 +175,18 @@ func plainFindings(data ReportData) []PlainFinding {
 		}
 		// Some of these pages have a fault of their own.
 		if g.TemplatePages > 0 && (g.InfoPages == 0 || priority != "P1") {
-			scope += fmt.Sprintf(". The same element on %d of %d pages. One change to the shared layout may fix them all.", g.TemplatePages, g.Count)
+			on := fmt.Sprintf("%d of these %d pages", g.TemplatePages, g.Count)
+			if g.TemplatePages == g.Count {
+				on = "all of them"
+			}
+			if g.templateOnly {
+				scope += ". The same element on " + on + ". One change to the shared layout may fix them all."
+			} else {
+				scope += ". One element repeats on " + on + ". Start with the shared layout, then check for others."
+			}
 		}
 		affected := g.Count
-		if g.InfoPages > 0 && priority == "P1" {
+		if g.InfoPages > 0 && priority != "P2" {
 			affected -= g.InfoPages
 			examples = examples[:min(len(examples), affected)]
 			scope = strings.TrimSuffix(scope, ".") + fmt.Sprintf(". Fix %d of these pages and review the other %d.", affected, g.InfoPages)
@@ -192,10 +200,19 @@ func plainFindings(data ReportData) []PlainFinding {
 				if g.Code == "heading_level_skip" && len(ex.Elements) > 1 {
 					element = ex.Elements[1]
 				}
+				// Show the element that the scope talks about.
+				if strings.Contains(scope, "shared layout") {
+					if i := slices.IndexFunc(ex.Elements, func(s string) bool { return extract.SameElement(s, g.TemplateElement) }); i >= 0 {
+						element = ex.Elements[i]
+					} else {
+						element = g.TemplateElement
+					}
+				}
 				// Say the cause in words. The shortened example can lose it.
 				if before, _, ok := strings.Cut(element, ". An earlier element has the same ID"); ok {
 					element = before
 					row.Impact += " On the example page, an earlier element has the same ID, so a label for that ID does not reach the field."
+					row.Request, row.Term = "Give each field its own ID and its own label", "id, label"
 				}
 				r := []rune(element)
 				if len(r) > 120 {
@@ -217,6 +234,12 @@ func plainFindings(data ReportData) []PlainFinding {
 			} else {
 				row.Impact += " On the pages for review, another link names each destination."
 			}
+		}
+		if g.Code == "unnamed_button" && strings.HasPrefix(row.Element, "<input") {
+			row.Term = "value"
+		}
+		if tag := strings.ToLower(row.Element); strings.HasPrefix(tag, "<input") && (strings.Contains(tag, `type="checkbox"`) || strings.Contains(tag, `type="radio"`)) {
+			row.Impact = strings.Replace(row.Impact, explanations[g.Code].Impact, "Screen reader users may not know what it switches.", 1)
 		}
 		g.describeExamples(row, examples)
 	}
@@ -319,11 +342,13 @@ var terms = map[string]string{
 	"unlabelled_form_field":             "label",
 	"placeholder_only_field":            "label",
 	"unnamed_button":                    "aria-label",
-	"unlabelled_link_element":           "aria-label",
+	"script_only_content":               "server-side rendering",
+	"unlabelled_link_element":           "alt, aria-label",
 	"llms_txt_missing":                  "llms.txt",
 }
 
 var actions = map[string]string{
+	"meta_refresh_loop":                 "Point the address at a page that opens",
 	"meta_refresh_redirect":             "Redirect on the server with status 301 or 308",
 	"search_crawler_blocked":            "Allow search crawlers to read public pages in robots.txt",
 	"ai_search_crawler_blocked":         "Confirm which search services should have access",
@@ -370,6 +395,7 @@ var actions = map[string]string{
 	"canonical_points_to_different_url": "Check why another page is preferred",
 	"canonical_host_differs":            "Check why another site is preferred",
 	"thin_content":                      "Check that it answers what visitors come for",
+	"script_only_content":               "Send the main text with the page itself, before scripts run",
 	"duplicate_title":                   "Give each page a distinct title",
 	"page_alias":                        "Redirect the extra address or set a preferred address",
 	"duplicate_meta_description":        "Give each page a distinct description",
@@ -381,7 +407,7 @@ var actions = map[string]string{
 	"main_landmark_missing":             "Mark the main content",
 	"multiple_main_landmarks":           "Mark just one main content area",
 	"heading_level_skip":                "Put headings in order without skipping levels",
-	"unlabelled_link_element":           "Give unnamed links a name",
+	"unlabelled_link_element":           "Give unnamed links a name and remove empty ones",
 	"empty_anchor_text":                 "Check links with no text",
 }
 
@@ -520,7 +546,33 @@ func eligiblePages(code string) string {
 	case "thin_content":
 		return " with a word count"
 	}
+	if !extract.SearchOnly(code) {
+		return " that we could check"
+	}
 	return " open to search"
+}
+
+// closedPages lists pages that ask to stay out of search. A few are normal, but
+// only the owner can tell a basket from a page that customers look for.
+func closedPages(d ReportData) []string {
+	var out []string
+	total := 0 // A page belongs to one of the two groups. Examples are capped.
+	for _, g := range d.IssueGroups {
+		if g.closed() {
+			total += g.Count
+			for _, ex := range g.Examples {
+				if !ex.SamePage && !slices.Contains(out, ex.URL) {
+					out = append(out, ex.URL)
+				}
+			}
+		}
+	}
+	total = max(total, len(out))
+	out = out[:min(len(out), 5)]
+	if n := total - len(out); n > 0 && len(out) > 0 {
+		out = append(out, fmt.Sprintf("and %d more", n))
+	}
+	return out
 }
 
 // outsideStart tells the reader when the sample went beyond the section that

@@ -40,12 +40,12 @@ func TestStoredRefreshLoop(t *testing.T) {
 	if _, err = runner.Run(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = runner.RunWithOptions(t.Context(), id, IssueRunOptions{RuleCodes: []string{"meta_refresh_redirect"}, PageURLs: []string{cfg.SeedURL}}); err != nil {
+	if _, err = runner.RunWithOptions(t.Context(), id, IssueRunOptions{RuleCodes: []string{"meta_refresh_loop"}, PageURLs: []string{cfg.SeedURL}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, replay := range []bool{false, true} {
 		snap, err := LoadRunSnapshot(db, id, replay)
-		if err != nil || len(snap.Issues) != 2 || snap.Issues[0].Code != "meta_refresh_redirect" || snap.Pages[0].RefreshURL == "" {
+		if err != nil || len(snap.Issues) != 2 || snap.Issues[0].Code != "meta_refresh_loop" || snap.Pages[0].RefreshURL == "" {
 			t.Fatal(err, snap.Issues)
 		}
 	}

@@ -120,7 +120,7 @@ func (e evidence) describeGroup(g *IssueGroupSummary) {
 }
 
 func (g IssueGroupSummary) pageScope(scope string) string {
-	if g.Code == "meta_refresh_redirect" {
+	if g.Code == "meta_refresh_redirect" || g.Code == "meta_refresh_loop" {
 		if g.Count == 1 {
 			return "1 forwarding address"
 		}
@@ -136,13 +136,25 @@ func (g IssueGroupSummary) pageScope(scope string) string {
 	return scope + eligiblePages(g.Code)
 }
 
+const scriptOnlyReason = "These pages show no content without scripts, and this review does not run scripts"
+
+// closed reports a note about pages that stay out of search.
+func (g IssueGroupSummary) closed() bool {
+	return g.Severity == seo.IssueInfo && (g.Code == extract.IssueCodeNoindexRobotsMeta || g.Code == extract.IssueCodeXRobotsNoindex)
+}
+
 func (g IssueGroupSummary) describeExamples(row *PlainFinding, examples []string) {
 	if g.Code == "page_alias" {
 		row.Problem = g.Title + "."
 		row.Examples = examples
 	}
+	if g.Code == extract.IssueCodeCanonicalInvalid && !g.otherReason {
+		row.Problem = "The preferred address is in the wrong part of the page."
+		row.Impact = "Search engines ignore it there and may pick another address."
+		row.Request = "Move the tag into the head. Look for an element before it that ends the head early"
+	}
 	if g.Code == extract.IssueCodeMainLandmarkMissing && g.Severity == seo.IssueInfo {
-		row.Impact = "The page has a short menu or none, so there is little to skip."
+		row.Impact = "Screen readers can jump straight to a marked area. We saw no long menu that people must listen to first."
 	}
 }
 

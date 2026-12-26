@@ -27,11 +27,11 @@ func elementExample(n *html.Node, ids map[string]*html.Node) string {
 	if n.Data == "img" {
 		text = "no text description"
 	}
-	if id := attr(n, "id"); id != "" && ids[id] != nil && ids[id] != n && (n.Data == "input" || n.Data == "select" || n.Data == "textarea") {
-		text += ". An earlier element has the same ID, so a label for this ID does not reach this field"
-	}
 	if name != "" {
 		text = "Name “" + shortExample(exampleText(name), 64) + "”"
+	}
+	if id := attr(n, "id"); id != "" && ids[id] != nil && ids[id] != n && (n.Data == "input" || n.Data == "select" || n.Data == "textarea") {
+		text += ". An earlier element has the same ID, so a label for this ID does not reach this field"
 	}
 	tag := "<" + n.Data
 	keys := []string{"id", "for", "type", "name", "role", "title", "placeholder", "alt", "hidden", "tabindex", "href"}
@@ -151,6 +151,30 @@ func RepeatedElement(pages map[string][]string) (string, int) {
 		}
 	}
 	return best, n
+}
+
+// OnlyElement reports whether one element is the whole cause on every page.
+func OnlyElement(pages map[string][]string, element string) bool {
+	for _, keys := range pages {
+		if len(keys) == 0 || slices.ContainsFunc(keys, func(k string) bool { return k != element }) {
+			return false
+		}
+	}
+	return element != ""
+}
+
+// SameElement compares a stored example with a locator such as a.item.nav.
+func SameElement(example, locator string) bool {
+	tag, err := html.ParseFragment(strings.NewReader(example), nil)
+	if err != nil || len(tag) == 0 {
+		return false
+	}
+	for n := range tag[0].Descendants() {
+		if n.Type == html.ElementNode && n.Data != "head" && n.Data != "body" {
+			return elementLocator(n) == locator
+		}
+	}
+	return false
 }
 
 func elementLocator(n *html.Node) string {

@@ -35,7 +35,17 @@ func shareView(data ReportData) shareSummary {
 	totals := map[seo.IssueSeverity]int{}
 	for _, group := range data.IssueGroups {
 		if rule, ok := extract.IssueRuleDefinition(group.Code); ok && subjectScope(rule.Code) == "page" && group.Scope == "page" {
-			totals[rule.Severity] += group.Count
+			severity := rule.Severity
+			switch group.Severity {
+			case seo.IssueError, seo.IssueWarning, seo.IssueInfo:
+				severity = group.Severity // This run can treat a finding as a note.
+			}
+			hints := min(max(0, group.InfoPages), group.Count)
+			if severity == seo.IssueInfo {
+				hints = 0
+			}
+			totals[severity] += group.Count - hints
+			totals[seo.IssueInfo] += hints
 		}
 	}
 	return shareSummary{

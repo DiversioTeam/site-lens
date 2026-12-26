@@ -42,6 +42,8 @@ var htmlFuncs = template.FuncMap{
 	"signedDelta":    signedDelta,
 	"subtract":       func(a, b int) int { return max(0, a-b) },
 	"outsideStart":   outsideStart,
+	"closedPages":    closedPages,
+	"emptyPages":     func(d ReportData) bool { return d.SampleHealth.UnavailableReason == scriptOnlyReason },
 	"scoreDelta":     scoreDelta,
 	"score":          FormatScore,
 	"crawlerPath":    crawlerPath,
@@ -179,7 +181,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="mono muted">SITE LENS &middot; WEBSITE REVIEW &middot; {{readableDate .Run.CreatedAt}}</div>
       <h1>{{with startAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{addressName .}}</a>{{else}}{{.Site.BaseDomain}}{{end}}</h1>
       {{if eq .Run.State "paused"}}<strong>Unfinished report</strong>{{end}}
-      <p>We reviewed {{.Coverage.PageCount}} {{if eq .Coverage.PageCount 1}}page{{else}}pages{{end}}.
+      <p>{{if emptyPages .}}We opened {{.Coverage.PageCount}} {{if eq .Coverage.PageCount 1}}page{{else}}pages{{end}} but found too little content to review.{{else}}We reviewed {{.Coverage.PageCount}} {{if eq .Coverage.PageCount 1}}page{{else}}pages{{end}}.{{end}}
       {{with $rows}}{{with index . 0}}<strong>First request for the website team</strong> &mdash; {{.Request}}.{{end}}
       {{else}}{{if .Coverage.SavedHTMLPages}}These checks found no problems.{{else}}Check the starting address and try again.{{end}}{{end}}</p>
     </div>
@@ -243,7 +245,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   {{range .FindingChanges}}{{with changeText .}}<p>{{.}}</p>{{end}}{{end}}
   </section>{{end}}{{if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews differ in their pages, settings or checks, or one is unfinished.</p>{{end}}{{end}}
  <h2>What we checked</h2>
-  <p>We did not test speed, forms, payments or how the pages look.</p>
+  <p>We read each page as the server sent it, before any scripts ran. We did not test speed, forms, payments or how the pages look.</p>
   <section class="grid grid-3">
     <div class="card">
       <div class="mono muted">PAGES AND LINKS</div>
@@ -254,6 +256,8 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>Addresses the site asked us to skip</span><strong>{{.Run.NotAllowed}}</strong></div>
  <p>We count each page once. An address can also lead to a copy, to another page or to a file, such as a PDF.</p>
  {{with outsideStart .}}<p>{{.}}</p>{{end}}
+ {{with closedPages .}}<div>These pages ask search engines not to list them. That is right for a basket. A page that customers look for should be open.</div>
+ <ul class="clean">{{range .}}<li>{{if webAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{.}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>{{end}}
  {{if .Run.LeftOut}}<p>{{.Run.LeftOut}} {{if eq .Run.LeftOut 1}}address{{else}}addresses{{end}} left out because of the limit on requests.</p>{{end}}
  {{with .Run.Waiting}}<p>The site has at least {{.}} more {{if eq . 1}}address{{else}}addresses{{end}}. {{with $.Coverage.PageCount}}This report covers the first {{.}} {{if eq . 1}}page{{else}}pages{{end}}.{{end}}</p>{{end}}
       {{with .Coverage.DispositionCounts}}
@@ -261,13 +265,13 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       {{if index . "sign_in"}}<p>We left out links that may contain private sign-in details.</p>{{end}}
       {{end}}
       {{with .Discovery}}{{if .InventoryCount}}<p>Inventory supplied by the site team. {{.InventoryCount}} addresses.</p>{{end}}
-      {{if .Partial}}<p>We could not check the full list of pages.</p>{{end}}{{end}}
+      {{if .SampleOnly}}<p>We read only part of the site’s list of pages. That is enough for a sample.</p>{{else if .Partial}}<p>We could not check the full list of pages.</p>{{end}}{{end}}
     </div>
     <div class="card">
       <div class="mono muted">READING AND NAVIGATION</div>
       <div class="kv"><span>Words per page (median)</span><strong>{{with .Coverage.MedianWordCount}}{{.}}{{else}}{{uncountedWords .Coverage}}{{end}}</strong></div>
       <div class="kv"><span>Pages without a main heading</span><strong>{{.Accessibility.MissingH1}}</strong></div>
-      <div class="kv"><span>Pages with missing image descriptions</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
+      <div class="kv"><span>Pages with visible images that lack a text description</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
       <p>Automated checks can miss barriers. Try the site with a keyboard and a screen reader.</p>
     </div>
     <div class="card">
@@ -277,7 +281,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>{{.Name}}{{if eq .Name "Collectors of training text"}}<br>Your choice, no fault.{{end}}</span>{{if .State}}<strong>{{.State}}</strong>{{end}}</div>
       {{if not .State}}<details><summary>Access varies by service</summary>{{range .Members}}<div class="kv"><span>{{.UserAgent}}</span><strong>{{.AccessSummary}}</strong></div>{{end}}</details>{{end}}
       {{end}}
-      {{if .RobotsHasHTML}}<p>robots.txt includes part of a web page. Ask the site team to serve only crawler instructions there.</p>{{end}}
+      {{if .RobotsHasHTML}}<p>The address /robots.txt opens a web page or includes part of one. Ask the site team to serve only crawler instructions there.</p>{{end}}
       {{if eq .LLMSTxtKind "html"}}<p>The optional guide at /llms.txt opens a web page. Check that address if you meant to publish a text guide.</p>{{else if .DocumentNotes}}{{range .DocumentNotes}}{{if containsGuide .}}<p>{{.}}</p>{{end}}{{end}}{{end}}
       {{else with .AIGEO.PausedAccess}}<p>Access in robots.txt for the pages saved so far</p>
       {{range groupCrawlers .}}<div>{{.Name}}{{if eq .Name "Collectors of training text"}} (Your choice, no fault.){{end}} — {{if .State}}{{.State}}{{else}}{{range .Members}}{{.UserAgent}} {{.AccessSummary}} {{end}}{{end}}</div>{{end}}

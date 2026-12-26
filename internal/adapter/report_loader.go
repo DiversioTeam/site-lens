@@ -269,6 +269,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 			Images:              payloads.Images,
 			RefreshURL:          payloads.ContentSignals.RefreshURL,
 			EmptyBody:           payloads.ContentSignals.EmptyBody,
+			ScriptOnly:          payloads.ContentSignals.ScriptOnly,
 			NormalizedTokenHash: payloads.ContentSignals.NormalizedTokenHash,
 			CanonicalURL:        control.preferred,
 			CanonicalCount:      len(control.canonicals),

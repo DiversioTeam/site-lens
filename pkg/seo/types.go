@@ -253,6 +253,7 @@ type PageExtraction struct {
 type ContentSignals struct {
 	RefreshURL          string             `json:"refresh_url,omitempty"`
 	EmptyBody           bool               `json:"empty_body,omitempty"`
+	ScriptOnly          bool               `json:"script_only,omitempty"`
 	NormalizedTokenHash string             `json:"normalized_token_hash,omitempty"`
 	TopTerms            []ContentFrequency `json:"top_terms,omitempty"`
 	TopBigrams          []ContentFrequency `json:"top_bigrams,omitempty"`
@@ -349,6 +350,7 @@ type ControlNames struct {
 type AccessibilitySignals struct {
 	ClientTemplate           *bool               `json:"client_template,omitempty"`
 	HasNavigation            *bool               `json:"has_navigation,omitempty"`
+	SkipLink                 bool                `json:"skip_link,omitempty"`
 	LinkLocators             map[string]string   `json:"link_locators,omitempty"`
 	Locators                 map[string][]string `json:"locators,omitempty"`
 	Elements                 map[string][]string `json:"elements,omitempty"`
@@ -358,6 +360,7 @@ type AccessibilitySignals struct {
 	HasMainLandmark          *bool               `json:"has_main_landmark,omitempty"`
 	MainLandmarkCount        int                 `json:"main_landmark_count,omitempty"`
 	HeadingOutlineEvaluated  bool                `json:"heading_outline_evaluated,omitempty"`
+	LowHeadings              bool                `json:"low_headings,omitempty"` // any named h4 or lower
 	HeadingLevelSkips        []string            `json:"heading_level_skips,omitempty"`
 	LinkNamesEvaluated       bool                `json:"link_names_evaluated,omitempty"`
 	NamedTargets             []string            `json:"named_targets,omitempty"`
@@ -425,7 +428,7 @@ func (s SiteAIReadiness) DocumentNotes() []string {
 	case "non_text":
 		notes = append(notes, "The /llms.txt body is not readable UTF-8 text.")
 	case "partial":
-		notes = append(notes, "Only part of /llms.txt was available. Guide content is unverified.")
+		notes = append(notes, "We did not read all of /llms.txt. This check stops after 512 KB.")
 	case "empty":
 		// An absent optional file has its own finding.
 		if s.LLMSTxtStatus >= 300 {

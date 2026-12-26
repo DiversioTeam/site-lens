@@ -91,7 +91,7 @@ func RenderMarkdown(data ReportData) string {
 		b.WriteString("| Priority | Control | Category | Affected | Share |\n")
 		b.WriteString("|---|---|---|---:|---:|\n")
 		for _, fix := range data.PriorityFixes {
-			if fix.Code == "meta_refresh_redirect" {
+			if fix.Code == "meta_refresh_redirect" || fix.Code == "meta_refresh_loop" {
 				fmt.Fprintf(&b, "| **%s** | %s (`%s`) | %s | %d | — |\n", fix.Priority, fix.Title, fix.Code, fix.Category, fix.Affected)
 				continue
 			}

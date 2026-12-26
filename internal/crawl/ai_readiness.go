@@ -103,6 +103,7 @@ func (s *Scheduler) CheckSiteAIReadiness(ctx context.Context, rawBaseURL string)
 	s.rememberPrivateAccess(rawBaseURL)
 	policies := crawlerPolicies(rules, target, false)
 	llmsURL := origin + "/llms.txt"
+	phase(ctx, "Reading the optional guide at /llms.txt", 0)
 	status, kind, size := fetchGuide(ctx, s.aux, llmsURL, s.robots.defaultUserAgent())
 	if ctx.Err() != nil {
 		return seo.SiteAIReadiness{}, ctx.Err()

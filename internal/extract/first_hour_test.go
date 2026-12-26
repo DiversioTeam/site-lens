@@ -605,3 +605,184 @@ func TestDeclaredFeeds(t *testing.T) {
 		t.Error(err, d.Links)
 	}
 }
+
+func TestScriptOnlyPages(t *testing.T) {
+	for body, want := range map[string]bool{
+		`<noscript>Turn on JavaScript.</noscript><div id="root"></div><script src="/app.js"></script>`:                                                     true,
+		`<div id="app">Loading…</div><script type="module" src="/app.js"></script>`:                                                                        true,
+		`<p>Coming soon</p><script src="/count.js"></script>`:                                                                                              false,
+		`<div id="root"><p>Closed today. We reopen Monday.</p></div><script>x()</script>`:                                                                  false,
+		`<svg style="display:none"><symbol id="x"><path d="M0 0"/></symbol></svg><form hidden><input type="hidden"></form><script src="/app.js"></script>`: true,
+		`<svg><symbol id="x"><path d="M0 0"/></symbol></svg><script src="/app.js"></script>`:                                                               true,
+		`<svg><path d="M0 0"/></svg><script src="/app.js"></script>`:                                                                                       false,
+		`<noscript>script</noscript>`: false,
+		`<div hidden>script</div>`:    false,
+		`<div hidden><script type="text/javascript" src="/app.js"></script></div>`:                     true,
+		`<div id="app" style="position:fixed;opacity:0">Loading…</div><script src="/app.js"></script>`: true,
+		`<iframe width="1" height="1" src="/form"></iframe><script src="/app.js"></script>`:            false,
+		`<input type="search"><script src="/app.js"></script>`:                                         false,
+		`<div id="root"></div>`: false,
+		`<div id="root"></div><script type="application/ld+json">{}</script>`:          false,
+		`<div id="root"><a href="/shop">Shop</a></div><script src="/app.js"></script>`: false,
+		`<iframe src="/map"></iframe><script src="/app.js"></script>`:                  false,
+		`<div id="root"><h1>Pottery</h1></div><script src="/app.js"></script>`:         false,
+	} {
+		page := `<html lang="en"><head><title>Pottery classes in the old mill</title></head><body>` + body
+		x, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(page))
+		if err != nil || x.ContentSignals.ScriptOnly != want {
+			t.Error(err, body, !want)
+			continue
+		}
+		p := contentSignalIssuePage(1, "https://site.test/", "", "", "", 0, "")
+		p.ContentSignals, p.Accessibility = x.ContentSignals, x.Accessibility
+		named := false
+		for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{p}) {
+			named = named || i.Code == IssueCodeScriptOnly
+			if want && NeedsContent(i.Code) {
+				t.Error("scripts can still add this", i.Code)
+			}
+		}
+		if named != want {
+			t.Error(body, named)
+		}
+	}
+}
+
+func TestInvisibleImages(t *testing.T) {
+	for tag, seen := range map[string]bool{
+		`<img src="/p" width="1" height="1">`:                                          false,
+		`<img src="/p" style="width:1px;height:1px">`:                                  false,
+		`<img src="/p" style="position:fixed; left:0; opacity: 0;">`:                   false,
+		`<img src="/p" style="position:absolute;opacity:0">`:                           true, // fades in
+		`<img src="/p" style="position:fixed;opacity:0.5">`:                            true,
+		`<img src="/p" width="1" height="400">`:                                        true,
+		`<img width="1" height="1" style="min-width:320px;min-height:180px" src="/p">`: true,
+		`<img width="1" height="1" src="/p" srcset="/large 800w">`:                     true,
+		`<img src="/p">`: true,
+	} {
+		x, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(tag))
+		if err != nil || (len(x.Images) == 1) != seen {
+			t.Error(err, tag)
+		}
+	}
+}
+
+func TestSkipLinks(t *testing.T) {
+	menu := strings.Repeat(`<div><a href="/x">Item</a></div>`, 12)
+	for body, severity := range map[string]seo.IssueSeverity{
+		`<a class="skip" href="#text">本文へ</a>` + menu + `<div id="text"><p>Text</p></div>`:             seo.IssueInfo,
+		`<a href="#start">Jump</a>` + menu + `<div id="start"><h1>Text</h1></div>`:                     seo.IssueInfo,
+		`<a href="#content">Skip</a>` + menu + `<a name="content"></a><p>Text</p>`:                     seo.IssueInfo,
+		`<nav><a href="/">Home</a></nav><p>Text</p>`:                                                   seo.IssueInfo,
+		`<a class="skip" href="#article">Skip</a>` + menu + `<h1 id="article" tabindex="-1">Text</h1>`: seo.IssueInfo,
+		`<a href="#content">Skip</a><div hidden id="content"></div>` + menu + `<p>Text</p>`:            seo.IssueWarning,
+		`<p>Free delivery</p>` + menu + `<h1>Text</h1>`:                                                seo.IssueWarning,
+		menu + `<p>Text</p>`: seo.IssueWarning,
+		`<a class="skip" href="#gone">Skip</a>` + menu + `<p>Text</p>`:                   seo.IssueWarning,
+		`<a href="#main-menu">Menu</a><nav id="main-menu">` + menu + `</nav><p>Text</p>`: seo.IssueWarning,
+		`<a href="/a">A</a><p>` + strings.Repeat(`<a href="/x">Note</a> `, 40) + `</p>`:  seo.IssueInfo,
+	} {
+		x, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<html lang="en"><body>`+body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		p := contentSignalIssuePage(1, "https://site.test/", "Pottery", "", strings.Repeat("a", 64), 50, "")
+		p.Accessibility = x.Accessibility
+		for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{p}) {
+			if i.Code == IssueCodeMainLandmarkMissing {
+				found = true
+				if i.Severity != severity {
+					t.Error(body, i.Severity)
+				}
+			}
+		}
+		if !found {
+			t.Error(body)
+		}
+	}
+}
+
+func TestRepeatedIDWithAHint(t *testing.T) {
+	x, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<label for="q">Search</label><input id="q" placeholder="Search"><input id="q" placeholder="Search">`))
+	if got := x.Accessibility.Elements["placeholder_only_field"]; err != nil || len(got) != 1 || !strings.Contains(got[0], "Search") || !strings.Contains(got[0], "same ID") {
+		t.Error(err, got)
+	}
+}
+
+func TestNamesKeepWordsTogether(t *testing.T) {
+	for markup, want := range map[string]string{
+		`S<span>t</span>. EXAMPLE wines`:      "St. EXAMPLE wines",
+		`Our <b>new</b> menu`:                 "Our new menu",
+		`<b>Our </b>menu`:                     "Our menu",
+		`<span>News</span><span>Sport</span>`: "News Sport",
+		`News<br>Sport`:                       "News Sport",
+		`News<img src="/x" alt="Photo">Sport`: "News Photo Sport",
+		`H<sub>2</sub>O`:                      "H2O",
+		`Menu<span hidden>x</span>Close`:      "Menu Close",
+	} {
+		x, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<h1>`+markup+`</h1>`))
+		if err != nil || x.H1 != want {
+			t.Errorf("%v %s: %q", err, markup, x.H1)
+		}
+	}
+}
+
+func TestForwardingLoops(t *testing.T) {
+	page := func(id int64, url, to string) IssuePage {
+		p := contentSignalIssuePage(id, url, "Page", "", "", 0, "")
+		p.ContentSignals.RefreshURL = to
+		return p
+	}
+	const a, b, c, end = "https://site.test/a", "https://site.test/b", "https://site.test/c", "https://site.test/end"
+	want := map[string]string{a: "meta_refresh_loop", b: "meta_refresh_loop", c: "meta_refresh_redirect"}
+	for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{page(1, a, b), page(2, b, a), page(3, c, end), contentSignalIssuePage(4, end, "End", "", strings.Repeat("a", 64), 50, "")}) {
+		if strings.HasPrefix(i.Code, "meta_refresh") && i.Code != want[i.URL] {
+			t.Error(i.URL, i.Severity, i.Details)
+		}
+	}
+}
+
+// A missing name is a finding only when nothing can explain it.
+func TestUnsureNamesAreNoFindings(t *testing.T) {
+	for body, want := range map[string]int{
+		`<button class="menu"><span hidden>Open menu</span><i></i></button>`:   0,
+		`<a href="/a"><span hidden>Basket</span></a>`:                          0,
+		`<input type="submit" value="" class="display-none">`:                  0,
+		`<button class="d-none"></button>`:                                     0,
+		`<input name="contact-botcheck">`:                                      0,
+		`<input name="my_honeypot" type="text">`:                               0,
+		`<button class="menu"><span hidden></span><i></i></button>`:            1,
+		`<button class="menu"><span style="display:none">Open</span></button>`: 1,
+		`<button class="hidden md:flex"></button>`:                             1,
+		`<button class="d-none d-md-block"></button>`:                          1,
+		`<a href="/a"> </a>`:                                                   1,
+		`<input name="email">`:                                                 1,
+	} {
+		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := p.Accessibility.Controls
+		if got := c.UnnamedButtons + c.UnlabelledFields + p.Accessibility.UnlabelledLinksCount; got != want {
+			t.Error(body, got, want)
+		}
+	}
+}
+
+func TestLowSubheadingsCount(t *testing.T) {
+	long := strings.Repeat("word ", 400)
+	for body, want := range map[string]bool{"<h1>Title</h1><p>" + long: true, "<h1>Title</h1><h4>Our vision</h4><p>" + long: false, "<h4>Our vision</h4><p>" + long: false} {
+		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := contentSignalIssuePage(1, "https://site.test/", "Title", "", "", 400, "")
+		page.H2, page.H3, page.JSONLD = nil, nil, nil
+		page.MainText, page.Accessibility = p.MainText, p.Accessibility
+		got := slices.ContainsFunc(NewIssueRuleEngine().AnalyzePages([]IssuePage{page}), func(i seo.DetectedIssue) bool { return i.Code == IssueCodeAnswerReadinessWeak })
+		if got != want {
+			t.Error(body[:30], got)
+		}
+	}
+}

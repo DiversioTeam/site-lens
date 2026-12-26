@@ -362,7 +362,7 @@ Crawl commands:
   crawl issues        --run <id> [--rule <code>] [--url <page-url>]
   crawl rules         [--rule <code>]
   crawl status        --run <id>
-  crawl list          --project <slug>
+  crawl list          [--project <slug>]
 
 Report, Compare, Query & Analytics commands:
   review answers --run <id> --questions <panel.json> --file <answers.json> [--format markdown|json|html|all] [--out <new-dir>] [--read-only]
@@ -740,9 +740,6 @@ func cmdCrawl(args []string, globalFlags map[string]string) error {
 	case "list":
 		if err := validateFlags(args, "project", "read-only", 1); err != nil {
 			return err
-		}
-		if fl["project"] == "" {
-			return fmt.Errorf("crawl list requires --project")
 		}
 		return cmdCrawlList(fl, globalFlags)
 	default:
@@ -1348,12 +1345,12 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 		}
 		fmt.Printf("Crawl paused. %s. Resume with %s\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.QueueLen, stats.FailedAttempts, stats.NotAllowed), progress.ResumeCommand)
 		if audit != nil && stats.SavedPages > 0 {
-			return audit.write(db, run.ID, stats, runtimeCfg, sched.RemainingPageRequests())
+			return audit.write(db, run.ID, stats, runtimeCfg, sched.RemainingPageRequests(), sched.PageDelay())
 		}
 		return nil
 	}
 	if audit != nil {
-		return audit.write(db, run.ID, stats, runtimeCfg, sched.RemainingPageRequests())
+		return audit.write(db, run.ID, stats, runtimeCfg, sched.RemainingPageRequests(), sched.PageDelay())
 	}
 	fmt.Printf("Crawl completed (%s)\n", stats.CompletionReason)
 
@@ -1648,21 +1645,27 @@ func cmdCrawlList(flags map[string]string, globalFlags map[string]string) error 
 	defer db.Close()
 
 	projectSlug := flags["project"]
-	if projectSlug == "" {
-		return fmt.Errorf("crawl list: --project <slug> is required")
-	}
-
-	proj, err := db.GetProjectBySlug(projectSlug)
+	projects, err := db.ListProjects()
 	if err != nil {
-		return fmt.Errorf("lookup project %q: %w", projectSlug, err)
+		return fmt.Errorf("list projects: %w", err)
 	}
-	if proj == nil {
-		return fmt.Errorf("project %q not found", projectSlug)
+	if projectSlug != "" {
+		proj, err := db.GetProjectBySlug(projectSlug)
+		if err != nil {
+			return fmt.Errorf("lookup project %q: %w", projectSlug, err)
+		}
+		if proj == nil {
+			return fmt.Errorf("project %q not found", projectSlug)
+		}
+		projects = []*storage.Project{proj}
 	}
-
-	sites, err := db.ListSites(proj.ID)
-	if err != nil {
-		return fmt.Errorf("list sites: %w", err)
+	var sites []*storage.Site
+	for _, proj := range projects {
+		more, err := db.ListSites(proj.ID)
+		if err != nil {
+			return fmt.Errorf("list sites: %w", err)
+		}
+		sites = append(sites, more...)
 	}
 
 	found := false
@@ -1689,7 +1692,9 @@ func cmdCrawlList(flags map[string]string, globalFlags map[string]string) error 
 		fmt.Println()
 	}
 
-	if !found {
+	if !found && projectSlug == "" {
+		fmt.Println("No runs found.\nStart one with: site-lens audit <url>")
+	} else if !found {
 		fmt.Printf("No runs found for project %q.\n", projectSlug)
 		fmt.Printf("Start one with: site-lens crawl run --project %s <url>\n", projectSlug)
 	}

@@ -32,10 +32,10 @@ func TestQuarterSample(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(a, again) || Markdown(a) != Markdown(again) {
 		t.Fatal("unstable review")
 	}
-	if a.Catalog.Active != 57 || a.Catalog.BaselineCount != 42 || len(a.Catalog.Retired) != 0 || !slices.Equal(a.Catalog.Added, []string{"canonical_conflict", "canonical_cycle", "canonical_target_broken", "canonical_target_chain", "canonical_target_redirect", "canonical_target_return", "invalid_hreflang", "meta_refresh_redirect", "nosnippet", "page_alias", "placeholder_only_field", "search_crawler_blocked", "unlabelled_form_field", "unnamed_button", "x_robots_noindex"}) {
+	if a.Catalog.Active != 59 || a.Catalog.BaselineCount != 42 || len(a.Catalog.Retired) != 0 || !slices.Equal(a.Catalog.Added, []string{"canonical_conflict", "canonical_cycle", "canonical_target_broken", "canonical_target_chain", "canonical_target_redirect", "canonical_target_return", "invalid_hreflang", "meta_refresh_loop", "meta_refresh_redirect", "nosnippet", "page_alias", "placeholder_only_field", "script_only_content", "search_crawler_blocked", "unlabelled_form_field", "unnamed_button", "x_robots_noindex"}) {
 		t.Fatalf("catalog changed %+v", a.Catalog)
 	}
-	if len(a.Unmeasured) != 54 || len(a.Rules) != 3 || !slices.Contains(a.Warnings, "synthetic_example_only") || !slices.Contains(a.Warnings, "review_provider_changes") || slices.Contains(a.Warnings, "partial_quarter") {
+	if len(a.Unmeasured) != 56 || len(a.Rules) != 3 || !slices.Contains(a.Warnings, "synthetic_example_only") || !slices.Contains(a.Warnings, "review_provider_changes") || slices.Contains(a.Warnings, "partial_quarter") {
 		t.Fatalf("coverage %+v", a)
 	}
 	if len(a.ProviderChecks) != 1 || a.ProviderChecks[0].Token != "GPTBot" || !strings.HasPrefix(a.ProviderChecks[0].Reference, "https://") {

@@ -6,6 +6,16 @@
 - Score model `deterministic-v3` and version 26 findings count identical pages once. Reports show how many addresses share the page and which pages each check covers.
 - Pages count as copies only when their text, title, description, images and preferred address agree. Pages that name another preferred address no longer count towards shared titles and descriptions. Copies closed to search no longer make a site look hidden.
 - Scores use only the pages and findings in the tables, so each reason has a row. A page closed to search no longer costs hidden points, and comparisons show no search change when the open pages differ.
+- A page that arrives with scripts and no content gets one finding, `script_only_content`. If most pages do, the report gives no score.
+- The owner report lists pages that ask search engines not to list them, so the owner can check them.
+- Tracking pixels need no text description. A working skip link or a short menu turns a missing main area into a note. A repeated field ID is named as the cause.
+- A small audit stops after 20 sitemap files once it has five different addresses for each page it may read. The advice to check more pages says how long that takes.
+- A button or link with hidden words inside gets no finding, because a script may show them. Neither does a control that its own class hides, nor a field that traps spam.
+- The report promises one layout change only when one element is the whole cause. It shows that element. Small headings count as subheadings.
+- Pages that forward in a circle are an error. The report asks for an address that opens.
+- The owner report says that no scripts ran, and says when a limit is its own.
+- `crawl list` works without a project. `report export` counts warnings and notes as the report does. Names keep a word together when part of it has its own style.
+- An audit follows a site that adds `www` over plain HTTP and then returns to HTTPS.
 - Comparisons count each page once. A copy that now forwards or fails settles the finding. A new copy no longer reads as a repaired canonical tag. The navigation graph follows HTML refreshes.
 - An audit tries a refused address (HTTP 429) only once more, and the owner report no longer calls it failed. A sample reads other pages before another view of the same list. Printed commands repeat the path that started the program.
 - Script bindings in headings no longer trigger template warnings. Only a title, description or their Open Graph counterparts can raise a template error.

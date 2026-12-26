@@ -82,6 +82,7 @@ const (
 	IssueCodeCanonicalDiffers           = "canonical_points_to_different_url"
 	IssueCodeCanonicalHostDiffers       = "canonical_host_differs"
 	IssueCodeThinContent                = "thin_content"
+	IssueCodeScriptOnly                 = "script_only_content"
 	IssueCodeDuplicateTitle             = "duplicate_title"
 	IssueCodeDuplicateMetaDescription   = "duplicate_meta_description"
 	IssueCodeDuplicateContentNormalized = "duplicate_content_normalized"
@@ -534,6 +535,9 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Code: "meta_refresh_redirect", Title: "The page forwards with an old method", Severity: seo.IssueWarning, Category: seo.IssueCategoryTechnical,
 		Summary: "The page forwards with an old method.", WhyItMatters: "Visitors wait and search engines may keep the wrong address.", HowToFix: []string{"Redirect on the server with status 301 or 308."}, EvidenceFields: []string{"saved_pages.content_signals_json"},
 	}, {
+		Code: "meta_refresh_loop", Title: "The page forwards in a circle", Severity: seo.IssueError, Category: seo.IssueCategoryTechnical,
+		Summary: "The pages forward to each other and never open.", WhyItMatters: "Visitors never reach a page.", HowToFix: []string{"Point the address at a page that opens."}, EvidenceFields: []string{"saved_pages.content_signals_json"},
+	}, {
 		Code: "page_alias", Title: "The same page has several addresses", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
 		Summary: "The same page opens at more than one address.", WhyItMatters: "Search engines may choose the wrong address.", HowToFix: []string{"Redirect the extra address or set a preferred address."}, EvidenceFields: []string{"saved_pages.text_hash", "saved_pages.canonical_url"},
 	}, {
@@ -667,9 +671,13 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.accessibility_json"},
 	},
 	{
+		Code: IssueCodeScriptOnly, Title: "The page shows no content without scripts", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
+		Summary: "The page as delivered holds scripts but no content. Site Lens reads pages without running scripts.", WhyItMatters: "Some search engines and assistants do not run scripts, so they may see an empty page.",
+		HowToFix: []string{"Render the main text on the server or at build time.", "Check the delivered page with scripts turned off."}, EvidenceFields: []string{"saved_pages.content_signals_json"},
+	}, {
 		Code: IssueCodeUnnamedButton, Title: "Button has no accessible name", Severity: seo.IssueWarning, Category: seo.IssueCategoryAccessibility,
 		Summary: "A button has no name in the saved HTML.", WhyItMatters: "A screen reader may announce a button without saying what it does.",
-		HowToFix: []string{"Write the action inside the button. Give an icon button an aria-label.", "Check the name with a screen reader."}, EvidenceFields: []string{"saved_pages.accessibility_json"},
+		HowToFix: []string{"Write the action inside the button. Give an icon button an aria-label. For an input element, fill in its value.", "Check the name with a screen reader."}, EvidenceFields: []string{"saved_pages.accessibility_json"},
 	}, {
 		Code: "placeholder_only_field", Title: "A field has only a hint", Severity: seo.IssueInfo, Category: seo.IssueCategoryAccessibility,
 		Summary: "A placeholder is the only name for a field.", WhyItMatters: "The hint disappears when somebody types.", HowToFix: []string{"Add a visible label that stays beside the field."}, EvidenceFields: []string{"saved_pages.accessibility_json"},
@@ -961,10 +969,20 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 
 	issues := make([]seo.DetectedIssue, 0)
 	eligible := make([]IssuePage, 0, len(pages))
+	forward := map[string]string{}
+	for _, page := range pages {
+		if page.eligibleForHTMLRules() && page.ContentSignals.RefreshURL != "" {
+			forward[page.URL], _ = normalize.Normalize(page.ContentSignals.RefreshURL)
+		}
+	}
 	for _, page := range pages {
 		if page.eligibleForHTMLRules() {
 			if dest := page.ContentSignals.RefreshURL; dest != "" {
-				issues = append(issues, e.issue(page, "meta_refresh_redirect", normalize.Redact(dest)))
+				code := "meta_refresh_redirect"
+				if forward[normalize.Destination(page.URL, forward)] != "" {
+					code = "meta_refresh_loop"
+				}
+				issues = append(issues, e.issue(page, code, normalize.Redact(dest)))
 				continue
 			}
 			eligible = append(eligible, page)
@@ -1015,12 +1033,17 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 			deferred[p.URL] = true
 		}
 	}
-	separate := slices.DeleteFunc(slices.Clone(logical), func(p IssuePage) bool { return deferred[p.URL] })
+	separate := slices.DeleteFunc(slices.Clone(logical), func(p IssuePage) bool { return deferred[p.URL] || p.ContentSignals.ScriptOnly })
 	titleGroups := duplicateGroups(separate, func(page IssuePage) string { return comparableText(page.Title) })
 	metaDescriptionGroups := duplicateGroups(separate, func(page IssuePage) string { return comparableText(page.MetaDescription) })
 	contentGroups := duplicateGroups(separate, func(page IssuePage) string {
 		return page.normalizedContentDuplicateKey(e.DuplicateContentMinWordCount)
 	})
+	for _, p := range eligible {
+		if p.ContentSignals.ScriptOnly {
+			deferred[p.URL] = true
+		}
+	}
 	skips := map[string][]string{}
 	skipKeys := map[string]string{}
 	for _, p := range eligible {
@@ -1146,6 +1169,18 @@ func SearchOnly(code string) bool {
 	return false
 }
 
+// NeedsContent names the findings that scripts can settle after the page has
+// loaded. They say nothing about a page that arrives without content.
+func NeedsContent(code string) bool {
+	switch code {
+	case IssueCodeTemplateVariableLeak, IssueCodeMissingTitle, IssueCodeTitleTooLong, IssueCodeTitleTooShort, IssueCodeStaleYearInTitle, IssueCodeDuplicateTitle,
+		IssueCodeMissingMetaDescription, IssueCodeMetaDescriptionTooShort, IssueCodeMetaDescriptionTooLong, IssueCodeDuplicateMetaDescription,
+		IssueCodeMissingH1, IssueCodeMainLandmarkMissing, IssueCodeThinContent, IssueCodeAnswerReadinessWeak, IssueCodeStructuredDataMissing, IssueCodeCanonicalMissing:
+		return true
+	}
+	return false
+}
+
 func filterIssuesByOptions(issues []seo.DetectedIssue, options IssueAnalysisOptions) []seo.DetectedIssue {
 	codeSet := stringSet(options.RuleCodes)
 	urlSet := stringSet(options.PageURLs)
@@ -1193,6 +1228,11 @@ func (e IssueRuleEngine) withDefaults() IssueRuleEngine {
 
 func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	issues := make([]seo.DetectedIssue, 0, 22)
+	if page.ContentSignals.ScriptOnly {
+		page.ContentSignals.ScriptOnly = false
+		issues = slices.DeleteFunc(e.pageLocalIssues(page), func(i seo.DetectedIssue) bool { return NeedsContent(i.Code) })
+		return append(issues, e.issue(page, IssueCodeScriptOnly, "The page as delivered has no content"))
+	}
 
 	if strings.TrimSpace(page.Title) == "" {
 		issues = append(issues, e.issue(page, IssueCodeMissingTitle, "title is empty"))
@@ -1378,7 +1418,8 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 			fmt.Sprintf("markers=%s", strings.Join(markers, ", "))))
 	}
 	if wordsKnown && page.hasTextSignal() && !noIndex && !noSnippet && page.WordCount >= e.ThinContentWordThreshold &&
-		len(page.H2) == 0 && len(page.H3) == 0 && !typed {
+		len(page.H2) == 0 && len(page.H3) == 0 && !typed &&
+		!page.Accessibility.LowHeadings {
 		issues = append(issues, e.issue(page, IssueCodeAnswerReadinessWeak,
 			fmt.Sprintf("word_count=%d h2=0 h3=0 valid_structured_data=false", page.WordCount)))
 	}
@@ -1387,7 +1428,7 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	if page.Accessibility.HasMainLandmark != nil {
 		if !*page.Accessibility.HasMainLandmark {
 			i := e.issue(page, IssueCodeMainLandmarkMissing, "main_landmark_count=0")
-			if nav := page.Accessibility.HasNavigation; nav != nil && !*nav {
+			if nav := page.Accessibility.HasNavigation; nav != nil && (!*nav || page.Accessibility.SkipLink) {
 				i.Severity = seo.IssueInfo
 			}
 			issues = append(issues, i)
