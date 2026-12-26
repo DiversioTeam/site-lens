@@ -146,7 +146,7 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Code:  IssueCodeTemplateVariableLeak,
 		Title: "Unfinished template text", Severity: seo.IssueError, Category: seo.IssueCategorySEO,
 		Summary: "The page still shows a template instruction or default text.", WhyItMatters: "Readers may think the page is unfinished.", HowToFix: []string{"Replace the sample text or fill in the missing part of the template."},
-		EvidenceFields: []string{"saved_pages.content_signals_json", "saved_pages.title", "saved_pages.meta_description", "saved_pages.h1", "saved_pages.og_tags_json", "saved_pages.twitter_tags_json"},
+		EvidenceFields: []string{"saved_pages.title", "saved_pages.meta_description", "saved_pages.h1", "saved_pages.h2", "saved_pages.h3", "saved_pages.og_tags_json", "saved_pages.twitter_tags_json"},
 	},
 	{
 		Code:         IssueCodeStaleYearInTitle,
