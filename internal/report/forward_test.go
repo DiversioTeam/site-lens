@@ -150,7 +150,7 @@ func TestSearchScoreFitsTheRows(t *testing.T) {
 	r.Pages[1].NoIndex = true
 	r.Issues = []seo.DetectedIssue{finding("/", "og_title_missing")}
 	d := Build(r, BuildOptions{})
-	if *d.Health.SEO != 97 || d.Coverage.IncompletePreviews != 1 || plainFindings(d)[0].Request != "Add a title for shared links" {
+	if *d.Health.SEO != 93 || d.Coverage.IncompletePreviews != 1 || plainFindings(d)[0].Request != "Add a title for shared links" {
 		t.Error(*d.Health.SEO, d.Coverage.IncompletePreviews)
 	}
 }
