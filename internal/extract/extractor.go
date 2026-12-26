@@ -226,7 +226,7 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 					out.Lang = firstAttr(n, "lang", "xml:lang")
 				}
 			case "title":
-				if out.Title == "" {
+				if out.Title == "" && n.Namespace == "" && n.Parent != nil && n.Parent.Data == "head" {
 					out.Title = cleanText(textContent(n))
 				}
 			case "meta":
