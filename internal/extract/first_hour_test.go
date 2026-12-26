@@ -1098,7 +1098,7 @@ func TestCopiesShowTheSameMedia(t *testing.T) {
 
 // A space in the source of a page does not end an address.
 func TestKeyBeforeASpace(t *testing.T) {
-	page, err := (&HTMLExtractor{}).Extract(context.Background(), "https://site.test/", []byte(`<meta property="og:image" content="HTTPS://site.test/a.png?token=part1 secret"><meta name="twitter:image:src" content="/a.png?token=part1 secret"><link rel="canonical" href="/x?token=part1 secret"><link rel="alternate" hreflang="de" href="/de?token=part1 secret"><main><a href="/y?token=part1 secret"></a><a href="/y?token=part1 secret">Go</a><img src="/z.png?token=part1 secret"></main>`))
+	page, err := (&HTMLExtractor{}).Extract(context.Background(), "https://site.test/", []byte(`<meta property="og:image" content="HTTPS://site.test/a.png?token=part1 secret"><meta name="msapplication-TileImage" content="/t.png?token=part1 secret"><meta name="twitter:image:src" content="/a.png?token=part1 secret"><link rel="canonical" href="/x?token=part1 secret"><link rel="alternate" hreflang="de" href="/de?token=part1 secret"><main><a href="/y?token=part1 secret"></a><a href="/y?token=part1 secret">Go</a><img src="/z.png?token=part1 secret"></main>`))
 	page.Links, page.Images = nil, nil // The crawler requests these. Saving hides their keys.
 	raw, _ := json.Marshal(page)
 	if err != nil || strings.Contains(string(raw), "secret") {

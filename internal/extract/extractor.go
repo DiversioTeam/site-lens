@@ -317,7 +317,7 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 	out.Analytics = detectAnalytics(body)
 }
 
-var addressTag = regexp.MustCompile(`^((og|twitter):)?(url|image|video|audio|player)(:(url|secure_url|src|stream))?$`)
+var addressTag = regexp.MustCompile(`^((og|twitter):)?(url|image|video|audio|player|see_also|thumbnail)(:(url|secure_url|src|stream))?$|^msapplication-.*(image|logo)$|^al:.*url$`)
 
 func metaTagFromNode(n *html.Node) (seo.MetaTag, bool) {
 	tag := seo.MetaTag{

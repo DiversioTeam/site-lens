@@ -149,7 +149,10 @@ func Run(ctx context.Context, p Plan, o Options, execute Execute) error {
 				return err
 			}
 			tell(n)
-			err = w.dispatch(ctx, p, o, database, &s, n, execute)
+			n, err = w.dispatch(ctx, p, o, database, &s, n, execute)
+			if n.Status != "" {
+				tell(n)
+			}
 		}
 		if err = errors.Join(err, lost); err != nil {
 			return err
@@ -167,7 +170,7 @@ func Run(ctx context.Context, p Plan, o Options, execute Execute) error {
 	}
 }
 
-func (w *workspace) dispatch(ctx context.Context, p Plan, o Options, database string, s *state, n Notice, execute Execute) error {
+func (w *workspace) dispatch(ctx context.Context, p Plan, o Options, database string, s *state, n Notice, execute Execute) (Notice, error) {
 	task := Job{Plan: p, Database: database}
 	if len(s.Reports) > 0 {
 		task.PreviousRunID = s.Reports[len(s.Reports)-1].RunID
@@ -212,9 +215,9 @@ func (w *workspace) dispatch(ctx context.Context, p Plan, o Options, database st
 		_ = w.root.Remove(bundleName(s.Last))
 	}
 	if saveErr := w.save(s, n); saveErr != nil {
-		return errors.Join(err, fmt.Errorf("record schedule state: %w", saveErr))
+		return Notice{}, errors.Join(err, fmt.Errorf("record schedule state: %w", saveErr))
 	}
-	return errors.Join(err, o.notify(n))
+	return n, err
 }
 
 // PrepareDatabase refuses aliases, preserves existing file permissions and

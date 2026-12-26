@@ -94,7 +94,7 @@ func stock(text string) string {
 				near = near[max(0, len(near)-4):]
 				for i, word := range near {
 					switch word {
-					case "not", "no", "never", "cannot", "without", "back", "0", "zero", "notify", "when", "once", "if", "until", "unless", "were", "was":
+					case "not", "no", "never", "cannot", "without", "will", "0", "zero", "notify", "when", "once", "if", "until", "unless", "were", "was":
 						return ""
 					case "t": // isn't and can't, but not T-shirt
 						if i > 0 && strings.HasSuffix(near[i-1], "n") {
@@ -102,8 +102,11 @@ func stock(text string) string {
 						}
 					}
 				}
-				// As in "In stock: 0" and "In stock soon".
-				if next := strings.Fields(after); len(next) > 0 && slices.Contains([]string{"no", "0", "soon", "false"}, next[0]) {
+				// As in "In stock: 0" and "In stock soon". "Back in stock" is good
+				// news, but "back in stock in May" is not there yet.
+				if next := append(strings.Fields(after), "|"); slices.Contains([]string{"0", "soon", "false", "tomorrow"}, next[0]) ||
+					next[0] == "no" && strings.HasPrefix(next[1], "|") ||
+					len(near) > 0 && near[len(near)-1] == "back" && slices.Contains([]string{"in", "on", "by", "from", "within", "next"}, next[0]) {
 					return ""
 				}
 				if found != "" && found != v {

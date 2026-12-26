@@ -268,7 +268,7 @@ func TestLostNoticeAfterACrash(t *testing.T) {
 	o.Notify = func(Notice) error { return gone }
 	runs := 0
 	err := Run(t.Context(), p, o, func(ctx context.Context, job Job) (Result, error) { runs++; return emitBundle(ctx, job) })
-	if runs != 1 || !errors.Is(err, gone) {
+	if runs != 1 || !errors.Is(err, gone) || strings.Count(err.Error(), gone.Error()) != 1 {
 		t.Error(runs, err)
 	}
 }
