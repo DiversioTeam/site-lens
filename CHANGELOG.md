@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reports hide more keys in addresses, such as `reset_code`, `client_key`, `auth[token]` and `AWSAccessKeyId`, also inside an encoded address like `next=%2Fcb%3Ftoken%3D…`. An email address after a link no longer makes the link disappear from a title or a `Link` header.
 - Images that load late count when they lack a description. A description that is only template text, such as `{{ title }}`, is a finding.
 - A block in robots.txt that names each AI search service is a choice. It becomes a note, names the services and costs no points. A block for every robot is still a warning.
 - An address that forwards to another site no longer counts as failed. The report has a line for it.
