@@ -391,7 +391,7 @@ func TestCheckpointKeepsHiddenNestedAddresses(t *testing.T) {
 		"?Policy=shipping?code=private-value&x=1", "?Policy=short?" + strings.Repeat("x", 40), "?a=1;jsessionid=private-value/more", "?a=1;a/b.token=private-value",
 		"?Policy=privacy?utm_source=newsletter-2026-annual-report", "?a=1;next=/cb?token%3Dprivate-value", "?a=1;token=one?private-value", "?a=1;token=?private-value",
 		"?a=1;=%2Fcb%3Ftoken%3Dprivate-value", "?a=1;x/token=private-value", "docs/token=1?page=2", "path;token='private-value", "?%74oken=secret'private-value", "?next=%2Fcb%3Ftoken%3Dsecret'private-value", "?token=\"private-value\"",
-		"?token=part1 private-value", "?next=%2Fcb%3Ftoken%3Dpart1 private-value", "?Policy=privacy terms and conditions for 2026 newsletter", "?Policy=redacted-prefix-and-forty-characters-of-private-value",
+		"?token=part1 private-value", "?a=1 b&token=\"private-value\"", "?state=api_key%3Dprivate-value%26foo%3Dbar", "?state=token=private-value", "?next=%2Fcb%3Ftoken%3Dpart1 private-value", "?Policy=privacy terms and conditions for 2026 newsletter", "?Policy=redacted-prefix-and-forty-characters-of-private-value",
 	} {
 		s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin + "/"}, nil)
 		if err := s.AddDiscovered("https://outside.example/"+suffix, checkpointOrigin, 0, false); err != nil {
