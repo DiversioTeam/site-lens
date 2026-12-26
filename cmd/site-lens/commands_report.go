@@ -247,6 +247,13 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 		updateCurrent = true
 	} else {
 		updateCurrent = boolFlag(flags, "update-current")
+		data.RunKey, err = reportRunKey(db.Path(), data)
+		if err != nil {
+			return err
+		}
+		if err := checkReportFolder(outDir, data); err != nil {
+			return err
+		}
 	}
 
 	manifest, err := saveBundle(db, data, outDir, updateCurrent, readOnly, "")

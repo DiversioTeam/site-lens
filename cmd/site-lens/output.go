@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -84,6 +86,34 @@ func checkOutput(global map[string]string, args []string) error {
 	return protectOutput(db, strings.TrimSpace(out))
 }
 
+// Identify the source without putting a local database path in the report.
+func reportRunKey(database string, data report.ReportData) (string, error) {
+	file, err := databaseIdentity(database)
+	if err != nil || file == "" {
+		return "", err
+	}
+	key := fmt.Sprintf("%s\x00%d\x00%s\x00%s", file, data.Run.ID, data.Run.CreatedAt, data.Site.BaseURL)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(key))), nil
+}
+
+func checkReportFolder(dir string, data report.ReportData) error {
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) || err == nil && len(entries) == 0 {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	file := filepath.Join(dir, report.FileManifestJSON)
+	if st, err := os.Lstat(file); err == nil && st.Mode().IsRegular() && st.Size() <= 1<<20 {
+		var m report.PackageManifest
+		if b, err := os.ReadFile(file); err == nil && json.Unmarshal(b, &m) == nil && m.RunID == data.Run.ID && m.RunKey != "" && m.RunKey == data.RunKey {
+			return nil
+		}
+	}
+	return fmt.Errorf("cannot confirm that %s belongs to run %d in this database. Choose a new or empty folder with --out", dir, data.Run.ID)
+}
+
 func writePackage(database string, data report.ReportData, dir string, current bool) (*report.PackageManifest, error) {
 	for _, file := range []string{report.FileReportJSON, report.FileSummaryMarkdown, report.FileStakeholderHTML, report.FileTechnicalHTML, report.FileManifestJSON} {
 		if err := protectOutput(database, filepath.Join(dir, file)); err != nil {
@@ -92,6 +122,13 @@ func writePackage(database string, data report.ReportData, dir string, current b
 	}
 	if current {
 		if err := protectOutput(database, filepath.Join(filepath.Dir(dir), "current")); err != nil {
+			return nil, err
+		}
+	}
+	if data.RunKey == "" && database != "" && database != ":memory:" {
+		var err error
+		data.RunKey, err = reportRunKey(database, data)
+		if err != nil {
 			return nil, err
 		}
 	}

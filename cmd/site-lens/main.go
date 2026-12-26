@@ -382,6 +382,7 @@ Report, Compare, Query & Analytics commands:
   report export-links --run <id> --out <new-file.jsonl> [--read-only]
   report export --run <id> --out <new-dir> [--re-eval]
   report generate --run <id> [--compare <base-id>] [--out <dir>] [--format all|json|markdown|stakeholder|technical] [--read-only] [--re-eval]
+    For report generate, use a new or empty folder with --out, or a report for the same run in the same database.
   compare         --base <id> --target <id> [--locales] [--format markdown|json] [--read-only] [--re-eval]
   query           --run <id> [--indexing|--policy|--inventory|--locales|--entities|--render|--overlap|--graph [--project-origin <https-origin>] [--to <url>|--simulate-links <plan.json>]] [--issue <code>] [--category <cat>] [--severity <sev>] [--url-contains <substr>] [--status <all|code|3xx|4xx|5xx|broken|blocked>] [--limit <n>] [--format text|markdown|json] [--read-only] [--re-eval]
   analytics import-observations --site <domain-or-id> --file <manifest.json> [--data <export.json|citations.csv>]

@@ -21,6 +21,12 @@ projects/<slug>/reports/
     └── technical.html     # Self-contained filterable engineering action plan
 ```
 
+Use a new or empty folder for `report generate --out`. To refresh an
+existing package, use the same run and database file. The private
+manifest carries a `run_key` derived from the file identity and run
+details. If the key is missing or the database was copied, choose a
+new folder. Resuming an audit still checks the saved files for edits.
+
 ## CLI Workflows
 
 ```bash
