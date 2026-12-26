@@ -58,6 +58,9 @@ func nothingSaved(attempts []storage.URLAttempt) string {
 }
 
 func noPagesReason(attempts []storage.URLAttempt, includeServerText bool, reason string) string {
+	if reason == "rate_limited" || len(attempts) > 0 && attempts[0].ErrorType == "rate_limited" {
+		return "The site limited requests with HTTP 429. Try again later with a longer --delay."
+	}
 	if len(attempts) == 0 && reason == "budget" {
 		return budgetAdvice
 	}

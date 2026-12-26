@@ -332,6 +332,15 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 		}
 	}
 	pending := o.scheduler.PendingURLs()
+	deferred := o.scheduler.DeferredOrigins()
+	held := 0
+	for _, u := range pending {
+		origin, _, _, _ := robotsRequestParts(u)
+		if deferred[origin] != "" {
+			o.dispositions[u] = "rate_limited"
+			held++
+		}
+	}
 	reason := "exhausted"
 	switch {
 	case ctx.Err() != nil:
@@ -342,6 +351,8 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 		err = nil
 	case err != nil:
 		reason = "failed"
+	case held > 0 && held == stats.QueueLen:
+		reason = "rate_limited"
 
 	}
 	reason = seo.SummarizeCrawl(stats.Scheduled, stats.Attempted, stats.SavedPages, reason, o.dispositions).Reason

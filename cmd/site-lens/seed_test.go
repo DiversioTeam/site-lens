@@ -112,3 +112,11 @@ func TestResumeMovedSite(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyRateLimitedCrawl(t *testing.T) {
+	for _, attempts := range [][]storage.URLAttempt{nil, {{ErrorType: "rate_limited"}}} {
+		if got := noPagesReason(attempts, true, "rate_limited"); !strings.Contains(got, "429") {
+			t.Error(got)
+		}
+	}
+}

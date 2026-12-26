@@ -122,3 +122,34 @@ func TestGuardGrowthRelease(t *testing.T) {
 		}
 	}
 }
+
+func TestRepeatedRobotsRateLimitKeepsPending(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cfg := seo.RuntimeConfig{SeedURL: checkpointOrigin + "/", RespectRobots: true, CrawlExternal: true}
+		s := NewScheduler(cfg, nil)
+		for _, url := range []string{cfg.SeedURL, checkpointOrigin + "/two", checkpointOrigin + "/three", "https://b.test/"} {
+			if err := s.AddSeed(url, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		hits := 0
+		rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Host == "b.test" {
+				return batchResponse(r, 200), nil
+			}
+			if r.URL.Path != "/robots.txt" {
+				t.Fatal(r.URL)
+			}
+			hits++
+			return batchResponse(r, 429), nil
+		})
+		s.setAuxTransport(rt)
+		f := NewFetcher(FetcherConfig{})
+		f.client.Transport = rt
+		store := newTestStore()
+		stats, err := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: store, Progress: ProgressOptions{ClosedFrontier: true}}).Run(t.Context(), 1)
+		if err != nil || hits != 2 || stats.SavedPages != 1 || len(s.PendingURLs()) != 2 || store.coverage.Dispositions[checkpointOrigin+"/two"] != "rate_limited" {
+			t.Error(err, stats, hits, s.PendingURLs(), store.coverage)
+		}
+	})
+}

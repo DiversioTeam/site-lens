@@ -322,7 +322,11 @@ func (s *Scheduler) nextCandidate(ctx context.Context) (rawURL, normURL string, 
 		default:
 		}
 
-		raw, norm, d := s.queue.Pop()
+		deferred := s.DeferredOrigins()
+		raw, norm, d := s.queue.popReady(deferred)
+		if raw == "" && len(deferred) > 0 && s.queue.Len() > 0 {
+			return "", "", 0, ErrQueueDrained
+		}
 		if raw == "" {
 			// Queue empty: track idle time.
 			// When the queue goes empty, we start a timer. If it stays
