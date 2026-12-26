@@ -44,7 +44,7 @@ func elementExample(n *html.Node, ids map[string]*html.Node) string {
 			keys = append(keys, a.Key)
 		}
 	}
-	for _, key := range append(append(keys, "class", "src"), lazySources...) {
+	for _, key := range append(append(append(keys, "src"), lazySources...), "class") {
 		if !hasAttr(n, key) {
 			continue
 		}

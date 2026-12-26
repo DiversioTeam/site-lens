@@ -162,9 +162,12 @@ func (e evidence) unavailableReason() string {
 	}
 	untested := e.run.Scheduled > e.run.Attempted || reasons["budget"] || reasons["request_limit"] || reasons["unobserved"]
 	family := reasons["session_limit"] || reasons["query_family_limit"] || reasons["calendar_limit"] || reasons["template_limit"]
+	otherHost, otherLinks, ownLinks := e.otherForm()
 	switch {
 	case reasons["rate_limited"]:
 		return "The site limited requests. Try again later"
+	case otherLinks > max(len(e.pages), ownLinks):
+		return "Most links lead to " + otherHost + ", which this crawl did not read"
 	case family && !untested:
 		return "Crawl sampled a limited URL family"
 	case e.run.CompletionReason == "budget" || e.run.CompletionReason == "" && e.run.Scheduled > e.run.Attempted || reasons["budget"] || reasons["request_limit"] || reasons["unobserved"]:
@@ -431,6 +434,37 @@ func surplusHeadings(usual map[string]bool, keys, elements []string) ([]string, 
 		shown = elements
 	}
 	return extra, shown
+}
+
+// otherForm counts linked addresses on the same host with or without www, next
+// to the linked addresses that belong to the crawl. A crawl stays on its own
+// hosts, so it reads none of the first kind.
+func (e evidence) otherForm() (host string, links, own int) {
+	seen := map[string]bool{}
+	hosts := map[string]int{}
+	for _, l := range e.run.Links {
+		if seen[l.TargetURL] {
+			continue
+		}
+		if l.IsInternal {
+			seen[l.TargetURL] = true
+			own++
+			continue
+		}
+		if e.attempts[l.TargetURL].URL != "" || !onlyWWWDiffers(l.SourceURL, l.TargetURL) {
+			continue
+		}
+		seen[l.TargetURL] = true
+		if u, err := url.Parse(l.TargetURL); err == nil {
+			hosts[strings.ToLower(u.Host)]++
+		}
+	}
+	for h, n := range hosts {
+		if n > links || n == links && h < host {
+			host, links = h, n
+		}
+	}
+	return host, links, own
 }
 
 // onlyWWWDiffers reports two forms of one address, with and without www.

@@ -56,6 +56,8 @@ func (d DiscoveryAudit) Faults() []string {
 		switch m.PartialReason {
 		case "invalid_or_incomplete":
 			problem = "could not be read to the end. Check its code"
+		case "web_page":
+			problem = "opens a web page, not a list. Correct the address where it is named"
 		case "invalid_location":
 			problem = "lists entries that are no web addresses"
 		case "http_error", "fetch_failed":

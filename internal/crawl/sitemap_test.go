@@ -349,3 +349,18 @@ func TestSampleLimitKeepsAnEarlierFault(t *testing.T) {
 		t.Error(m.PartialReason)
 	}
 }
+
+func TestWebPageAtASitemapAddress(t *testing.T) {
+	for body, want := range map[string]string{
+		"<!DOCTYPE html><html><body>Home</body></html>": "web_page",
+		"\ufeff\n<html><body>Home</body></html>":        "web_page",
+		"<urlset><url>":                                 "invalid_or_incomplete",
+		"<!-- made by a tool --><urlset><url><loc>https://site.test/a</loc></url></urlset>": "",
+	} {
+		s := NewScheduler(seo.RuntimeConfig{SeedURL: "https://site.test/"}, nil)
+		s.setAuxTransport(syntheticSite(t, map[string]string{"https://site.test/robots.txt": "200 Sitemap: https://site.test/map.xml", "https://site.test/map.xml": "200 " + body}, map[string]int{}))
+		if err := s.DiscoverSitemaps(t.Context(), "https://site.test/"); err != nil || s.discovery.Partial != (want != "") || s.discovery.Manifests[0].PartialReason != want {
+			t.Errorf("%q: %v %+v", body, err, s.discovery.Manifests)
+		}
+	}
+}

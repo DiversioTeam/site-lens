@@ -681,3 +681,143 @@ func TestPreferredAddressWithWWW(t *testing.T) {
 		t.Error(f)
 	}
 }
+
+// Each statement must stay true when the review opened only a few addresses.
+func TestReliabilityNamesWhatWasOpened(t *testing.T) {
+	r := sampledRun(1, "https://site.test/", "https://site.test/a")
+	html := renderOwner(t, Build(r, BuildOptions{}))
+	for _, want := range []string{"Broken addresses: 0 of the 2 we opened", "We did not open every link", "share of pages it affects"} {
+		if !strings.Contains(html, want) {
+			t.Error(want)
+		}
+	}
+}
+
+func TestLinksToTheOtherFormOfTheAddress(t *testing.T) {
+	r := sampledRun(1, "https://www.site.test/")
+	for i := range 4 {
+		r.Links = append(r.Links, LinkFact{SourceURL: "https://www.site.test/", TargetURL: fmt.Sprintf("https://site.test/%d", i%3)})
+	}
+	r.Links = append(r.Links, LinkFact{SourceURL: "https://www.site.test/", TargetURL: "https://other.test/"})
+	d := Build(r, BuildOptions{})
+	if d.Run.OtherForm != "site.test" || d.Run.OtherFormLinks != 3 || d.Health.Overall != nil || d.SampleHealth.Overall == nil {
+		t.Error(d.Run, d.Health)
+	}
+	if html := renderOwner(t, d); !strings.Contains(html, "The pages link to 3 addresses at site.test") || !strings.Contains(html, "Score of the 1 page read.") {
+		t.Error("the owner is not told")
+	}
+	// The site's own links are in the majority, or the site refused us.
+	many := r
+	for i := range 3 {
+		many.Links = append(many.Links, LinkFact{SourceURL: "https://www.site.test/", TargetURL: fmt.Sprintf("https://www.site.test/%d", i), IsInternal: true})
+	}
+	if d := Build(many, BuildOptions{}); d.Health.Overall == nil || d.Run.OtherFormLinks != 0 {
+		t.Error(d.Run, d.Health)
+	}
+	limited := r
+	limited.Dispositions = map[string]string{"https://www.site.test/x": "rate_limited"}
+	if d := Build(limited, BuildOptions{}); !strings.Contains(d.Health.UnavailableReason, "limited requests") {
+		t.Error(d.Health.UnavailableReason)
+	}
+	r.Links = r.Links[:1] // One stray link does not make a sample.
+	if d := Build(r, BuildOptions{}); d.Health.Overall == nil || d.Run.OtherFormLinks != 0 {
+		t.Error(d.Run, d.Health)
+	}
+	// Two hosts of one crawl keep their own counts.
+	r.Links = nil
+	for i, host := range []string{"site.test", "blog.site.test", "blog.site.test"} {
+		r.Links = append(r.Links, LinkFact{SourceURL: "https://www." + host + "/", TargetURL: fmt.Sprintf("https://%s/%d", host, i)})
+	}
+	if d := Build(r, BuildOptions{}); d.Run.OtherForm != "blog.site.test" || d.Run.OtherFormLinks != 2 {
+		t.Error(d.Run.OtherForm, d.Run.OtherFormLinks)
+	}
+}
+
+func TestExampleIsTheCommonCause(t *testing.T) {
+	r := sampledRun(1, "https://site.test/", "https://site.test/a", "https://site.test/b")
+	for i, p := range r.Pages {
+		body := `<footer><a href="/badge"><img></a></footer>`
+		if i == 0 {
+			body = `<a href="/rare"><img></a>` + body
+		}
+		doc, err := extract.NewHTMLExtractor().Extract(t.Context(), p.URL, []byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Pages[i].Accessible = doc.Accessibility
+		r.Issues = append(r.Issues, finding(p.URL, "unlabelled_link_element"))
+	}
+	if row := plainFindings(Build(r, BuildOptions{}))[0]; !strings.Contains(row.Element, "/badge") {
+		t.Error(row.Element)
+	}
+}
+
+func TestLongClassesLeaveTheExample(t *testing.T) {
+	r := sampledRun(1, "https://site.test/")
+	doc, err := extract.NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<img class="`+strings.Repeat("c1-1 ", 40)+`" src="/team/people-at-work.jpg">`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Pages[0].Accessible = doc.Accessibility
+	r.Issues = append(r.Issues, finding("https://site.test/", "missing_image_alt"))
+	if row := plainFindings(Build(r, BuildOptions{}))[0]; !strings.Contains(row.Element, "people-at-work.jpg") || strings.Contains(row.Element, "c1-1") {
+		t.Error(row.Element)
+	}
+}
+
+func TestSitemapThatIsAWebPage(t *testing.T) {
+	d := DiscoveryAudit{Manifests: []seo.Manifest{{URL: "https://site.test//sitemap.xml", PartialReason: "web_page"}}}
+	if f := d.Faults(); len(f) != 1 || !strings.Contains(f[0], "opens a web page, not a list") {
+		t.Error(f)
+	}
+}
+
+func renderOwner(t *testing.T, d ReportData) string {
+	t.Helper()
+	html, err := RenderStakeholderHTML(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return html
+}
+
+// The page to fix has its own cause. The pages for review share another one.
+func TestExampleBelongsToThePageToFix(t *testing.T) {
+	r := sampledRun(1, "https://site.test/", "https://site.test/a", "https://site.test/b", "https://site.test/c")
+	for i, p := range r.Pages {
+		f := finding(p.URL, "unlabelled_link_element")
+		f.Severity = seo.IssueInfo
+		body := `<a href="/photos"></a><a href="/photos">Photos</a>`
+		if i == 0 {
+			f.Severity = seo.IssueWarning
+			body = `<a href="/help"></a>` + body
+		}
+		doc, err := extract.NewHTMLExtractor().Extract(t.Context(), p.URL, []byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Pages[i].Accessible = doc.Accessibility
+		r.Issues = append(r.Issues, f)
+	}
+	if row := plainFindings(Build(r, BuildOptions{}))[0]; !strings.Contains(row.Element, "/help") {
+		t.Error(row.Element)
+	}
+}
+
+func TestCopiesHaveNoVote(t *testing.T) {
+	g := IssueGroupSummary{Code: "unlabelled_link_element", Examples: []IssueExample{
+		{URL: "a", Elements: []string{"own", "shared"}}, {URL: "a2", SamePage: true, Elements: []string{"own"}}, {URL: "a3", SamePage: true, Elements: []string{"own"}},
+		{URL: "b", Elements: []string{"shared"}},
+	}}
+	if got := g.commonElement(g.Examples[0].Elements, []string{"a", "b"}); got != "shared" {
+		t.Error(got)
+	}
+}
+
+func TestMedianIsRoundedUp(t *testing.T) {
+	r := sampledRun(1, "https://site.test/", "https://site.test/a")
+	r.Pages[0].WordCount, r.Pages[1].WordCount = 5, 24
+	if m := Build(r, BuildOptions{}).Coverage.MedianWordCount; m == nil || *m != 15 {
+		t.Error(m)
+	}
+}

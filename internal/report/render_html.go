@@ -198,7 +198,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="mono muted">OVERALL HEALTH</div>
       <div class="score-val" style="color:var(--{{scoreTone $scores.Overall}})">{{score $scores.Overall}}{{if $scores.Overall}}<span class="muted" style="font-size:14px">/100</span>{{end}}</div>
       {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Since the earlier review: {{scoreDelta .Diff.OverallScoreDelta}}</div>{{end}}
-      <p>Higher scores mean fewer problems or fewer pages affected. Each score is out of 100.</p>
+      <p>Each score is out of 100. It depends on how serious each finding is and on the share of pages it affects.</p>
       {{range index $scores.Causes "overall"}}<div>{{.}}</div>{{end}}
       {{if $scores.Overall}}<div class="bar"><span style="width:{{$scores.Overall}}%;background:var(--{{scoreTone $scores.Overall}})"></span></div>{{end}}
     </div>
@@ -214,8 +214,8 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="mono muted">SITE RELIABILITY</div>
       <div class="score-val" style="color:var(--{{scoreTone $scores.Technical}})">{{score $scores.Technical}}</div>
       {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.TechnicalScoreDelta}}</div>{{end}}
-      <div>Broken addresses: {{.Coverage.BrokenURLCount}}</div>
-      <p>We checked page addresses, links and settings for phone screens.</p>
+      <div>Broken addresses: {{.Coverage.BrokenURLCount}} of the {{.Coverage.ObservedURLs}} we opened</div>
+      <p>We checked these addresses and the settings for phone screens. We did not open every link on the pages.</p>
       {{range index $scores.Causes "technical"}}<div>{{.}}</div>{{end}}
       {{if $scores.Technical}}<div class="bar"><span style="width:{{$scores.Technical}}%;background:var(--{{scoreTone $scores.Technical}})"></span></div>{{end}}
     </div>
@@ -259,6 +259,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
  {{with outsideStart .}}<p>{{.}}</p>{{end}}
  {{with closedPages .}}<div>These pages ask search engines not to list them. That is right for a basket or an old archive. A page that customers look for should be open.</div>
  <ul class="clean">{{range .}}<li>{{if webAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{.}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>{{end}}
+ {{if .Run.OtherFormLinks}}<p>The pages link to {{.Run.OtherFormLinks}} {{if eq .Run.OtherFormLinks 1}}address{{else}}addresses{{end}} at {{.Run.OtherForm}}, the other form of this address. {{if eq .Run.OtherFormLinks 1}}We did not read it.{{else}}We did not read them.{{end}} Start the review there.</p>{{end}}
  {{if .Run.LeftOut}}<p>{{.Run.LeftOut}} {{if eq .Run.LeftOut 1}}address{{else}}addresses{{end}} left out because of the limit on requests.</p>{{end}}
  {{with .Run.Waiting}}<p>The site names at least {{.}} more {{if eq . 1}}address{{else}}addresses{{end}}. {{with $.Coverage.PageCount}}This report covers the first {{.}} {{if eq . 1}}page{{else}}pages{{end}}.{{end}}</p>{{end}}
       {{with .Coverage.DispositionCounts}}
@@ -270,8 +271,8 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     </div>
     <div class="card">
       <div class="mono muted">READING AND NAVIGATION</div>
-      <div class="kv"><span>Words per page, with menus and hidden text (median)</span><strong>{{with .Coverage.MedianWordCount}}{{.}}{{else}}{{uncountedWords .Coverage}}{{end}}</strong></div>
-      <div class="kv"><span>Pages without a main heading in the code</span><strong>{{.Accessibility.MissingH1}}</strong></div>
+      <div class="kv"><span>Words per page, with menus and hidden text (median, rounded)</span><strong>{{with .Coverage.MedianWordCount}}{{.}}{{else}}{{uncountedWords .Coverage}}{{end}}</strong></div>
+      <div class="kv"><span>Pages without a readable main heading in the code</span><strong>{{.Accessibility.MissingH1}}</strong></div>
       <div class="kv"><span>Pages with images that have no text description in the code</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
       <p>We do not count images that the code marks as decoration. Check that they show nothing important.</p>
       <p>Automated checks can miss barriers. Try the site with a keyboard and a screen reader.</p>
