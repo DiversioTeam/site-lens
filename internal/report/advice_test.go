@@ -1,0 +1,33 @@
+package report
+
+import (
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+	"strings"
+	"testing"
+)
+
+func TestCanonicalLinkEvidenceIgnoresUncheckedTargets(t *testing.T) {
+	run := sampledRun(1, "/", "/unchecked", "/verified", "/final")
+	run.Pages[0].Accessible.LinkElements = map[string]string{"/unchecked": "bad", "/verified": "good"}
+	run.Pages[1].CanonicalURL = "/unread"
+	run.Pages[2].CanonicalURL = "/final"
+	run.Links = []LinkFact{{SourceURL: "/", TargetURL: "/unchecked", IsInternal: true}, {SourceURL: "/", TargetURL: "/verified", IsInternal: true}}
+	i := finding("/", "internal_link_to_noncanonical_url")
+	if got := indexRun(run).elements(i); len(got) != 1 || got[0] != "good" {
+		t.Error(got)
+	}
+}
+
+func TestAliasCountsAndRealPeer(t *testing.T) {
+	run := sampledRun(1, "/", "/index.html", "/other")
+	for j := range run.Pages {
+		run.Pages[j].Title = "A title"
+		run.Pages[j].TextHash = strings.Repeat("a", 64)
+	}
+	run.Pages[2].TextHash = strings.Repeat("b", 64)
+	run.Issues = []seo.DetectedIssue{finding("/", "duplicate_title"), finding("/other", "duplicate_title")}
+	d := Build(run, BuildOptions{})
+	if d.Coverage.SavedHTMLPages != 3 || d.IssueGroups[0].EligibleCount != 2 || d.IssueGroups[0].Count != 2 {
+		t.Fatal(d.IssueGroups)
+	}
+}

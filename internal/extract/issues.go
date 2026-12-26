@@ -559,6 +559,9 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.word_count", "saved_pages.text_hash"},
 	},
 	{
+		Code: "page_alias", Title: "The same page has two addresses", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
+		Summary: "The same page opens at more than one address.", WhyItMatters: "Search engines may choose the wrong address.", HowToFix: []string{"Redirect the extra address or set a preferred address."}, EvidenceFields: []string{"saved_pages.text_hash", "saved_pages.canonical_url"},
+	}, {
 		Code:         IssueCodeDuplicateTitle,
 		Title:        "Duplicate title",
 		Severity:     seo.IssueWarning,
@@ -1004,9 +1007,10 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		}
 		searchable = append(searchable, page)
 	}
-	titleGroups := duplicateGroups(searchable, func(page IssuePage) string { return comparableText(page.Title) })
-	metaDescriptionGroups := duplicateGroups(searchable, func(page IssuePage) string { return comparableText(page.MetaDescription) })
-	contentGroups := duplicateGroups(searchable, func(page IssuePage) string {
+	logical, aliases, extra := pageAliases(searchable)
+	titleGroups := duplicateGroups(logical, func(page IssuePage) string { return comparableText(page.Title) })
+	metaDescriptionGroups := duplicateGroups(logical, func(page IssuePage) string { return comparableText(page.MetaDescription) })
+	contentGroups := duplicateGroups(logical, func(page IssuePage) string {
 		return page.normalizedContentDuplicateKey(e.DuplicateContentMinWordCount)
 	})
 
@@ -1064,8 +1068,19 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 				break
 			}
 		}
-		issues = append(issues, e.pageLocalIssues(page)...)
-
+		local := e.pageLocalIssues(page)
+		if peers := aliases[page.URL]; len(peers) > 1 || extra[page.URL] {
+			local = slices.DeleteFunc(local, func(i seo.DetectedIssue) bool {
+				return i.Code == IssueCodeCanonicalDiffers || i.Code == IssueCodeCanonicalMissing
+			})
+			if len(peers) > 1 && !joinedAddresses(peers) {
+				issues = append(issues, e.issue(page, "page_alias", strings.Join(duplicateExampleURLs(peers), " and ")))
+			}
+		}
+		issues = append(issues, local...)
+		if extra[page.URL] {
+			continue
+		}
 		if key := comparableText(page.Title); key != "" && len(titleGroups[key]) > 1 {
 			issues = append(issues, e.issue(page, IssueCodeDuplicateTitle,
 				duplicateDetails("title", len(titleGroups[key]), titleGroups[key])))
@@ -1096,7 +1111,7 @@ func SearchOnly(code string) bool {
 	switch code {
 	case IssueCodeTitleTooLong, IssueCodeTitleTooShort, IssueCodeStaleYearInTitle,
 		IssueCodeMissingMetaDescription, IssueCodeMetaDescriptionTooShort, IssueCodeMetaDescriptionTooLong,
-		IssueCodeDuplicateTitle, IssueCodeDuplicateMetaDescription, IssueCodeDuplicateContentNormalized,
+		"page_alias", IssueCodeDuplicateTitle, IssueCodeDuplicateMetaDescription, IssueCodeDuplicateContentNormalized,
 		"canonical_target_chain", "canonical_target_redirect", "canonical_target_return", IssueCodeCanonicalCycle, IssueCodeCanonicalTargetBroken, IssueCodeCanonicalMissing, IssueCodeCanonicalInvalid,
 		IssueCodeCanonicalConflict, IssueCodeCanonicalDiffers, IssueCodeCanonicalHostDiffers,
 		IssueCodeInternalLinkToNoncanonical, IssueCodeInvalidHreflang, IssueCodeThinContent, IssueCodeAnswerReadinessWeak,

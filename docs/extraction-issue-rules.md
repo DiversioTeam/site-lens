@@ -375,6 +375,7 @@ Rule version `extraction-issues-v26`
 | `canonical_points_to_different_url` | SEO | info | Canonical URL points to a different page URL |
 | `canonical_host_differs` | SEO | info | Canonical URL uses a different host |
 | `thin_content` | Content | warning | Thin content |
+| `page_alias` | SEO | warning | The same page has two addresses |
 | `duplicate_title` | Content | warning | Duplicate title |
 | `duplicate_meta_description` | Content | warning | Duplicate meta description |
 | `duplicate_content_normalized` | Content | warning | Duplicate normalized content |
@@ -1189,3 +1190,9 @@ Version 26 counts a text field with only a placeholder separately. Give
 it a label that remains visible while typing. A group name alone does
 not name a field. The first matching ID gets the label. Hidden labels
 can supply names. This checks saved HTML and inline styles only.
+
+Version 26 groups identical full body text once for duplicate checks.
+A canonical within the group or a directory index needs no rewrite.
+Otherwise redirect the extra address or set a preferred address.
+Saved page totals still count each address. Similar words without
+identical text are still reviewed separately.

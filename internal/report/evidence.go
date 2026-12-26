@@ -308,8 +308,19 @@ func (e evidence) denominator(code string) int {
 		return 1
 	}
 	n := 0
+	seen := map[string]bool{}
 	for _, p := range e.pages {
 		if e.eligible(p, code) {
+			if ruleNumber(e.ruleVersion()) >= 26 && (code == "page_alias" || code == extract.IssueCodeDuplicateTitle || code == extract.IssueCodeDuplicateMetaDescription || code == extract.IssueCodeDuplicateContentNormalized) {
+				if key := extract.ExactContentKey(p.TextHash); key != "" {
+					if seen[key] {
+						continue
+					}
+					seen[key] = true
+				} else if code == "page_alias" {
+					continue
+				}
+			}
 			n++
 		}
 	}

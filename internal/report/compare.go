@@ -444,7 +444,7 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 		return "excluded_from_search"
 	}
 	switch k.Code {
-	case extract.IssueCodeCanonicalCycle, extract.IssueCodeDuplicateTitle, extract.IssueCodeDuplicateMetaDescription, extract.IssueCodeDuplicateContentNormalized:
+	case "page_alias", extract.IssueCodeCanonicalCycle, extract.IssueCodeDuplicateTitle, extract.IssueCodeDuplicateMetaDescription, extract.IssueCodeDuplicateContentNormalized:
 		if !fullCohort {
 			return "unobserved"
 		}

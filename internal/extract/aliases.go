@@ -1,0 +1,61 @@
+package extract
+
+import (
+	"github.com/DiversioTeam/site-lens/internal/normalize"
+	"net/url"
+	"strings"
+)
+
+// ExactContentKey uses the complete body, even when the saved excerpt is short.
+// Similar wording alone cannot establish that two addresses are interchangeable.
+func ExactContentKey(hash string) string { return comparableContentHash(hash) }
+
+func pageAliases(pages []IssuePage) ([]IssuePage, map[string][]IssuePage, map[string]bool) {
+	var logical []IssuePage
+	aliases := map[string][]IssuePage{}
+	extra := map[string]bool{}
+	first := map[string]string{}
+	for _, p := range pages {
+		key := ExactContentKey(p.TextHash)
+		if key != "" {
+			if first[key] == "" {
+				first[key] = p.URL
+			} else {
+				extra[p.URL] = true
+			}
+			aliases[first[key]] = append(aliases[first[key]], p)
+		}
+		if !extra[p.URL] {
+			logical = append(logical, p)
+		}
+	}
+	return logical, aliases, extra
+}
+
+func directoryAddress(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	for _, file := range []string{"index.html", "index.htm", "index.php", "default.htm", "default.html", "default.aspx"} {
+		if strings.HasSuffix(u.EscapedPath(), "/"+file) {
+			u.Path = strings.TrimSuffix(u.Path, file)
+			u.RawPath = strings.TrimSuffix(u.RawPath, file)
+			break
+		}
+	}
+	return u.String()
+}
+
+func joinedAddresses(group []IssuePage) bool {
+	addresses := map[string]bool{}
+	for _, p := range group {
+		addresses[directoryAddress(p.URL)] = true
+	}
+	for _, p := range group {
+		if target, err := normalize.Normalize(p.CanonicalURL); err == nil && addresses[directoryAddress(target)] && target != p.URL {
+			delete(addresses, directoryAddress(p.URL))
+		}
+	}
+	return len(addresses) <= 1
+}

@@ -226,3 +226,25 @@ func TestOnlyTemplateSkipIsLighter(t *testing.T) {
 		t.Fatal(levels)
 	}
 }
+
+func TestPageAliases(t *testing.T) {
+	a := contentSignalIssuePage(1, "https://site.test/", "Our full opening times", "Hours for the coming week", strings.Repeat("a", 64), 100, strings.Repeat("b", 64))
+	for _, path := range []string{"index.html", "copy", "preferred"} {
+		b := a
+		b.ID++
+		b.URL += path
+		b.CanonicalURL = b.URL
+		if path == "preferred" {
+			b.CanonicalURL = a.URL
+		}
+		var got []string
+		for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{a, b}) {
+			if strings.HasPrefix(i.Code, "duplicate_") || i.Code == "page_alias" {
+				got = append(got, i.Code)
+			}
+		}
+		if path == "copy" && fmt.Sprint(got) != "[page_alias]" || path != "copy" && len(got) != 0 {
+			t.Error(path, got)
+		}
+	}
+}
