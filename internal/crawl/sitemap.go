@@ -301,6 +301,12 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 		if d.SampleLimit > 0 {
 			break
 		}
+		// Each file costs a request. A small sample needs only a few of them.
+		if s.config.Audit && s.config.MaxURLs > 0 && len(d.Manifests) >= 20 && s.sampleEntries >= 5*s.config.MaxURLs {
+			d.SampleLimit, d.Partial = s.sampleEntries, true
+			d.Manifests[id].PartialReason = "sample_limit"
+			break
+		}
 		if err := s.loadManifest(ctx, child, visited, depth+1, optional); err != nil {
 			if !optional || ctx.Err() != nil || (errors.Is(err, ErrRequestBudget) && !errors.Is(err, ErrOriginBudget)) || len(d.Manifests) >= maxRunManifests {
 				return err

@@ -336,3 +336,37 @@ func TestAuditTriesARefusedAddressOnce(t *testing.T) {
 		}
 	})
 }
+
+// A site with many small sitemaps must not cost more requests than its sample.
+func TestAuditReadsFewSitemapsAndNamesTheTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		interruptRun(t)
+		maps := 0
+		fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.URL.Path == "/robots.txt":
+				fmt.Fprint(w, "User-agent: *\nCrawl-delay: 10\nSitemap: https://site.test/sitemap.xml\n")
+			case r.URL.Path == "/sitemap.xml":
+				fmt.Fprint(w, "<sitemapindex>")
+				for i := range 90 {
+					fmt.Fprintf(w, "<sitemap><loc>https://site.test/map/%d.xml</loc></sitemap>", i)
+				}
+				fmt.Fprint(w, "</sitemapindex>")
+			case strings.HasSuffix(r.URL.Path, ".xml"):
+				maps++
+				fmt.Fprint(w, "<urlset>")
+				for i := range 5 {
+					fmt.Fprintf(w, "<url><loc>https://site.test%s/%d</loc></url>", strings.TrimSuffix(r.URL.Path, ".xml"), i)
+				}
+				fmt.Fprint(w, "</urlset>")
+			default:
+				fmt.Fprint(w, "<html><title>Page</title><p>Text</p></html>")
+			}
+		})
+		out := ordinaryCLI(t, "audit", "https://site.test", "--max-urls", "3", "--delay", "0", "--out", "rep")
+		if maps > 20 || !strings.Contains(out, "That takes about 16 minutes.") {
+			t.Error(maps, out)
+		}
+	})
+}

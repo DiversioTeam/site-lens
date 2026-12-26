@@ -613,6 +613,14 @@ func (s *Scheduler) RemainingPageRequests() int {
 	return min(p.remaining, p.perOrigin-p.requests[p.origin])
 }
 
+// PageDelay is the pause between two pages of the starting site.
+func (s *Scheduler) PageDelay() time.Duration {
+	done, cancel := context.WithCancel(context.Background())
+	cancel() // Use only the rules that were read. Never ask again.
+	rules, _ := s.robots.rulesFor(done, s.config.SeedURL)
+	return max(time.Duration(s.config.Delay*float64(time.Second)), rules.crawlDelayFor(s.robots.userAgent))
+}
+
 func (s *Scheduler) canResume() bool {
 	for _, item := range s.queue.Snapshot() {
 		if unsafeCheckpointValue(item.RawURL) {

@@ -125,6 +125,9 @@ func TestResolveSeed(t *testing.T) {
 		"refused by its rules": {bare, map[string]string{"https://example.test/robots.txt": "200 User-agent: *\nDisallow: /\n"}, bare},
 		"no answer":            {bare, map[string]string{bare: "500 "}, bare},
 		"to a private network": {bare, map[string]string{bare: "301 http://192.168.0.1/"}, "http://192.168.0.1/"},
+		"www before HTTPS":     {bare, map[string]string{bare: "301 http://www.example.test/start?a=1", www: "200 <h1>Hi</h1>"}, www},
+		"www without HTTPS":    {bare, map[string]string{bare: "301 http://www.example.test/start?a=1", www: "500 "}, "http://www.example.test/start?a=1"},
+		"HTTPS to HTTP":        {www, map[string]string{www: "301 http://www.example.test/x"}, "http://www.example.test/x"},
 		"loop":                 {bare, map[string]string{bare: "301 " + bare}, bare},
 	} {
 		t.Run(name, func(t *testing.T) {

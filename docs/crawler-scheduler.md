@@ -248,7 +248,9 @@ using sitemap entries to fill gaps. When a section has half the allowance,
 other sections go first. A section is the first part of the path.
 A single section can fill the remaining places if no others are waiting.
 The audit stops after 1,000 sitemap page entries or 20 times the page
-limit, whichever is greater. Other request and file limits still apply.
+limit, whichever is greater. After 20 sitemap files, five entries for each
+page of the limit are enough. Other request and file limits still apply.
+Addresses with campaign parameters such as `utm_source` are read last.
 Use `audit --no-sitemaps` to follow links alone. This still respects
 robots.txt. The order for `crawl run` has not changed.
 

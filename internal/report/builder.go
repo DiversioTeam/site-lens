@@ -100,7 +100,11 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	}
 	sample := health
 	if health.Overall == nil && len(currentEvidence.pages) > 0 && current.State == "completed" && !incompleteRules(ruleVersion) {
-		sample = computeHealthScores(coverage.forScore(), scoreGroups, "")
+		reason := ""
+		if currentEvidence.scriptOnly() {
+			reason = scriptOnlyReason
+		}
+		sample = computeHealthScores(coverage.forScore(), scoreGroups, reason)
 	}
 	data := ReportData{
 		SampleHealth:   sample,
@@ -562,13 +566,20 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		losses[part][code] = penalty
 	}
 	urgent := map[string]bool{"broken_urls": true}
+	problems := map[string]string{}
+	for code, text := range explanations {
+		problems[code] = text.Problem
+	}
 	for _, g := range groups {
 		if previewRule(g.Code) || g.Code == extract.IssueCodeTwitterCardMissing {
 			continue
 		}
-		if g.Severity == seo.IssueInfo && (g.Code == extract.IssueCodeNoindexRobotsMeta || g.Code == extract.IssueCodeXRobotsNoindex) {
+		if g.closed() {
 			continue // A few closed pages are normal and get no row.
 		}
+		row := PlainFinding{explanation: explanations[g.Code]}
+		g.describeExamples(&row, nil)
+		problems[g.Code] = row.Problem // Use the words of the table.
 		urgent[g.Code] = g.Severity != seo.IssueInfo
 		if g.Code == extract.IssueCodeAITrainingCrawlerBlocked || g.Code == extract.IssueCodeLLMSTxtMissing || g.Code == extract.IssueCodeNoSnippet {
 			continue // Publisher choices and optional guides do not reduce health.
@@ -639,7 +650,7 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 				losses["overall"][code] += weights[key] * (100 - scores[key]) * math.Log1p(-loss/100) / math.Log(scores[key]/100)
 			}
 			// Nothing explains a full score. A rare fault can round up to it.
-			if explanations[code].Problem != "" && clampScore(shown[key]) < 100 {
+			if problems[code] != "" && clampScore(shown[key]) < 100 {
 				codes = append(codes, code)
 			}
 		}
@@ -658,7 +669,7 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 			return a < b
 		})
 		for _, code := range codes[:min(len(codes), 2)] {
-			causes[key] = append(causes[key], explanations[code].Problem)
+			causes[key] = append(causes[key], problems[code])
 		}
 	}
 	if cov.noSearch {

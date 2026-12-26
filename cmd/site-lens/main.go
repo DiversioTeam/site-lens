@@ -1348,12 +1348,12 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 		}
 		fmt.Printf("Crawl paused. %s. Resume with %s\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.QueueLen, stats.FailedAttempts, stats.NotAllowed), progress.ResumeCommand)
 		if audit != nil && stats.SavedPages > 0 {
-			return audit.write(db, run.ID, stats, runtimeCfg, sched.RemainingPageRequests())
+			return audit.write(db, run.ID, stats, runtimeCfg, sched.RemainingPageRequests(), sched.PageDelay())
 		}
 		return nil
 	}
 	if audit != nil {
-		return audit.write(db, run.ID, stats, runtimeCfg, sched.RemainingPageRequests())
+		return audit.write(db, run.ID, stats, runtimeCfg, sched.RemainingPageRequests(), sched.PageDelay())
 	}
 	fmt.Printf("Crawl completed (%s)\n", stats.CompletionReason)
 

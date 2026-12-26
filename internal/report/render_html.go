@@ -42,6 +42,8 @@ var htmlFuncs = template.FuncMap{
 	"signedDelta":    signedDelta,
 	"subtract":       func(a, b int) int { return max(0, a-b) },
 	"outsideStart":   outsideStart,
+	"closedPages":    closedPages,
+	"emptyPages":     func(d ReportData) bool { return d.SampleHealth.UnavailableReason == scriptOnlyReason },
 	"scoreDelta":     scoreDelta,
 	"score":          FormatScore,
 	"crawlerPath":    crawlerPath,
@@ -179,7 +181,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="mono muted">SITE LENS &middot; WEBSITE REVIEW &middot; {{readableDate .Run.CreatedAt}}</div>
       <h1>{{with startAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{addressName .}}</a>{{else}}{{.Site.BaseDomain}}{{end}}</h1>
       {{if eq .Run.State "paused"}}<strong>Unfinished report</strong>{{end}}
-      <p>We reviewed {{.Coverage.PageCount}} {{if eq .Coverage.PageCount 1}}page{{else}}pages{{end}}.
+      <p>{{if emptyPages .}}We opened {{.Coverage.PageCount}} {{if eq .Coverage.PageCount 1}}page{{else}}pages{{end}} but found too little content to review.{{else}}We reviewed {{.Coverage.PageCount}} {{if eq .Coverage.PageCount 1}}page{{else}}pages{{end}}.{{end}}
       {{with $rows}}{{with index . 0}}<strong>First request for the website team</strong> &mdash; {{.Request}}.{{end}}
       {{else}}{{if .Coverage.SavedHTMLPages}}These checks found no problems.{{else}}Check the starting address and try again.{{end}}{{end}}</p>
     </div>
@@ -254,6 +256,8 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>Addresses the site asked us to skip</span><strong>{{.Run.NotAllowed}}</strong></div>
  <p>We count each page once. An address can also lead to a copy, to another page or to a file, such as a PDF.</p>
  {{with outsideStart .}}<p>{{.}}</p>{{end}}
+ {{with closedPages .}}<div>These pages ask search engines not to list them. That is right for a basket. A page that customers look for should be open.</div>
+ <ul class="clean">{{range .}}<li>{{if webAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{.}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>{{end}}
  {{if .Run.LeftOut}}<p>{{.Run.LeftOut}} {{if eq .Run.LeftOut 1}}address{{else}}addresses{{end}} left out because of the limit on requests.</p>{{end}}
  {{with .Run.Waiting}}<p>The site has at least {{.}} more {{if eq . 1}}address{{else}}addresses{{end}}. {{with $.Coverage.PageCount}}This report covers the first {{.}} {{if eq . 1}}page{{else}}pages{{end}}.{{end}}</p>{{end}}
       {{with .Coverage.DispositionCounts}}
@@ -267,7 +271,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="mono muted">READING AND NAVIGATION</div>
       <div class="kv"><span>Words per page (median)</span><strong>{{with .Coverage.MedianWordCount}}{{.}}{{else}}{{uncountedWords .Coverage}}{{end}}</strong></div>
       <div class="kv"><span>Pages without a main heading</span><strong>{{.Accessibility.MissingH1}}</strong></div>
-      <div class="kv"><span>Pages with missing image descriptions</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
+      <div class="kv"><span>Pages with images that lack the alt attribute</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
       <p>Automated checks can miss barriers. Try the site with a keyboard and a screen reader.</p>
     </div>
     <div class="card">

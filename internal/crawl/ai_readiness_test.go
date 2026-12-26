@@ -273,6 +273,10 @@ func TestSampleReadsOtherPagesBeforeViews(t *testing.T) {
 	if u := q.popSample(nil).NormURL; u != "https://site.test/news/one" {
 		t.Error(u)
 	}
+	q.items = append(q.items, queueItem{RawURL: "https://site.test/b?utm_source=x", NormURL: "https://site.test/b?utm_source=x", Depth: 1}, queueItem{RawURL: "https://site.test/c", NormURL: "https://site.test/c", Depth: 2})
+	if u := q.popSample(nil).NormURL; u == "https://site.test/b?utm_source=x" {
+		t.Error("read an advert link first")
+	}
 	if want := "https://site.test/about https://site.test/item?id=1 https://site.test/news?topic=1 https://site.test/news?topic=2"; strings.Join(got, " ") != want {
 		t.Error(got)
 	}

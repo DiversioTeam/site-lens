@@ -339,6 +339,14 @@ The table gives the default severity. The following checks use page evidence.
   It lists up to ten. Directory indexes and agreed preferred addresses
   still count as one page without an extra warning.
 
+- `script_only_content` reports a page that arrives with scripts but without
+  text, links or images. Findings about its text, title or headings are left
+  out, because scripts can add them later. If this is true of most pages,
+  the report gives no score. Site Lens does not run scripts by default.
+- An image of at most one pixel, or a fixed and fully transparent one, needs
+  no text description. A missing main area is information when one of the
+  first five links skips to the content.
+
 Version 23 reads names from text, image descriptions and ARIA labels.
 The first named main heading supplies the saved H1. Hidden headings do
 not change the outline. Check the result in a browser if scripts or
@@ -413,6 +421,7 @@ Rule version `extraction-issues-v26`
 | `main_landmark_missing` | Accessibility | warning | Main landmark is missing |
 | `multiple_main_landmarks` | Accessibility | warning | Multiple main landmarks |
 | `heading_level_skip` | Accessibility | warning | Heading hierarchy skips a level |
+| `script_only_content` | SEO | warning | The page shows no content without scripts |
 | `unnamed_button` | Accessibility | warning | Button has no accessible name |
 | `placeholder_only_field` | Accessibility | info | A field has only a hint |
 | `unlabelled_form_field` | Accessibility | warning | Form field has no label |

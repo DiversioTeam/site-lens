@@ -177,6 +177,7 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 	extractDocumentLinks(root, pageURL, baseURL, &out, labels)
 	extractDocumentAccessibility(root, baseURL, &out, labels)
 	extractDocumentText(root, limit, &out)
+	out.ContentSignals.ScriptOnly = scriptOnly(root, &out)
 	out.ContentSignals.RefreshURL = refreshTarget(root, pageURL, baseURL)
 	out.Passages = extractPassages(root, baseURL, out.Lang, out.MetaTags, limit)
 	return out, nil
@@ -261,7 +262,7 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 					jsonLD = append(jsonLD, seo.JSONLDRecord{Raw: raw, Valid: json.Valid([]byte(raw))})
 				}
 			case "img":
-				if hiddenUpTo(n, nil, true) {
+				if hiddenUpTo(n, nil, true) || trackingPixel(n) {
 					break
 				}
 				if imageURL := imageSource(baseURL, n); imageURL != "" {
@@ -623,7 +624,8 @@ func documentIDs(root *html.Node) map[string]*html.Node {
 //     aria-label, aria-labelledby, title, or nested svg title/aria-label)
 func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.PageExtraction, labels map[string]*html.Node) {
 	mainCount := 0
-	navigation, content := false, false
+	navigation, content, skip := false, false, false
+	linksSeen, linksBefore := 0, 0
 	listLinks := map[*html.Node]int{}
 	prevHeadingLevel := 0
 	var previous, lastSkip *html.Node
@@ -668,6 +670,14 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 			case "article", "main", "p", "h1":
 				content = true
 			case "a":
+				if attr(n, "href") != "" {
+					linksSeen++
+					skip = skip || linksSeen <= 5 && skipLink(root, n, labels)
+					if !content {
+						linksBefore++
+						navigation = navigation || linksBefore > 10
+					}
+				}
 				if attr(n, "href") != "" && !navigation {
 					for parent := n.Parent; parent != nil; parent = parent.Parent {
 						if parent.Data == "header" {
@@ -768,7 +778,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 		LinkLocators: out.Accessibility.LinkLocators, Locators: out.Accessibility.Locators, Elements: out.Accessibility.Elements, LinkElements: out.Accessibility.LinkElements,
 		EmailLinks:     out.Accessibility.EmailLinks,
 		Controls:       controls,
-		ClientTemplate: out.Accessibility.ClientTemplate, HasNavigation: boolPtr(navigation), HasMainLandmark: boolPtr(hasMain),
+		ClientTemplate: out.Accessibility.ClientTemplate, HasNavigation: boolPtr(navigation), SkipLink: skip, HasMainLandmark: boolPtr(hasMain),
 		MainLandmarkCount:       mainCount,
 		HeadingOutlineEvaluated: true,
 		HeadingLevelSkips:       headingSkips,

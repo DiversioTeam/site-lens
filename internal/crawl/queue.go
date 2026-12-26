@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"math"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -218,6 +219,8 @@ func pathSegment(raw string) string {
 
 // Prefer breadth first. Once a section has half the allowance, let
 // other sections go first. Still fill the sample on a single-section site.
+var campaign = regexp.MustCompile(`[?&](utm_[a-z]+|gclid|fbclid|msclkid)=`)
+
 func (q *urlQueue) popSample(blocked map[string]string) queueItem {
 	best, last := -1, -1
 	bestRank := 10
@@ -244,6 +247,9 @@ func (q *urlQueue) popSample(blocked map[string]string) queueItem {
 			rank += 4
 		}
 		if item.Priority != math.MaxInt {
+			if campaign.MatchString(item.NormURL) {
+				rank += 3 // The same page, seen through an advert.
+			}
 			rank++
 			// Read other pages before one more view of the same list.
 			path, _, view := strings.Cut(item.NormURL, "?")

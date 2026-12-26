@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -92,7 +94,7 @@ func auditDigest(dir string) string {
 	return fmt.Sprintf(`{"sha256":"%x"}`, h.Sum(nil))
 }
 
-func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorStats, settings seo.RuntimeConfig, remaining int) error {
+func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorStats, settings seo.RuntimeConfig, remaining int, pace time.Duration) error {
 	paused := stats.CompletionReason == "paused"
 	data, err := adapter.LoadReportData(db, id, adapter.ReportLoadOptions{EvaluateInMemory: paused, IncludeSiteHistory: !paused, IncludeAnalytics: !paused})
 	if err != nil {
@@ -142,9 +144,18 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 	if data.Run.NotAllowed > 0 {
 		fmt.Printf(" %d not allowed by robots.txt.", data.Run.NotAllowed)
 	}
+	reason := data.Health.UnavailableReason
+	partial := data.Discovery != nil && data.Discovery.Partial
+	// Stopping at the size of the sample is a choice of this program.
+	if partial && len(data.Discovery.Manifests) > 0 && !slices.ContainsFunc(data.Discovery.Manifests, func(m seo.Manifest) bool { return m.PartialReason != "" && m.PartialReason != "sample_limit" }) && slices.ContainsFunc(data.Discovery.Manifests, func(m seo.Manifest) bool { return m.PartialReason == "sample_limit" }) {
+		partial = false
+		if data.Run.Waiting > 0 && reason == "Discovery sources are incomplete" {
+			reason = "Crawl ended with untested URLs"
+		}
+	}
 	if data.Health.Overall == nil {
 		fmt.Print(" No score for the whole site.")
-		switch data.Health.UnavailableReason {
+		switch reason {
 		case "Discovery sources are incomplete":
 			fmt.Print(" The list of pages may be incomplete.")
 		case "Crawl ended with untested URLs":
@@ -152,13 +163,15 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 				fmt.Print(" Some addresses are still waiting.")
 			}
 		default:
-			fmt.Printf(" %s.", data.Health.UnavailableReason)
+			fmt.Printf(" %s.", reason)
 		}
 	}
 	if data.SampleHealth.Overall != nil && data.Health.Overall == nil {
 		fmt.Printf(" Sample score %d/100.", *data.SampleHealth.Overall)
 	}
-	partial := data.Discovery != nil && data.Discovery.Partial
+	if data.Health.Overall != nil {
+		fmt.Printf(" Score %d/100.", *data.Health.Overall)
+	}
 	if partial {
 		for _, m := range data.Discovery.Manifests {
 			if m.PartialReason == "scope" && m.URL != "" && !sameOrigin(m.URL, settings.SeedURL) {
@@ -171,12 +184,18 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 				fmt.Printf(" Skipped %s because %s. Check the sitemap address.", m.URL, reason)
 			}
 		}
-	} else if stats.QueueLen > 0 && stats.Attempted == settings.MaxURLs && data.Health.UnavailableReason == "Crawl ended with untested URLs" {
+	} else if stats.QueueLen > 0 && stats.Attempted == settings.MaxURLs && reason == "Crawl ended with untested URLs" {
 		n := stats.Attempted + stats.QueueLen
 		if n > min(settings.MaxRequests, settings.MaxRequestsPerOrigin) || stats.QueueLen > remaining {
 			fmt.Printf(" Check the request limits first (max_requests %d, max_requests_per_origin %d).", settings.MaxRequests, settings.MaxRequestsPerOrigin)
 		} else if len(stats.Notices) == 0 && data.Coverage.DispositionCounts["rate_limited"] == 0 && data.Coverage.DispositionCounts["robots_unavailable"] == 0 {
 			fmt.Printf(" Try --max-urls %d to check more pages.", n)
+			// People plan their day around a slow site.
+			if wait := time.Duration(n) * pace; wait >= 90*time.Minute {
+				fmt.Printf(" That takes about %.0f hours.", math.Ceil(wait.Hours()))
+			} else if wait >= 2*time.Minute {
+				fmt.Printf(" That takes about %.0f minutes.", math.Ceil(wait.Minutes()))
+			}
 		}
 	}
 	fmt.Println()

@@ -1,6 +1,8 @@
 package report
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -277,5 +279,68 @@ func TestCopiesInSummaries(t *testing.T) {
 	r.Issues = []seo.DetectedIssue{note}
 	if d := Build(r, BuildOptions{}); *d.Health.SEO != 100 || len(plainFindings(d)) != 0 {
 		t.Error(*d.Health.SEO)
+	}
+}
+
+func TestPagesWithoutContentGetNoScore(t *testing.T) {
+	r := sampledRun(1, "https://site.test/", "https://site.test/a", "https://site.test/b")
+	for i := range r.Pages[:2] {
+		r.Pages[i].ScriptOnly, r.Pages[i].EmptyBody, r.Pages[i].TextHash, r.Pages[i].WordCount = true, true, "", 0
+		r.Issues = append(r.Issues, finding(r.Pages[i].URL, "script_only_content"))
+	}
+	d := Build(r, BuildOptions{})
+	html, err := RenderStakeholderHTML(d)
+	if err != nil || d.Health.Overall != nil || d.SampleHealth.Overall != nil || !strings.Contains(string(html), "found too little content to review") || !strings.Contains(string(html), "does not run scripts") {
+		t.Error(err, d.Health, d.SampleHealth)
+	}
+	if indexRun(r).denominator("missing_h1") != 1 {
+		t.Error("a page without content was counted as checked")
+	}
+	r.Pages[0].ScriptOnly = false
+	if d := Build(r, BuildOptions{}); d.Health.Overall == nil {
+		t.Error("one empty page of three hides the score", d.Health)
+	}
+}
+
+func TestClosedPagesAreNamed(t *testing.T) {
+	r := sampledRun(1)
+	for i := range 20 {
+		url := fmt.Sprintf("https://site.test/%d", i)
+		r.Pages = append(r.Pages, sampledRun(1, url).Pages...)
+		if i < 7 {
+			r.Pages[i].NoIndex = true
+			note := finding(url, "noindex_robots_meta")
+			note.Severity = seo.IssueInfo
+			r.Issues = append(r.Issues, note)
+		}
+	}
+	d := Build(r, BuildOptions{})
+	got := closedPages(d)
+	if len(got) < 2 || got[0] != "https://site.test/0" || !strings.HasSuffix(got[len(got)-1], " more") || len(plainFindings(d)) != 0 {
+		t.Error(got, plainFindings(d))
+	}
+}
+
+func TestRequestsFitTheElement(t *testing.T) {
+	for _, tc := range []struct{ code, element, request, term, impact string }{
+		{"unnamed_button", `<input type="submit"> no name`, "Give each button a name", "value", "button"},
+		{"unnamed_button", `<button> no name`, "Give each button a name", "aria-label", "button"},
+		{"unlabelled_form_field", `<input id="menu" type="checkbox"> no name`, "Label each form field", "label", "what it switches"},
+		{"placeholder_only_field", `<input id="q"> Name “Search”. An earlier element has the same ID, so a label for this ID does not reach this field`, "Give each field its own ID and its own label", "id, label", "same ID"},
+	} {
+		r := sampledRun(1, "https://site.test/")
+		r.Issues = []seo.DetectedIssue{finding("https://site.test/", tc.code)}
+		r.Pages[0].Accessible.Elements = map[string][]string{tc.code: {tc.element}}
+		row := plainFindings(Build(r, BuildOptions{}))[0]
+		if row.Request != tc.request || row.Term != tc.term || !strings.Contains(row.Impact, tc.impact) {
+			t.Errorf("%+v", row)
+		}
+	}
+	r := sampledRun(1, "https://site.test/")
+	r.Issues = []seo.DetectedIssue{finding("https://site.test/", "canonical_invalid")}
+	r.Issues[0].Details = `source=html reason=outside_head target="https://site.test/"`
+	d := Build(r, BuildOptions{})
+	if row := plainFindings(d)[0]; !strings.Contains(row.Request, "into the head") || !slices.Contains(d.Health.Causes["seo"], row.Problem) {
+		t.Errorf("%+v %v", row, d.Health.Causes)
 	}
 }

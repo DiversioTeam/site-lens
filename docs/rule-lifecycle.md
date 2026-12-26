@@ -195,6 +195,7 @@ scoring or severity can change while an identifier survives.
 | `invalid_hreflang` | Invalid alternate language tags |
 | `page_alias` | The same text, title, description and images at unrelated addresses |
 | `placeholder_only_field` | A text field named only by its hint (information) |
+| `script_only_content` | A page that arrives with scripts and no content |
 | `meta_refresh_redirect` | A page that forwards within ten seconds |
 | `nosnippet` | Observed preview restrictions |
 | `search_crawler_blocked` | Access to the pages read under robots.txt |

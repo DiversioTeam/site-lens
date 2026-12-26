@@ -104,6 +104,16 @@ func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.Ro
 		}
 		result = f.fetchOnce(ctx, transport, seed, 2, result.Hops, nil)
 	}
+	// Some servers add www. over plain HTTP and only then return to HTTPS.
+	// Ask the same name over HTTPS, as a browser user would end up there.
+	if next, err := url.Parse(result.FinalURL); err == nil && u.Scheme == "https" && next.Scheme == "http" && next.Port() == "" && next.Hostname() != u.Hostname() {
+		next.Scheme = "https"
+		if SeedPartner(u, next) {
+			if r := f.fetchOnce(ctx, transport, next.String(), 1, nil, nil); r.StatusCode >= 200 && r.StatusCode < 300 && strings.HasPrefix(r.FinalURL, "https://") {
+				result = r
+			}
+		}
+	}
 	if result.StatusCode == 0 || result.StatusCode == 429 || result.StatusCode >= 500 || result.Status == seo.AttemptRedirectLoop || result.Status == seo.AttemptRedirectLimit {
 		return seed
 	}

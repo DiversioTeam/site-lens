@@ -27,11 +27,11 @@ func elementExample(n *html.Node, ids map[string]*html.Node) string {
 	if n.Data == "img" {
 		text = "no text description"
 	}
-	if id := attr(n, "id"); id != "" && ids[id] != nil && ids[id] != n && (n.Data == "input" || n.Data == "select" || n.Data == "textarea") {
-		text += ". An earlier element has the same ID, so a label for this ID does not reach this field"
-	}
 	if name != "" {
 		text = "Name “" + shortExample(exampleText(name), 64) + "”"
+	}
+	if id := attr(n, "id"); id != "" && ids[id] != nil && ids[id] != n && (n.Data == "input" || n.Data == "select" || n.Data == "textarea") {
+		text += ". An earlier element has the same ID, so a label for this ID does not reach this field"
 	}
 	tag := "<" + n.Data
 	keys := []string{"id", "for", "type", "name", "role", "title", "placeholder", "alt", "hidden", "tabindex", "href"}

@@ -82,6 +82,7 @@ const (
 	IssueCodeCanonicalDiffers           = "canonical_points_to_different_url"
 	IssueCodeCanonicalHostDiffers       = "canonical_host_differs"
 	IssueCodeThinContent                = "thin_content"
+	IssueCodeScriptOnly                 = "script_only_content"
 	IssueCodeDuplicateTitle             = "duplicate_title"
 	IssueCodeDuplicateMetaDescription   = "duplicate_meta_description"
 	IssueCodeDuplicateContentNormalized = "duplicate_content_normalized"
@@ -667,9 +668,13 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.accessibility_json"},
 	},
 	{
+		Code: IssueCodeScriptOnly, Title: "The page shows no content without scripts", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
+		Summary: "The page as delivered holds scripts but no content. Site Lens reads pages without running scripts.", WhyItMatters: "Some search engines and assistants do not run scripts, so they may see an empty page.",
+		HowToFix: []string{"Render the main text on the server or at build time.", "Check the delivered page with scripts turned off."}, EvidenceFields: []string{"saved_pages.content_signals_json"},
+	}, {
 		Code: IssueCodeUnnamedButton, Title: "Button has no accessible name", Severity: seo.IssueWarning, Category: seo.IssueCategoryAccessibility,
 		Summary: "A button has no name in the saved HTML.", WhyItMatters: "A screen reader may announce a button without saying what it does.",
-		HowToFix: []string{"Write the action inside the button. Give an icon button an aria-label.", "Check the name with a screen reader."}, EvidenceFields: []string{"saved_pages.accessibility_json"},
+		HowToFix: []string{"Write the action inside the button. Give an icon button an aria-label. For an input element, fill in its value.", "Check the name with a screen reader."}, EvidenceFields: []string{"saved_pages.accessibility_json"},
 	}, {
 		Code: "placeholder_only_field", Title: "A field has only a hint", Severity: seo.IssueInfo, Category: seo.IssueCategoryAccessibility,
 		Summary: "A placeholder is the only name for a field.", WhyItMatters: "The hint disappears when somebody types.", HowToFix: []string{"Add a visible label that stays beside the field."}, EvidenceFields: []string{"saved_pages.accessibility_json"},
@@ -1015,12 +1020,17 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 			deferred[p.URL] = true
 		}
 	}
-	separate := slices.DeleteFunc(slices.Clone(logical), func(p IssuePage) bool { return deferred[p.URL] })
+	separate := slices.DeleteFunc(slices.Clone(logical), func(p IssuePage) bool { return deferred[p.URL] || p.ContentSignals.ScriptOnly })
 	titleGroups := duplicateGroups(separate, func(page IssuePage) string { return comparableText(page.Title) })
 	metaDescriptionGroups := duplicateGroups(separate, func(page IssuePage) string { return comparableText(page.MetaDescription) })
 	contentGroups := duplicateGroups(separate, func(page IssuePage) string {
 		return page.normalizedContentDuplicateKey(e.DuplicateContentMinWordCount)
 	})
+	for _, p := range eligible {
+		if p.ContentSignals.ScriptOnly {
+			deferred[p.URL] = true
+		}
+	}
 	skips := map[string][]string{}
 	skipKeys := map[string]string{}
 	for _, p := range eligible {
@@ -1138,9 +1148,21 @@ func SearchOnly(code string) bool {
 		"page_alias", IssueCodeDuplicateTitle, IssueCodeDuplicateMetaDescription, IssueCodeDuplicateContentNormalized,
 		"canonical_target_chain", "canonical_target_redirect", "canonical_target_return", IssueCodeCanonicalCycle, IssueCodeCanonicalTargetBroken, IssueCodeCanonicalMissing, IssueCodeCanonicalInvalid,
 		IssueCodeCanonicalConflict, IssueCodeCanonicalDiffers, IssueCodeCanonicalHostDiffers,
-		IssueCodeInternalLinkToNoncanonical, IssueCodeInvalidHreflang, IssueCodeThinContent, IssueCodeAnswerReadinessWeak,
+		IssueCodeInternalLinkToNoncanonical, IssueCodeInvalidHreflang, IssueCodeThinContent, IssueCodeScriptOnly, IssueCodeAnswerReadinessWeak,
 		IssueCodeStructuredDataMissing, IssueCodeJSONLDInvalid, IssueCodeOGTitleMissing, IssueCodeOGDescriptionMissing,
 		IssueCodeOGImageMissing, IssueCodeTwitterCardMissing:
+		return true
+	}
+	return false
+}
+
+// NeedsContent names the findings that scripts can settle after the page has
+// loaded. They say nothing about a page that arrives without content.
+func NeedsContent(code string) bool {
+	switch code {
+	case IssueCodeMissingTitle, IssueCodeTitleTooLong, IssueCodeTitleTooShort, IssueCodeStaleYearInTitle, IssueCodeDuplicateTitle,
+		IssueCodeMissingMetaDescription, IssueCodeMetaDescriptionTooShort, IssueCodeMetaDescriptionTooLong, IssueCodeDuplicateMetaDescription,
+		IssueCodeMissingH1, IssueCodeMainLandmarkMissing, IssueCodeThinContent, IssueCodeAnswerReadinessWeak, IssueCodeStructuredDataMissing, IssueCodeCanonicalMissing:
 		return true
 	}
 	return false
@@ -1193,6 +1215,11 @@ func (e IssueRuleEngine) withDefaults() IssueRuleEngine {
 
 func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	issues := make([]seo.DetectedIssue, 0, 22)
+	if page.ContentSignals.ScriptOnly {
+		page.ContentSignals.ScriptOnly = false
+		issues = slices.DeleteFunc(e.pageLocalIssues(page), func(i seo.DetectedIssue) bool { return NeedsContent(i.Code) })
+		return append(issues, e.issue(page, IssueCodeScriptOnly, "The page as delivered has no content"))
+	}
 
 	if strings.TrimSpace(page.Title) == "" {
 		issues = append(issues, e.issue(page, IssueCodeMissingTitle, "title is empty"))
@@ -1387,7 +1414,7 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	if page.Accessibility.HasMainLandmark != nil {
 		if !*page.Accessibility.HasMainLandmark {
 			i := e.issue(page, IssueCodeMainLandmarkMissing, "main_landmark_count=0")
-			if nav := page.Accessibility.HasNavigation; nav != nil && !*nav {
+			if nav := page.Accessibility.HasNavigation; nav != nil && (!*nav || page.Accessibility.SkipLink) {
 				i.Severity = seo.IssueInfo
 			}
 			issues = append(issues, i)

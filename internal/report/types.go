@@ -62,6 +62,7 @@ type PageFact struct {
 	RefreshURL          string
 	AlternateCount      int
 	EmptyBody           bool
+	ScriptOnly          bool
 	CanonicalCount      int
 	Lang                string
 	NoIndex             bool

@@ -685,7 +685,7 @@ func TestThinEmptySource(t *testing.T) {
 		p.TextHash, p.WordCount, p.ContentSignals, p.Locale, p.RobotsMeta = x.TextHash, x.WordCount, x.ContentSignals, x.Indexing.Locale, x.RobotsMeta
 		found := false
 		for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{p}) {
-			if i.Code == IssueCodeThinContent {
+			if i.Code == IssueCodeThinContent || i.Code == IssueCodeScriptOnly {
 				found = true
 			}
 		}

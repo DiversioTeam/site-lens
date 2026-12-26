@@ -60,6 +60,7 @@ var explanations = map[string]explanation{
 	"canonical_points_to_different_url": {"The page names another address as the preferred one.", "People searching may see that page instead."},
 	"canonical_host_differs":            {"The preferred page uses a different site address.", "People searching may land on another site."},
 	"thin_content":                      {"The page has little text.", "A short page may be enough."},
+	"script_only_content":               {"The page shows no content without scripts.", "Some search engines and assistants may see an empty page. This review saw no content either."},
 	"page_alias":                        {"The same page has several addresses.", "Search engines may choose the wrong address."},
 	"duplicate_title":                   {"Several pages share a title.", "Readers may confuse them in search results."},
 	"duplicate_meta_description":        {"Several pages share a description.", "People searching may struggle to choose the right page."},
@@ -68,7 +69,7 @@ var explanations = map[string]explanation{
 	"jsonld_invalid":                    {"Some details for search engines are unreadable.", "People searching may miss useful details about the page."},
 	"raw_markup_pollution":              {"Code appears in the page text.", "Readers may see unfinished content."},
 	"answer_readiness_weak":             {"A long page has no subheadings or extra details for search services.", "Readers may struggle to find a specific answer."},
-	"main_landmark_missing":             {"The main content has no starting point for screen readers.", "Screen reader users may have to listen to every menu first."},
+	"main_landmark_missing":             {"The main content is not marked for screen readers.", "Screen reader users may have to listen to every menu first."},
 	"multiple_main_landmarks":           {"The page marks several areas as the main one.", "Screen reader users may jump to the wrong section."},
 	"heading_level_skip":                {"The order of headings skips a level.", "Readers who navigate by heading may lose their place."},
 	"unlabelled_link_element":           {"A link has no readable name.", "Screen reader users may not know where it goes."},
@@ -93,7 +94,7 @@ func harm(code string) int {
 	switch code {
 	case "noindex_robots_meta", "x_robots_noindex":
 		return 2
-	case "viewport_missing", "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element", "missing_image_alt":
+	case "viewport_missing", "script_only_content", "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element", "missing_image_alt":
 		return 1
 	}
 	return 0
@@ -122,10 +123,7 @@ func plainFindings(data ReportData) []PlainFinding {
 	previewPriority := ""
 	previewEligible, previewLabel := 0, ""
 	for _, g := range data.IssueGroups {
-		if g.Severity == seo.IssueInfo && (g.Code == "noindex_robots_meta" || g.Code == "x_robots_noindex") {
-			continue
-		}
-		if g.Code == "twitter_card_missing" {
+		if g.closed() || g.Code == "twitter_card_missing" {
 			continue
 		}
 		if g.Code == "internal_link_to_noncanonical_url" && ruleNumber(data.Provenance.RuleVersion) < 26 {
@@ -175,7 +173,7 @@ func plainFindings(data ReportData) []PlainFinding {
 		}
 		// Some of these pages have a fault of their own.
 		if g.TemplatePages > 0 && (g.InfoPages == 0 || priority != "P1") {
-			scope += fmt.Sprintf(". The same element on %d of %d pages. One change to the shared layout may fix them all.", g.TemplatePages, g.Count)
+			scope += fmt.Sprintf(". The same element on %d of these %d pages. One change to the shared layout may fix them all.", g.TemplatePages, g.Count)
 		}
 		affected := g.Count
 		if g.InfoPages > 0 && priority == "P1" {
@@ -196,6 +194,7 @@ func plainFindings(data ReportData) []PlainFinding {
 				if before, _, ok := strings.Cut(element, ". An earlier element has the same ID"); ok {
 					element = before
 					row.Impact += " On the example page, an earlier element has the same ID, so a label for that ID does not reach the field."
+					row.Request, row.Term = "Give each field its own ID and its own label", "id, label"
 				}
 				r := []rune(element)
 				if len(r) > 120 {
@@ -217,6 +216,12 @@ func plainFindings(data ReportData) []PlainFinding {
 			} else {
 				row.Impact += " On the pages for review, another link names each destination."
 			}
+		}
+		if g.Code == "unnamed_button" && strings.HasPrefix(row.Element, "<input") {
+			row.Term = "value"
+		}
+		if strings.HasPrefix(row.Element, "<input") && (strings.Contains(row.Element, `type="checkbox"`) || strings.Contains(row.Element, `type="radio"`)) {
+			row.Impact = "Screen reader users may not know what it switches."
 		}
 		g.describeExamples(row, examples)
 	}
@@ -319,6 +324,7 @@ var terms = map[string]string{
 	"unlabelled_form_field":             "label",
 	"placeholder_only_field":            "label",
 	"unnamed_button":                    "aria-label",
+	"script_only_content":               "server-side rendering",
 	"unlabelled_link_element":           "aria-label",
 	"llms_txt_missing":                  "llms.txt",
 }
@@ -370,6 +376,7 @@ var actions = map[string]string{
 	"canonical_points_to_different_url": "Check why another page is preferred",
 	"canonical_host_differs":            "Check why another site is preferred",
 	"thin_content":                      "Check that it answers what visitors come for",
+	"script_only_content":               "Send the main text with the page itself, before scripts run",
 	"duplicate_title":                   "Give each page a distinct title",
 	"page_alias":                        "Redirect the extra address or set a preferred address",
 	"duplicate_meta_description":        "Give each page a distinct description",
@@ -521,6 +528,32 @@ func eligiblePages(code string) string {
 		return " with a word count"
 	}
 	return " open to search"
+}
+
+// closedPages lists pages that ask to stay out of search. A few are normal, but
+// only the owner can tell a basket from a page that customers look for.
+func closedPages(d ReportData) []string {
+	var out []string
+	for _, g := range d.IssueGroups {
+		if g.closed() {
+			for _, ex := range g.Examples {
+				if !ex.SamePage && !slices.Contains(out, ex.URL) {
+					out = append(out, ex.URL)
+				}
+			}
+		}
+	}
+	total := len(out)
+	for _, g := range d.IssueGroups {
+		if g.closed() {
+			total = max(total, g.Count)
+		}
+	}
+	out = out[:min(len(out), 5)]
+	if n := total - len(out); n > 0 && len(out) > 0 {
+		out = append(out, fmt.Sprintf("and %d more", n))
+	}
+	return out
 }
 
 // outsideStart tells the reader when the sample went beyond the section that
