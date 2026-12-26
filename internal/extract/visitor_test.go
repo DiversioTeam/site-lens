@@ -1,9 +1,10 @@
 package extract
 
 import (
-	"github.com/DiversioTeam/site-lens/pkg/seo"
 	"strings"
 	"testing"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 func visitorPage(t *testing.T, html string) IssuePage {
@@ -18,6 +19,7 @@ func visitorPage(t *testing.T, html string) IssuePage {
 	p.Accessibility, p.ContentSignals = d.Accessibility, d.ContentSignals
 	return p
 }
+
 func checkVisitorRule(t *testing.T, html, code, want string) {
 	t.Helper()
 	var got string
@@ -30,6 +32,7 @@ func checkVisitorRule(t *testing.T, html, code, want string) {
 		t.Errorf("%s: %s = %q want %q", html, code, got, want)
 	}
 }
+
 func TestClientBindings(t *testing.T) {
 	for _, attr := range []string{"v-show", ":src", "@click", "ng-model", "x-data", "x-show", "data-ng-app", "data-bind", "v-cloak", "id=app", "id=__next"} {
 		checkVisitorRule(t, "<h2>{{cart.item}}</h2><p>[[amount]]</p><div "+attr+">", IssueCodeTemplateVariableLeak, "")
@@ -44,6 +47,7 @@ func TestClientBindings(t *testing.T) {
 		checkVisitorRule(t, html, IssueCodeTemplateVariableLeak, want)
 	}
 }
+
 func TestNavigationBeforeContent(t *testing.T) {
 	list := "<ul>" + strings.Repeat("<li><a href='/'>Link</a>", 6) + "</ul>"
 	for html, want := range map[string]string{
@@ -53,6 +57,7 @@ func TestNavigationBeforeContent(t *testing.T) {
 		checkVisitorRule(t, html, IssueCodeMainLandmarkMissing, want)
 	}
 }
+
 func TestFalseGuide(t *testing.T) {
 	for _, status := range []int{200, 302} {
 		issues := NewIssueRuleEngine().EvaluateSiteAIReadiness(1, seo.SiteAIReadiness{BaseURL: "https://site.test/", LLMSTxtStatus: status, LLMSTxtBytes: 30, LLMSTxtKind: "html"})
@@ -61,6 +66,7 @@ func TestFalseGuide(t *testing.T) {
 		}
 	}
 }
+
 func TestTypedFeed(t *testing.T) {
 	d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<a href="/news" type="application/atom+xml">News</a>`))
 	if err != nil || d.InternalLinksCount != 1 || !d.Links[0].Feed {

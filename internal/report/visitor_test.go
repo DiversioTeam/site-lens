@@ -1,9 +1,10 @@
 package report
 
 import (
-	"github.com/DiversioTeam/site-lens/pkg/seo"
 	"strings"
 	"testing"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 func TestForwardingOnly(t *testing.T) {
@@ -53,6 +54,9 @@ func TestDistinctFindings(t *testing.T) {
 	}
 	d := Build(r, BuildOptions{})
 	g := d.IssueGroups[0]
+	if len(FirstRequests(d, 1)[0].Examples) != 1 || len(d.PriorityFixes[0].SampleURLs) != 1 {
+		t.Error("repeated samples", d.PriorityFixes[0].SampleURLs)
+	}
 	if g.Count != 1 || g.EligibleCount != 2 || g.TemplatePages != 0 || len(g.Examples) != 4 || d.PriorityFixes[0].Affected != 1 || d.SeverityCounts["warning"] != 1 || *d.Health.SEO != *Build(other, BuildOptions{}).Health.SEO {
 		t.Error(g, d.Health)
 	}
@@ -71,6 +75,7 @@ func TestDistinctFindings(t *testing.T) {
 		t.Error(diff.FindingCounts)
 	}
 }
+
 func TestWhyFewerTitles(t *testing.T) {
 	r := sampledRun(1, "/one", "/two", "/other")
 	r.Issues = []seo.DetectedIssue{finding("/one", "title_too_short")}

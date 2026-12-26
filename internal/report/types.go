@@ -265,6 +265,7 @@ type BrokenURLEntry struct {
 
 // IssueExample represents one affected URL sample inside an IssueGroupSummary.
 type IssueExample struct {
+	SamePage bool     `json:"same_page,omitempty"`
 	Elements []string `json:"elements,omitempty"`
 	URL      string   `json:"url"`
 	Details  string   `json:"details,omitempty"`

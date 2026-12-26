@@ -71,6 +71,14 @@ func (e evidence) describeGroup(g *IssueGroupSummary) {
 			g.Examples = examples
 		}
 	}
+	if g.Code != "page_alias" {
+		seen := map[string]bool{}
+		for j, ex := range g.Examples {
+			key := e.subject(ex.URL)
+			g.Examples[j].SamePage = seen[key]
+			seen[key] = true
+		}
+	}
 	if g.Scope == "site" || g.EligibleCount == len(e.pages)+len(e.forward) {
 		return
 	}

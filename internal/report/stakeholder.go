@@ -134,7 +134,7 @@ func plainFindings(data ReportData) []PlainFinding {
 		}
 		var examples []string
 		for _, ex := range g.Examples {
-			if ex.URL != "" {
+			if ex.URL != "" && !ex.SamePage {
 				examples = append(examples, ex.URL)
 			}
 		}

@@ -766,8 +766,10 @@ func buildPriorityFixes(broken []BrokenURLEntry, groups []IssueGroupSummary, obs
 			priority = "P1"
 		}
 		samples := make([]string, 0, 5)
-		for i := 0; i < len(g.Examples) && i < 5; i++ {
-			samples = append(samples, g.Examples[i].URL)
+		for _, ex := range g.Examples {
+			if !ex.SamePage && len(samples) < 5 {
+				samples = append(samples, ex.URL)
+			}
 		}
 		fixes = append(fixes, PriorityFix{
 			Priority:     priority,
