@@ -1083,7 +1083,8 @@ func TestCopiesShowTheSameMedia(t *testing.T) {
 		`<object data="1.pdf"></object>`: `<object data="2.pdf"></object>`, `<svg><path d="M0 0"/></svg>`: `<svg><path d="M1 1"/></svg>`,
 		`<img src="data:image/png;base64,AAAA" alt="Step">`: `<img src="data:image/png;base64,BBBB" alt="Step">`,
 		`<video poster="1.png"></video>`:                    `<video poster="2.png"></video>`, `<svg><use href="#cat"/></svg>`: `<svg><use href="#dog"/></svg>`,
-		`<iframe src="/play?v=1"></iframe>`: `<iframe src="/play?v=2"></iframe>`,
+		`<iframe src="/play?v=1"></iframe>`:                                      `<iframe src="/play?v=2"></iframe>`,
+		`<iframe src="/view?url=https%3A%2F%2Fsite.test%2Fa%3Fid%3D1"></iframe>`: `<iframe src="/view?url=https%3A%2F%2Fsite.test%2Fb%3Fid%3D2"></iframe>`,
 	} {
 		one, two, same := identity("/a", a), identity("/b", b), identity("/c", a)
 		if keys := PageKeys([]PageIdentity{one, two, same}); keys[one.URL] == keys[two.URL] || keys[one.URL] != keys[same.URL] {
@@ -1124,10 +1125,11 @@ func TestCopiesIgnoreWhatNobodySees(t *testing.T) {
 		return p.ContentSignals.Media
 	}
 	for a, b := range map[string]string{
-		`<iframe src="https://like.test/?href=https%3A%2F%2Fsite.test%2Fpost"></iframe>`: `<iframe src="https://like.test/?href=https%3A%2F%2Fsite.test%2Fpost%3Fref%3Dmenu"></iframe>`,
-		`<iframe src="https://video.test/1?si=a&utm_source=x"></iframe>`:                 `<iframe src="https://video.test/1?si=b"></iframe>`,
-		`<iframe srcdoc="<script nonce='a1'></script><p>Hi"></iframe>`:                   `<iframe srcdoc="<script nonce='b2'></script><p>Hi"></iframe>`,
-		`<svg id="i1"><path d="M0 0" fill="url(#g1)"/></svg>`:                            `<svg id="i2"><path d="M0 0" fill="url(#g2)"/></svg>`,
+		`<iframe src="https://like.test/?href=https%3A%2F%2Fsite.test%2Fpost"></iframe>`:   `<iframe src="https://like.test/?href=https%3A%2F%2Fsite.test%2Fpost%3Fref%3Dmenu"></iframe>`,
+		`<iframe src="https://like.test/?href=https%3A%2F%2Fsite.test%2Fpost#1"></iframe>`: `<iframe src="https://like.test/?href=https%3A%2F%2Fsite.test%2Fpost#1"></iframe>`,
+		`<iframe src="https://video.test/1?si=a&utm_source=x"></iframe>`:                   `<iframe src="https://video.test/1?si=b"></iframe>`,
+		`<iframe srcdoc="<script nonce='a1'></script><p>Hi"></iframe>`:                     `<iframe srcdoc="<script nonce='b2'></script><p>Hi"></iframe>`,
+		`<svg id="i1"><path d="M0 0" fill="url(#g1)"/></svg>`:                              `<svg id="i2"><path d="M0 0" fill="url(#g2)"/></svg>`,
 	} {
 		if media("/post", a) != media("/post?ref=menu", b) {
 			t.Error(a)

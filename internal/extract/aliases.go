@@ -204,7 +204,12 @@ func withoutOwnAddress(raw, page string) string {
 	q := u.Query()
 	for name, values := range q {
 		for i, v := range values {
-			if w, err := url.Parse(v); err == nil && w.Host == own.Host && w.Host != "" && w.EscapedPath() == own.EscapedPath() {
+			w, err := url.Parse(v)
+			if err != nil || w.Host == "" || w.Host != own.Host || w.EscapedPath() != own.EscapedPath() {
+				continue
+			}
+			// Another query can name another document at the same path.
+			if w.RawQuery == "" || w.Query().Encode() == own.Query().Encode() {
 				q[name][i] = "this page"
 			}
 		}
