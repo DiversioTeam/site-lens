@@ -9,12 +9,13 @@ New crawls need a fresh baseline because the rules and URL comparisons changed, 
 - Use `site-lens audit <url>` to check a site, write offline reports and see up to three fixes. The summary names the run and explains any missing score.
 - Progress, status and reports agree on how many addresses were read, saved and left waiting. If one host runs out of requests, the crawler continues on the others.
 - Press Ctrl+C once to pause. You can resume after a move to or from `www` or a refused robots file. If a pause came from an incompatible version, start another crawl.
-- Crawls can share a database. Lists and status open it read-only. Output files cannot replace the database or its SQLite side files.
+- Crawls can share a database. Lists and status open it read-only. Output files cannot replace the database or its SQLite side files. A database of another program is refused and never changed.
 
 ### Follow links and site rules
 
 - The starting address and its sitemap can move to HTTPS or switch to or from `www`. The crawler shows other destinations without contacting them. The lookup counts toward the limits and can supply the first page.
 - After HTTP 429, the crawler gives the site time to recover. It retries `robots.txt` once for waits up to one minute. Longer waits leave addresses pending. The crawler reports any `Crawl-delay` above 30 seconds and uses 30 seconds.
+- A `robots.txt` that redirects to another public host is followed there, and its rules apply to the first site. No page of the other host is read.
 - For `robots.txt`, other 4xx responses let the crawl continue. A refusal leaves other crawlers’ access unknown. The crawler reads complete rules within the first 512 KiB. It checks blocked paths in both the original encoding and UTF-8.
 - Unreadable compression stops the affected page or sitemap. If the crawler cannot read the robots rules, it defers that site.
 - The crawler reads plain text sitemaps and XML sitemaps in older encodings. Check the report for missing files and malformed addresses.
