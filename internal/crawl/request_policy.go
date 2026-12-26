@@ -22,6 +22,7 @@ import (
 )
 
 var (
+	errEncoding          = errors.New("unsupported Content-Encoding. Send plain text or gzip")
 	errDeferred          = errors.New("origin deferred after HTTP 429")
 	ErrOutOfScope        = errors.New("destination outside crawl scope")
 	ErrOriginBudget      = fmt.Errorf("%w: per-origin request count", ErrRequestBudget)
@@ -436,6 +437,8 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		r.Header.Set("User-Agent", t.s.robots.defaultUserAgent())
 	}
 	// Redirected requests do not need the preceding URL or credentials.
+	// Let the HTTP transport advertise and decode gzip itself.
+	r.Header.Del("Accept-Encoding")
 	r.Header.Del("Referer")
 	r.Header.Del("Authorization")
 	r.Header.Del("Cookie")
@@ -468,8 +471,24 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if resp.Body == nil {
 		resp.Body = http.NoBody
 	}
+	if unreadableEncoding(resp.Header) {
+		resp.Body.Close()
+		if t.robotsFile || t.renderAsset || t.lookup || t.cookies == nil {
+			return fail(errEncoding)
+		}
+		resp.Body = http.NoBody
+	}
 	resp.Body = &budgetBody{ReadCloser: resp.Body, p: p, cancel: cancel, ctx: ctx}
 	return resp, nil
+}
+
+func unreadableEncoding(h http.Header) bool {
+	for _, value := range h.Values("Content-Encoding") {
+		if value != "" && !strings.EqualFold(strings.TrimSpace(value), "identity") {
+			return true
+		}
+	}
+	return false
 }
 
 // Reserve bytes during each read so even concurrent clients cannot exceed

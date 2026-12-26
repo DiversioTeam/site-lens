@@ -1343,3 +1343,25 @@ func TestRobotsRetryOnce(t *testing.T) {
 		}
 	})
 }
+
+func TestUnreadableResponse(t *testing.T) {
+	for _, coding := range []string{"deflate", "br", "zstd", "gzip, br"} {
+		s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin, RespectRobots: true}, nil)
+		serve := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			resp := batchResponse(r, 200)
+			resp.Header.Set("Content-Encoding", coding)
+			return resp, nil
+		})
+		s.setAuxTransport(serve)
+		rules, _ := s.robots.rulesFor(t.Context(), checkpointOrigin)
+		if rules.failure != "invalid_encoding" {
+			t.Error(coding, rules)
+		}
+		f := NewFetcher(FetcherConfig{})
+		f.client.Transport = serve
+		a := f.Fetch(t.Context(), checkpointOrigin)
+		if a.Status != seo.AttemptDecodingError || a.IsHTML() || a.ErrorMessage == "" {
+			t.Error(coding, a)
+		}
+	}
+}

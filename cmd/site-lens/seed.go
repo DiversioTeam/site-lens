@@ -98,7 +98,7 @@ func noPagesReason(attempts []storage.URLAttempt, includeServerText bool) string
 	case seo.AttemptSSLError:
 		return "Its certificate cannot be trusted, so the connection was closed. A browser would warn as well."
 	case seo.AttemptDecodingError:
-		return "The compressed page could not be read. Check the server’s gzip settings."
+		return "The compressed page could not be read. Send plain HTML or valid gzip."
 	case seo.AttemptExtractionFailed:
 		return "The HTML could not be read. Check the file type and how deeply the tags are nested."
 	case seo.AttemptFileTooLarge:

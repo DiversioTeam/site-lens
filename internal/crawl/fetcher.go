@@ -400,6 +400,10 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 				result.RedirectChain = append(result.RedirectChain, hop.RequestURL)
 				follow = true
 			}
+		} else if unreadableEncoding(resp.Header) && result.Status == seo.AttemptSuccess {
+			result.Status = seo.AttemptDecodingError
+			result.ErrorMessage = errEncoding.Error()
+			result.BodyTruncated = true
 		} else if (isHTMLContent(result.ContentType) || result.DocumentType == "") && result.Status == seo.AttemptSuccess {
 			f.readHTML(result, resp.Body, resp.Uncompressed)
 			if result.DocumentType == "" && result.Status == seo.AttemptSuccess {
