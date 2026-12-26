@@ -128,7 +128,7 @@ func (e evidence) unavailableReason() string {
 	switch {
 	case len(e.pages) == 0:
 		if len(e.forward) > 0 {
-			return "All saved pages forward to other addresses. Check the destinations."
+			return "All saved pages forward to other addresses. Check the destinations"
 		}
 		return "No eligible HTML pages"
 	case e.run.State != "" && e.run.State != string(seo.RunCompleted):

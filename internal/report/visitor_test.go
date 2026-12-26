@@ -14,6 +14,9 @@ func TestForwardingOnly(t *testing.T) {
 	r.Issues = []seo.DetectedIssue{finding("/old", "meta_refresh_redirect")}
 	d := Build(r, BuildOptions{})
 	html, _ := RenderStakeholderHTML(d)
+	if strings.Contains(html, "destinations..") {
+		t.Error("duplicate punctuation in score explanation")
+	}
 	if d.Health.Overall != nil || d.SampleHealth.Overall != nil || d.Coverage.MedianWordCount != nil || !strings.Contains(html, "The page forwards with an old method.") {
 		t.Error(d.Health, d.Coverage)
 	}

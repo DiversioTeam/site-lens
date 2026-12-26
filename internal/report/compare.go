@@ -102,7 +102,7 @@ func compare(base, target evidence) RunDiff {
 		before := computeHealthScores(baseCov.forScore(), base.scoreGroups(baseGroups), "")
 		after := computeHealthScores(targetCov.forScore(), target.scoreGroups(targetGroups), "")
 		if (diff.URLCounts.Unobserved > 0 || diff.URLCounts.Added > 0) && baseCodes["page_alias"] != targetCodes["page_alias"] {
-			diff.ScoreUnavailableReason = "Check the same addresses again to compare the search score."
+			diff.ScoreUnavailableReason = "Check the same addresses again to compare the search score"
 		} else if before.SEO == nil || after.SEO == nil || !sameSearchPages(base, target) {
 			diff.ScoreUnavailableReason = "Search, AI search and overall scores cannot be compared. The pages for the search checks changed or none were left"
 		} else {
