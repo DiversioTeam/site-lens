@@ -170,7 +170,6 @@ func TestExperienceRejectsDigestMismatchAndForgedNormalizedRows(t *testing.T) {
 		t.Fatalf("expected digest error, got %v", err)
 	}
 	for _, bad := range []string{
-		strings.Replace(raw, "/guide/", "/guide/?token=private-value", 1),
 		strings.Replace(raw, `"version":1`, `"version":2,"version":1`, 1),
 		strings.Replace(raw, `"version":1`, `"version":1,"unknown":true`, 1),
 		`{"version":1,"lab":[null]}`,
@@ -181,6 +180,15 @@ func TestExperienceRejectsDigestMismatchAndForgedNormalizedRows(t *testing.T) {
 		if got, err := db.Experience(id); err == nil || got != nil || strings.Contains(err.Error(), "private-value") {
 			t.Fatalf("untrusted row accepted or printed: %v", err)
 		}
+	}
+	// An earlier version did not know every name of a key.
+	old := strings.Replace(raw, "/guide/", "/guide/?auth[token]=private-value", 1)
+	if _, err := db.conn.Exec("UPDATE experience_evidence SET digest=?,evidence_json=? WHERE run_id=?", experienceDigest([]byte(old)), old, id); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.Experience(id)
+	if err != nil || len(got) != 1 || strings.Contains(string(experienceJSON(t, got[0])), "private-value") {
+		t.Fatal(got, err)
 	}
 }
 

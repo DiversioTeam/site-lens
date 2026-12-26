@@ -561,6 +561,50 @@ func TestMoveToPlainHTTPIsAFault(t *testing.T) {
 	}
 }
 
+func TestMoveToHTTPSElsewhereLeavesTheSite(t *testing.T) {
+	for next, want := range map[string]bool{"https://site.test:8443/x": true, "https://site.test/x": true, "http://site.test:3000/x": false} {
+		hops := []seo.ResponseHop{{RequestURL: "http://site.test:3000/go", StatusCode: 302, ResolvedURL: next}}
+		if seo.LeavesSite(seo.AttemptOutOfScope, "http://site.test:3000/go", hops) != want {
+			t.Error(next)
+		}
+	}
+}
+
+// Two copies got different titles. Each one is judged by its own.
+func TestEachCopyIsJudgedAlone(t *testing.T) {
+	const a, b = "https://site.test/a", "https://site.test/b"
+	before, after := sampledRun(1, a, b), sampledRun(2, a, b)
+	for i := range before.Pages {
+		before.Pages[i].TextHash, before.Pages[i].Title = strings.Repeat("a", 64), ""
+		before.Issues = append(before.Issues, finding(before.Pages[i].URL, "missing_title"))
+	}
+	after.Pages[0].Title, after.Pages[1].Title = "Opening hours", "{{ title }}"
+	after.Issues = []seo.DetectedIssue{finding(b, "template_variable_leak")}
+	got := map[string]string{}
+	for _, c := range Compare(before, after).FindingChanges {
+		if c.Code == "missing_title" {
+			got[c.URL] = c.Change
+		}
+	}
+	if got[a] != "fixed" || got[b] != "still_failing" {
+		t.Error(got)
+	}
+}
+
+func TestPreferredPageClosedToSearch(t *testing.T) {
+	const a, b = "https://site.test/a", "https://site.test/b"
+	before, after := sampledRun(1, a, b), sampledRun(2, a, b)
+	before.Issues = []seo.DetectedIssue{finding(a, "canonical_missing")}
+	after.Pages[0].CanonicalURL, after.Pages[0].CanonicalCount = b, 1
+	for _, closed := range []bool{false, true} {
+		after.Pages[1].NoIndex = closed
+		want := map[bool]string{false: "fixed", true: "unobserved"}[closed]
+		if d := Compare(before, after); d.FindingCounts[want] != 1 {
+			t.Error(closed, d.FindingCounts)
+		}
+	}
+}
+
 func TestMenuSentenceFitsThePages(t *testing.T) {
 	const home, about = "https://site.test/", "https://site.test/about"
 	for _, tc := range []struct {

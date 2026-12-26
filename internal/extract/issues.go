@@ -863,6 +863,7 @@ type IssueLink struct {
 	IsInternal         bool
 	TargetStatusCode   *int
 	TargetErrorType    string
+	TargetFailed       bool // no page, by the definition that every list shares
 	TargetCanonicalURL string
 	CanonicalVerified  bool
 }
@@ -1038,7 +1039,7 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		}
 	}
 	separate := slices.DeleteFunc(slices.Clone(logical), func(p IssuePage) bool { return deferred[p.URL] || p.ContentSignals.ScriptOnly })
-	titleGroups := duplicateGroups(separate, func(page IssuePage) string { return comparableText(page.Title) })
+	titleGroups := duplicateGroups(separate, func(page IssuePage) string { return titleKey(page.Title) })
 	metaDescriptionGroups := duplicateGroups(separate, func(page IssuePage) string { return comparableText(page.MetaDescription) })
 	contentGroups := duplicateGroups(separate, func(page IssuePage) string {
 		return page.normalizedContentDuplicateKey(e.DuplicateContentMinWordCount)
@@ -1124,7 +1125,7 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		if extra[page.URL] || deferred[page.URL] {
 			continue
 		}
-		if key := comparableText(page.Title); key != "" && len(titleGroups[key]) > 1 {
+		if key := titleKey(page.Title); key != "" && len(titleGroups[key]) > 1 {
 			issues = append(issues, e.issue(page, IssueCodeDuplicateTitle,
 				duplicateDetails("title", len(titleGroups[key]), titleGroups[key])))
 		}
@@ -1234,6 +1235,14 @@ func (e IssueRuleEngine) withDefaults() IssueRuleEngine {
 // search result.
 func EmptyTitle(title string) bool {
 	return strings.TrimFunc(title, func(r rune) bool { return unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) }) == ""
+}
+
+// titleKey is empty for a title that shows nothing. Two of them share no title.
+func titleKey(title string) string {
+	if EmptyTitle(title) {
+		return ""
+	}
+	return comparableText(title)
 }
 
 // TitleProblem checks one title alone.
@@ -1958,7 +1967,7 @@ func brokenInternalLinks(links []IssueLink) []IssueLink {
 		if !link.IsInternal {
 			continue
 		}
-		if seo.AttemptStatus(link.TargetErrorType).IsRedirectFailure() {
+		if seo.AttemptStatus(link.TargetErrorType).IsRedirectFailure() || link.TargetFailed {
 			broken = append(broken, link)
 			continue
 		}
@@ -1982,7 +1991,7 @@ func brokenInternalLinks(links []IssueLink) []IssueLink {
 func internalLinksToRedirect(links []IssueLink) []IssueLink {
 	redirects := make([]IssueLink, 0)
 	for _, link := range links {
-		if seo.AttemptStatus(link.TargetErrorType).IsRedirectFailure() || link.TargetStatusCode != nil && *link.TargetStatusCode >= 400 || link.TargetStatusCode == nil && link.TargetErrorType != "" {
+		if seo.AttemptStatus(link.TargetErrorType).IsRedirectFailure() || link.TargetFailed || link.TargetStatusCode != nil && *link.TargetStatusCode >= 400 || link.TargetStatusCode == nil && link.TargetErrorType != "" {
 			continue
 		}
 		if link.RedirectStatus != 0 {
@@ -2033,7 +2042,7 @@ func internalLinksToNoncanonicalTargets(links []IssueLink) []IssueLink {
 
 func brokenInternalLinkDetails(links []IssueLink) string {
 	return issueLinkDetails("broken_internal_links", links, func(link IssueLink) string {
-		if seo.AttemptStatus(link.TargetErrorType).IsRedirectFailure() {
+		if seo.AttemptStatus(link.TargetErrorType).IsRedirectFailure() || link.TargetFailed {
 			return fmt.Sprintf("%s (%s)", strings.TrimSpace(link.TargetURL), link.TargetErrorType)
 		}
 		if link.TargetStatusCode != nil {

@@ -94,7 +94,8 @@ func TestChangesWithoutAnOverallScore(t *testing.T) {
 	text := RenderMarkdown(data)
 	for where, ok := range map[string]bool{
 		"owner's changes": strings.Contains(page, "No longer opens — https://site.test/gone"), "owner's score": strings.Contains(page, "Change: -7"),
-		"text": strings.Contains(text, "Accessibility -7") && strings.Contains(text, "Some score changes unavailable. No shared search pages."),
+		"owner's reason": strings.Contains(page, "The pages open to search changed, or there were none."),
+		"text":           strings.Contains(text, "Accessibility -7") && strings.Contains(text, "Some score changes unavailable. No shared search pages."),
 	} {
 		if !ok {
 			t.Error("missing in the", where)

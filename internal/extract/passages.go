@@ -90,7 +90,7 @@ func (w *passageWriter) flush() {
 func runsOn(a, b *html.Node) bool {
 	inline := func(n *html.Node) bool {
 		switch n.Data {
-		case "span", "b", "i", "em", "strong", "small", "u", "mark", "abbr", "font":
+		case "span", "b", "i", "em", "strong", "small", "u", "mark", "abbr", "font", "sup", "sub":
 			return n.Type == html.ElementNode
 		}
 		return false

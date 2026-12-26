@@ -538,6 +538,7 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 			TargetStatusCode:   state.statusCode,
 			RedirectStatus:     state.redirectStatus,
 			TargetErrorType:    state.errorType,
+			TargetFailed:       state.downgraded,
 			CanonicalVerified:  canonicalByURL[link.TargetURL] != "",
 			TargetCanonicalURL: canonicalByURL[link.TargetURL],
 		})
@@ -551,6 +552,7 @@ type attemptTargetState struct {
 	redirectStatus int
 	statusCode     *int
 	errorType      string
+	downgraded     bool // forwards from HTTPS to HTTP on its own host
 }
 
 // latestAttemptByURL selects the final recorded attempt per normalized target
@@ -572,6 +574,7 @@ func latestAttemptByURL(attempts []storage.URLAttempt) map[string]attemptTargetS
 			statusCode:     attempt.StatusCode,
 			redirectStatus: attempt.RedirectStatus(),
 			errorType:      attempt.ErrorType,
+			downgraded:     attempt.ErrorType == string(seo.AttemptOutOfScope) && seo.Fails(seo.AttemptOutOfScope, 0, attempt.RawURL, attempt.Hops),
 		}
 	}
 	for _, a := range attempts {

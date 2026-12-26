@@ -183,7 +183,7 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 		if err := sameSettings(c); err != nil {
 			return c, err
 		}
-		next, err := crawl.ChargeCheckpoint(*settings, filters, c, r.Requests, r.Pages+r.Errors > 0)
+		next, err := crawl.ChargeCheckpoint(*settings, filters, c, r.Requests, r.Pages+r.Answers > 0)
 		if errors.Is(err, crawl.ErrNoRequestsLeft) {
 			return c, fmt.Errorf("run %d cannot continue: %w. Its pages are kept. Make a report with %s --db=%s report generate --run %d", id, err, programName(), shellQuote(db.Path()), id)
 		}
@@ -233,6 +233,9 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	status.clear()
 	printf("Resuming run %d for %s\n", id, normalize.RedactURL(raw))
 	progress.ResumeCommand = resumeCommand(id, globalFlags, flags)
+	if recovered != nil {
+		run.Attempted = recovered.Attempts // The speed counts from there.
+	}
 	if recovered != nil && recovered.Pages > 0 {
 		printf("The run ended without a pause. The last %s will be read again.\n", pageCount(recovered.Pages))
 	}

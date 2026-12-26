@@ -171,13 +171,14 @@ func TestQuotesAroundAnAddress(t *testing.T) {
 
 // Another pair can stand in front of the secret, with any mark in between.
 func TestSecretBehindAnotherPair(t *testing.T) {
-	for _, raw := range []string{"state=mode=1,api_key=private-value", "state=mode=1%20api_key=private-value", "state=x:api_key=private-value", "state=a=1|token=private-value"} {
+	for _, raw := range []string{"state=mode=1,api_key=private-value", "state=mode=1%20api_key=private-value", "state=x:api_key=private-value", "state=a=1|token=private-value", "state=mode%3D1%2Capi_key%3Dprivate-value", "next=%2Fcb%3Fstate%3Dmode%3D1%2Capi_key%3Dprivate-value"} {
 		if got := RedactURL("https://site.test/c?" + raw); strings.Contains(got, "private-value") {
 			t.Error(got)
 		}
 	}
-	const plain = "https://site.test/c?q=size=2,color=red"
-	if got := RedactURL(plain); got != plain {
-		t.Error(got)
+	for _, plain := range []string{"https://site.test/c?q=size=2,color=red", "https://site.test/c?q=size%3D2%2Ccolor%3Dred"} {
+		if got := RedactURL(plain); got != plain {
+			t.Error(got)
+		}
 	}
 }

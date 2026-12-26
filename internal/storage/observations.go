@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -97,6 +98,7 @@ func (db *DB) ListObservations(siteID int64, source, scope string, history bool)
 		if err := json.Unmarshal(data, &rec.ObservationSet); err != nil {
 			return nil, err
 		}
+		hideKeys(rec.Rows)
 		out = append(out, rec)
 	}
 	return out, rows.Err()
@@ -113,5 +115,13 @@ func (db *DB) GetObservations(siteID, id int64) (seo.StoredObservations, error) 
 		return rec, err
 	}
 	err = json.Unmarshal(data, &rec.ObservationSet)
+	hideKeys(rec.Rows)
 	return rec, err
+}
+
+// hideKeys covers rows that an earlier version saved. It hid fewer keys.
+func hideKeys(rows []seo.Observation) {
+	for i := range rows {
+		rows[i].Page = normalize.RedactURL(rows[i].Page)
+	}
 }

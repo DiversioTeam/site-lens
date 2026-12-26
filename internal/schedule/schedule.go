@@ -48,13 +48,14 @@ type Options struct {
 	Foreground bool
 	DryRun     bool
 	Now        func() time.Time
-	Notify     func(Notice)
+	Notify     func(Notice) error
 }
 
-func (o Options) notify(n Notice) {
-	if o.Notify != nil {
-		o.Notify(n)
+func (o Options) notify(n Notice) error {
+	if o.Notify == nil {
+		return nil
 	}
+	return o.Notify(n)
 }
 
 // Run holds an exclusive lock throughout execution, including during a
@@ -110,7 +111,9 @@ func Run(ctx context.Context, p Plan, o Options, execute Execute) error {
 		if err = w.save(&s, n); err != nil {
 			return err
 		}
-		o.notify(n)
+		if err = o.notify(n); err != nil {
+			return err
+		}
 	}
 	for {
 		if err = context.Cause(ctx); err != nil {
@@ -125,26 +128,27 @@ func Run(ctx context.Context, p Plan, o Options, execute Execute) error {
 		switch {
 		case o.DryRun:
 			n.Status = "preview_" + n.Status
-			o.notify(n)
-			return nil
+			return o.notify(n)
 		case d.Action == "not_due":
-			o.notify(n)
+			err = o.notify(n)
 		case d.Action == "skipped":
 			s.Last = d.Slot
 			if err = w.save(&s, n); err != nil {
 				return err
 			}
-			o.notify(n)
+			err = o.notify(n)
 		default:
 			s.Last = d.Slot
 			n.Status = "running"
 			if err = w.save(&s, n); err != nil {
 				return err
 			}
-			o.notify(n)
-			if err = w.dispatch(ctx, p, o, database, &s, n, execute); err != nil {
-				return err
-			}
+			// A lost notice must not cost the crawl that is due.
+			lost := o.notify(n)
+			err = errors.Join(w.dispatch(ctx, p, o, database, &s, n, execute), lost)
+		}
+		if err != nil {
+			return err
 		}
 		if !o.Foreground {
 			return nil
@@ -206,8 +210,7 @@ func (w *workspace) dispatch(ctx context.Context, p Plan, o Options, database st
 	if saveErr := w.save(s, n); saveErr != nil {
 		return errors.Join(err, fmt.Errorf("record schedule state: %w", saveErr))
 	}
-	o.notify(n)
-	return err
+	return errors.Join(err, o.notify(n))
 }
 
 // PrepareDatabase refuses aliases, preserves existing file permissions and

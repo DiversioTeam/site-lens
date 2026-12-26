@@ -238,6 +238,7 @@ func encodedSecret(value string, one bool) bool {
 						break
 					}
 					start, v = start+len(key)+1, rest
+					key = key[strings.LastIndexAny(key, ",;:|+ ")+1:]
 					if credential(key, v) && field[start:] != opaque(field[start:]) {
 						return true
 					}

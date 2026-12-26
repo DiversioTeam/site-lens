@@ -234,8 +234,14 @@ func mediaAddress(base, raw string) string {
 		}
 	}
 	u.RawQuery = q.Encode()
+	// A fragment can name a part of a video or one page of a document.
+	if part, err := url.Parse(raw); err == nil && mediaPart.MatchString(part.Fragment) {
+		u.Fragment = part.Fragment
+	}
 	return u.String()
 }
+
+var mediaPart = regexp.MustCompile(`^(t|page|nameddest)=`)
 
 // imageKey drops the parts of a query that change how an image is delivered.
 // Any other part can name a different picture.

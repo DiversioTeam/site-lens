@@ -150,6 +150,13 @@ func (s *Scheduler) BindSeed(cfg seo.RuntimeConfig) error {
 		if cfg.RevalidateRunID != 0 {
 			s.seedResult = nil
 		} else if cfg.SeedURL == normalize.RedactURL(a.FinalURL) && a.RawURL != a.FinalURL {
+			for _, h := range a.Hops[:len(a.Hops)-1] {
+				if next, err := url.Parse(h.RequestURL); err == nil && h.StatusCode/100 == 3 {
+					if final, err := url.Parse(a.FinalURL); err == nil && next.Scheme == final.Scheme && next.Host == final.Host {
+						s.seedVia = append(s.seedVia, h.RequestURL)
+					}
+				}
+			}
 			a.RawURL = a.FinalURL
 			a.RedirectChain = nil
 			last := a.Hops[len(a.Hops)-1]

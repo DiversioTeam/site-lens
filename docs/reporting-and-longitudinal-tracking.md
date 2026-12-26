@@ -278,7 +278,8 @@ same for addresses that a limit on bytes, requests or time cut short.
 The comparison counts a finding once per page. While one address of a page still
 fails, the finding is still open, even if a copy was repaired. An empty title or two
 preferred addresses do not repair a missing one. If the address that a page
-prefers was not read this time, that finding is `unobserved`.
+prefers was not read this time or is closed to search, that finding is
+`unobserved`. The same holds for a new image description that is template text.
 
 For audits, `coverage.outside_seed_path` counts saved pages outside the
 starting path. When present, `ai_geo.paused_access` describes access

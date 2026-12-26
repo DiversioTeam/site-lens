@@ -2,6 +2,7 @@ package extract
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -70,7 +71,8 @@ func period(words string) string {
 	return found
 }
 
-var sentenceEnd = regexp.MustCompile(`[.!?;]\s+`)
+// A question goes on with its answer, as in "In stock? No".
+var sentenceEnd = regexp.MustCompile(`[.!;]\s+`)
 
 // stock returns "" for a sentence that denies a state, sets a condition for it
 // or names two of them.
@@ -92,13 +94,17 @@ func stock(text string) string {
 				near = near[max(0, len(near)-4):]
 				for i, word := range near {
 					switch word {
-					case "not", "no", "never", "cannot", "without", "when", "once", "if", "until", "unless", "were", "was":
+					case "not", "no", "never", "cannot", "without", "back", "0", "zero", "notify", "when", "once", "if", "until", "unless", "were", "was":
 						return ""
 					case "t": // isn't and can't, but not T-shirt
 						if i > 0 && strings.HasSuffix(near[i-1], "n") {
 							return ""
 						}
 					}
+				}
+				// As in "In stock: 0" and "In stock soon".
+				if next := strings.Fields(after); len(next) > 0 && slices.Contains([]string{"no", "0", "soon", "false"}, next[0]) {
+					return ""
 				}
 				if found != "" && found != v {
 					return ""
@@ -115,7 +121,7 @@ func stock(text string) string {
 var (
 	digitAfter  = regexp.MustCompile(`^\s*[.,]?\s*[0-9]`)
 	cutDecimal  = regexp.MustCompile(`^[A-Z]{3}[\s$]*[0-9,]+\.[0-9]\s+[0-9]`)
-	digitBefore = regexp.MustCompile(`[0-9]\s*[.,]?$|[0-9]\s+$`)
+	digitBefore = regexp.MustCompile(`[0-9]\s*[.,]?\s*$`)
 )
 
 // splitByHidden reports that a hidden part stands in the middle of a number.

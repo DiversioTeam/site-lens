@@ -461,7 +461,7 @@ func changeLines(d RunDiff) (lines []string) {
 	var order []string
 	open := map[string]bool{}
 	for _, f := range d.FindingChanges {
-		if f.Change == "still_failing" || f.Change == "introduced" {
+		if f.Change == "still_failing" || f.Change == "introduced" || f.Change == "first_seen" {
 			open[f.Code+" "+f.URL] = true
 		}
 	}

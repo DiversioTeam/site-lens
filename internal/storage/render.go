@@ -141,6 +141,11 @@ func decodeRender(raw string) (seo.RenderObservation, error) {
 	if err != nil {
 		return seo.RenderObservation{}, fmt.Errorf("invalid v%d render observation fields", header.Version)
 	}
+	// An earlier version hid fewer keys.
+	o.URL = normalize.RedactURL(o.URL)
+	if o.Axe != nil {
+		o.Axe.URL = normalize.RedactURL(o.Axe.URL)
+	}
 	return o, validRender(o)
 }
 
@@ -171,7 +176,7 @@ func (db *DB) ListRenders(runID int64) ([]seo.RenderObservation, error) {
 		if err != nil {
 			return nil, fmt.Errorf("decode render evidence for run %d: %w", runID, err)
 		}
-		if o.URL != key || !matched {
+		if o.URL != normalize.RedactURL(key) || !matched {
 			return nil, fmt.Errorf("inconsistent render observation identity for run %d", runID)
 		}
 		out = append(out, o)

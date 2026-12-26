@@ -209,3 +209,52 @@ func TestRenderValidationOnWritesAndReads(t *testing.T) {
 		}
 	}
 }
+
+// Version 0.3.0 did not know every name of a key.
+func TestOldEvidenceShowsNoKeys(t *testing.T) {
+	db, err := OpenTemp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	project, err := db.CreateProject("old", "Old", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := db.CreateSite(project.ID, "https://example.com/", "example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.CreateRun(site.ID, "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const secret = "https://example.com/a?auth[token]=private-value"
+	raw, err := json.Marshal(observedRender(secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderSource(t, db, run.ID, secret)
+	set, err := json.Marshal(seo.ObservationSet{Rows: []seo.Observation{{ObservationKey: seo.ObservationKey{Page: secret}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.conn.Exec("INSERT INTO render_observations(run_id,url,observation_json) VALUES(?,?,?)", run.ID, secret, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.conn.Exec("INSERT INTO observation_sets(site_id,source,scope,period_end,identity,revision,payload_json) VALUES(?,'gsc','overall','2026-08-31','x',1,?)", site.ID, set); err != nil {
+		t.Fatal(err)
+	}
+	renders, err := db.ListRenders(run.ID)
+	if err != nil || len(renders) != 1 || strings.Contains(renders[0].URL, "private-value") {
+		t.Error(renders, err)
+	}
+	sets, err := db.ListObservations(site.ID, "", "", false)
+	if err != nil || len(sets) != 1 || strings.Contains(sets[0].Rows[0].Page, "private-value") {
+		t.Error(sets, err)
+	}
+	one, err := db.GetObservations(site.ID, sets[0].ID)
+	if err != nil || strings.Contains(one.Rows[0].Page, "private-value") {
+		t.Error(one, err)
+	}
+}

@@ -26,6 +26,7 @@ A snapshot may leave out any number. The summary lists the numbers it has in
 `measured`. A trend appears only when both periods have the number and are of
 similar length. Periods of two different properties are never compared. An
 import with impossible numbers, such as more clicks than impressions, is refused.
+If a period of one source was imported twice, the summary uses the newest import.
 
 ### Provider Interfaces & Offline Ingestion
 

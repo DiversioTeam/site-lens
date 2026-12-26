@@ -23,7 +23,7 @@ type evidence struct {
 	pages              map[string]PageFact
 	attempts           map[string]AttemptFact
 	links              map[string]map[string]linkTarget
-	imageAlt           map[string]map[string]bool
+	imageAlt           map[string]map[string]altState
 }
 
 // Source and target form one identity even when the same URL appears in
@@ -39,7 +39,7 @@ func indexRun(run RunSnapshot) evidence {
 		pages:    make(map[string]PageFact, len(run.Pages)),
 		attempts: make(map[string]AttemptFact, len(run.Attempts)),
 		links:    make(map[string]map[string]linkTarget),
-		imageAlt: make(map[string]map[string]bool),
+		imageAlt: make(map[string]map[string]altState),
 	}
 	if run.Locale != nil {
 		e.noWordReview = make(map[string]bool)
@@ -93,11 +93,18 @@ func indexRun(run RunSnapshot) evidence {
 					continue
 				}
 				if e.imageAlt[p.URL] == nil {
-					e.imageAlt[p.URL] = make(map[string]bool)
+					e.imageAlt[p.URL] = make(map[string]altState)
 				}
 				target := normalize.RedactURL(img.URL)
-				known, seen := e.imageAlt[p.URL][target]
-				e.imageAlt[p.URL][target] = (!seen || known) && *img.HasAlt
+				state := altPresent
+				switch {
+				case !*img.HasAlt:
+					state = altMissing
+				case extract.AltPlaceholder(img.Alt):
+					state = altTemplate
+				}
+				// The same picture can appear twice. The worst description counts.
+				e.imageAlt[p.URL][target] = max(e.imageAlt[p.URL][target], state)
 			}
 		}
 	}
@@ -202,6 +209,15 @@ func (e evidence) broken(a AttemptFact) bool {
 	}
 	return a.StatusCode == nil || *a.StatusCode >= 400 || seo.AttemptStatus(a.ErrorType).IsRedirectFailure() || a.ErrorType == string(seo.AttemptOutOfScope)
 }
+
+// altState describes the descriptions of one picture on a page.
+type altState int
+
+const (
+	altPresent altState = iota + 1
+	altTemplate
+	altMissing
+)
 
 func ruleNumber(version string) int {
 	v, _ := strconv.Atoi(strings.TrimPrefix(version, "extraction-issues-v"))

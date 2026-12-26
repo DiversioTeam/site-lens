@@ -69,7 +69,7 @@ func TestSchedulePreviewAndMissedRuns(t *testing.T) {
 			p.Missed = policy
 			base := *now
 			seen := []Notice{}
-			o.Notify = func(n Notice) { seen = append(seen, n) }
+			o.Notify = func(n Notice) error { seen = append(seen, n); return nil }
 			o.DryRun = true
 			*now = base.Add(-time.Second)
 			if err := Run(t.Context(), p, o, nil); err != nil || seen[0].Status != "preview_not_due" || seen[0].Next != p.StartAt {
@@ -150,7 +150,7 @@ func TestScheduleRetentionPreservesUserData(t *testing.T) {
 			}
 			o.Database = unrelated
 			var last Notice
-			o.Notify = func(n Notice) { last = n }
+			o.Notify = func(n Notice) error { last = n; return nil }
 			if err := Run(t.Context(), p, o, emitBundle); err != nil {
 				t.Fatal(err)
 			}
@@ -201,7 +201,7 @@ func TestScheduleInterruptedOrFailedSlotNeverRepeats(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			p, o, _ := scheduleFixture(t)
 			var statuses []string
-			o.Notify = func(n Notice) { statuses = append(statuses, n.Status) }
+			o.Notify = func(n Notice) error { statuses = append(statuses, n.Status); return nil }
 			path := filepath.Join(o.Dir, p.ID, "state.json")
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()

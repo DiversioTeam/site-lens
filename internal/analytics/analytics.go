@@ -282,6 +282,7 @@ func ParseSnapshotJSON(data []byte, fallbackSource seo.AnalyticsSource) (seo.Ana
 		}
 	}
 	slices.Sort(snap.Metrics.Measured)
+	m = snap.Metrics // A measured 0 counts below.
 	var impressions *int64
 	if snap.Metrics.Has("impressions") {
 		impressions = &m.Impressions
@@ -292,10 +293,13 @@ func ParseSnapshotJSON(data []byte, fallbackSource seo.AnalyticsSource) (seo.Ana
 	if m.Has("sessions") && max(m.OrganicSessions, m.AIReferralSessions) > m.Sessions {
 		return seo.AnalyticsSnapshot{}, fmt.Errorf("%d sessions cannot include %d from one channel", m.Sessions, max(m.OrganicSessions, m.AIReferralSessions))
 	}
-	if snap.Metrics.AIReferralSessions > 0 && snap.Metrics.AIReferralConvRate == 0 && snap.Metrics.AIReferralKeyEvents > 0 {
+	if m.Has("key_events") && max(m.OrganicKeyEvents, m.AIReferralKeyEvents) > m.KeyEvents {
+		return seo.AnalyticsSnapshot{}, fmt.Errorf("%d key events cannot include %d from one channel", m.KeyEvents, max(m.OrganicKeyEvents, m.AIReferralKeyEvents))
+	}
+	if snap.Metrics.AIReferralSessions > 0 && !m.Has("ai_referral_conversion_rate") && snap.Metrics.AIReferralKeyEvents > 0 {
 		snap.Metrics.AIReferralConvRate = float64(snap.Metrics.AIReferralKeyEvents) / float64(snap.Metrics.AIReferralSessions)
 	}
-	if snap.Metrics.OrganicSessions > 0 && snap.Metrics.OrganicConvRate == 0 && snap.Metrics.OrganicKeyEvents > 0 {
+	if snap.Metrics.OrganicSessions > 0 && !m.Has("organic_conversion_rate") && snap.Metrics.OrganicKeyEvents > 0 {
 		snap.Metrics.OrganicConvRate = float64(snap.Metrics.OrganicKeyEvents) / float64(snap.Metrics.OrganicSessions)
 	}
 	return snap, nil
@@ -398,6 +402,20 @@ func SummarizeLongitudinal(snapshots []seo.AnalyticsSnapshot) *LongitudinalSumma
 		return ordered[i].ID < ordered[j].ID
 	})
 
+	// A second import of one period replaces the first.
+	type period struct {
+		source               seo.AnalyticsSource
+		property, start, end string
+	}
+	newest := map[period]int64{}
+	key := func(s seo.AnalyticsSnapshot) period {
+		return period{s.Source, s.PropertyID, s.PeriodStart, s.PeriodEnd}
+	}
+	for _, s := range ordered {
+		newest[key(s)] = max(newest[key(s)], s.ID)
+	}
+	ordered = slices.DeleteFunc(ordered, func(s seo.AnalyticsSnapshot) bool { return s.ID != newest[key(s)] })
+
 	latest := ordered[len(ordered)-1]
 	summary := &LongitudinalSummary{
 		SnapshotCount: len(ordered),
@@ -425,6 +443,9 @@ func SummarizeLongitudinal(snapshots []seo.AnalyticsSnapshot) *LongitudinalSumma
 			KeyEvents:          change("key_events", a.KeyEvents, b.KeyEvents),
 			AIReferralSessions: change("ai_referral_sessions", a.AIReferralSessions, b.AIReferralSessions),
 			AIReferralEvents:   change("ai_referral_key_events", a.AIReferralKeyEvents, b.AIReferralKeyEvents),
+		}
+		if *summary.Deltas == (AnalyticsMetricDeltas{}) {
+			summary.Previous, summary.Deltas = nil, nil
 		}
 		break
 	}

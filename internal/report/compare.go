@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
-	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -383,7 +382,7 @@ func (e evidence) findingKeys() map[FindingChange]bool {
 			}
 		case extract.IssueCodeMissingImageAlt:
 			for url, alt := range e.imageAlt[k.URL] {
-				if !alt {
+				if alt == altMissing {
 					record(url)
 				}
 			}
@@ -513,6 +512,9 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 			return "unobserved"
 		}
 	case "canonical_target_chain", "canonical_target_redirect", "canonical_target_return", extract.IssueCodeCanonicalTargetBroken:
+		if page.CanonicalURL == "" && page.CanonicalCount > 0 {
+			return "unobserved" // Nobody can read the new address.
+		}
 		if page.CanonicalURL == "" || page.CanonicalURL == page.URL {
 			return "fixed" // The page points nowhere else.
 		}
@@ -531,7 +533,8 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 			return "withdrawn"
 		}
 	case extract.IssueCodeMissingImageAlt:
-		if e.imageAlt[k.URL][k.Target] {
+		// A template can be a leftover, or a script fills it in later.
+		if e.imageAlt[k.URL][k.Target] == altPresent {
 			return "fixed"
 		}
 		return "unobserved"
@@ -572,19 +575,14 @@ func (e evidence) replacement(k FindingChange) string {
 		if extract.EmptyTitle(page.Title) || len(extract.TemplateFields(page.Title, "")) > 0 {
 			return "still_failing"
 		}
-	case extract.IssueCodeMissingImageAlt:
-		for _, img := range page.Images {
-			if extract.AltPlaceholder(img.Alt) && normalize.RedactURL(img.URL) == k.Target {
-				return "still_failing"
-			}
-		}
 	case extract.IssueCodeCanonicalMissing:
 		a, asked := e.attempts[page.CanonicalURL]
+		other, read := e.pages[page.CanonicalURL]
 		switch {
 		case page.CanonicalURL == page.URL:
-		case page.CanonicalURL == "" || asked && e.broken(a):
+		case page.CanonicalURL == "" || asked && (e.broken(a) || redirected(a)):
 			return "still_failing"
-		case !redirected(a) && !e.observedSuccess(page.CanonicalURL):
+		case !read || other.NoIndex || !e.observedSuccess(page.CanonicalURL):
 			return "unobserved"
 		}
 	case "page_alias":
@@ -626,8 +624,15 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 			for _, other := range before.pages[page] {
 				copied := k
 				copied.URL = other
-				if change == "fixed" && k.Code != "page_alias" && other != u && target.missingFinding(copied, false) == "unobserved" {
-					add(copied, "unobserved")
+				if change != "fixed" || k.Code == "page_alias" || other == u {
+					continue
+				}
+				state := target.missingFinding(copied, false)
+				if state == "fixed" {
+					state = target.replacement(copied)
+				}
+				if state == "unobserved" || state == "still_failing" {
+					add(copied, state)
 				}
 			}
 		}

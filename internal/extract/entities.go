@@ -60,12 +60,20 @@ func (c entityContext) term(v string) string {
 	if prefix, rest, ok := strings.Cut(v, ":"); ok && (schemaIRI(c.prefix[prefix]) || prefix == "schema" && c.vocab == "schema.org" && c.prefix[prefix] == "") {
 		return rest
 	}
-	for _, base := range []string{"https://schema.org/", "http://schema.org/"} {
-		if strings.HasPrefix(v, base) {
-			return strings.TrimPrefix(v, base)
-		}
+	if name, ok := schemaName(v); ok {
+		return name
 	}
 	return v
+}
+
+// schemaName cuts the address of the vocabulary from a name, in any spelling.
+func schemaName(v string) (string, bool) {
+	for _, base := range []string{"https://schema.org/", "http://schema.org/", "https://www.schema.org/", "http://www.schema.org/"} {
+		if len(v) >= len(base) && strings.EqualFold(v[:len(base)], base) {
+			return v[len(base):], true
+		}
+	}
+	return "", false
 }
 
 // schemaTerm also reports whether the name belongs to schema.org.
@@ -406,12 +414,8 @@ func (g *entityGraph) parse(blocks []seo.JSONLDRecord) {
 }
 
 func schemaType(value string) bool {
-	for _, base := range []string{"https://schema.org/", "http://schema.org/"} {
-		if name, ok := strings.CutPrefix(value, base); ok && name != "" && !strings.ContainsAny(name, "/?#") {
-			return true
-		}
-	}
-	return false
+	name, ok := schemaName(value)
+	return ok && name != "" && !strings.ContainsAny(name, "/?#")
 }
 
 // Resolve the nearest vocabulary or prefix without fetching a context.

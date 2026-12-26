@@ -101,7 +101,8 @@ different database. Only scheduled runs use the project slug
 job run when available. A completed report can still describe partial
 crawl coverage or unknown scores.
 
-Console notices appear as JSON alongside normal crawl progress. The state
+Console notices appear as JSON alongside normal crawl progress. If nobody can
+receive them, the command ends with an error after the crawl that was due. The state
 file keeps up to 64 recent slot events, including start, skips, completion,
 failure, cancellation and interruption. Look for the run ID, next due
 instant, saved-page and finding counts, completion reason, report folder,

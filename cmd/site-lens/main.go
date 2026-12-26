@@ -531,43 +531,21 @@ func resolveProject(db *storage.DB, flags map[string]string, domain string) (*st
 		slug = strings.ReplaceAll(domain, ".", "-")
 	}
 
+	if flags["project"] == "" {
+		// The project that has the site comes first, whatever its name is.
+		// example.com and www.example.com are one site to its owner.
+		for _, name := range []string{domain, otherName(domain)} {
+			if proj, err := siteOwner(db, name); err != nil || proj != nil {
+				return proj, err
+			}
+		}
+	}
 	proj, err := db.GetProjectBySlug(slug)
 	if err != nil {
 		return nil, fmt.Errorf("lookup project %q: %w", slug, err)
 	}
 	if proj != nil {
 		return proj, nil
-	}
-	if flags["project"] == "" {
-		// example.com and www.example.com are one site to its owner.
-		other := otherName(domain)
-		proj, err = db.GetProjectBySlug(strings.ReplaceAll(other, ".", "-"))
-		if err != nil {
-			return nil, err
-		}
-		if proj != nil {
-			if known, err := hasSite(db, proj.ID, other, domain); err != nil || known {
-				return proj, err
-			}
-		}
-		// The owner may have given the project a name of its own.
-		projects, err := db.ListProjects()
-		if err != nil {
-			return nil, err
-		}
-		var owners []*storage.Project
-		for _, p := range projects {
-			known, err := hasSite(db, p.ID, domain, other)
-			if err != nil {
-				return nil, err
-			}
-			if known {
-				owners = append(owners, p)
-			}
-		}
-		if len(owners) == 1 {
-			return owners[0], nil
-		}
 	}
 
 	name := flags["name"]
@@ -584,6 +562,32 @@ func resolveProject(db *storage.DB, flags map[string]string, domain string) (*st
 	return proj, nil
 }
 
+// siteOwner finds the project that has this site. Of several, the one named
+// after the site wins. Without such a name the choice stays open.
+func siteOwner(db *storage.DB, domain string) (*storage.Project, error) {
+	projects, err := db.ListProjects()
+	if err != nil {
+		return nil, err
+	}
+	var owners []*storage.Project
+	for _, p := range projects {
+		known, err := hasSite(db, p.ID, domain)
+		if err != nil {
+			return nil, err
+		}
+		if known && p.Slug == strings.ReplaceAll(domain, ".", "-") {
+			return p, nil
+		}
+		if known {
+			owners = append(owners, p)
+		}
+	}
+	if len(owners) != 1 {
+		return nil, nil
+	}
+	return owners[0], nil
+}
+
 // ownerProject finds the project that has the other form of the address
 // already. An earlier version could give each form a project of its own.
 func ownerProject(db *storage.DB, proj *storage.Project, typed, settled string) (*storage.Project, error) {
@@ -593,11 +597,8 @@ func ownerProject(db *storage.DB, proj *storage.Project, typed, settled string) 
 	if known, err := hasSite(db, proj.ID, settled); err != nil || known {
 		return proj, err
 	}
-	owner, err := db.GetProjectBySlug(strings.ReplaceAll(settled, ".", "-"))
+	owner, err := siteOwner(db, settled)
 	if err != nil || owner == nil {
-		return proj, err
-	}
-	if known, err := hasSite(db, owner.ID, settled); err != nil || !known {
 		return proj, err
 	}
 	return owner, nil

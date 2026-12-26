@@ -260,7 +260,8 @@ func (db *DB) Recoverable(id int64) (ok bool, err error) {
 // Recovery describes the work after the last recovery point.
 type Recovery struct {
 	Pages    int      // saved pages that will be read again
-	Errors   int      // recorded failures that will be asked for again
+	Answers  int      // recorded answers that will be asked for again
+	Attempts int      // recorded addresses up to that point
 	Requests []string // each address the crawl had already asked for
 }
 
@@ -290,13 +291,16 @@ func (r *Recovery) readRequests(tx *sql.Tx, id int64) error {
 		if json.Unmarshal([]byte(history), &hops) != nil || len(hops) == 0 {
 			hops = []seo.ResponseHop{{RequestURL: raw, Termination: outcome}}
 		}
+		before := len(r.Requests)
 		for _, h := range hops {
 			if h.StatusCode > 0 || !withoutRequest(h.Termination) {
 				r.Requests = append(r.Requests, h.RequestURL)
 			}
 		}
-		if hops[len(hops)-1].StatusCode >= 400 || outcome != "" && outcome != string(seo.AttemptSuccess) && !withoutRequest(outcome) {
-			r.Errors++
+		// Going back removes the record of every answer, also of a redirect or a
+		// document. Without room to ask again it would be lost.
+		if len(r.Requests) > before && outcome != string(seo.AttemptBudgetExceeded) {
+			r.Answers++
 		}
 	}
 	return rows.Err()
@@ -373,7 +377,7 @@ func recoverRun(tx *sql.Tx, id int64, accept acceptRecovery) (*Recovery, error) 
 		return nil, nil
 	}
 	out := new(Recovery)
-	if err := tx.QueryRow(`SELECT (SELECT count(*) FROM saved_pages WHERE run_id=?1)-saved FROM crawl_recovery WHERE run_id=?1`, id).Scan(&out.Pages); err != nil {
+	if err := tx.QueryRow(`SELECT (SELECT count(*) FROM saved_pages WHERE run_id=?1)-saved,attempted FROM crawl_recovery WHERE run_id=?1`, id).Scan(&out.Pages, &out.Attempts); err != nil {
 		return nil, err
 	}
 	if err := out.readRequests(tx, id); err != nil {

@@ -247,7 +247,11 @@ func writePackage(database string, data report.ReportData, dir string, current b
 			return nil, err
 		}
 	}
-	return report.WritePackage(data, dir, current)
+	if _, err := os.Lstat(filepath.Join(dir, report.FileManifestJSON)); err != nil {
+		return report.WritePackage(data, dir, current)
+	}
+	// A person can edit the old report while the new one is made.
+	return report.WritePackage(data, dir, current, func() error { return checkReportFolder(dir, data) })
 }
 
 // A single warning covers the database and all existing SQLite side files.

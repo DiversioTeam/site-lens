@@ -157,11 +157,16 @@ func (db *DB) Experience(runID int64) ([]seo.ExperienceEvidence, error) {
 				return nil, err
 			}
 		}
-		e, canonical, err := validateExperience(raw, base)
+		e, _, err := validateExperience(raw, base)
 		if err != nil {
 			return nil, fmt.Errorf("experience record %d: %w", id, err)
 		}
-		if !bytes.Equal(raw, canonical) {
+		// An earlier version hid fewer keys, so compare without hiding any.
+		var plain seo.ExperienceEvidence
+		if err := json.Unmarshal(raw, &plain); err != nil {
+			return nil, fmt.Errorf("experience record %d: %w", id, err)
+		}
+		if canonical, err := json.Marshal(plain); err != nil || !bytes.Equal(raw, canonical) {
 			return nil, fmt.Errorf("noncanonical experience evidence for record %d", id)
 		}
 		out = append(out, e)

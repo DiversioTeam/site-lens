@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -134,10 +135,8 @@ func cmdReport(args []string, globalFlags map[string]string) error {
 	}
 	switch sub {
 	case "export-links":
-		if args[0] != "export-links" {
-			return fmt.Errorf("report export-links: put flags after subcommand")
-		}
-		return cmdExportLinks(args[1:], globalFlags)
+		i := slices.Index(args, sub)
+		return cmdExportLinks(slices.Concat(args[:i], args[i+1:]), globalFlags)
 	case "generate":
 		if err := validateFlags(args, "run compare format out", "read-only re-eval update-current", 1); err != nil {
 			return err
