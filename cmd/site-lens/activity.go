@@ -12,19 +12,13 @@ func watchCrawl(ctx context.Context) (context.Context, func()) {
 	out := os.Stderr
 	info, err := out.Stat()
 	terminal := err == nil && info.Mode()&os.ModeCharDevice != 0
-	shown := false
-	ctx, stop := crawl.WithActivityOutput(ctx, func(line string) {
-		if terminal {
-			fmt.Fprintf(out, "\r\033[2K%s", line)
-			shown = true
-		} else {
+	var last string
+	// A progress update can be followed by output on either stream,
+	// including a warning during discovery. Finish each distinct line.
+	return crawl.WithActivityOutput(ctx, func(line string) {
+		if !terminal || last != line {
 			fmt.Fprintln(out, line)
+			last = line
 		}
 	}, terminal)
-	return ctx, func() {
-		stop()
-		if shown {
-			fmt.Fprint(out, "\r\033[2K")
-		}
-	}
 }

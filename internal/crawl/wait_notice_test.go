@@ -13,7 +13,7 @@ func TestWaitNotice(t *testing.T) {
 		defer finish()
 		phase(ctx, "Checking a page", 1)
 		announceWait(ctx, 30*time.Second, 30*time.Second, "")()
-		if line != "This site asks for 30 seconds between pages: about 30 seconds to go" {
+		if line != "Checking a page, 30 seconds between pages, about 30 seconds left" {
 			t.Error(line)
 		}
 		// One page a second is the ordinary pace. It needs no notice.

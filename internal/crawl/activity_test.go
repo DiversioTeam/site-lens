@@ -21,7 +21,7 @@ func TestActivityWhileWaiting(t *testing.T) {
 		done()
 		phase(ctx, "1 of 15 pages read", 14)
 		defer announceWait(ctx, 30*time.Second, 30*time.Second, "")()
-		if len(lines) != 4 || lines[0] != "Reading sitemaps, 12 of 78" || lines[1] != "The site asked us to wait 60 seconds" || lines[2] != lines[1] || lines[3] != "This site asks for 30 seconds between pages: about 420 seconds to go" {
+		if len(lines) != 5 || lines[1] != "Reading sitemaps, 12 of 78" || lines[2] != "The site asked us to wait 60 seconds" || lines[3] != lines[2] || lines[4] != "1 of 15 pages read, 30 seconds between pages, about 7 minutes left" {
 			t.Fatal(lines)
 		}
 	})
@@ -108,4 +108,22 @@ func TestPausedRobotsAccess(t *testing.T) {
 	if len(got) == 0 || got[0].Pages != 1 || got[0].UnknownPages != 0 || got[0].BlockedPages != 0 {
 		t.Fatal(got)
 	}
+}
+
+func TestLiveDelayKeepsProgress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var got string
+		ctx, stop := WithActivity(t.Context(), func(s string) { got = s })
+		defer stop()
+		phase(ctx, FormatProgress(4, 15, 4, 3, 0, 0), 11)
+		announceWait(ctx, 10*time.Second, 10*time.Second, "")()
+		if got != "4 of 15 read, 10 seconds between pages, about 2 minutes left" {
+			t.Error(got)
+		}
+		phase(ctx, "Reading sitemaps, file 2", 0)
+		announceWait(ctx, 10*time.Second, 10*time.Second, "")()
+		if !strings.Contains(got, "Reading sitemaps") {
+			t.Error(got)
+		}
+	})
 }
