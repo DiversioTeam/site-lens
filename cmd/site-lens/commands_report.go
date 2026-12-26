@@ -393,6 +393,16 @@ func cmdQuery(args []string, globalFlags map[string]string) error {
 		return err
 	}
 	flags, _ := parseFlags(args)
+	if raw, ok := flags["status"]; ok {
+		status := strings.ToLower(strings.TrimSpace(raw))
+		switch status {
+		case "all", "2xx", "3xx", "4xx", "5xx", "broken", "error", "blocked", "network", "0", "robots_denied", "robots_unavailable", "budget_exceeded", "filtered_out", "out_of_scope":
+		default:
+			if code, err := strconv.Atoi(status); err != nil || len(status) != 3 || code < 100 || code > 599 {
+				return fmt.Errorf("invalid --status. Use all, 100–599, 2xx, 3xx, 4xx, 5xx, broken, error, blocked, network, 0, robots_denied, robots_unavailable, budget_exceeded, filtered_out or out_of_scope")
+			}
+		}
+	}
 	filterErr := validateIssueFilters(flags)
 	if filterErr != nil && (flags["issue"] == "" || boolFlag(flags, "re-eval")) {
 		return filterErr
