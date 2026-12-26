@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -248,5 +249,49 @@ func TestEmailAddresses(t *testing.T) {
 	b, _ := os.ReadFile("review/report.json")
 	if hits != 1 || !strings.Contains(string(b), `"email_links": 3`) || !strings.Contains(string(b), `"failed_attempts": 0`) {
 		t.Error("wrong mail or failure count", hits)
+	}
+}
+
+// Somebody may move, delete or change the unfinished report before resuming.
+// The finished one always appears, and never replaces what is not ours.
+func TestResumeWithoutUnfinishedReport(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".txt") {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, `<html><a href="/more">More</a></html>`)
+	}))
+	defer server.Close()
+	for name, change := range map[string]func() error{
+		"deleted": func() error { return os.RemoveAll("first") },
+		"changed": func() error { return os.WriteFile("first/manifest.json", []byte("mine"), 0600) },
+		"emptied": func() error { return errors.Join(os.RemoveAll("first"), os.Mkdir("first", 0700)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			global := map[string]string{"db": "test.db"}
+			if _, err := captureStdout(t, func() error {
+				return cmdCrawlRun(map[string]string{"pause-after": "1", "delay": "0"}, []string{server.URL}, global, &auditOptions{out: "first"})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := change(); err != nil {
+				t.Fatal(err)
+			}
+			out, err := captureStdout(t, func() error { return cmdCrawlResume(map[string]string{"run": "1"}, global) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(strings.TrimSpace(out), "\n")
+			path := lines[len(lines)-1]
+			checkAuditReport(t, path, out, false)
+			if name == "deleted" != strings.HasPrefix(path, "first/") {
+				t.Error(path)
+			}
+			if b, _ := os.ReadFile("first/manifest.json"); name == "changed" && string(b) != "mine" {
+				t.Errorf("replaced a changed file: %s", b)
+			}
+		})
 	}
 }

@@ -64,6 +64,12 @@ func (a auditOptions) directory() (string, error) {
 	}
 }
 
+func ownReport(dir string, id int64, domain string) bool {
+	raw, err := os.ReadFile(filepath.Join(dir, report.FileManifestJSON))
+	var saved report.PackageManifest
+	return err == nil && json.Unmarshal(raw, &saved) == nil && saved.RunID == id && saved.SiteDomain == domain && saved.PackageDir == dir
+}
+
 func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorStats, settings seo.RuntimeConfig, remaining int) error {
 	paused := stats.CompletionReason == "paused"
 	data, err := adapter.LoadReportData(db, id, adapter.ReportLoadOptions{EvaluateInMemory: paused, IncludeSiteHistory: !paused, IncludeAnalytics: !paused})
@@ -74,17 +80,16 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 	if err != nil {
 		return err
 	}
-	fresh := dir == ""
+	// Replace only our own unfinished report. If somebody moved or changed it,
+	// the pages read are still worth a report: write it to a folder of its own.
+	fresh := dir == "" || !ownReport(dir, id, data.Site.BaseDomain)
 	if fresh {
+		if _, err := os.Lstat(a.out); dir != "" && !os.IsNotExist(err) {
+			a.out = ""
+		}
 		dir, err = a.directory()
 		if err != nil {
 			return fmt.Errorf("create report folder for run %d: %w", id, err)
-		}
-	} else {
-		raw, err := os.ReadFile(filepath.Join(dir, report.FileManifestJSON))
-		var previous report.PackageManifest
-		if err != nil || json.Unmarshal(raw, &previous) != nil || previous.RunID != id || previous.SiteDomain != data.Site.BaseDomain || previous.PackageDir != dir {
-			return fmt.Errorf("Check the unfinished report folder %s. Use site-lens report generate --run %d with a new --out folder", dir, id)
 		}
 	}
 	kind := ""
