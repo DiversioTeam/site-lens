@@ -318,6 +318,10 @@ func TestRecoveryAsksFirst(t *testing.T) {
 		Hops: []seo.ResponseHop{{Sequence: 1, Try: 1, RequestURL: later + "?1", StatusCode: 503, Termination: "retry"}, {Sequence: 2, Parent: 1, Try: 2, RequestURL: later, StatusCode: 200, Termination: "success"}}}}); err != nil {
 		t.Fatal(err)
 	}
+	// robots.txt refused this one, so nobody asked for it.
+	if err := f.db.InsertAttempts([]URLAttempt{{RunID: f.id, RawURL: "https://example.test/closed", NormalizedURL: "https://example.test/closed", AttemptNumber: 1, ErrorType: string(seo.AttemptRobotsDenied)}}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.db.InsertPages([]SavedPage{{RunID: f.id, RawURL: later, NormalizedURL: later, ContentType: "text/html", StatusCode: 200}}); err != nil {
 		t.Fatal(err)
 	}

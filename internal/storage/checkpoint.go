@@ -253,7 +253,7 @@ type Recovery struct {
 }
 
 func tailRequests(tx *sql.Tx, id int64) ([]string, error) {
-	rows, err := tx.Query(`SELECT a.raw_url,coalesce(h.hops_json,'') FROM url_attempts a LEFT JOIN attempt_history h ON h.attempt_id=a.id
+	rows, err := tx.Query(`SELECT a.raw_url,coalesce(h.hops_json,''),coalesce(a.error_type,'') FROM url_attempts a LEFT JOIN attempt_history h ON h.attempt_id=a.id
  WHERE a.run_id=?1 ORDER BY a.id LIMIT -1 OFFSET (SELECT attempted FROM crawl_recovery WHERE run_id=?1)`, id)
 	if err != nil {
 		return nil, err
@@ -261,13 +261,18 @@ func tailRequests(tx *sql.Tx, id int64) ([]string, error) {
 	defer rows.Close()
 	var out []string
 	for rows.Next() {
-		var raw, history string
-		if err := rows.Scan(&raw, &history); err != nil {
+		var raw, history, outcome string
+		if err := rows.Scan(&raw, &history, &outcome); err != nil {
 			return nil, err
 		}
 		var hops []seo.ResponseHop
 		if json.Unmarshal([]byte(history), &hops) != nil || len(hops) == 0 {
-			out = append(out, raw)
+			switch seo.AttemptStatus(outcome) {
+			case seo.AttemptRobotsDenied, seo.AttemptRobotsUnavailable, seo.AttemptFilteredOut, seo.AttemptBudgetExceeded, seo.AttemptOutOfScope:
+				// The crawl decided this without asking for the page.
+			default:
+				out = append(out, raw)
+			}
 		}
 		for _, h := range hops {
 			out = append(out, h.RequestURL)
