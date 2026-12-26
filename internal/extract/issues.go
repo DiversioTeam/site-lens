@@ -535,7 +535,7 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Code: "meta_refresh_redirect", Title: "The page forwards with an old method", Severity: seo.IssueWarning, Category: seo.IssueCategoryTechnical,
 		Summary: "The page forwards with an old method.", WhyItMatters: "Visitors wait and search engines may keep the wrong address.", HowToFix: []string{"Redirect on the server with status 301 or 308."}, EvidenceFields: []string{"saved_pages.content_signals_json"},
 	}, {
-		Code: "page_alias", Title: "The same page has two addresses", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
+		Code: "page_alias", Title: "The same page has several addresses", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
 		Summary: "The same page opens at more than one address.", WhyItMatters: "Search engines may choose the wrong address.", HowToFix: []string{"Redirect the extra address or set a preferred address."}, EvidenceFields: []string{"saved_pages.text_hash", "saved_pages.canonical_url"},
 	}, {
 		Code:         IssueCodeDuplicateTitle,
@@ -1012,9 +1012,19 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	}
 	cycles := CanonicalCycles(edges)
 	skips := map[string][]string{}
+	skipKeys := map[string]string{}
 	for _, p := range eligible {
 		if p.Accessibility.HeadingOutlineEvaluated && len(p.Accessibility.HeadingLevelSkips) > 0 {
-			skips[p.URL] = p.Accessibility.Locators[IssueCodeHeadingLevelSkip]
+			key := PageKey(p.URL, p.TextHash)
+			skipKeys[p.URL] = key
+			for _, k := range p.Accessibility.Locators[IssueCodeHeadingLevelSkip] {
+				if !slices.Contains(skips[key], k) {
+					skips[key] = append(skips[key], k)
+				}
+			}
+			if len(skips[key]) == 0 {
+				skips[key] = nil
+			}
 		}
 	}
 	common, _ := RepeatedElement(skips)
@@ -1059,7 +1069,13 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 				return i.Code == IssueCodeCanonicalDiffers || i.Code == IssueCodeCanonicalMissing
 			})
 			if len(peers) > 1 && !joinedAddresses(peers) {
-				issues = append(issues, e.issue(page, "page_alias", strings.Join(duplicateExampleURLs(peers), " and ")))
+				var addresses []string
+				for _, peer := range peers[:min(10, len(peers))] {
+					addresses = append(addresses, peer.URL)
+				}
+				alias := e.issue(page, "page_alias", strings.Join(addresses, ", "))
+				alias.Title = fmt.Sprintf("The same page has %d addresses", len(peers))
+				issues = append(issues, alias)
 			}
 		}
 		issues = append(issues, local...)
@@ -1089,7 +1105,7 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	}
 	if common != "" {
 		for j, issue := range issues {
-			if keys := skips[issue.URL]; issue.Code == IssueCodeHeadingLevelSkip && len(keys) == 1 && keys[0] == common {
+			if keys := skips[skipKeys[issue.URL]]; issue.Code == IssueCodeHeadingLevelSkip && len(keys) == 1 && keys[0] == common {
 				issues[j].Severity = seo.IssueInfo
 			}
 		}

@@ -130,13 +130,7 @@ func plainFindings(data ReportData) []PlainFinding {
 			scope = "1 of 1 page"
 		}
 		if g.Scope != "site" && g.EligibleCount != data.Coverage.SavedHTMLPages {
-			scope += eligiblePages(g.Code)
-			if g.Code == "meta_refresh_redirect" {
-				scope = fmt.Sprintf("%d forwarding addresses", g.Count)
-				if g.Count == 1 {
-					scope = "1 forwarding address"
-				}
-			}
+			scope = g.pageScope(scope)
 		}
 		var examples []string
 		for _, ex := range g.Examples {
@@ -175,6 +169,7 @@ func plainFindings(data ReportData) []PlainFinding {
 			scope += fmt.Sprintf(" Check the content separately on %d more %s.", affected, map[bool]string{true: "page", false: "pages"}[affected == 1])
 		}
 		add(g.Code, priority, scope, examples, affected)
+		g.describeExamples(&rows[len(rows)-1], examples)
 	}
 	if previewPriority != "" {
 		n := data.Coverage.IncompletePreviews
@@ -190,6 +185,7 @@ func plainFindings(data ReportData) []PlainFinding {
 		}
 		add("previews", previewPriority, scope, previewURLs, n)
 	}
+	data.Coverage = data.Coverage.forScore()
 	sort.SliceStable(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
 		if a.Priority != b.Priority {

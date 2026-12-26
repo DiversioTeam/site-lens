@@ -13,13 +13,15 @@ import (
 // Evidence indexes are built from observations, never from the absence of a
 // finding. In particular, the destination of a link may be outside the sample.
 type evidence struct {
-	forward      map[string]string
-	noWordReview map[string]bool
-	run          RunSnapshot
-	pages        map[string]PageFact
-	attempts     map[string]AttemptFact
-	links        map[string]map[string]linkTarget
-	imageAlt     map[string]map[string]bool
+	distinct, identity map[string]string
+	addresses          map[string][]string
+	forward            map[string]string
+	noWordReview       map[string]bool
+	run                RunSnapshot
+	pages              map[string]PageFact
+	attempts           map[string]AttemptFact
+	links              map[string]map[string]linkTarget
+	imageAlt           map[string]map[string]bool
 }
 
 // Source and target form one identity even when the same URL appears in
@@ -111,6 +113,7 @@ func indexRun(run RunSnapshot) evidence {
 		}
 		e.links[l.SourceURL][l.TargetURL] = edge
 	}
+	e.indexContent()
 	return e
 }
 
@@ -321,24 +324,16 @@ func (e evidence) denominator(code string) int {
 	if subjectScope(code) == "site" {
 		return 1
 	}
-	n := 0
 	seen := map[string]bool{}
 	for _, p := range e.pages {
+		if code == "page_alias" && extract.ExactContentKey(p.TextHash) == "" {
+			continue
+		}
 		if e.eligible(p, code) {
-			if ruleNumber(e.ruleVersion()) >= 26 && (code == "page_alias" || code == extract.IssueCodeDuplicateTitle || code == extract.IssueCodeDuplicateMetaDescription || code == extract.IssueCodeDuplicateContentNormalized) {
-				if key := extract.ExactContentKey(p.TextHash); key != "" {
-					if seen[key] {
-						continue
-					}
-					seen[key] = true
-				} else if code == "page_alias" {
-					continue
-				}
-			}
-			n++
+			seen[e.subject(p.URL)] = true
 		}
 	}
-	return n
+	return len(seen)
 }
 
 func (e evidence) elements(issue seo.DetectedIssue) []string {

@@ -376,7 +376,7 @@ Rule version `extraction-issues-v26`
 | `canonical_host_differs` | SEO | info | Canonical URL uses a different host |
 | `thin_content` | Content | warning | Thin content |
 | `meta_refresh_redirect` | Technical | warning | The page forwards with an old method |
-| `page_alias` | SEO | warning | The same page has two addresses |
+| `page_alias` | SEO | warning | The same page has several addresses |
 | `duplicate_title` | Content | warning | Duplicate title |
 | `duplicate_meta_description` | Content | warning | Duplicate meta description |
 | `duplicate_content_normalized` | Content | warning | Duplicate normalized content |

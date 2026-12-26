@@ -223,6 +223,7 @@ type HealthScores struct {
 
 // CoverageSummary summarizes HTTP status distribution and HTML page metrics.
 type CoverageSummary struct {
+	DistinctPages             *int `json:"distinct_pages,omitempty"`
 	OutsideSeedPath           *int `json:"outside_seed_path,omitempty"`
 	StartExcluded             bool `json:"start_excluded,omitempty"`
 	noSearch                  bool
@@ -271,6 +272,7 @@ type IssueExample struct {
 
 // IssueGroupSummary aggregates findings for one deterministic control code.
 type IssueGroupSummary struct {
+	PageLabel       string            `json:"page_label,omitempty"`
 	TemplateElement string            `json:"template_element,omitempty"`
 	TemplatePages   int               `json:"template_pages,omitempty"`
 	InfoPages       int               `json:"info_pages,omitempty"`

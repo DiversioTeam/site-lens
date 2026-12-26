@@ -203,11 +203,17 @@ func (r *IssueRunner) RunWithOptions(ctx context.Context, runID int64, options I
 	if err != nil {
 		return IssueAnalysisResult{}, err
 	}
-	result := summarizeIssues(r.engine.RuleVersion, len(pages), issues)
+	identity := make(map[string]string, len(inputs))
 	byURL := make(map[string]*extract.IssuePage, len(inputs))
 	for i := range inputs {
-		byURL[inputs[i].URL] = &inputs[i]
+		p := &inputs[i]
+		byURL[p.URL] = p
+		if p.ContentSignals.RefreshURL == "" {
+			identity[p.URL] = extract.PageKey(p.URL, p.TextHash)
+		}
 	}
+	counts := extract.CountIssues(issues, identity)
+	result := IssueAnalysisResult{RuleVersion: r.engine.RuleVersion, SavedPagesScanned: len(pages), IssuesFound: counts.Total, SeverityCounts: counts.Severity, CategoryCounts: counts.Category, CodeCounts: counts.Code}
 	for _, issue := range issues {
 		if p := byURL[issue.URL]; p != nil {
 			if examples := p.ElementExamples(issue.Code); len(examples) > 0 {
@@ -572,24 +578,4 @@ func latestAttemptByURL(attempts []storage.URLAttempt) map[string]attemptTargetS
 		}
 	}
 	return attemptStateByURL
-}
-
-// summarizeIssues builds the compact status payload used by the CLI, tests,
-// and future admin UI. The detailed findings live in the issues table; this is
-// only the run-level rollup humans see immediately after a refresh.
-func summarizeIssues(ruleVersion string, savedPagesScanned int, issues []seo.DetectedIssue) IssueAnalysisResult {
-	result := IssueAnalysisResult{
-		RuleVersion:       ruleVersion,
-		SavedPagesScanned: savedPagesScanned,
-		IssuesFound:       len(issues),
-		SeverityCounts:    make(map[seo.IssueSeverity]int),
-		CategoryCounts:    make(map[seo.IssueCategory]int),
-		CodeCounts:        make(map[string]int),
-	}
-	for _, issue := range issues {
-		result.SeverityCounts[issue.Severity]++
-		result.CategoryCounts[issue.Category]++
-		result.CodeCounts[issue.Code]++
-	}
-	return result
 }

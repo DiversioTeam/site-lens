@@ -129,3 +129,35 @@ func TestNoindexStart(t *testing.T) {
 	}
 	t.Fatal("missing start page warning")
 }
+
+func TestAliasGroupEvidence(t *testing.T) {
+	var pages []IssuePage
+	for j := range 5 {
+		p := visitorPage(t, "<h1>Title</h1><h3 id=skip>Skip</h3>")
+		p.TextHash = strings.Repeat("a", 64)
+		p.URL += string(rune('a' + j))
+		p.CanonicalURL = p.URL
+		if j == 0 {
+			p.RobotsMeta = "noindex"
+		}
+		pages = append(pages, p)
+	}
+	aliases, skips := 0, 0
+	for _, i := range NewIssueRuleEngine().AnalyzePages(pages) {
+		switch i.Code {
+		case "page_alias":
+			aliases++
+			if i.Title != "The same page has 4 addresses" || !strings.Contains(i.Details, pages[4].URL) || strings.Contains(i.Details, pages[0].URL) {
+				t.Error(i)
+			}
+		case "heading_level_skip":
+			skips++
+			if i.Severity != "warning" {
+				t.Error(i)
+			}
+		}
+	}
+	if aliases != 1 || skips != 5 {
+		t.Fatal(aliases, skips)
+	}
+}

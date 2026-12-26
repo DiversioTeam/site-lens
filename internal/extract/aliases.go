@@ -1,9 +1,11 @@
 package extract
 
 import (
-	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"net/url"
 	"strings"
+
+	"github.com/DiversioTeam/site-lens/internal/normalize"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 // ExactContentKey uses the complete body, even when the saved excerpt is short.
@@ -58,4 +60,53 @@ func joinedAddresses(group []IssuePage) bool {
 		}
 	}
 	return len(addresses) <= 1
+}
+
+// PageKey falls back to the address when there is no exact body evidence.
+func PageKey(address, hash string) string {
+	if key := ExactContentKey(hash); key != "" {
+		return "text:" + key
+	}
+	return address
+}
+
+// IssueCounts keeps the highest severity observed per check and distinct
+// page. The caller retains all address-level rows for storage and examples.
+type IssueCounts struct {
+	Total      int
+	Severity   map[seo.IssueSeverity]int
+	Category   map[seo.IssueCategory]int
+	Code, Info map[string]int
+}
+
+func CountIssues(issues []seo.DetectedIssue, identity map[string]string) IssueCounts {
+	totals := IssueCounts{Severity: map[seo.IssueSeverity]int{seo.IssueError: 0, seo.IssueWarning: 0, seo.IssueInfo: 0}, Category: map[seo.IssueCategory]int{}, Code: map[string]int{}, Info: map[string]int{}}
+	type subject struct{ code, key string }
+	seen := map[subject]seo.IssueSeverity{}
+	for _, i := range issues {
+		key := identity[i.URL]
+		if key == "" {
+			key = i.URL
+		}
+		id := subject{i.Code, key}
+		if previous, ok := seen[id]; ok {
+			if previous == seo.IssueError || i.Severity == seo.IssueInfo || previous == i.Severity {
+				continue
+			}
+			totals.Severity[previous]--
+			if previous == seo.IssueInfo {
+				totals.Info[i.Code]--
+			}
+		} else {
+			totals.Total++
+			totals.Code[i.Code]++
+			totals.Category[i.Category]++
+		}
+		seen[id] = i.Severity
+		totals.Severity[i.Severity]++
+		if i.Severity == seo.IssueInfo {
+			totals.Info[i.Code]++
+		}
+	}
+	return totals
 }

@@ -1,0 +1,128 @@
+package report
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/DiversioTeam/site-lens/internal/extract"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+// Keep every address for evidence. Pick a consistent address for counts,
+// preferring one open to search when the same text has both kinds.
+func (e *evidence) indexContent() {
+	e.distinct = map[string]string{}
+	e.identity = map[string]string{}
+	e.addresses = map[string][]string{}
+	group := ruleNumber(e.ruleVersion()) >= 26
+	for u, p := range e.pages {
+		key := u
+		if group {
+			key = extract.PageKey(u, p.TextHash)
+		}
+		e.identity[u] = key
+		old := e.distinct[key]
+		if old == "" || e.pages[old].NoIndex && !p.NoIndex || e.pages[old].NoIndex == p.NoIndex && u < old {
+			e.distinct[key] = u
+		}
+		if !p.NoIndex {
+			e.addresses[key] = append(e.addresses[key], u)
+		}
+	}
+	for _, a := range e.addresses {
+		slices.Sort(a)
+	}
+}
+
+func (e evidence) subject(u string) string {
+	if key := e.identity[u]; key != "" {
+		return key
+	}
+	return u
+}
+
+func (c CoverageSummary) forScore() CoverageSummary {
+	if c.DistinctPages != nil {
+		c.SavedHTMLPages = *c.DistinctPages
+	}
+	return c
+}
+
+func (e evidence) describeGroup(g *IssueGroupSummary) {
+	if g.Code == "page_alias" && len(g.Examples) > 0 {
+		var examples []IssueExample
+		for _, ex := range g.Examples {
+			a := e.addresses[e.subject(ex.URL)]
+			if len(a) < 2 {
+				continue
+			}
+			title := fmt.Sprintf("The same page has %d addresses", len(a))
+			if g.Count == 1 {
+				g.Title = title
+			} else {
+				g.Title = "Several pages have more than one address"
+			}
+			for _, u := range a[:min(len(a), maxIssueExamplesPerGroup-len(examples))] {
+				examples = append(examples, IssueExample{URL: u, Details: title})
+			}
+		}
+		if len(examples) > 0 {
+			g.Examples = examples
+		}
+	}
+	if g.Scope == "site" || g.EligibleCount == len(e.pages)+len(e.forward) {
+		return
+	}
+	// A field-specific label is accurate only if it removed a page.
+	n := len(e.distinct)
+	if extract.SearchOnly(g.Code) && ruleNumber(e.ruleVersion()) >= 23 {
+		if g.EligibleCount == len(e.addresses) && len(e.addresses) < len(e.pages) {
+			for _, p := range e.pages {
+				if p.NoIndex {
+					g.PageLabel = "pages open to search"
+					return
+				}
+			}
+		}
+		n = len(e.addresses)
+	}
+	if g.EligibleCount == n {
+		g.PageLabel = "distinct pages"
+	}
+}
+
+func (g IssueGroupSummary) pageScope(scope string) string {
+	if g.Code == "meta_refresh_redirect" {
+		if g.Count == 1 {
+			return "1 forwarding address"
+		}
+		return fmt.Sprintf("%d forwarding addresses", g.Count)
+	}
+	if g.PageLabel != "" {
+		label := g.PageLabel
+		if g.EligibleCount == 1 {
+			label = strings.Replace(label, "pages", "page", 1)
+		}
+		return fmt.Sprintf("%d of %d %s", g.Count, g.EligibleCount, label)
+	}
+	return scope + eligiblePages(g.Code)
+}
+
+func (g IssueGroupSummary) describeExamples(row *PlainFinding, examples []string) {
+	if g.Code == "page_alias" {
+		row.Problem = g.Title + "."
+		row.Examples = examples
+	}
+	if g.Code == extract.IssueCodeMainLandmarkMissing && g.Severity == seo.IssueInfo {
+		row.Impact = "There is no menu to skip on this page."
+	}
+}
+
+func issueCount(counts map[string]int) int {
+	n := 0
+	for _, v := range counts {
+		n += v
+	}
+	return n
+}
