@@ -175,6 +175,7 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 	extractDocumentLinks(root, pageURL, baseURL, &out, labels)
 	extractDocumentAccessibility(root, baseURL, &out, labels)
 	extractDocumentText(root, limit, &out)
+	out.ContentSignals.DefaultText = defaultBlockText(root)
 	out.Passages = extractPassages(root, baseURL, out.Lang, out.MetaTags, limit)
 	return out, nil
 }

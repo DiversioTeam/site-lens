@@ -143,17 +143,10 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.title"},
 	},
 	{
-		Code:         IssueCodeTemplateVariableLeak,
-		Title:        "Unrendered CMS template variable in metadata or heading",
-		Severity:     seo.IssueError,
-		Category:     seo.IssueCategorySEO,
-		Summary:      "One or more SEO metadata fields or headings contain raw template placeholders such as %%title%%, %%sitename%%, or {{title}}.",
-		WhyItMatters: "Literal template placeholders in titles, descriptions, or social tags show up directly in search results and sharply reduce click-through rates.",
-		HowToFix: []string{
-			"Treat imported SEO metadata containing raw template tokens as missing and fall back to the page's clean title and excerpt.",
-			"Clean stored SEO metadata records and add a CI check that fails whenever template tokens appear in rendered metadata.",
-		},
-		EvidenceFields: []string{"saved_pages.title", "saved_pages.meta_description", "saved_pages.h1", "saved_pages.og_tags_json", "saved_pages.twitter_tags_json"},
+		Code:  IssueCodeTemplateVariableLeak,
+		Title: "Unfinished template text", Severity: seo.IssueError, Category: seo.IssueCategorySEO,
+		Summary: "The page still shows a template instruction or default text.", WhyItMatters: "Readers may think the page is unfinished.", HowToFix: []string{"Replace the sample text or fill in the missing part of the template."},
+		EvidenceFields: []string{"saved_pages.content_signals_json", "saved_pages.title", "saved_pages.meta_description", "saved_pages.h1", "saved_pages.og_tags_json", "saved_pages.twitter_tags_json"},
 	},
 	{
 		Code:         IssueCodeStaleYearInTitle,

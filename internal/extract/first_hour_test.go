@@ -259,3 +259,23 @@ func TestLengthIsAHint(t *testing.T) {
 		}
 	}
 }
+
+func TestBuilderDefaults(t *testing.T) {
+	for html, want := range map[string]bool{
+		"<title>Your Custom Text Here</title>":                                                          true,
+		"<meta name=description content='Lorem ipsum dolor sit amet'>":                                  true,
+		"<h5>Add Your Heading Text Here</h5>":                                                           true,
+		"<p>Example</p><p>Your <b>Custom</b> Text Here</p>":                                             true,
+		"<p>About <span>Your Custom Text Here</span> and other defaults.</p>":                           false,
+		"<p hidden>Your Custom Text Here</p><div style='display:none'>Lorem ipsum dolor sit amet</div>": false,
+	} {
+		d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(html))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, tokens := detectTemplateVariableLeaks(IssuePage{Title: d.Title, MetaDescription: d.MetaDescription, ContentSignals: d.ContentSignals})
+		if (len(tokens) > 0) != want {
+			t.Error(html, tokens)
+		}
+	}
+}

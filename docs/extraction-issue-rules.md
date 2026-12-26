@@ -341,7 +341,7 @@ Rule version `extraction-issues-v26`
 | `missing_title` | SEO | warning | Missing title tag |
 | `title_too_short` | SEO | info | The title is short |
 | `title_too_long` | SEO | info | The title is long |
-| `template_variable_leak` | SEO | error | Unrendered CMS template variable in metadata or heading |
+| `template_variable_leak` | SEO | error | Unfinished template text |
 | `stale_year_in_title` | SEO | info | Stale guide year in title tag |
 | `missing_meta_description` | SEO | warning | Missing meta description |
 | `meta_description_too_short` | SEO | info | The description is short |
@@ -1196,3 +1196,9 @@ A canonical within the group or a directory index needs no rewrite.
 Otherwise redirect the extra address or set a preferred address.
 Saved page totals still count each address. Similar words without
 identical text are still reviewed separately.
+
+The unfinished template check also matches “Your Custom Text Here”,
+“Add Your Heading Text Here”, “Your Title Here” and “Lorem ipsum dolor sit amet”.
+The whole title, description, heading or visible block must match,
+ignoring case and extra spaces. A mention in a sentence does not count.
+New captures save one matched block in content_signals.default_text.

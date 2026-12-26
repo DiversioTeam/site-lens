@@ -1,7 +1,9 @@
 package extract
 
 import (
+	"golang.org/x/net/html"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -164,6 +166,8 @@ func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
 		{field: "title", values: []string{page.Title}},
 		{field: "meta_description", values: []string{page.MetaDescription}},
 		{field: "h1", values: []string{page.H1}},
+		{field: "heading", values: append(slices.Clone(page.H2), page.H3...)},
+		{field: "visible_text", values: []string{page.ContentSignals.DefaultText}},
 		{field: "og:title", values: collectMetaValuesIgnoreCase(page.OGTags, "og:title")},
 		{field: "og:description", values: collectMetaValuesIgnoreCase(page.OGTags, "og:description")},
 		{field: "twitter:title", values: collectMetaValuesIgnoreCase(page.TwitterTags, "twitter:title")},
@@ -178,6 +182,9 @@ func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
 		fieldMatched := false
 		for _, raw := range c.values {
 			matches := templateVariablePattern.FindAllString(raw, -1)
+			if isDefaultText(raw) {
+				matches = []string{cleanText(raw)}
+			}
 			if len(matches) == 0 {
 				continue
 			}
@@ -286,4 +293,48 @@ func detectStaleGuideYearInTitle(title string, referenceYear int) (int, string, 
 		return year, matched, stale
 	}
 	return 0, "", false
+}
+
+func isDefaultText(raw string) bool {
+	switch comparableText(raw) {
+	case "your custom text here", "add your heading text here", "your title here", "lorem ipsum dolor sit amet":
+		return true
+	}
+	return false
+}
+
+// Keep only a matched phrase. Inline markup does not split a paragraph.
+func defaultBlockText(root *html.Node) string {
+	var match string
+	var walk func(*html.Node, *strings.Builder)
+	walk = func(n *html.Node, b *strings.Builder) {
+		if match != "" {
+			return
+		}
+		if n.Type == html.TextNode {
+			b.WriteString(n.Data)
+			return
+		}
+		if n.Type == html.ElementNode {
+			if skippedTextElements[n.Data] || hiddenUpTo(n, n.Parent, true) || n.Data == "head" {
+				return
+			}
+			switch n.Data {
+			case "body", "main", "article", "section", "aside", "div", "header", "footer", "nav", "p", "li", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "figcaption", "dt", "dd":
+				b = &strings.Builder{}
+				defer func() {
+					if match == "" && isDefaultText(b.String()) {
+						match = cleanText(b.String())
+					}
+				}()
+			case "br":
+				b.WriteByte(' ')
+			}
+		}
+		for child := n.FirstChild; child != nil; child = child.NextSibling {
+			walk(child, b)
+		}
+	}
+	walk(root, &strings.Builder{})
+	return match
 }
