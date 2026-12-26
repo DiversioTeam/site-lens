@@ -154,6 +154,11 @@ func (o *Orchestrator) restoreProgress(ctx context.Context, id int64) error {
 	}
 	o.finalizing = state.Finalizing
 	o.lastLimitedHost = state.LastLimitedHost
+	for _, d := range state.Dispositions {
+		if d == "blocked" {
+			o.notAllowed++
+		}
+	}
 	o.progress.SetupPending = state.SetupPending
 	if m.Pending == 0 && !state.Finalizing && !state.SetupPending {
 		omitted := false

@@ -151,7 +151,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="mono muted">SITE LENS &middot; WEBSITE REVIEW &middot; {{.Run.CreatedAt}}</div>
       <h1>{{if webAddress .Site.BaseURL}}<a href="{{.Site.BaseURL}}" rel="noreferrer noopener">{{.Site.BaseDomain}}</a>{{else}}{{.Site.BaseDomain}}{{end}}</h1>
       {{if eq .Run.State "paused"}}<strong>Unfinished report</strong>{{end}}
-      <p>We read {{.Coverage.SavedHTMLPages}} {{if eq .Coverage.SavedHTMLPages 1}}page{{else}}pages{{end}}.
+      <p>We saved {{.Coverage.SavedHTMLPages}} {{if eq .Coverage.SavedHTMLPages 1}}page{{else}}pages{{end}}.
       {{with $rows}}{{with index . 0}}<strong>First request for the website team</strong> &mdash; {{.Request}}.{{end}}
       {{else}}{{if .Coverage.SavedHTMLPages}}These checks found no problems.{{else}}Check the starting address and try again.{{end}}{{end}}</p>
     </div>
@@ -199,18 +199,20 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       {{if $scores.AIGEO}}<div class="bar"><span style="width:{{$scores.AIGEO}}%;background:{{scoreColor $scores.AIGEO}}"></span></div>{{end}}
     </div>
   </section>
-  {{else}}<div class="card">No score. {{if not .Coverage.SavedHTMLPages}}There were no pages to check.{{else}}Some checks could not run.{{end}}</div>{{end}}
+  {{else}}<div class="card">No score. {{if eq .Run.State "paused"}}The crawl is paused. Resume it to finish the checks.{{else if not .Coverage.SavedHTMLPages}}There were no pages to check.{{else}}Some checks could not run.{{end}}</div>{{end}}
 
 
   <h2>What we checked</h2>
   <section class="grid grid-3">
     <div class="card">
       <div class="mono muted">PAGES AND LINKS</div>
-      <div class="kv"><span>Addresses checked</span><strong>{{.Run.Attempted}}</strong></div>
+      <div class="kv"><span>Addresses considered</span><strong>{{.Run.Attempted}}</strong></div>
       <div class="kv"><span>Addresses read</span><strong>{{.Run.Read}}</strong></div>
       <div class="kv"><span>Pages saved</span><strong>{{.Run.SavedPages}}</strong></div>
-      <div class="kv"><span>Addresses that failed</span><strong>{{.Run.FailedAttempts}}</strong></div>
-      <p>{{waitingSentence .Run.Waiting}}</p>
+      <div class="kv"><span>Addresses that failed</span><strong>{{.Run.Failed}}</strong></div>
+      <div class="kv"><span>Addresses not allowed</span><strong>{{.Run.NotAllowed}}</strong></div>
+ <div class="kv"><span>Addresses checked</span><strong>{{.Coverage.ObservedURLs}}</strong></div><p>One page can have several addresses. Files such as PDFs count as addresses read. We save each HTML page once.</p>
+ <p>{{waitingSentence .Run.Waiting}}</p>
       {{if and .Graph (gt .Run.DepthReached 0) (gt .Graph.Reachable 1)}}<div class="kv"><span>Reachable from the starting page</span><strong>{{.Graph.Reachable}} of {{.Graph.Pages}} pages</strong></div>{{end}}
 
       {{with .Coverage.DispositionCounts}}
@@ -235,7 +237,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       {{if not .State}}{{range .Members}}<div class="kv"><span>{{.UserAgent}}</span><strong>{{crawlerState .}}</strong></div>{{end}}{{end}}
       {{end}}
       {{if .DocumentNotes}}<p>Ask the site team to check the instructions for automated services.</p>{{end}}
-      {{else}}<p>We could not check access for these services.</p>{{end}}
+      {{else}}{{if eq .Run.State "paused"}}<p>We have not checked access yet. Resume the crawl to check it.</p>{{else}}<p>We could not check access for these services.</p>{{end}}{{end}}
     </div>
   </section>
   <h2>What to ask the site team</h2>

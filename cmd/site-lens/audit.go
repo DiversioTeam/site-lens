@@ -131,7 +131,10 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 	for _, notice := range stats.Notices {
 		fmt.Print(notice, " ")
 	}
-	fmt.Printf("%d read, %s saved, %d failed, %d waiting.", data.Run.Read, pageCount(stats.SavedPages), stats.FailedAttempts, stats.QueueLen)
+	fmt.Printf("%d read, %s saved, %d failed, %d waiting.", data.Run.Read, pageCount(stats.SavedPages), data.Run.Failed, data.Run.Waiting)
+	if data.Run.NotAllowed > 0 {
+		fmt.Printf(" %d not allowed by robots.txt.", data.Run.NotAllowed)
+	}
 	if data.Health.Overall == nil {
 		fmt.Print(" No score for the whole site.")
 		switch data.Health.UnavailableReason {

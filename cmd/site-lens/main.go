@@ -1145,7 +1145,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		if runtimeCfg.RevalidateRunID > 0 {
 			fmt.Printf("  Conditional GET source: run %d\n", runtimeCfg.RevalidateRunID)
 		}
-		fmt.Println(" ", crawl.FormatProgress(0, runtimeCfg.MaxURLs, 0, metrics.Scheduled, 0))
+		fmt.Println(" ", crawl.FormatProgress(0, runtimeCfg.MaxURLs, 0, metrics.Scheduled, 0, 0))
 		fmt.Println()
 
 	}
@@ -1315,7 +1315,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 		if stats.RatePaused {
 			fmt.Println("The site refused two addresses in a row (HTTP 429). We stopped asking. Try again later.")
 		}
-		fmt.Printf("Crawl paused. %s. Resume with %s\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled, stats.FailedAttempts), progress.ResumeCommand)
+		fmt.Printf("Crawl paused. %s. Resume with %s\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled, stats.FailedAttempts, stats.NotAllowed), progress.ResumeCommand)
 		if audit != nil && stats.SavedPages > 0 {
 			return audit.write(db, run.ID, stats, runtimeCfg, sched.RemainingPageRequests())
 		}
@@ -1329,8 +1329,8 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	fmt.Println()
 	fmt.Printf("Results for run %d:\n", run.ID)
 	fmt.Printf("  Duration:       %s\n", elapsed.Round(time.Second))
-	fmt.Println(" ", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled, stats.FailedAttempts))
-	fmt.Printf("  Failed:         %d\n", stats.FailedAttempts)
+	fmt.Println(" ", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled, stats.FailedAttempts, stats.NotAllowed))
+	fmt.Printf("  Failed:         %d\n", stats.FailedAttempts-stats.NotAllowed)
 	fmt.Printf("  Max depth:      %d\n", stats.MaxDepth)
 
 	if stats.Attempted > 0 {
@@ -1585,8 +1585,8 @@ func cmdCrawlStatus(flags map[string]string, globalFlags map[string]string) erro
 	}
 	fmt.Printf("  Site ID:        %d\n", run.SiteID)
 	fmt.Println()
-	fmt.Printf("  Failed: %d\n", run.FailedAttempts)
-	fmt.Println(" ", crawl.FormatProgress(run.Attempted, settings.MaxURLs, run.SavedPages, run.Scheduled, run.FailedAttempts))
+	fmt.Printf("  Failed: %d\n", run.FailedAttempts-progress.NotAllowed)
+	fmt.Println(" ", crawl.FormatProgress(run.Attempted, settings.MaxURLs, run.SavedPages, run.Scheduled, run.FailedAttempts, progress.NotAllowed))
 	fmt.Println()
 	if run.StartedAt != nil {
 		fmt.Printf("  Started:        %s\n", *run.StartedAt)
@@ -1648,8 +1648,13 @@ func cmdCrawlList(flags map[string]string, globalFlags map[string]string) error 
 		fmt.Printf("Site: %s (id=%d)\n", site.BaseDomain, site.ID)
 		fmt.Printf("  %-6s %-12s %-8s %-8s %-8s %s\n", "RunID", "State", "Attempt", "Saved", "Failed", "Created")
 		for _, r := range runs {
+			v, err := db.RunCoverage(r.ID)
+			if err != nil {
+				return err
+			}
+			summary := seo.SummarizeCrawl(r.Scheduled, r.Attempted, r.SavedPages, v.CompletionReason, v.Dispositions)
 			fmt.Printf("  %-6d %-12s %-8d %-8d %-8d %s\n",
-				r.ID, r.State, r.Attempted, r.SavedPages, r.FailedAttempts, r.CreatedAt)
+				r.ID, r.State, r.Attempted, r.SavedPages, r.FailedAttempts-summary.NotAllowed, r.CreatedAt)
 		}
 		fmt.Println()
 	}

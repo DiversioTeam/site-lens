@@ -159,7 +159,7 @@ func TestForwardReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	header, _, _ := strings.Cut(body, "</header>")
-	if !strings.Contains(header, "We read 2 pages.") || !strings.Contains(header, "Give each button a name") {
+	if !strings.Contains(header, "We saved 2 pages.") || !strings.Contains(header, "Give each button a name") {
 		t.Error(header[len(header)-min(380, len(header)):])
 	}
 	for _, v := range []string{"Assistants that answer questions", "Collectors of training text", "@media print", "technical.html", `rel="noreferrer noopener"`, `href="https://site.test/a"`, `href="http://site.test/b"`, "25 addresses are still waiting", "Higher scores", "Link previews are incomplete.</strong><div>2 of 2 pages"} {
@@ -178,6 +178,27 @@ func TestNumberedRules(t *testing.T) {
 		e := evidence{run: RunSnapshot{RuleVersion: fmt.Sprintf("extraction-issues-v%d", v)}}
 		if e.eligible(PageFact{NoIndex: true}, "canonical_missing") != (v < 23) {
 			t.Error(v)
+		}
+	}
+}
+func TestPausedAddressCounts(t *testing.T) {
+	run := sampledRun(1, "/")
+	run.State = "paused"
+	run.Attempted = 4
+	run.SavedPagesCount = 1
+	run.FailedAttempts = 2
+	run.Dispositions = map[string]string{"/private": "blocked"}
+	run.Attempts = append(run.Attempts, AttemptFact{URL: "/file", StatusCode: new(200)}, AttemptFact{URL: "/bad", StatusCode: new(404)}, AttemptFact{URL: "/private", ErrorType: string(seo.AttemptRobotsDenied)})
+	data := Build(run, BuildOptions{})
+	raw, err := json.Marshal(data.Run)
+	var counts map[string]any
+	if err != nil || json.Unmarshal(raw, &counts) != nil || counts["failed_attempts"] != float64(2) || counts["failed"] != float64(1) || counts["not_allowed"] != float64(1) || data.Run.Attempted-data.Run.FailedAttempts != data.Run.Read {
+		t.Errorf("unexpected attempt counts %s", raw)
+	}
+	page, _ := RenderStakeholderHTML(data)
+	for _, s := range []string{"We saved 1 page.", "Addresses read</span><strong>2", "not allowed</span><strong>1", "failed</span><strong>1", "No score. The crawl is paused", "We have not checked access yet"} {
+		if !strings.Contains(page, s) {
+			t.Error(s)
 		}
 	}
 }
