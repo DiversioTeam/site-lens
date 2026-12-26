@@ -238,7 +238,7 @@ func TestOldEvidenceShowsNoKeys(t *testing.T) {
 	renderSource(t, db, run.ID, secret)
 	set, err := json.Marshal(seo.ObservationSet{
 		ObservationWindow: seo.ObservationWindow{ObservationSeries: seo.ObservationSeries{InspectionURL: secret, Filters: map[string]string{"page": secret}}},
-		Rows:              []seo.Observation{{ObservationKey: seo.ObservationKey{Page: secret}, Inspection: &seo.IndexObservation{UserCanonical: secret, GoogleCanonical: secret, CoverageState: "See " + secret}}},
+		Rows:              []seo.Observation{{ObservationKey: seo.ObservationKey{Page: secret, Query: "from " + secret, SessionSource: secret}, Inspection: &seo.IndexObservation{UserCanonical: secret, GoogleCanonical: secret, CoverageState: "See " + secret}}},
 	})
 	if err != nil {
 		t.Fatal(err)

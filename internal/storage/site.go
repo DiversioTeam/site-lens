@@ -97,12 +97,16 @@ SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM sites WHERE project_id=? AND base_do
 	return db.GetSite(id)
 }
 
-// MoveSite gives a site that no other run has used the address it forwards to,
-// so what somebody imported for it stays with its first crawl.
-func (db *DB) MoveSite(id, runID int64, baseURL, domain string) error {
-	_, err := db.conn.Exec(`UPDATE sites SET base_url=?3,base_domain=?4 WHERE id=?1
- AND NOT EXISTS(SELECT 1 FROM runs WHERE site_id=?1 AND id!=?2)
- AND NOT EXISTS(SELECT 1 FROM sites s WHERE s.project_id=sites.project_id AND s.base_domain=?4)`, id, runID, baseURL, domain)
+// MoveSite gives a site the other form of its address, so what somebody
+// imported for it stays with its first crawl. Imported observations belong to a
+// property with the old address, so such a site keeps it. It also leaves a site alone when a run
+// other than runID read something there, or can still do so.
+func (db *DB) MoveSite(projectID, runID int64, from, baseURL, to string) error {
+	_, err := db.conn.Exec(`UPDATE sites SET base_url=?4,base_domain=?5 WHERE project_id=?1 AND base_domain=?3
+ AND NOT EXISTS(SELECT 1 FROM runs r WHERE r.site_id=sites.id AND r.id!=?2 AND (r.state NOT IN ('failed','stopped','completed')
+  OR EXISTS(SELECT 1 FROM saved_pages WHERE run_id=r.id)))
+ AND NOT EXISTS(SELECT 1 FROM observation_sets o WHERE o.site_id=sites.id)
+ AND NOT EXISTS(SELECT 1 FROM sites s WHERE s.project_id=?1 AND s.base_domain=?5)`, projectID, runID, from, baseURL, to)
 	return err
 }
 

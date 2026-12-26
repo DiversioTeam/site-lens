@@ -467,7 +467,7 @@ func changeLines(d RunDiff) (lines []string) {
 	}
 	for _, f := range d.FindingChanges {
 		text := changeText(f)
-		if strings.HasPrefix(text, "Resolved") && open[f.Code+" "+f.URL] {
+		if strings.HasPrefix(text, "Resolved") && (open[f.Code+" "+f.URL] || d.open[f.Code+" "+f.URL]) {
 			continue // Another part of the page has the problem, or nobody knows.
 		}
 		if text == "" {

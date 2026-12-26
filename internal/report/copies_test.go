@@ -951,6 +951,23 @@ func TestNextPreferredAddressMustWork(t *testing.T) {
 	}
 }
 
+func TestConflictingAddressNeedsOneThatWorks(t *testing.T) {
+	const a, b, c = "https://site.test/a", "https://site.test/b", "https://site.test/c"
+	for _, code := range []string{"canonical_conflict", "canonical_invalid"} {
+		for closed, want := range map[bool]string{false: "fixed", true: "unobserved"} {
+			before, after := sampledRun(1, a, b, c), sampledRun(2, a, b, c)
+			before.Pages[0].CanonicalCount = 2
+			before.Issues = []seo.DetectedIssue{finding(a, code)}
+			after.Pages[0].CanonicalURL, after.Pages[0].CanonicalCount, after.Pages[1].NoIndex = b, 1, closed
+			for _, f := range Compare(before, after).FindingChanges {
+				if f.Code == code && f.Change != want {
+					t.Error(code, closed, f.Change)
+				}
+			}
+		}
+	}
+}
+
 func TestHalfRepairedPicturesStayOpen(t *testing.T) {
 	d := RunDiff{FindingChanges: []FindingChange{
 		{URL: "https://site.test/a", Code: "missing_image_alt", Target: "https://site.test/1.png", Change: "fixed"},

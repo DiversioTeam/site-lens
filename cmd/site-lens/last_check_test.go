@@ -213,26 +213,72 @@ func TestResumeKeepsAnswersWithoutAPage(t *testing.T) {
 
 // Numbers imported before the first crawl belong to the address that opens.
 func TestFirstCrawlKeepsImportedNumbers(t *testing.T) {
-	t.Chdir(t.TempDir())
-	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Host == "harbour.example" {
-			http.Redirect(w, r, "https://www.harbour.example/", 301)
-			return
+	start := []string{"crawl", "run", "https://harbour.example/", "--delay", "0"}
+	other := []string{"crawl", "run", "https://www.harbour.example/", "--delay", "0"}
+	for name, crawls := range map[string][][]string{"once": {start}, "after a failure": {start, start}, "the other name": {other}, "the other name after a failure": {other, start}} {
+		t.Chdir(t.TempDir())
+		failures := len(crawls) - 1
+		fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case failures > 0:
+				w.WriteHeader(500)
+			case r.URL.Host == "harbour.example":
+				http.Redirect(w, r, "https://www.harbour.example/", 301)
+			default:
+				html(w, 200, "<h1>Boats</h1>")
+			}
+		})
+		if err := os.WriteFile("july.json", []byte(`{"source":"gsc","period_start":"2026-07-01","period_end":"2026-07-31","metrics":{"clicks":42,"impressions":500}}`), 0o600); err != nil {
+			t.Fatal(err)
 		}
-		html(w, 200, "<h1>Boats</h1>")
-	})
-	if err := os.WriteFile("july.json", []byte(`{"source":"gsc","period_start":"2026-07-01","period_end":"2026-07-31","metrics":{"clicks":42,"impressions":500}}`), 0o600); err != nil {
-		t.Fatal(err)
+		for _, args := range [][]string{
+			{"project", "init", "--slug", "harbour-example", "--url", "https://pier.example"},
+			{"project", "init", "--slug", "tides", "--url", "https://harbour.example"},
+			{"analytics", "import", "--site", "harbour.example", "--file", "july.json"},
+		} {
+			if out, err := command(t, args...); err != nil {
+				t.Fatal(args, out, err)
+			}
+		}
+		for _, args := range crawls {
+			interruptRun(t)
+			if out, err := command(t, args...); (err == nil) != (failures == 0) {
+				t.Fatal(name, args, out, err)
+			}
+			failures = 0
+		}
+		db, err := storage.Open("run.db")
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := db.GetRun(int64(len(crawls)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		site, err := db.GetSite(run.SiteID)
+		if err != nil || site.BaseDomain != "www.harbour.example" {
+			t.Fatal(name, site, err)
+		}
+		if sites, err := db.ListSites(site.ProjectID); err != nil || len(sites) != 1 {
+			t.Error(name, len(sites), err)
+		}
+		db.Close()
+		for _, address := range []string{"harbour.example", "www.harbour.example"} {
+			if out, err := command(t, "analytics", "summary", "--site", address); err != nil || !strings.Contains(out, "42 clicks") {
+				t.Error(name, address, out, err)
+			}
+		}
 	}
-	for _, args := range [][]string{
-		{"project", "init", "--slug", "harbour-example", "--url", "https://pier.example"},
-		{"project", "init", "--slug", "tides", "--url", "https://harbour.example"},
-		{"analytics", "import", "--site", "harbour.example", "--file", "july.json"},
-		{"crawl", "run", "https://harbour.example/", "--delay", "0"},
-	} {
+}
+
+// A crawl that read pages keeps its own address.
+func TestCrawledSiteKeepsItsName(t *testing.T) {
+	t.Chdir(t.TempDir())
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) { html(w, 200, "<h1>Boats</h1>") })
+	for _, address := range []string{"https://harbour.example/", "https://www.harbour.example/"} {
 		interruptRun(t)
-		if out, err := command(t, args...); err != nil {
-			t.Fatal(args, out, err)
+		if out, err := command(t, "crawl", "run", address, "--delay", "0"); err != nil {
+			t.Fatal(out, err)
 		}
 	}
 	db, err := storage.Open("run.db")
@@ -240,21 +286,8 @@ func TestFirstCrawlKeepsImportedNumbers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	run, err := db.GetRun(1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	site, err := db.GetSite(run.SiteID)
-	if err != nil || site.BaseDomain != "www.harbour.example" {
-		t.Fatal(site, err)
-	}
-	if sites, err := db.ListSites(site.ProjectID); err != nil || len(sites) != 1 {
+	if sites, err := db.ListSites(1); err != nil || len(sites) != 2 {
 		t.Error(len(sites), err)
-	}
-	for _, name := range []string{"harbour.example", "www.harbour.example"} {
-		if out, err := command(t, "analytics", "summary", "--site", name); err != nil || !strings.Contains(out, "42 clicks") {
-			t.Error(name, out, err)
-		}
 	}
 }
 
@@ -289,6 +322,17 @@ func TestReportKeepsFilesItDidNotWrite(t *testing.T) {
 	_, err := writePackage("", report.ReportData{RunKey: "x"}, dir, false)
 	if note, _ := os.ReadFile(dir + "/summary.md"); err == nil || string(note) != "my note" {
 		t.Error(string(note), err)
+	}
+	dir = t.TempDir()
+	confirm := confirmFolder(dir, report.ReportData{RunKey: "x"})
+	if err := confirm(); err != nil {
+		t.Error("an empty folder", err)
+	}
+	if err := os.WriteFile(dir+"/manifest.json", []byte(`{"review":"pending"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if confirm() == nil {
+		t.Error("a manifest that came later")
 	}
 }
 

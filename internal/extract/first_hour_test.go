@@ -1179,6 +1179,8 @@ func TestTemplateTextOutsideOfAnApp(t *testing.T) {
 		`<main><h1>Tides</h1><img src="/a.png" alt="{{ image.alt }}"></main>`:                                                         "image_alt",
 		`<main ng-app="shop"><h1>{{ page.title }}</h1></main>`:                                                                        "h1",
 		`<h1>Rules | dates</h1><img src="/a.png" alt="|"><h2>Liquid template syntax for {{ item.name | escape }}</h2>`:                "",
+		`<h1>Variable rate mortgages in {{ city.name }}</h1>`:                                                                         "h1",
+		`<h1>Using the variable {{ city.name }} in headings</h1>`:                                                                     "",
 		`<h1>Resume templates for {{ job.title | escape }}</h1>`:                                                                      "h1",
 		`<script src="/app.js"></script><main ng-app="shop"><h1>{{ page.title }}</h1><img src="/a.png" alt="{{ image.alt }}"></main>`: "",
 		`<main><h1>How to write {{ in a template</h1></main>`:                                                                         "",

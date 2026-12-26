@@ -1066,6 +1066,9 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	if err != nil {
 		return err
 	}
+	if err := db.MoveSite(proj.ID, 0, otherName(domain), normalize.RedactURL(rawURL), domain); err != nil {
+		return err
+	}
 	site, err := resolveSite(db, proj.ID, normalize.RedactURL(rawURL), domain)
 	if err != nil {
 		return err
@@ -1165,8 +1168,8 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 				return err
 			}
 		}
-		if parsedURL.Host == otherName(domain) && site.ProjectID == proj.ID {
-			if err := db.MoveSite(site.ID, run.ID, normalize.RedactURL(rawURL), parsedURL.Host); err != nil {
+		if parsedURL.Host == otherName(domain) {
+			if err := db.MoveSite(proj.ID, run.ID, domain, normalize.RedactURL(rawURL), parsedURL.Host); err != nil {
 				return err
 			}
 		}

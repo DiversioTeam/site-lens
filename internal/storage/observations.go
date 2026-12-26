@@ -130,7 +130,8 @@ func hideKeys(set *seo.ObservationSet) {
 		}
 	}
 	for i := range set.Rows {
-		set.Rows[i].Page = normalize.RedactURL(set.Rows[i].Page)
+		k := &set.Rows[i].ObservationKey
+		k.Page, k.Query, k.SessionSource = normalize.RedactURL(k.Page), normalize.Redact(k.Query), normalize.Redact(k.SessionSource)
 		if q := set.Rows[i].Inspection; q != nil {
 			q.UserCanonical, q.GoogleCanonical = normalize.RedactURL(q.UserCanonical), normalize.RedactURL(q.GoogleCanonical)
 			q.CoverageState = normalize.Redact(q.CoverageState)

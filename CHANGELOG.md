@@ -35,7 +35,7 @@
 - A name that a style rule of the page hides is no name, and a hidden main area is not a second one. Such a finding is a note.
 - Pages that differ only in a video, a frame, a drawing or an embedded picture are no longer copies. The address of the page inside a share button does not count.
 - The technical report says which numbers count pages and which count buttons and fields.
-- `audit` finds the project of a site by its address, whatever the project is called, also when another project has the name of that address. Numbers that you import before the first crawl stay with the site when it forwards to `www`.
+- `audit` finds the project of a site by its address, whatever the project is called, also when another project has the name of that address. Numbers that you import before the first crawl stay with the site when it forwards to `www`. A site with imported observations keeps the address of their property.
 - `schedule` ends with an error when nobody can receive its notices. A crawl that was due still runs first.
 - `project list` and `crawl list` work before anything was saved.
 - If the starting page forwards through an address that is closed to a search robot, the report names that robot, also when it moves to `https` or `www` first.

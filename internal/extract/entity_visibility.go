@@ -75,15 +75,18 @@ var sentenceEnd = regexp.MustCompile(`[.!?;]\s+`)
 
 // A question states nothing, and its answer can stand in the next element.
 // Beside a link such as "Need help?" the stock is no part of the question.
-var question = regexp.MustCompile(`[^.!?;]*\?(\s|$)`)
+var question = regexp.MustCompile(`[^.!?;]*\?["'”’)]*(\s|$)`)
+
+// "In stock: no" is an answer. "In stock, no minimum order" is not.
+var stockDenied = regexp.MustCompile(`(?i)\bin[ -]?stock["'”’)]*\s*[:?–—-]+["'”’)]*\s*no\b`)
 
 func dropStockQuestion(text string) string {
-	words := strings.Fields(entityWords(text))
-	if len(words) == 0 {
-		return " "
+	asked := strings.TrimSpace(entityWords(text))
+	verb, _, _ := strings.Cut(asked, " ")
+	for _, now := range []string{" today", " now", " again", " yet"} {
+		asked = strings.TrimSuffix(asked, now)
 	}
-	asked := " " + strings.Join(words[max(0, len(words)-2):], " ") + " "
-	if slices.Contains([]string{"is", "are", "do", "does", "when", "will", "can"}, words[0]) || strings.Contains(asked, " stock ") || strings.Contains(asked, " sold out ") {
+	if slices.Contains([]string{"", "is", "are", "do", "does", "when", "will", "can"}, verb) || strings.HasSuffix(asked, "stock") || strings.HasSuffix(asked, "sold out") {
 		return " "
 	}
 	return text
@@ -92,6 +95,9 @@ func dropStockQuestion(text string) string {
 // stock returns "" for a sentence that denies a state, sets a condition for it
 // or names two of them.
 func stock(text string) string {
+	if stockDenied.MatchString(text) {
+		return ""
+	}
 	words := ""
 	for _, sentence := range sentenceEnd.Split(question.ReplaceAllStringFunc(text, dropStockQuestion), -1) {
 		words += entityWords(sentence) + "|" // No word reaches into the next sentence.
@@ -106,10 +112,16 @@ func stock(text string) string {
 				}
 				rest = " " + after
 				near := strings.Fields(before[strings.LastIndex(before, "|")+1:])
+				// "Notify me when this item is back in stock" can be long.
+				if slices.ContainsFunc(near, func(w string) bool {
+					return slices.Contains([]string{"notify", "when", "once", "if", "until", "unless"}, w)
+				}) {
+					return ""
+				}
 				near = near[max(0, len(near)-4):]
 				for i, word := range near {
 					switch word {
-					case "not", "no", "never", "cannot", "without", "0", "zero", "notify", "when", "once", "if", "until", "unless", "were", "was":
+					case "not", "no", "never", "cannot", "without", "0", "zero", "were", "was":
 						return ""
 					case "will": // It will be in stock, but not "We will ship today, in stock".
 						if i+1 < len(near) && near[i+1] == "be" {
@@ -122,10 +134,10 @@ func stock(text string) string {
 					}
 				}
 				// As in "In stock: 0" and "In stock soon". "Back in stock" is good
-				// news, but "back in stock in May" is not there yet.
+				// news. "Back in stock in May" and "back in stock alerts" are not.
 				if next := append(strings.Fields(after), "|"); slices.Contains([]string{"0", "soon", "false", "tomorrow"}, next[0]) ||
 					next[0] == "no" && strings.HasPrefix(next[1], "|") ||
-					len(near) > 0 && near[len(near)-1] == "back" && slices.Contains([]string{"in", "on", "by", "from", "within", "next"}, next[0]) {
+					len(near) > 0 && near[len(near)-1] == "back" && !slices.Contains([]string{"|", "now", "today", "add", "buy"}, next[0]) {
 					return ""
 				}
 				if found != "" && found != v {

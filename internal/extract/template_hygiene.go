@@ -30,13 +30,13 @@ var (
 
 	// Explicit documentation/teaching cues around template syntax.
 	templateDocCuePattern = regexp.MustCompile(
-		`(?i)\b(?:templates? (?:tags?|engines?|languages?|strings?|literals?|files?)|in (?:an? |the |your )?(?:\w+ )?templates?|variables?|placeholders?|syntax|shortcodes?)\b`,
+		`(?i)\b(?:templates? (?:tags?|engines?|languages?|strings?|literals?|files?)|in (?:an? |the |your )?(?:\w+ )?templates?|variables|(?:templates?|liquid|theme|title|the|a|this) variable|variable names?|placeholders?|syntax|shortcodes?)\b`,
 	)
 
 	// Strict syntax-teaching cue required on a prefix segment before the token segment,
 	// so product categories like "Liquid Soap" or "Resume Templates" cannot exempt leaks.
 	templatePrefixSyntaxCuePattern = regexp.MustCompile(
-		`(?i)\b(?:syntax|variables?|placeholders?|shortcodes?)\b`,
+		`(?i)\b(?:syntax|variables|(?:templates?|liquid|theme|title) variable|variable names?|placeholders?|shortcodes?)\b`,
 	)
 
 	// Explicit stale guide suffix forms like "(2024 Guide)", "- 2024 Guide", ": 2024 Guide".

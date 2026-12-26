@@ -183,7 +183,7 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 		if err := sameSettings(c); err != nil {
 			return c, err
 		}
-		next, err := crawl.ChargeCheckpoint(*settings, filters, c, r.Requests, r.Pages+r.Answers > 0)
+		next, err := crawl.ChargeCheckpoint(*settings, filters, c, r.Requests, r.Closed, r.Pages+r.Answers > 0)
 		if errors.Is(err, crawl.ErrNoRequestsLeft) {
 			return c, fmt.Errorf("run %d cannot continue: %w. Its pages are kept. Make a report with %s --db=%s report generate --run %d", id, err, programName(), shellQuote(db.Path()), id)
 		}

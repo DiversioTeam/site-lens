@@ -575,7 +575,7 @@ func (e evidence) replacement(k FindingChange) string {
 		if extract.EmptyTitle(page.Title) || len(extract.TemplateFields(page.Title, "")) > 0 {
 			return "still_failing"
 		}
-	case extract.IssueCodeCanonicalTargetBroken, "canonical_target_chain", "canonical_target_redirect", "canonical_target_return", extract.IssueCodeCanonicalCycle:
+	case extract.IssueCodeCanonicalTargetBroken, "canonical_target_chain", "canonical_target_redirect", "canonical_target_return", extract.IssueCodeCanonicalCycle, extract.IssueCodeCanonicalConflict, extract.IssueCodeCanonicalInvalid:
 		if page.CanonicalURL == "" && !e.misdirected[page.URL] {
 			break // The page names no other address any more.
 		}
@@ -609,7 +609,7 @@ func (e evidence) replacement(k FindingChange) string {
 
 func (d *RunDiff) compareFindings(base, target evidence) {
 	before, after := base.comparison(target), target.comparison(base)
-	d.FindingCounts = make(map[string]int)
+	d.FindingCounts, d.open = make(map[string]int), make(map[string]bool)
 	add := func(k FindingChange, change string) {
 		k.Change = change
 		d.FindingCounts[change]++
@@ -618,17 +618,23 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 	known := target.knows(base.pages)
 	for k, u := range before.chosen {
 		page := k
-		if still, ok := before.remains(k, after); ok {
+		judge := func(u string) string {
+			k.URL = u
+			if state := target.missingFinding(k, known); state != "fixed" {
+				return state
+			}
+			return target.replacement(k)
+		}
+		for _, u := range before.pages[page] {
+			k.URL = u
+			if after.rows[k] || judge(u) != "fixed" {
+				d.open[k.Code+" "+u] = true
+			}
+		}
+		if still, ok := before.remains(page, after); ok {
 			k.URL = still
 			add(k, "still_failing")
 		} else {
-			judge := func(u string) string {
-				k.URL = u
-				if state := target.missingFinding(k, known); state != "fixed" {
-					return state
-				}
-				return target.replacement(k)
-			}
 			change, copies := judge(u), before.pages[page]
 			if k.Code == "page_alias" {
 				copies = nil

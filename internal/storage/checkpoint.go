@@ -263,6 +263,7 @@ type Recovery struct {
 	Answers  int      // recorded answers that must be found again
 	Attempts int      // recorded addresses up to that point
 	Requests []string // each address the crawl had already asked for
+	Closed   []string // addresses for which it read robots.txt alone
 }
 
 // withoutRequest reports an outcome that the crawl decided on its own, so the
@@ -294,6 +295,8 @@ func (r *Recovery) readRequests(tx *sql.Tx, id int64) error {
 		for _, h := range hops {
 			if h.StatusCode > 0 || !withoutRequest(h.Termination) {
 				r.Requests = append(r.Requests, h.RequestURL)
+			} else if o := seo.AttemptStatus(h.Termination); o == seo.AttemptRobotsDenied || o == seo.AttemptRobotsUnavailable {
+				r.Closed = append(r.Closed, h.RequestURL)
 			}
 		}
 		// Going back removes the record of every answer, also of a redirect, a
