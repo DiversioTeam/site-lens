@@ -3,7 +3,9 @@ package storage
 
 import (
 	"database/sql"
+	"encoding/binary"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -302,7 +304,20 @@ func checkDatabase(path, uri string, create bool) error {
 			break
 		}
 	}
+	if head := make([]byte, 100); readHead(path, head) && string(head[:16]) == "SQLite format 3\x00" && binary.BigEndian.Uint32(head[68:]) == applicationID {
+		return fmt.Errorf("this Site Lens database is damaged or incomplete, restore a backup or choose a new path")
+	}
 	return fmt.Errorf("this file is not a Site Lens database, choose a Site Lens database or a new path")
+}
+
+func readHead(path string, head []byte) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	_, err = io.ReadFull(f, head)
+	return err == nil
 }
 
 func recognized(dsn string) (bool, error) {

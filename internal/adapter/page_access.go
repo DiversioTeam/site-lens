@@ -52,8 +52,24 @@ func PageAccessURLs(db *storage.DB, runID int64, seedKey string) (string, [][]st
 		spelling[p.URL] = pages[i].RawURL
 	}
 	key, _ := normalize.Normalize(cmp.Or(start, seedKey))
-	if dest := normalize.Destination(key, forward); dest != key {
-		start = spelling[dest]
+	first, seen := start, map[string]bool{}
+	for forward[key] != "" {
+		if seen[key] {
+			start = first // A circle has no destination.
+			break
+		}
+		seen[key] = true
+		key = forward[key]
+		start = spelling[key]
+		// The destination can redirect once more, even to an address that is closed.
+		reached, err := db.PageAccessStart(runID, key)
+		if err != nil {
+			return "", nil, err
+		}
+		if reached != "" {
+			start = reached
+			key, _ = normalize.Normalize(reached)
+		}
 	}
 	var identities []extract.PageIdentity
 	var requested []string

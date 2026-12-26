@@ -157,6 +157,9 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 	if data.Run.Elsewhere > 0 {
 		fmt.Printf(" %d on another site.", data.Run.Elsewhere)
 	}
+	if data.Run.Limited > 0 {
+		fmt.Printf(" %d cut short by the limits of this crawl.", data.Run.Limited)
+	}
 	if data.Run.NotAllowed > 0 {
 		fmt.Printf(" %d not allowed by robots.txt.", data.Run.NotAllowed)
 	}

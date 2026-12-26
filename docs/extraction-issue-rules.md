@@ -1172,7 +1172,7 @@ import graph ok
 ```
 
 With v16, HTTP 429 means the site limited requests. Page fetches use the
-configured retries and wait for Retry-After (one second to one hour).
+configured retries and wait for Retry-After (at least one second).
 A final 429 keeps its status and records rate_limited. Try again later.
 It no longer counts as a broken link when you rerun rules on saved data.
 

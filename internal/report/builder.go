@@ -171,7 +171,8 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			NotAllowed:       coverage.StatusBuckets["robots_denied"],
 			Refused:          refused,
 			ReadLater:        later,
-			Failed:           max(0, current.FailedAttempts-coverage.StatusBuckets["robots_denied"]-coverage.StatusBuckets["elsewhere"]),
+			Failed:           max(0, current.FailedAttempts-coverage.StatusBuckets["robots_denied"]-coverage.StatusBuckets["elsewhere"]-coverage.StatusBuckets["limited"]),
+			Limited:          coverage.StatusBuckets["limited"],
 			Elsewhere:        coverage.StatusBuckets["elsewhere"],
 			DepthReached:     current.DepthReached,
 		},
@@ -334,6 +335,9 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 			}
 			if a.leavesSite() {
 				buckets["elsewhere"]++
+			}
+			if a.ErrorType == string(seo.AttemptBudgetExceeded) {
+				buckets["limited"]++
 			}
 			continue
 		}

@@ -61,11 +61,14 @@ func noPagesReason(attempts []storage.URLAttempt, includeServerText bool, reason
 	kind := seo.AttemptStatus(first.ErrorType)
 	if kind == seo.AttemptRobotsUnavailable {
 		// The first request asks for robots.txt, so it is the one that finds out that the site is not there.
-		for _, cause := range []seo.AttemptStatus{seo.AttemptDNSError, seo.AttemptTimeout, seo.AttemptConnRefused, seo.AttemptConnError, seo.AttemptSSLError} {
+		for _, cause := range []seo.AttemptStatus{seo.AttemptDNSError, seo.AttemptTimeout, seo.AttemptConnRefused, seo.AttemptConnError, seo.AttemptSSLError, seo.AttemptRedirectLimit} {
 			if strings.HasSuffix(first.ErrorMessage, "("+string(cause)+")") {
 				kind = cause
 			}
 		}
+	}
+	if kind == seo.AttemptRedirectLimit && seo.AttemptStatus(first.ErrorType) == seo.AttemptRobotsUnavailable {
+		return "Its robots.txt forwards in circles, or too many times. Serve the file, or answer 404 if there are no rules."
 	}
 	switch kind {
 	case seo.AttemptRobotsDenied:
@@ -75,6 +78,9 @@ func noPagesReason(attempts []storage.URLAttempt, includeServerText bool, reason
 	case seo.AttemptOutOfScope:
 		if strings.Contains(first.ErrorMessage, "Use localhost") {
 			return "This name points to this computer. Use localhost or 127.0.0.1."
+		}
+		if strings.Contains(first.ErrorMessage, "private network") && len(first.Hops) < 2 {
+			return "This address is on a private network. Site Lens reads public sites, and previews at localhost."
 		}
 		if strings.Contains(first.ErrorMessage, "robots.txt") {
 			return "The robots.txt address is outside the allowed sites. Check where it redirects."

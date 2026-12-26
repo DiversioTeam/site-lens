@@ -102,11 +102,11 @@ func executeScheduled(ctx context.Context, job schedule.Job) (schedule.Result, e
 	if err := schedule.PrepareDatabase(job.Database, job.PreviousRunID > 0); err != nil {
 		return result, err
 	}
-	warnDatabase(job.Database)
 	db, err := storage.Open(job.Database)
 	if err != nil {
 		return result, err
 	}
+	warnDatabase(job.Database)
 	defer db.Close()
 	project, err := resolveProject(db, map[string]string{"project": "scheduled-" + job.Plan.ID}, u.Host)
 	if err != nil {

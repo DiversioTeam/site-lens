@@ -355,7 +355,7 @@ IssueRunner
 Errors include the field name first:
 
 ```text
-meta_tags_json: decode JSON: json: unknown field "unexpected"
+meta_tags_json: this run was saved by a newer version of Site Lens. Update Site Lens to read it: json: unknown field "unexpected"
 images_json: decode JSON: unexpected EOF
 analytics_json: trailing JSON value
 ```

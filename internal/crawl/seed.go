@@ -78,32 +78,38 @@ func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.Ro
 	fc.AcceptLanguage = cfg.AcceptLanguage
 	f := NewFetcher(fc)
 	transport := &policyTransport{s: look, base: boundedTransport(base), lookup: true}
+	start := time.Now()
 	result := f.fetchOnce(ctx, transport, seed, 1, nil, nil)
-	// The transport recorded Retry-After for the responding host. Retry
-	// the original chain only once, with the same permissions and budgets.
-	if result.StatusCode == 429 || result.StatusCode >= 500 && result.StatusCode < 600 {
+	// The transport recorded Retry-After for the responding host. Retry the
+	// original chain as often as for any other page, within the same limits.
+	tries := cfg.Retries + 1
+	for try := 2; result.StatusCode == 429 || result.StatusCode >= 500 && result.StatusCode < 600; try++ {
+		if cfg.Audit && result.rateLimited {
+			tries = min(tries, 2)
+		}
 		target, err := url.Parse(result.FinalURL)
-		if err != nil {
-			return seed
+		if try > tries || err != nil {
+			break
 		}
 		origin, err := requestOrigin(target)
 		if err != nil || look.policy.available(origin) != nil {
-			return seed
+			break
 		}
 		until := look.policy.retryAt[origin]
 		if !until.Before(look.Deadline()) {
-			return seed
+			break
 		}
 		if result.StatusCode == 429 {
-			err = retryCountdown(ctx, until, 2, 2)
+			err = retryCountdown(ctx, until, try, tries)
 		} else {
 			err = waitWithNotice(ctx, time.Until(until), 0, "The site asked us to wait")
 		}
 		if err != nil {
 			return seed
 		}
-		result = f.fetchOnce(ctx, transport, seed, 2, result.Hops, nil)
+		result = f.fetchOnce(ctx, transport, seed, try, result.Hops, nil)
 	}
+	result.ResponseTimeMs = int(time.Since(start).Milliseconds())
 	// Some servers add www. over plain HTTP and only then return to HTTPS.
 	// Ask the same name over HTTPS, as a browser user would end up there.
 	if next, err := url.Parse(result.FinalURL); err == nil && u.Scheme == "https" && next.Scheme == "http" && (next.Port() == "" || next.Port() == "80") && next.Hostname() != u.Hostname() {
@@ -114,11 +120,15 @@ func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.Ro
 			}
 		}
 	}
+	// This was the first request for the page. Nobody has to ask again.
+	switch result.Status {
+	case seo.AttemptSuccess, seo.AttemptClientError, seo.AttemptServerError, seo.AttemptRateLimited, seo.AttemptRedirectLoop, seo.AttemptRedirectLimit:
+		if cfg.RevalidateRunID == 0 && !result.BodyTruncated {
+			look.seedResult = result
+		}
+	}
 	if result.StatusCode == 0 || result.StatusCode == 429 || result.StatusCode >= 500 || result.Status == seo.AttemptRedirectLoop || result.Status == seo.AttemptRedirectLimit {
 		return seed
-	}
-	if result.IsHTML() && cfg.RevalidateRunID == 0 {
-		look.seedResult = result
 	}
 	return result.FinalURL
 }

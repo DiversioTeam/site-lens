@@ -164,6 +164,7 @@ func claimReportFolder(dir string, data report.ReportData) (func(), error) {
 		err = closeErr
 	}
 	if err != nil {
+		os.Remove(name) // Half a claim would keep the folder closed.
 		undo()
 		return keep, err
 	}

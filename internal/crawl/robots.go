@@ -22,6 +22,7 @@ import (
 	"golang.org/x/net/html/charset"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 // ────────────────────────────────────────────────────────────────
@@ -411,6 +412,8 @@ func (r *robotsRules) recordFailure(err error) {
 		r.cause = fmt.Errorf("robots.txt: %w", err)
 	case errors.Is(err, context.DeadlineExceeded):
 		r.failure = "timeout"
+	case strings.Contains(err.Error(), "stopped after 10 redirects"): // http.Client has no error value for it.
+		r.detail = string(seo.AttemptRedirectLimit)
 	}
 }
 

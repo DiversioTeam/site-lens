@@ -7,6 +7,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 func TestActivityWhileWaiting(t *testing.T) {
@@ -115,7 +117,7 @@ func TestLiveDelayKeepsProgress(t *testing.T) {
 		var got string
 		ctx, stop := WithActivity(t.Context(), func(s string) { got = s })
 		defer stop()
-		phase(ctx, FormatProgress(4, 15, 4, 3, 0, 0), 11)
+		phase(ctx, FormatProgress(4, 15, 4, 3, 0, seo.NotFailed{}), 11)
 		announceWait(ctx, 10*time.Second, 10*time.Second, "")()
 		if got != "4 of 15 read, 10 seconds between pages, up to 2 minutes left" {
 			t.Error(got)
@@ -133,12 +135,12 @@ func TestRobotsBeforeFirstAttempt(t *testing.T) {
 		var got string
 		ctx, stop := WithActivity(t.Context(), func(line string) { got = line })
 		defer stop()
-		phase(ctx, FormatProgress(0, 15, 0, 1, 0, 0), 15)
+		phase(ctx, FormatProgress(0, 15, 0, 1, 0, seo.NotFailed{}), 15)
 		readingRobots(ctx)()
 		if got != "Reading robots.txt" {
 			t.Error("initial policy hidden", got)
 		}
-		phase(ctx, FormatProgress(4, 15, 4, 11, 0, 0), 11)
+		phase(ctx, FormatProgress(4, 15, 4, 11, 0, seo.NotFailed{}), 11)
 		announceWait(ctx, 10*time.Second, 0, "Waiting between pages for")()
 		if !strings.Contains(got, "4 of 15 read") {
 			t.Error("lost progress", got)

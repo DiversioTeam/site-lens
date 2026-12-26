@@ -183,7 +183,7 @@ func fixtureSite(t *testing.T, handler http.HandlerFunc) {
 
 func TestRevalidateMovedSeed(t *testing.T) {
 	t.Chdir(t.TempDir())
-	conditional := 0
+	conditional, downloads := 0, 0
 	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
@@ -199,6 +199,7 @@ func TestRevalidateMovedSeed(t *testing.T) {
 			w.WriteHeader(304)
 			return
 		}
+		downloads++
 		fmt.Fprint(w, "<html><title>Home</title></html>")
 	})
 	ordinaryCLI(t, "crawl", "run", "http://example.test", "--capture-validators", "--delay", "0")
@@ -214,6 +215,19 @@ func TestRevalidateMovedSeed(t *testing.T) {
 		} else if err != nil || conditional != 2 {
 			t.Error("settled address must share history", err)
 		}
+	}
+	if downloads != 1 {
+		t.Error("a validation downloaded the page", downloads)
+	}
+	// Without redirects, the earlier destination is no answer.
+	if err := os.WriteFile("still.json", []byte(`{"crawl":{"follow_redirects":false}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := captureStdout(t, func() error {
+		return run([]string{"--db", "run.db", "--config", "still.json", "crawl", "run", "http://example.test", "--revalidate", "1", "--delay", "0"})
+	})
+	if strings.Contains(out, "forwards to") || conditional != 2 {
+		t.Error("followed a redirect against the settings", out, err)
 	}
 }
 

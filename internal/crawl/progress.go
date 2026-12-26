@@ -59,6 +59,7 @@ type progressState struct {
 	Attempted       int                     `json:"attempted"`
 	Saved           int                     `json:"saved"`
 	Failed          int                     `json:"failed"`
+	NotFailed       seo.NotFailed           `json:"not_failed"`
 	Depth           int                     `json:"depth"`
 	NotBefore       time.Time               `json:"not_before"`
 	Backoff         map[string]savedBackoff `json:"backoff,omitempty"`
@@ -103,7 +104,7 @@ func (o *Orchestrator) saveProgress(ctx context.Context, id int64, stats *Orches
 		SetupPending:    o.progress.SetupPending,
 		Finalizing:      o.finalizing,
 		Frontier:        frontier, Dispositions: o.dispositions, Attempted: o.attempted,
-		Saved: o.savedPages, Failed: o.failedAttempts, Depth: o.maxDepth, NotBefore: o.notBefore,
+		Saved: o.savedPages, Failed: o.failedAttempts, NotFailed: o.notFailed, Depth: o.maxDepth, NotBefore: o.notBefore,
 		Backoff: make(map[string]savedBackoff),
 	}
 	o.backoff.mu.Lock()
@@ -179,7 +180,7 @@ func (o *Orchestrator) loadProgress() error {
 	var state progressState
 	dec := json.NewDecoder(bytes.NewReader(cp.Payload))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&state) != nil || dec.Decode(new(any)) != io.EOF || state.Dispositions == nil || state.Attempted < 0 || state.Saved < 0 || state.Failed < 0 || state.Saved > state.Attempted || state.Failed > state.Attempted-state.Saved || state.Depth < 0 || depthExceedsLimit(o.config.MaxDepth, state.Depth) || (o.config.MaxURLs > 0 && (state.Attempted > o.config.MaxURLs || state.Attempted == o.config.MaxURLs && !state.Finalizing)) {
+	if dec.Decode(&state) != nil || dec.Decode(new(any)) != io.EOF || state.Dispositions == nil || state.Attempted < 0 || state.Saved < 0 || state.Failed < 0 || state.Saved > state.Attempted || state.Failed > state.Attempted-state.Saved || min(state.NotFailed.Denied, state.NotFailed.Elsewhere, state.NotFailed.Limited) < 0 || state.NotFailed.Denied+state.NotFailed.Elsewhere+state.NotFailed.Limited > state.Failed || state.Depth < 0 || depthExceedsLimit(o.config.MaxDepth, state.Depth) || (o.config.MaxURLs > 0 && (state.Attempted > o.config.MaxURLs || state.Attempted == o.config.MaxURLs && !state.Finalizing)) {
 		return errors.New("inconsistent crawl progress")
 	}
 	if err := o.scheduler.Restore(state.Frontier); err != nil {
@@ -192,11 +193,7 @@ func (o *Orchestrator) loadProgress() error {
 	}
 	o.finalizing = state.Finalizing
 	o.lastLimitedHost = state.LastLimitedHost
-	for _, d := range state.Dispositions {
-		if d == "blocked" {
-			o.notAllowed++
-		}
-	}
+	o.notFailed = state.NotFailed
 	o.progress.SetupPending = state.SetupPending
 	if m.Pending == 0 && !state.Finalizing && !state.SetupPending {
 		omitted := false
