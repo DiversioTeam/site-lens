@@ -203,3 +203,26 @@ func TestDecidingExamples(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestOnlyTemplateSkipIsLighter(t *testing.T) {
+	var pages []IssuePage
+	for j := range 5 {
+		p := completeIssuePage(int64(j+1), fmt.Sprintf("https://site.test/%d", j), "Page", "Description")
+		body := `<h1>Title</h1><h4 id="notice">Cookies</h4>`
+		if j == 4 {
+			body = `<h1>Title</h1><h3>Content</h3>`
+		}
+		d, _ := NewHTMLExtractor().Extract(t.Context(), p.URL, []byte(body))
+		p.Accessibility = d.Accessibility
+		pages = append(pages, p)
+	}
+	var levels []string
+	for _, i := range NewIssueRuleEngine().AnalyzePages(pages) {
+		if i.Code == "heading_level_skip" {
+			levels = append(levels, string(i.Severity))
+		}
+	}
+	if fmt.Sprint(levels) != "[info info info info warning]" {
+		t.Fatal(levels)
+	}
+}

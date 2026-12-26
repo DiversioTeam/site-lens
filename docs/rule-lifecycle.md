@@ -174,3 +174,8 @@ findings. Re-evaluate only the facts available in the original capture.
 go test -race ./internal/ruleaudit
 go vet ./internal/ruleaudit
 ```
+
+A heading skip caused only by the same template element is information.
+The element must appear on at least three affected pages and at least
+80% of them. A bare tag alone cannot identify a template. A page with
+a separate content skip remains a warning.

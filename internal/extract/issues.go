@@ -1021,6 +1021,13 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		}
 	}
 	cycles := CanonicalCycles(edges)
+	skips := map[string][]string{}
+	for _, p := range eligible {
+		if p.Accessibility.HeadingOutlineEvaluated && len(p.Accessibility.HeadingLevelSkips) > 0 {
+			skips[p.URL] = p.Accessibility.Locators[IssueCodeHeadingLevelSkip]
+		}
+	}
+	common, _ := RepeatedElement(skips)
 	issues := make([]seo.DetectedIssue, 0)
 	for _, page := range eligible {
 		if excluded[page.URL] {
@@ -1073,6 +1080,13 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 		}
 	}
 
+	if common != "" {
+		for j, issue := range issues {
+			if keys := skips[issue.URL]; issue.Code == IssueCodeHeadingLevelSkip && len(keys) == 1 && keys[0] == common {
+				issues[j].Severity = seo.IssueInfo
+			}
+		}
+	}
 	return filterIssuesByOptions(issues, options)
 }
 

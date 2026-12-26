@@ -410,6 +410,7 @@ func buildIssueGroups(e evidence) (
 	catCounts := make(map[seo.IssueCategory]int)
 	codeCounts := make(map[string]int)
 	grouped := make(map[string]*IssueGroupSummary)
+	locators := map[string]map[string][]string{}
 
 	for _, iss := range e.run.Issues {
 		sevCounts[iss.Severity]++
@@ -436,7 +437,32 @@ func buildIssueGroups(e evidence) (
 			grouped[iss.Code] = g
 		}
 		g.Count++
-		if len(g.Examples) < maxIssueExamplesPerGroup {
+		if severityRank(iss.Severity) > severityRank(g.Severity) {
+			g.Severity = iss.Severity
+		}
+		if iss.Severity == seo.IssueInfo && iss.Code == extract.IssueCodeHeadingLevelSkip {
+			g.InfoPages++
+		}
+		if locators[iss.Code] == nil {
+			locators[iss.Code] = map[string][]string{}
+		}
+		a := e.pages[iss.URL].Accessible
+		keys := a.Locators[iss.Code]
+		switch iss.Code {
+		case extract.IssueCodeBrokenInternalLink, extract.IssueCodeInternalLinkToRedirect, extract.IssueCodeInternalLinkToNoncanonical, extract.IssueCodeEmptyAnchorText:
+			for url, link := range e.links[iss.URL] {
+				if key := a.LinkLocators[url]; key != "" && e.linkFailed(iss.Code, url, link) {
+					keys = append(keys, key)
+				}
+			}
+		}
+		locators[iss.Code][iss.URL] = keys
+		// Keep a content skip in view even when the first ten pages
+		// contain only the repeated template heading.
+		if iss.Code == extract.IssueCodeHeadingLevelSkip && iss.Severity == seo.IssueWarning && g.InfoPages > 0 {
+			ex := IssueExample{URL: iss.URL, Details: iss.Details, Elements: e.elements(iss)}
+			g.Examples = append([]IssueExample{ex}, g.Examples[:min(len(g.Examples), maxIssueExamplesPerGroup-1)]...)
+		} else if len(g.Examples) < maxIssueExamplesPerGroup {
 			g.Examples = append(g.Examples, IssueExample{
 				URL:     iss.URL,
 				Details: iss.Details, Elements: e.elements(iss),
@@ -447,6 +473,7 @@ func buildIssueGroups(e evidence) (
 	out := make([]IssueGroupSummary, 0, len(grouped))
 	for _, g := range grouped {
 		g.Scope = subjectScope(g.Code)
+		g.TemplateElement, g.TemplatePages = extract.RepeatedElement(locators[g.Code])
 		// Stored findings can outlive the optional input fields used today.
 		// A positive result itself establishes that its subject was evaluated.
 		g.EligibleCount = max(g.Count, e.denominator(g.Code))

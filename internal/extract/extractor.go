@@ -168,6 +168,7 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 	out := seo.PageExtraction{Indexing: indexing}
 	out.Accessibility.Elements = make(map[string][]string)
 	out.Accessibility.LinkElements = make(map[string]string)
+	out.Accessibility.LinkLocators = make(map[string]string)
 	extractDocumentMetadata(root, baseURL, body, &out)
 	out.Charset = declared
 	labels := documentIDs(root)
@@ -411,6 +412,9 @@ func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.Pag
 					out.InternalLinksCount++
 					if key, err := normalize.Normalize(linkURL); err == nil && len(out.Accessibility.LinkElements) < 200 && out.Accessibility.LinkElements[key] == "" {
 						out.Accessibility.LinkElements[key] = elementExample(n, labels)
+						if locator := elementLocator(n); locator != "" {
+							out.Accessibility.LinkLocators[key] = locator
+						}
 					}
 				} else {
 					out.ExternalLinksCount++
@@ -663,7 +667,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 					}
 					if prevHeadingLevel > 0 && level > prevHeadingLevel+1 {
 						if previous != lastSkip {
-							rememberElement(out, IssueCodeHeadingLevelSkip, previous, labels)
+							rememberExample(out, IssueCodeHeadingLevelSkip, previous, labels)
 						}
 						lastSkip = n
 						rememberElement(out, IssueCodeHeadingLevelSkip, n, labels)
@@ -713,7 +717,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	}
 	hasMain := mainCount > 0
 	out.Accessibility = seo.AccessibilitySignals{
-		Elements: out.Accessibility.Elements, LinkElements: out.Accessibility.LinkElements,
+		LinkLocators: out.Accessibility.LinkLocators, Locators: out.Accessibility.Locators, Elements: out.Accessibility.Elements, LinkElements: out.Accessibility.LinkElements,
 		EmailLinks:              out.Accessibility.EmailLinks,
 		Controls:                controls,
 		HasMainLandmark:         boolPtr(hasMain),

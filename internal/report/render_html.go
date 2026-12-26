@@ -546,6 +546,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
         <td class="mono">{{.Count}} of {{.EligibleCount}} ({{pct .AffectedPct}})</td>
         <td>
           <div>{{.Summary}}</div><div>{{.WhyItMatters}}</div>
+          {{if .TemplateElement}}<div>Check <code>{{.TemplateElement}}</code> in the template. It appears on {{.TemplatePages}} of {{.Count}} affected pages.</div>{{end}}
           {{if .HowToFix}}<ul class="ex-list">{{range .HowToFix}}<li>{{.}}</li>{{end}}</ul>{{end}}
           {{if .EvidenceFields}}<div class="mono muted" style="margin-top:4px">Evidence: {{join .EvidenceFields ", "}}</div>{{end}}
           {{if .Examples}}

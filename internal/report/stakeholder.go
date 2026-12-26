@@ -152,6 +152,9 @@ func plainFindings(data ReportData) []PlainFinding {
 			}
 			continue
 		}
+		if g.TemplatePages > 0 {
+			scope += fmt.Sprintf(". The same element on %d of %d pages. Probably one change in the template.", g.TemplatePages, g.Count)
+		}
 		add(g.Code, priority, scope, examples, g.Count)
 	}
 	if previewPriority != "" {

@@ -2,6 +2,7 @@ package extract
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -104,8 +105,64 @@ func (page IssuePage) ElementExamples(code string) []string {
 }
 
 func rememberElement(out *seo.PageExtraction, code string, n *html.Node, ids map[string]*html.Node) {
+	a := &out.Accessibility
+	if a.Locators == nil {
+		a.Locators = map[string][]string{}
+	}
+	key := elementLocator(n)
+	// Bound distinct causes. An unknown cause prevents automatic downgrades.
+	if len(a.Locators[code]) >= 32 {
+		key = ""
+	}
+	if !slices.Contains(a.Locators[code], key) {
+		a.Locators[code] = append(a.Locators[code], key)
+	}
+	rememberExample(out, code, n, ids)
+}
+
+func rememberExample(out *seo.PageExtraction, code string, n *html.Node, ids map[string]*html.Node) {
 	samples := out.Accessibility.Elements
 	if len(samples[code]) < 3 {
 		samples[code] = append(samples[code], elementExample(n, ids))
 	}
+}
+
+// RepeatedElement counts each distinct cause once per affected page.
+// Pages without examples remain in the denominator.
+func RepeatedElement(pages map[string][]string) (string, int) {
+	counts := map[string]int{}
+	for _, keys := range pages {
+		for j, key := range keys {
+			if key != "" && !slices.Contains(keys[:j], key) {
+				counts[key]++
+			}
+		}
+	}
+	best, n := "", 0
+	for key, count := range counts {
+		if count >= 3 && 5*count >= 4*len(pages) && (count > n || count == n && key < best) {
+			best, n = key, count
+		}
+	}
+	return best, n
+}
+
+func elementLocator(n *html.Node) string {
+	classes := strings.Fields(attr(n, "class"))
+	slices.Sort(classes)
+	key := n.Data
+	if id := attr(n, "id"); id != "" {
+		key += "#" + exampleText(id)
+	}
+	for _, class := range slices.Compact(classes) {
+		key += "." + exampleText(class)
+	}
+	if name := attr(n, "name"); name != "" {
+		key += fmt.Sprintf("[name=%q]", exampleText(name))
+	}
+
+	if len(key) > 200 || key == n.Data {
+		return ""
+	}
+	return key
 }
