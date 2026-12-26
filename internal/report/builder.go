@@ -539,6 +539,13 @@ func buildAccessibilitySummary(e evidence, codeCounts map[string]int) Accessibil
 		HeadingLevelSkips:     codeCounts[extract.IssueCodeHeadingLevelSkip],
 	}
 	out.Scope = "The accessibility score covers only the static checks that ran. It cannot prove WCAG conformance. Test the page with a keyboard and a screen reader."
+	var buttons, fields int
+	for _, page := range e.pages {
+		if c := page.Accessible.Controls; c != nil {
+			buttons += c.UnnamedButtons
+			fields += c.UnlabelledFields
+		}
+	}
 	var checks []string
 	for _, check := range []struct{ code, label string }{
 		{extract.IssueCodeHTMLLangMissing, "page language"},
@@ -556,9 +563,9 @@ func buildAccessibilitySummary(e evidence, codeCounts map[string]int) Accessibil
 		checks = append(checks, check.label)
 		switch check.code {
 		case extract.IssueCodeUnnamedButton:
-			out.UnnamedButtons = new(codeCounts[check.code])
+			out.UnnamedButtons = &buttons
 		case extract.IssueCodeUnlabelledFormField:
-			out.UnlabelledFields = new(codeCounts[check.code])
+			out.UnlabelledFields = &fields
 		}
 	}
 	if len(checks) > 0 {
