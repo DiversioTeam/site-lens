@@ -26,7 +26,14 @@ const (
 
 var styleProperties = [2]string{displayRule: "display", visibilityRule: "visibility"}
 
-const maxStyleSteps = 5_000_000 // for one page
+const (
+	maxStyleSteps = 5_000_000 // for one page
+	maxStyleRules = 100_000   // Nested blocks can repeat a long list of selectors.
+	maxStyleText  = 20_000_000
+)
+
+// An unlayered rule wins over every layered one, whatever its selector.
+const layered = -1_000_000_000
 
 type styleRule struct {
 	selector []compound
@@ -46,8 +53,9 @@ type attrTest struct{ key, op, value string }
 type pageStyles struct {
 	rules  [2]map[string][]styleRule // by property, then by the key of the last part
 	hidden map[*html.Node]bool
-	order  int
+	order  int // Counts the stored rules too.
 	steps  int
+	text   int // Selector bytes read, with repeats.
 }
 
 func readStyles(root *html.Node) *pageStyles {
@@ -58,7 +66,7 @@ func readStyles(root *html.Node) *pageStyles {
 		}
 		always, never := mediaCondition(attr(n, "media"))
 		if !never {
-			s.parse(stripComments(rawTextContent(n)), !always, 0)
+			s.parse(stripComments(rawTextContent(n)), !always, 0, 0)
 		}
 	}
 	return s
@@ -123,8 +131,8 @@ func cssEnd(s, stops string) int {
 	return len(s)
 }
 
-func (s *pageStyles) parse(css string, conditional bool, depth int) {
-	for depth < 8 {
+func (s *pageStyles) parse(css string, conditional bool, layer, depth int) {
+	for depth < 8 && !s.spent() {
 		css = strings.TrimLeftFunc(css, func(r rune) bool { return unicode.IsSpace(r) || r == '}' || r == ';' })
 		if css == "" {
 			return
@@ -147,7 +155,7 @@ func (s *pageStyles) parse(css string, conditional bool, depth int) {
 		css = body[min(len(body), end+1):]
 		body = body[:end]
 		if prelude == "" || prelude[0] != '@' {
-			s.add(prelude, body, conditional, 0, depth)
+			s.add(prelude, body, conditional, layer, 0, depth)
 			continue
 		}
 		name, query := atRule(prelude)
@@ -155,10 +163,12 @@ func (s *pageStyles) parse(css string, conditional bool, depth int) {
 		case "media":
 			always, never := mediaCondition(query)
 			if !never {
-				s.parse(body, conditional || !always, depth+1)
+				s.parse(body, conditional || !always, layer, depth+1)
 			}
-		case "supports", "layer", "container", "scope", "starting-style":
-			s.parse(body, true, depth+1)
+		case "layer":
+			s.parse(body, conditional, layered, depth+1)
+		case "supports", "container", "scope", "starting-style":
+			s.parse(body, true, layer, depth+1)
 		}
 	}
 }
@@ -173,13 +183,14 @@ func atRule(prelude string) (name, query string) {
 
 // add stores one rule. The extra weight stands for outer selectors that a
 // nested rule carries and that we do not read.
-func (s *pageStyles) add(prelude, body string, conditional bool, extra, depth int) {
-	if depth > 8 {
+func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, depth int) {
+	if depth > 8 || s.spent() {
 		return
 	}
 	var nested [][2]string
 	type value struct{ set, hides, important bool }
 	var values [2]value
+	moves := false
 	for body != "" {
 		end := cssEnd(body, ";{")
 		decl, block := body[:end], end < len(body) && body[end] == '{'
@@ -198,6 +209,7 @@ func (s *pageStyles) add(prelude, body string, conditional bool, extra, depth in
 			continue
 		}
 		key = strings.ToLower(strings.TrimSpace(key))
+		moves = moves || strings.HasPrefix(key, "animation") && v != "none"
 		for property, name := range styleProperties {
 			// The property "all" resets both.
 			if key != name && key != "all" || values[property].important && !important {
@@ -211,21 +223,22 @@ func (s *pageStyles) add(prelude, body string, conditional bool, extra, depth in
 	defer func() {
 		for _, rule := range nested {
 			if !strings.HasPrefix(rule[0], "@") {
-				s.add(withoutParent(rule[0]), rule[1], true, extra+10_000, depth+1)
+				s.add(withoutParent(rule[0]), rule[1], true, layer, extra+10_000, depth+1)
 			} else if name, query := atRule(rule[0]); name != "media" {
-				s.add(prelude, rule[1], true, extra, depth+1)
+				s.add(prelude, rule[1], true, layer, extra, depth+1)
 			} else if _, never := mediaCondition(query); !never {
-				s.add(prelude, rule[1], true, extra, depth+1)
+				s.add(prelude, rule[1], true, layer, extra, depth+1)
 			}
 		}
 	}()
 	if !values[displayRule].set && !values[visibilityRule].set {
 		return
 	}
-	for rest := prelude; rest != ""; {
+	for rest := prelude; rest != "" && !s.spent(); {
 		end := cssEnd(rest, ",")
 		raw := strings.TrimSpace(rest[:end])
 		rest = rest[min(len(rest), end+1):]
+		s.text += len(raw) + 1
 		selector, weight, exact, ok := parseSelector(raw)
 		if !ok {
 			continue
@@ -233,12 +246,17 @@ func (s *pageStyles) add(prelude, body string, conditional bool, extra, depth in
 		weight += extra
 		s.order++
 		for property, v := range values {
-			if !v.set || v.hides && (conditional || !exact || temporaryState(selector)) {
+			if !v.set || v.hides && (conditional || !exact || moves || temporaryState(selector)) {
 				continue
 			}
 			important := 0
 			if v.important {
 				important = 1
+			}
+			// Do not weigh layers against each other. A rule that shows wins.
+			weight := weight
+			if v.hides {
+				weight += layer
 			}
 			key := selector[len(selector)-1].key()
 			s.rules[property][key] = append(s.rules[property][key], styleRule{selector, [3]int{important, weight, s.order}, v.hides})
@@ -566,7 +584,9 @@ func (s *pageStyles) hides(n *html.Node) bool {
 }
 
 // spent ends the search. Elements without an answer count as visible.
-func (s *pageStyles) spent() bool { return s.steps > maxStyleSteps }
+func (s *pageStyles) spent() bool {
+	return s.steps > maxStyleSteps || s.order > maxStyleRules || s.text > maxStyleText
+}
 
 func (s *pageStyles) gone(n *html.Node) bool {
 	v, known := s.hidden[n]

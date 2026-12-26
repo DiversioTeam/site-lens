@@ -449,6 +449,36 @@ func previewRule(code string) bool {
 	return false
 }
 
+// changeLines lists each change once and says how many pages it is about.
+func changeLines(d RunDiff) (lines []string) {
+	for _, u := range d.FixedBrokenURLs {
+		lines = append(lines, "Works again — "+u)
+	}
+	for _, u := range d.NewlyBrokenURLs {
+		lines = append(lines, "No longer opens — "+u)
+	}
+	pages := map[string]map[string]bool{}
+	var order []string
+	for _, f := range d.FindingChanges {
+		text := changeText(f)
+		if text == "" {
+			continue
+		}
+		if pages[text] == nil {
+			pages[text] = map[string]bool{}
+			order = append(order, text)
+		}
+		pages[text][f.URL] = true
+	}
+	for _, text := range order {
+		if n := len(pages[text]); n > 1 {
+			text += fmt.Sprintf(" (%d pages)", n)
+		}
+		lines = append(lines, text)
+	}
+	return lines
+}
+
 func changeText(f FindingChange) string {
 	if f.Code == "twitter_card_missing" {
 		return ""
@@ -460,6 +490,8 @@ func changeText(f FindingChange) string {
 	switch f.Change {
 	case "introduced":
 		return "New — " + problem
+	case "first_seen":
+		return "Seen for the first time — " + problem
 	case "fixed":
 		switch f.Code {
 		case "missing_title":

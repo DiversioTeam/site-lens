@@ -27,7 +27,8 @@ allocation counts all Go allocations during the operation, including
 temporary objects already collected. The entire benchmark process peaked
 at 295,927,808 resident bytes, including initial queue construction,
 both scheduler instances, all sizes and test runtime. To measure that
-process separately from compilation on macOS, use a fresh output path.
+process separately from compilation, use a fresh output path. This is the
+macOS command. On Linux, use `/usr/bin/time -v`.
 
 ```sh
 work="$(mktemp -d)"

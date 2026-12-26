@@ -170,11 +170,20 @@ func requestsHelp(command string, args []string) bool {
 	return len(args) > 0 && args[0] == "help"
 }
 
+// isSwitchValue accepts the long form, as in --read-only false.
+func isSwitchValue(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "true", "false", "1", "0", "yes", "no":
+		return true
+	}
+	return false
+}
+
 func isSwitch(command, flag string) bool {
 	switch flag {
 	case "--inventory":
 		return command == "query"
-	case "--discover-sitemaps", "--pause-on-interrupt", "--capture-validators",
+	case "--no-sitemaps", "--discover-sitemaps", "--pause-on-interrupt", "--capture-validators",
 		"--once", "--foreground", "--dry-run", "--read-only", "--re-eval", "--update-current",
 		"--overlap", "--graph", "--render", "--locales", "--entities", "--policy", "--indexing", "--history":
 		return true

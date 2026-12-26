@@ -2,6 +2,7 @@ package extract
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -547,14 +548,28 @@ func visuallyHidden(n *html.Node) bool {
 	if hasAttr(n, "inert") {
 		return true
 	}
+	visibility := styleAttr(n, "visibility")
+	return styleAttr(n, "display") == "none" || visibility == "hidden" || visibility == "collapse"
+}
+
+// styleAttr reads one property of a style attribute. The last value wins,
+// unless an earlier one is important.
+func styleAttr(n *html.Node, name string) (value string) {
+	important := false
 	for decl := range strings.SplitSeq(strings.ToLower(attr(n, "style")), ";") {
 		k, v, _ := strings.Cut(decl, ":")
-		v = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(v), "!important"))
-		if strings.TrimSpace(k) == "display" && v == "none" || strings.TrimSpace(k) == "visibility" && v == "hidden" {
-			return true
+		if v = strings.TrimSpace(v); strings.TrimSpace(k) != name || v == "" {
+			continue
+		}
+		v, strong := strings.CutSuffix(v, "important")
+		if strong {
+			v = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(v), "!"))
+		}
+		if strong || !important {
+			value, important = v, strong
 		}
 	}
-	return false
+	return value
 }
 
 // ARIA affects the accessibility tree. It does not hide visible text.
@@ -644,7 +659,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	var unnamed []unnamedLink
 	unlabelledExamples := make([]string, 0, maxStoredUnlabelledLinks)
 	hiddenLinks := 0
-	styles := readStyles(root)
+	styles, hiddenH1 := readStyles(root), ""
 	later := map[string][]*html.Node{} // hidden causes, used only without a visible one
 	remember := func(code string, n *html.Node) bool {
 		if styles.hides(n) {
@@ -730,6 +745,11 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 					low = low || level >= 4
 					switch level {
 					case 1:
+						// A heading in a closed popup counts only when it is alone.
+						if styles.hides(n) {
+							hiddenH1 = cmp.Or(hiddenH1, name)
+							break
+						}
 						out.H1Count++
 						rememberElement(out, IssueCodeMultipleH1, n, labels)
 						if out.H1 == "" {
@@ -816,6 +836,9 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 				}
 			}
 		}
+	}
+	if out.H1Count == 0 && hiddenH1 != "" {
+		out.H1, out.H1Count = hiddenH1, 1
 	}
 	if out.H1Count < 2 {
 		// Keep the locator. A heading that is also on pages with only one is
@@ -918,6 +941,9 @@ func sameWord(a, b *html.Node) bool {
 	return left != "" && right != "" && strings.TrimRight(left, " \t\r\n\f") == left && strings.TrimLeft(right, " \t\r\n\f") == right
 }
 
+// Drawing programs wrap the name of an icon in groups.
+var drawingGroups = []string{"svg", "g", "a", "switch"}
+
 func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 	if inLabel && n.Type == html.ElementNode {
 		switch n.Data {
@@ -961,7 +987,7 @@ func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 		if hiddenUpTo(c, n, true) {
 			continue
 		}
-		if n.Data == "svg" && c.Data != "title" && c.Data != "text" {
+		if n.Namespace == "svg" && slices.Contains(drawingGroups, n.Data) && c.Data != "title" && c.Data != "text" && !slices.Contains(drawingGroups, c.Data) {
 			continue
 		}
 		if part := nameFrom(c, ids, inLabel || n.Data == "label"); part != "" {
@@ -1102,7 +1128,7 @@ func besideContent(n *html.Node) bool {
 	}
 	// A wrapper can carry the same name as the box inside it.
 	for d := range n.Descendants() {
-		if d.Data == "article" || isMain(d) {
+		if d.Data == "article" || d.Data == "h1" || isMain(d) {
 			return false
 		}
 	}
@@ -1439,21 +1465,20 @@ func scriptTemplate(n *html.Node) bool {
 	return slices.ContainsFunc([]string{"template", "mustache", "handlebars"}, func(s string) bool { return strings.Contains(kind, s) })
 }
 
+// clientBinding finds frameworks that fill in {{ name }} inside the page. React,
+// Alpine and pages built on a server never do.
 func clientBinding(n *html.Node) bool {
-	if n.Data == "app-root" {
-		return true
-	}
 	for _, a := range n.Attr {
 		switch a.Key {
 		case "id":
 			switch strings.ToLower(a.Val) {
-			case "app", "root", "app-root", "__next", "__nuxt", "__gatsby":
+			case "app":
 				return true
 			}
-		case "data-bind", "data-reactroot":
+		case "data-bind":
 			return true
 		default:
-			for _, prefix := range []string{"v-", ":", "@", "ng-", "x-", "data-ng-"} {
+			for _, prefix := range []string{"v-", ":", "@", "ng-", "data-ng-"} {
 				if len(a.Key) > len(prefix) && strings.HasPrefix(a.Key, prefix) {
 					return true
 				}
