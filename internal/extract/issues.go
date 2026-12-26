@@ -1073,7 +1073,10 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 			}
 		}
 		local := e.pageLocalIssues(page)
-		if peers := aliases[page.URL]; len(peers) > 1 {
+		// A replay for the score also holds pages that left search. They need
+		// no preferred address.
+		peers := slices.DeleteFunc(slices.Clone(aliases[page.URL]), IssuePage.ExcludedFromSearch)
+		if len(peers) > 1 {
 			joined := joinedAddresses(peers)
 			local = slices.DeleteFunc(local, func(i seo.DetectedIssue) bool {
 				switch i.Code {

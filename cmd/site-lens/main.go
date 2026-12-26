@@ -1216,7 +1216,7 @@ func crawlPipeline(db *storage.DB, cfg *config.Config, run *storage.Run, runtime
 			if err != nil {
 				return err
 			}
-			start, urls, err := db.PageAccessURLs(run.ID, seedKey)
+			start, urls, err := adapter.PageAccessURLs(db, run.ID, seedKey)
 			if err != nil {
 				return err
 			}

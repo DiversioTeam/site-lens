@@ -401,7 +401,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	if run.State == "paused" && siteAI == nil {
 		if cp, err := db.LoadCheckpoint(runID); err == nil && cp != nil {
 			seed, _ := normalize.Normalize(settings.SeedURL)
-			start, addresses, err := db.PageAccessURLs(runID, seed)
+			start, addresses, err := PageAccessURLs(db, runID, seed)
 			if err != nil {
 				return report.RunSnapshot{}, err
 			}

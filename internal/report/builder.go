@@ -52,6 +52,9 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	var runtime seo.RuntimeConfig
 	parsed := json.Unmarshal([]byte(current.ConfigJSON), &runtime) == nil
 	seed := cmp.Or(runtime.SeedURL, current.BaseURL)
+	if u, err := normalize.Normalize(seed); err == nil {
+		seed = u
+	}
 	moves := maps.Clone(currentEvidence.forward)
 	for _, a := range current.Attempts {
 		if a.FinalURL != "" && a.FinalURL != a.URL {
@@ -59,7 +62,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 		}
 	}
 	typed := seed
-	if dest := normalize.Destination(seed, moves); currentEvidence.pages[dest].URL != "" {
+	if dest := normalize.Destination(seed, moves); currentEvidence.pages[dest].URL != "" || currentEvidence.attempts[dest].URL != "" {
 		seed = dest
 	}
 	if runtime.Audit {
@@ -71,7 +74,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 		}
 	}
 	coverage.StartExcluded = currentEvidence.pages[seed].NoIndex || currentEvidence.pages[currentEvidence.attempts[seed].FinalURL].NoIndex
-	keyPages := map[string]bool{seed: true}
+	keyPages := map[string]bool{typed: true, seed: true}
 	if dest := currentEvidence.attempts[seed].FinalURL; dest != "" {
 		keyPages[dest] = true
 	}
@@ -84,6 +87,17 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	}
 	priorityFixes := buildPriorityFixes(brokenURLs, groups, coverage.ObservedURLs, keyPages)
 
+	refused, later := 0, 0
+	for _, a := range current.Attempts {
+		if a.refused() {
+			refused++
+		}
+	}
+	for _, a := range currentEvidence.attempts {
+		if a.refused() {
+			later++
+		}
+	}
 	sample := health
 	if health.Overall == nil && len(currentEvidence.pages) > 0 && current.State == "completed" && !incompleteRules(ruleVersion) {
 		sample = computeHealthScores(coverage.forScore(), scoreGroups, "")
@@ -132,6 +146,8 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			SavedPages:       progress.Saved,
 			FailedAttempts:   current.FailedAttempts,
 			NotAllowed:       coverage.StatusBuckets["robots_denied"],
+			Refused:          refused,
+			ReadLater:        later,
 			Failed:           max(0, current.FailedAttempts-coverage.StatusBuckets["robots_denied"]),
 			DepthReached:     current.DepthReached,
 		},

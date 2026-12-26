@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -536,43 +535,15 @@ func storedWords(p *SavedPage) any {
 	return p.WordCount
 }
 
-// PageAccessURLs keeps request spellings and groups saved pages by exact body.
-// For a denied redirect the last request is the destination, while final_url
-// still names the redirecting page.
-func (db *DB) PageAccessURLs(runID int64, seedKey string) (string, [][]string, error) {
+// PageAccessStart keeps the request spelling of the starting address. For a
+// denied redirect the last request is the destination, while final_url still
+// names the redirecting page.
+func (db *DB) PageAccessStart(runID int64, seedKey string) (string, error) {
 	var start string
 	err := db.conn.QueryRow(`SELECT COALESCE((SELECT
 		COALESCE(CASE WHEN a.error_type=? THEN json_extract(h.hops_json, '$[#-1].request_url') END, h.final_url)
 		FROM url_attempts a LEFT JOIN attempt_history h ON h.attempt_id=a.id
 		WHERE a.run_id=? AND a.normalized_url=?
 		ORDER BY a.id DESC LIMIT 1),'')`, seo.AttemptRobotsDenied, runID, seedKey).Scan(&start)
-	if err != nil {
-		return "", nil, err
-	}
-	rows, err := db.conn.Query(`SELECT raw_url,COALESCE(text_hash,'') FROM saved_pages
- WHERE run_id=? AND COALESCE(json_extract(NULLIF(content_signals_json,''),'$.refresh_url'),'')='' ORDER BY id`, runID)
-	if err != nil {
-		return "", nil, err
-	}
-	defer rows.Close()
-	var pages [][]string
-	byHash := map[string]int{}
-	for rows.Next() {
-		var raw, hash string
-		if err := rows.Scan(&raw, &hash); err != nil {
-			return "", nil, err
-		}
-		hash = strings.ToLower(strings.TrimSpace(hash))
-		if len(hash) == 64 {
-			if _, err := hex.DecodeString(hash); err == nil {
-				if id, seen := byHash[hash]; seen {
-					pages[id] = append(pages[id], raw)
-					continue
-				}
-				byHash[hash] = len(pages)
-			}
-		}
-		pages = append(pages, []string{raw})
-	}
-	return start, pages, rows.Err()
+	return start, err
 }

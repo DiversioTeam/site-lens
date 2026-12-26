@@ -29,9 +29,9 @@ func TestSearchAccess(t *testing.T) {
 			http.NotFound(w, r)
 		case "/p11":
 			// A second address for /p0 must not increase the blocked count.
-			fmt.Fprint(w, "<html>Page /p0</html>")
+			fmt.Fprint(w, "<html>Page /p0"+strings.Repeat(" and more words", 10)+"</html>")
 		default:
-			fmt.Fprintf(w, "<html>Page %s</html>", r.URL.Path)
+			fmt.Fprintf(w, "<html>Page %s%s</html>", r.URL.Path, strings.Repeat(" and more words", 10))
 		}
 	})
 	ordinaryCLI(t, "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
@@ -268,5 +268,28 @@ func TestPrivateCanonicalIsNotRequested(t *testing.T) {
 	raw, _ := os.ReadFile("rep/report.json")
 	if fmt.Sprint(asked) != "[open-value]" || strings.Contains(string(raw), "canonical_target_broken") {
 		t.Fatal(asked)
+	}
+}
+
+// Regional pages share their text but are separate pages. Their access counts must agree with the report.
+func TestSearchAccessKeepsSeparatePages(t *testing.T) {
+	t.Chdir(t.TempDir())
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		text := strings.Repeat("the same words ", 10)
+		switch r.URL.Path {
+		case "/robots.txt":
+			fmt.Fprint(w, "User-agent: Googlebot\nDisallow: /us\n")
+		case "/":
+			fmt.Fprint(w, "<html><title>Home</title><a href='/uk'>UK</a><a href='/us'>US</a></html>")
+		case "/uk", "/us":
+			fmt.Fprintf(w, "<html><title>Shop %s</title><body>%s</body></html>", r.URL.Path, text)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	ordinaryCLI(t, "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
+	html, _ := os.ReadFile("rep/stakeholder.html")
+	if !strings.Contains(string(html), "We reviewed 3 pages.") || !strings.Contains(string(html), "blocked on 1 of 3 pages") {
+		t.Error("a blocked regional page is missing")
 	}
 }

@@ -777,7 +777,7 @@ func TestDistinctIssueSummaryKeepsEachAddress(t *testing.T) {
 	if _, err := db.InsertPages([]storage.SavedPage{p, q}); err != nil {
 		t.Fatal(err)
 	}
-	if _, urls, err := db.PageAccessURLs(id, p.RawURL); err != nil || len(urls) != 1 {
+	if _, urls, err := PageAccessURLs(db, id, p.RawURL); err != nil || len(urls) != 1 {
 		t.Error("aliases in access counts", urls, err)
 	}
 	result, err := NewIssueRunner(db).RunWithOptions(t.Context(), id, IssueRunOptions{RuleCodes: []string{"missing_title"}})

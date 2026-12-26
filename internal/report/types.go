@@ -208,9 +208,13 @@ type RunSummary struct {
 	SavedPages       int                `json:"saved_pages"`
 	LeftOut          int                `json:"left_out,omitempty"`
 	NotAllowed       int                `json:"not_allowed,omitempty"`
-	Failed           int                `json:"failed"`
-	FailedAttempts   int                `json:"failed_attempts"`
-	DepthReached     int                `json:"depth_reached"`
+	// Refused counts the failed attempts that a site asked us to repeat later,
+	// and ReadLater the addresses still waiting for that.
+	Refused        int `json:"refused_attempts,omitempty"`
+	ReadLater      int `json:"read_later,omitempty"`
+	Failed         int `json:"failed"`
+	FailedAttempts int `json:"failed_attempts"`
+	DepthReached   int `json:"depth_reached"`
 }
 
 // HealthScores summarizes deterministic 0-100 category health scores.

@@ -89,8 +89,8 @@ func TestPageAccessUsesLatestDeniedHop(t *testing.T) {
 	if err := db.InsertAttempts([]URLAttempt{a, b}); err != nil {
 		t.Fatal(err)
 	}
-	got, pages, err := db.PageAccessURLs(id, seed)
-	if err != nil || got != seed+"shop" || len(pages) != 0 {
-		t.Fatal(got, pages, err)
+	got, err := db.PageAccessStart(id, seed)
+	if err != nil || got != seed+"shop" {
+		t.Fatal(got, err)
 	}
 }

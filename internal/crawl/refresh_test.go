@@ -89,3 +89,31 @@ func TestRefreshBeatsLinkAndSitemap(t *testing.T) {
 		t.Fatal(key, depth)
 	}
 }
+
+// The destination of a forwarding start page can leave the queue again.
+func TestForwardedStartLeavesTheQueue(t *testing.T) {
+	const site = "https://site.test"
+	for name, tc := range map[string]struct {
+		dest            string
+		requests, pause int
+	}{"private link": {site + "/new/?token=secret", 50, 1}, "request limit": {site + "/new/", 1, 0}} {
+		cfg := seo.RuntimeConfig{SeedURL: site + "/old/", Audit: true, MaxDepth: 1, MaxURLs: 3, MaxRequests: tc.requests, MaxBytes: 1 << 20}
+		s := NewScheduler(cfg, nil)
+		if err := s.AddSeed(cfg.SeedURL, 0); err != nil {
+			t.Fatal(err)
+		}
+		transport := roundTripFunc(func(r *http.Request) (*http.Response, error) { return batchResponse(r, 200), nil })
+		f := NewFetcher(FetcherConfig{MaxFileSize: 1024, Timeout: 10 * time.Second})
+		f.client.Transport = transport
+		s.setAuxTransport(transport)
+		o := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Store: newTestStore(), Progress: ProgressOptions{ClosedFrontier: true, ConfigHash: "test", PauseAfter: tc.pause}})
+		o.extractor = mapExtractor{byPath: map[string]seo.PageExtraction{"/old/": {ContentSignals: seo.ContentSignals{RefreshURL: tc.dest}}}}
+		stats, err := o.Run(t.Context(), 1)
+		if err != nil || stats.SavedPages != 1 {
+			t.Error(name, stats, err)
+		}
+		if _, err := s.Snapshot(); err != nil {
+			t.Error(name, err)
+		}
+	}
+}

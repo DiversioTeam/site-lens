@@ -533,24 +533,27 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 }
 
 func (d *RunDiff) compareFindings(base, target evidence) {
-	oldKeys, newKeys := base.comparisonKeys(target), target.comparisonKeys(base)
+	before, after := base.comparison(target), target.comparison(base)
 	d.FindingCounts = make(map[string]int)
 	add := func(k FindingChange, change string) {
 		k.Change = change
 		d.FindingCounts[change]++
 		d.FindingChanges = append(d.FindingChanges, k)
 	}
-	for k := range oldKeys {
-		if newKeys[k] {
+	for k, u := range before.chosen {
+		if still, ok := before.remains(k, after); ok {
+			k.URL = still
 			add(k, "still_failing")
 		} else {
+			k.URL = u
 			add(k, target.missingFinding(k, target.knows(base.pages)))
 		}
 	}
-	for k := range newKeys {
-		if oldKeys[k] {
+	for k, u := range after.chosen {
+		if _, ok := after.remains(k, before); ok {
 			continue
 		}
+		k.URL = u
 		switch base.missingFinding(k, base.run.Exhausted() || base.knows(target.pages)) {
 		case "fixed":
 			add(k, "introduced")
@@ -586,26 +589,48 @@ func (d RunDiff) CountsTargets() bool {
 	return false
 }
 
+// comparedFindings holds the findings of one run for a comparison with another.
+type comparedFindings struct {
+	rows   map[FindingChange]bool     // by address
+	pages  map[FindingChange][]string // by page, with the addresses that fail
+	chosen map[FindingChange]string   // the address shown for each page
+}
+
 // Compare a shared example of each finding. A restriction or a broken
 // preference seen only at an omitted address cannot be called repaired.
-func (e evidence) comparisonKeys(other evidence) map[FindingChange]bool {
-	chosen := map[FindingChange]string{}
-	for k := range e.findingKeys() {
+func (e evidence) comparison(other evidence) comparedFindings {
+	c := comparedFindings{e.findingKeys(), map[FindingChange][]string{}, map[FindingChange]string{}}
+	for k := range c.rows {
 		u := k.URL
 		if k.Scope == "page" {
 			k.URL = e.subject(u)
 		}
-		prev, ok := chosen[k]
+		c.pages[k] = append(c.pages[k], u)
+		prev, ok := c.chosen[k]
 		shared := other.pages[u].URL != ""
 		priorShared := other.pages[prev].URL != ""
 		if !ok || shared && !priorShared || shared == priorShared && u < prev {
-			chosen[k] = u
+			c.chosen[k] = u
 		}
 	}
-	out := map[FindingChange]bool{}
-	for k, u := range chosen {
-		k.URL = u
-		out[k] = true
+	return c
+}
+
+// remains names an address at which the finding about page k is still true in
+// the other run. Either the same address fails in both runs, or the page has
+// not changed and fails at one of its other addresses.
+func (c comparedFindings) remains(k FindingChange, other comparedFindings) (string, bool) {
+	still := ""
+	for _, u := range c.pages[k] {
+		row := k
+		row.URL = u
+		if other.rows[row] && (still == "" || u < still) {
+			still = u
+		}
 	}
-	return out
+	if still != "" {
+		return still, true
+	}
+	u, same := other.chosen[k]
+	return u, same
 }

@@ -572,3 +572,20 @@ func TestRepeatedFieldID(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// The score keeps pages that left search, but a copy among them asks for no preferred address.
+func TestClosedCopyCostsNoScore(t *testing.T) {
+	a := contentSignalIssuePage(1, "https://site.test/guide", "Our full opening times", "Hours for the coming week", strings.Repeat("a", 64), 100, strings.Repeat("b", 64))
+	b := a
+	b.ID, b.URL, b.RobotsMeta = 2, a.URL+"/print", "noindex"
+	a.CanonicalURL, b.CanonicalURL = "", ""
+	for _, replay := range []bool{false, true} {
+		engine := NewIssueRuleEngine()
+		engine.IncludeExcludedForScoring = replay
+		for _, i := range engine.AnalyzePages([]IssuePage{a, b}) {
+			if i.Code == "page_alias" {
+				t.Error(replay, i.URL, i.Details)
+			}
+		}
+	}
+}

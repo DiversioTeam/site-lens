@@ -199,9 +199,18 @@ func redirected(a AttemptFact) bool {
 		(a.StatusCode != nil && *a.StatusCode >= 300 && *a.StatusCode < 400 && *a.StatusCode != 304)
 }
 
+// refused reports whether the site asked for the request to come later.
+func (a AttemptFact) refused() bool {
+	status := 0
+	if a.StatusCode != nil {
+		status = *a.StatusCode
+	}
+	return seo.RetryLater(status, a.ErrorType)
+}
+
 func (e evidence) excluded(a AttemptFact) bool {
 	// A deferred host was not asked, so its page has no answer of its own.
-	if a.StatusCode != nil && *a.StatusCode == 429 || a.ErrorType == string(seo.AttemptRateLimited) {
+	if a.refused() {
 		return true
 	}
 	switch e.run.Dispositions[a.URL] {

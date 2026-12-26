@@ -656,6 +656,7 @@ func (s *Scheduler) markDiscovered(rawURL string) {
 
 // A candidate rejected before dispatch spends no logical attempt.
 func (s *Scheduler) unschedule(key, reason string) {
+	s.queue.forgetSeed(key, s.config.SeedURL)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.seen, key)

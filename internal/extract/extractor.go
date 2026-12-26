@@ -1237,7 +1237,7 @@ func clientBinding(n *html.Node) bool {
 			case "app", "root", "app-root", "__next", "__nuxt", "__gatsby":
 				return true
 			}
-		case "data-bind", "[v-cloak]", "data-reactroot":
+		case "data-bind", "data-reactroot":
 			return true
 		default:
 			for _, prefix := range []string{"v-", ":", "@", "ng-", "x-", "data-ng-"} {

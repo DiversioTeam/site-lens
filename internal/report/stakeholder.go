@@ -185,8 +185,8 @@ func plainFindings(data ReportData) []PlainFinding {
 		}
 		add(g.Code, priority, scope, examples, affected, g.Scope == "site")
 		row := &rows[len(rows)-1]
-		for _, ex := range g.Examples[:min(len(examples), 3)] {
-			if len(ex.Elements) > 0 {
+		for _, ex := range g.Examples {
+			if len(ex.Elements) > 0 && slices.Contains(row.Examples, ex.URL) {
 				element := ex.Elements[0]
 				// Skips store the previous heading followed by the one that jumps.
 				if g.Code == "heading_level_skip" && len(ex.Elements) > 1 {

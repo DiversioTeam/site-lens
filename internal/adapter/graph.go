@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -134,6 +135,15 @@ func (g *graphBuilder) destinations(snap report.RunSnapshot) {
 	}
 	results := make(map[string]string)
 	g.index, g.results = idx, results
+	rows := maps.Clone(idx)
+	moves := map[string]string{}
+	var order []string
+	move := func(from, to string) {
+		if moves[from] == "" {
+			order = append(order, from)
+		}
+		moves[from] = to
+	}
 	for _, attempt := range snap.Attempts {
 		key := attempt.URL
 		if attempt.StatusCode == nil {
@@ -152,32 +162,38 @@ func (g *graphBuilder) destinations(snap report.RunSnapshot) {
 			results[key] = "non_html"
 			continue
 		}
-		i, ok := idx[dest]
-		if !ok || a.Rows[i].URL != dest || dest == key || !internal(key) {
+		if dest != key {
+			move(key, dest)
+		}
+	}
+	// A page that forwards by HTML counts as a redirect. Chains can mix both.
+	for _, p := range snap.Pages {
+		if p.RefreshURL != "" {
+			move(p.URL, p.RefreshURL)
+		}
+	}
+	for _, key := range order {
+		dest, found := key, false
+		for range moves {
+			next := moves[dest]
+			if _, saved := rows[next]; !saved && moves[next] == "" {
+				next, _ = normalize.Normalize(next)
+			}
+			dest = next
+			if _, found = rows[dest]; found || moves[dest] == "" {
+				break
+			}
+		}
+		if !found || dest == key || !internal(key) {
 			continue
 		}
-		if _, direct := idx[key]; direct {
+		if _, direct := rows[key]; direct {
 			limit("ambiguous_redirect")
 			continue
 		}
+		i := rows[dest]
 		idx[key] = i
 		a.Rows[i].Aliases = append(a.Rows[i].Aliases, key)
-	}
-	// A page that forwards by HTML counts as a redirect.
-	forward := map[string]string{}
-	for _, p := range snap.Pages {
-		if p.RefreshURL != "" {
-			forward[p.URL] = p.RefreshURL
-		}
-	}
-	for from := range forward {
-		dest := normalize.Destination(from, forward)
-		if i, ok := idx[dest]; ok && internal(from) {
-			if _, direct := idx[from]; !direct {
-				idx[from] = i
-				a.Rows[i].Aliases = append(a.Rows[i].Aliases, from)
-			}
-		}
 	}
 	if d := snap.Discovery; d != nil {
 		for _, m := range d.Memberships {

@@ -323,3 +323,13 @@ func (q *urlQueue) prioritize(key, forwardedFrom string, depth int) {
 		}
 	}
 }
+
+// forgetSeed returns to the typed address when the page it forwards to leaves
+// the queue unread.
+func (q *urlQueue) forgetSeed(key, typed string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.seed == key {
+		q.seed = typed
+	}
+}

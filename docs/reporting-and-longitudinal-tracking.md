@@ -268,7 +268,12 @@ or lead to a page already saved. `run.saved_pages` counts saved HTML pages.
 addresses dropped because a request limit was reached.
 For a breakdown of `run.failed_attempts`, use `run.not_allowed` for addresses
 blocked by robots.txt and `run.failed` for the rest. A temporary refusal
-can count as a failure without proving the link is broken.
+can count as a failure without proving the link is broken. `run.refused_attempts` counts
+attempts that the site asked to repeat later, and `run.read_later` the addresses
+still waiting for that. The owner report lists them apart from failures.
+
+The comparison counts a finding once per page. While one address of a page still
+fails, the finding is still open, even if a copy was repaired.
 
 For audits, `coverage.outside_seed_path` counts saved pages outside the
 starting path. When present, `ai_geo.paused_access` describes access

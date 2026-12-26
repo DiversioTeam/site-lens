@@ -145,3 +145,86 @@ func TestEqualLossesNameTheWorstBarrierFirst(t *testing.T) {
 		}
 	}
 }
+
+func TestRefusedAddressesHideNoFailure(t *testing.T) {
+	r := sampledRun(1, "https://site.test/")
+	r.Attempted, r.FailedAttempts = 3, 2
+	r.Attempts = append(r.Attempts, AttemptFact{URL: "https://site.test/gone", StatusCode: new(404)}, AttemptFact{URL: "https://site.test/later", StatusCode: new(429)})
+	r.Dispositions = map[string]string{"https://site.test/gone": "http_error", "https://site.test/later": "rate_limited"}
+	for _, u := range "abcde" {
+		r.Dispositions["https://site.test/"+string(u)] = "rate_limited"
+	}
+	html, err := RenderStakeholderHTML(Build(r, BuildOptions{}))
+	for _, want := range []string{"<span>Addresses that failed</span><strong>1</strong>", "read later</span><strong>1</strong>"} {
+		if err != nil || !strings.Contains(html, want) {
+			t.Error(want, err)
+		}
+	}
+	// The address was refused once and opened on resume.
+	r.Attempts = append(r.Attempts, AttemptFact{URL: "https://site.test/later", StatusCode: new(200)})
+	r.Dispositions["https://site.test/later"] = "saved"
+	if html, _ = RenderStakeholderHTML(Build(r, BuildOptions{})); !strings.Contains(html, "that failed</span><strong>1</strong>") || strings.Contains(html, "read later</span>") {
+		t.Error("the address opened later")
+	}
+}
+
+func TestBrokenStartIsUrgent(t *testing.T) {
+	for name, forwards := range map[string]bool{"start": false, "destination": true} {
+		r := sampledRun(1, "https://site.test/other")
+		r.ConfigJSON = `{"audit":true,"seed_url":"https://SITE.test"}`
+		broken := "https://site.test/"
+		if forwards {
+			broken = "https://site.test/new"
+			r.Pages = append(r.Pages, PageFact{URL: "https://site.test/", ContentType: "text/html", StatusCode: 200, RefreshURL: broken})
+			r.Attempts = append(r.Attempts, AttemptFact{URL: "https://site.test/", StatusCode: new(200)})
+		}
+		r.Attempts = append(r.Attempts, AttemptFact{URL: broken, StatusCode: new(404)})
+		if d := Build(r, BuildOptions{}); len(d.PriorityFixes) == 0 || d.PriorityFixes[0].Code != "broken_key_urls" || d.PriorityFixes[0].Priority != "P0" {
+			t.Error(name, d.PriorityFixes)
+		}
+	}
+}
+
+func TestPartlyRepairedCopies(t *testing.T) {
+	const a, b, code = "https://site.test/a", "https://site.test/b", "missing_h1"
+	run := func(id int64, hash string, failing ...string) RunSnapshot {
+		r := sampledRun(id, a, b)
+		for i := range r.Pages {
+			r.Pages[i].TextHash = strings.Repeat(hash, 64)
+		}
+		for _, u := range failing {
+			r.Issues = append(r.Issues, finding(u, code))
+		}
+		return r
+	}
+	for name, tc := range map[string]struct {
+		before, after RunSnapshot
+		want          string
+	}{
+		"one copy repaired":         {run(1, "a", a, b), run(2, "a", b), "still_failing"},
+		"one copy broke":            {run(1, "a", b), run(2, "a", a, b), "still_failing"},
+		"one repaired, text edited": {run(1, "a", a, b), run(2, "b", b), "still_failing"},
+		"both repaired":             {run(1, "a", a, b), run(2, "a"), "fixed"},
+	} {
+		if d := Compare(tc.before, tc.after); len(d.FindingChanges) != 1 || d.FindingCounts[tc.want] != 1 {
+			t.Error(name, d.FindingChanges)
+		}
+	}
+	// A single page whose text changes is still the same address.
+	one, two := run(1, "a", a), run(2, "b", a)
+	one.Pages, two.Pages = one.Pages[:1], two.Pages[:1]
+	if d := Compare(one, two); d.FindingCounts["still_failing"] != 1 || len(d.FindingChanges) != 1 {
+		t.Error(d.FindingChanges)
+	}
+}
+
+// Copies are left out of the examples, so their elements must not appear either.
+func TestElementBelongsToAShownExample(t *testing.T) {
+	g := IssueGroupSummary{Code: "unnamed_button", Severity: seo.IssueWarning, Count: 2, EligibleCount: 2, Examples: []IssueExample{
+		{URL: "/a"}, {URL: "/a/print", SamePage: true, Elements: []string{"<button> hidden copy"}}, {URL: "/a/plain", SamePage: true}, {URL: "/b", Elements: []string{"<button> shown"}},
+	}}
+	row := plainFindings(ReportData{IssueGroups: []IssueGroupSummary{g}, Coverage: CoverageSummary{SavedHTMLPages: 2}})[0]
+	if row.Element != "<button> shown" {
+		t.Error(row)
+	}
+}

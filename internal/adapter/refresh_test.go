@@ -33,7 +33,7 @@ func TestStoredRefreshLoop(t *testing.T) {
 	if err != nil || stats.Attempted != 2 || stats.SavedPages != 2 {
 		t.Fatal(stats, err)
 	}
-	if _, urls, err := db.PageAccessURLs(id, cfg.SeedURL); err != nil || len(urls) != 0 {
+	if _, urls, err := PageAccessURLs(db, id, cfg.SeedURL); err != nil || len(urls) != 0 {
 		t.Error("forwarding pages in access counts", urls, err)
 	}
 	runner := NewIssueRunner(db)
