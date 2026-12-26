@@ -19,11 +19,12 @@ func IndexingDecisions(pages []storage.SavedPage, attempts []storage.URLAttempt,
 }
 
 type pageControls struct {
-	alternates []seo.HreflangReference
-	header     extract.RobotsDirectives
-	observed   bool
-	canonicals []seo.CanonicalDeclaration
-	preferred  string
+	expiredSource string
+	alternates    []seo.HreflangReference
+	header        extract.RobotsDirectives
+	observed      bool
+	canonicals    []seo.CanonicalDeclaration
+	preferred     string
 }
 
 // Keep HTML and HTTP observations joined by the effective URL, so all outputs
@@ -106,8 +107,8 @@ func indexDocuments(pages []storage.SavedPage, attempts []storage.URLAttempt, as
 			d.Directives = append(d.Directives, extract.DirectiveSources("", nil, hop.RobotsTags)...)
 		}
 		preferred, _ := extract.UniqueCanonical(d.Canonicals)
-		controls[url] = pageControls{alternates: extract.HTTPAlternates(url, hop.Links), header: extract.ParseRobotsDirectives(hop.RobotsTags...), observed: observed, canonicals: d.Canonicals, preferred: preferred}
 		extract.ResolveIndexing(&d, complete)
+		controls[url] = pageControls{expiredSource: extract.ExpiredSource(d), alternates: extract.HTTPAlternates(url, hop.Links), header: extract.ParseRobotsDirectives(hop.RobotsTags...), observed: observed, canonicals: d.Canonicals, preferred: preferred}
 		out = append(out, d)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].URL < out[j].URL })

@@ -22,7 +22,7 @@ type RobotsDirectives struct {
 var (
 	directiveColon = regexp.MustCompile(`\s*:\s*`)
 	// Keep a date together, including the optional comma after a weekday.
-	directiveTokens = regexp.MustCompile(`(?i)(?:[^,;:\s]+:)?unavailable_after:(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,\s*)?[^,;]*|[^,;\s]+`)
+	directiveTokens = regexp.MustCompile(`(?i)(?:[^,;:\s]+:)?unavailable_after:(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,\s*)?(?:[a-z]+\s+\d{1,2},\s*\d{4})?[^,;]*|[^,;\s]+`)
 )
 
 // A named prefix on an HTTP field applies to its remaining tokens. A later
@@ -164,12 +164,29 @@ func parseDirectiveDate(s string) (time.Time, bool) {
 		}
 	}
 	for _, layout := range []string{time.RFC3339, time.DateTime, time.DateOnly, "2006-01-02T15:04", "2006-01-02T15:04:05",
-		time.RFC1123Z, time.RFC822Z, "02 Jan 2006 15:04:05 -0700", "02 Jan 2006 15:04 -0700", "Mon, 02 Jan 2006 15:04 -0700"} {
+		"January 2, 2006 15:04:05 -0700", "Jan 2, 2006 15:04:05 -0700", "January 2, 2006", "Jan 2, 2006", time.RFC1123Z, time.RFC822Z, "02 Jan 2006 15:04:05 -0700", "02 Jan 2006 15:04 -0700", "Mon, 02 Jan 2006 15:04 -0700"} {
 		if t, err := time.Parse(layout, s); err == nil {
 			return t.UTC(), true
 		}
 	}
 	return time.Time{}, false
+}
+
+// ExpiredSource identifies the generic instruction in effect at capture.
+func ExpiredSource(d seo.IndexingDecision) string {
+	if d.ExpiresAt == "" || d.Index != "restricted" {
+		return ""
+	}
+	at, _ := parseDirectiveDate(d.AsOf)
+	for _, src := range d.Directives {
+		key, arg, _ := strings.Cut(src.Value, ":")
+		if src.Agent == "robots" && strings.EqualFold(key, "unavailable_after") {
+			if deadline, ok := parseDirectiveDate(arg); ok && !at.Before(deadline) {
+				return src.Source
+			}
+		}
+	}
+	return ""
 }
 
 func stricterPreference(current, value string) string {

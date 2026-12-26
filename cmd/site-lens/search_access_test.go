@@ -52,3 +52,35 @@ func TestSearchAccess(t *testing.T) {
 		t.Error("missing search penalty")
 	}
 }
+func TestSearchDates(t *testing.T) {
+	t.Chdir(t.TempDir())
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprint(w, `<html><a href="/h">H</a><a href="/m">M</a><a href="/old">old</a></html>`)
+		case "/h":
+			w.Header().Set("X-Robots-Tag", "unavailable_after: June 25, 2099 15:00:00 PST, noindex")
+			fmt.Fprint(w, "<html>Page</html>")
+		case "/m":
+			fmt.Fprint(w, `<html><meta name=robots content="unavailable_after: June 25, 2099 15:00:00 PST, noindex">`)
+		case "/old":
+			fmt.Fprint(w, `<html><meta name=robots content="unavailable_after: June 25, 1990 15:00:00 PST">`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	ordinaryCLI(t, "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
+	raw, _ := os.ReadFile("rep/report.json")
+	var d report.ReportData
+	if err := json.Unmarshal(raw, &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Coverage.NoindexPages != 3 {
+		t.Error(d.Coverage.NoindexPages)
+	}
+	for _, g := range d.IssueGroups {
+		if g.Code == "canonical_missing" && g.Count != 1 {
+			t.Error(g.Count)
+		}
+	}
+}

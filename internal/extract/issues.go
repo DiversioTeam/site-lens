@@ -799,6 +799,7 @@ type IssuePage struct {
 	H3              []string
 	CanonicalURL    string
 	Canonicals      []seo.CanonicalDeclaration
+	ExpiredSource   string
 	RobotsMeta      string
 	MetaTags        []seo.MetaTag
 	RobotsHeader    RobotsDirectives
@@ -977,7 +978,7 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	var searchable []IssuePage
 	excluded := make(map[string]bool)
 	for _, page := range eligible {
-		if !e.IncludeExcludedForScoring && (page.RobotsHeader.NoIndex != "" || RobotsMetaDirectives(page.RobotsMeta, page.MetaTags).NoIndex != "") {
+		if !e.IncludeExcludedForScoring && (page.ExpiredSource != "" || page.RobotsHeader.NoIndex != "" || RobotsMetaDirectives(page.RobotsMeta, page.MetaTags).NoIndex != "") {
 			excluded[page.URL] = true
 			continue
 		}
@@ -1198,6 +1199,14 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	}
 	meta := RobotsMetaDirectives(page.RobotsMeta, page.MetaTags)
 	header := page.RobotsHeader
+	if meta.NoIndex == "" && header.NoIndex == "" {
+		switch page.ExpiredSource {
+		case "meta", "legacy":
+			meta.NoIndex = "unavailable_after"
+		case "x-robots-tag":
+			header.NoIndex = "unavailable_after"
+		}
+	}
 	noIndex := meta.NoIndex != "" || header.NoIndex != ""
 	noSnippet := meta.NoSnippet != "" || header.NoSnippet != ""
 	if noIndex {
