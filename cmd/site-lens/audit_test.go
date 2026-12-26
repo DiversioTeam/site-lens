@@ -216,3 +216,12 @@ func TestRevisionRedirectResponse(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditDelay(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "<html>ok</html>") }))
+	defer srv.Close()
+	dir := t.TempDir()
+	if err := run([]string{"--db", filepath.Join(dir, "run.db"), "audit", srv.URL, "--delay", "0", "--out", filepath.Join(dir, "report")}); err != nil {
+		t.Error(err)
+	}
+}

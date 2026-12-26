@@ -15,8 +15,8 @@ import (
 type auditOptions struct{ out, host string }
 
 func cmdAudit(args []string, global map[string]string) error {
-	if err := validateFlags(args, "max-urls out", "", 1); err != nil {
-		return fmt.Errorf("audit: %w. Use site-lens audit <url> [--max-urls n] [--out dir]", err)
+	if err := validateFlags(args, "max-urls delay out", "", 1); err != nil {
+		return fmt.Errorf("audit: %w. Use site-lens audit <url> [--max-urls <n>] [--delay <s>] [--out dir]", err)
 	}
 	flags, pos := parseFlags(args)
 	_, u, err := ensureHTTPURL(pos[0])

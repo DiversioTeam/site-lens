@@ -351,7 +351,7 @@ Project commands:
 Crawl commands:
   schedule --file <plan.json> --dir <root> (--once | --foreground) [--dry-run [--at <RFC3339>]]
   profile validate    --file <profile.json> [--as-of <YYYY-MM-DD>]
-  audit               <url> [--max-urls <n>] [--out <new-folder>]
+  audit               <url> [--max-urls <n>] [--delay <s>] [--out <new-folder>]
   crawl run           <url> [--profile <profile.json>] [--workers <n>] [--capture-validators] [--revalidate <run-id>] [--pause-after <n>] [--pause-on-interrupt] [--project <slug>] [--max-urls <n>] [--depth <n>] [--delay <s>] [--sitemap <url>[,<url>...]] [--discover-sitemaps] [--inventory <file.json>] [--revision <id>] [--locale-profile <name>] [--render-plan <file.json> --render-worker <trusted-worker.mjs>]
   crawl resume        --run <id> [--pause-after <n>] [--pause-on-interrupt] [--revision <expected>] [--render-worker <trusted-worker.mjs>]
   crawl ai-readiness  <url> [--format text|json]
