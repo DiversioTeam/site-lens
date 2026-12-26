@@ -22,7 +22,7 @@ func extractPage(t *testing.T, page string) IssuePage {
 func TestNestedStylesStaySmall(t *testing.T) {
 	for _, block := range []string{"@layer{display:block}", "@media{display:none}", "&{display:block}", "b{c{d{e{display:block}}}}"} {
 		s := newPageStyles()
-		s.parse(strings.Repeat("a,", 5000)+"a{"+strings.Repeat(block, 1500)+"}", false, "", 0)
+		s.parse(strings.Repeat("a,", 5000)+"a{"+strings.Repeat(block, 1500)+"}", false, 0, 0)
 		stored := 0
 		for _, rules := range s.rules {
 			for _, list := range rules {
@@ -34,7 +34,7 @@ func TestNestedStylesStaySmall(t *testing.T) {
 		}
 	}
 	s := newPageStyles()
-	s.parse("."+strings.Repeat("a", 1<<20)+"{"+strings.Repeat("@layer{display:block}", 20_000)+"}", false, "", 0)
+	s.parse("."+strings.Repeat("a", 1<<20)+"{"+strings.Repeat("@layer{display:block}", 20_000)+"}", false, 0, 0)
 	if s.text > maxStyleText+2<<20 {
 		t.Error(s.text)
 	}
@@ -74,8 +74,8 @@ func TestStyleAttributeLastValueWins(t *testing.T) {
 func TestClosedPopupIsNoSecondHeading(t *testing.T) {
 	const css = "<style>.pop{display:none}</style>"
 	popup := `<div class="pop"><h1>Sign up</h1></div>`
-	for page, want := range map[string]string{css + popup + "<main><h1>Shop</h1></main>": "Shop", css + "<main><h1>Shop</h1></main>" + popup: "Shop", css + `<h1 class="pop">Logo</h1>`: "Logo"} {
-		if p := extractPage(t, page); p.H1 != want || p.H1Count != 1 {
+	for page, want := range map[string]string{css + popup + "<main><h1>Shop</h1></main>": "Shop", css + "<main><h1>Shop</h1></main>" + popup: "Shop", css + `<h1 class="pop">Logo</h1>`: ""} {
+		if p := extractPage(t, page); p.H1 != want || p.H1Count != min(1, len(want)) {
 			t.Error(page, p.H1, p.H1Count)
 		}
 	}
@@ -102,7 +102,7 @@ func TestWaitingNotices(t *testing.T) {
 		"Loading…": true, "Loading your dashboard": true, "Please wait, loading": true, "Please wait, loading your dashboard": true, "Please wait a moment": true, "Wird geladen ...": true, "جارٍ التحميل…": true, "読み込み中": true, "...": true,
 		"No loading dock deliveries today": false, "Downloading": false, "Unloading bay": false, "Loading dock open 9am to 6pm": false, "Loading dock open": false, "Unloading zone": false, "Loading photos…": true, "Closed today": false,
 	} {
-		if got := loadingText(text); got != want {
+		if got := loadingText(text, false); got != want {
 			t.Error(text, got)
 		}
 	}
@@ -220,6 +220,19 @@ func TestInlineStyleResets(t *testing.T) {
 	} {
 		if p := extractPage(t, page); p.H1Count != want {
 			t.Error(page, p.H1Count)
+		}
+	}
+}
+
+// Markup that calls its text a progress message needs no dots.
+func TestAnnouncedWaiting(t *testing.T) {
+	for page, want := range map[string]bool{
+		`<div role="status">Loading invoices</div>`: true, `<div aria-busy="true"><p>Loading invoices</p></div>`: true, `<div>Loading invoices</div>`: false,
+		`<div role="status">Loading invoices</div><p>Opening hours</p>`: false,
+	} {
+		p := extractPage(t, `<div id="root">`+page+`</div><script src="/a.js"></script>`)
+		if p.ContentSignals.ScriptOnly != want {
+			t.Error(page, p.ContentSignals.ScriptOnly)
 		}
 	}
 }

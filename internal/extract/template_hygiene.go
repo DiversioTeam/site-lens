@@ -6,15 +6,19 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"golang.org/x/net/html"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 var (
 	// Matches CMS/SEO template placeholders that should never render in public HTML:
 	// - Yoast / WordPress: %%title%%, %%sitename%%, %%sep%%, %%page%%, %%excerpt%%
-	// - Mustache / Handlebars / Liquid: {{title}}, {{ page.title }}
+	// - Mustache / Handlebars / Liquid: {{title}}, {{ page.title }}, {{ page.title | escape }}
 	// - AIOSEO / RankMath named tokens: %title%, %sitename%, %post_title%, %site_title%
 	templateVariablePattern = regexp.MustCompile(
-		`(?i)(?:%%[a-z0-9_]+%%|\{\{\s*[a-z_][a-z0-9_.]*\s*\}\}|%(?:title|sitename|site_title|post_title|page|sep|excerpt|tagline|currentyear)%)`,
+		`(?i)(?:%%[a-z0-9_]+%%|\{\{-?\s*[a-z_][a-z0-9_.-]*(?:\s*\|\s*[^{}|]{1,80}){0,5}\s*-?\}\}|%(?:title|sitename|site_title|post_title|page|sep|excerpt|tagline|currentyear)%)`,
 	)
 
 	// Unambiguous template-engine / SEO-plugin names that clearly indicate
@@ -157,10 +161,10 @@ func isLikelyIntentionalTemplateDocExample(raw string, matches []string) bool {
 	return false
 }
 
-// LeaksTemplate checks the title and the description alone.
-func LeaksTemplate(title, description string) bool {
+// TemplateFields checks the title and the description alone.
+func TemplateFields(title, description string) []string {
 	fields, _ := detectTemplateVariableLeaks(IssuePage{Title: title, MetaDescription: description})
-	return len(fields) > 0
+	return fields
 }
 
 func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
@@ -171,8 +175,6 @@ func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
 	candidates := []candidate{
 		{field: "title", values: []string{page.Title}},
 		{field: "meta_description", values: []string{page.MetaDescription}},
-		{field: "h1", values: []string{page.H1}},
-		{field: "heading", values: append(slices.Clone(page.H2), page.H3...)},
 		{field: "og:title", values: collectMetaValuesIgnoreCase(page.OGTags, "og:title")},
 		{field: "og:description", values: collectMetaValuesIgnoreCase(page.OGTags, "og:description")},
 		{field: "twitter:title", values: collectMetaValuesIgnoreCase(page.TwitterTags, "twitter:title")},
@@ -190,53 +192,151 @@ func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
 	for _, k := range slices.Compact(extra) {
 		candidates = append(candidates, candidate{k, collectMetaValuesIgnoreCase(page.OGTags, k)})
 	}
-	client := page.Accessibility.ClientTemplate
-	// Only a description that is all template is a leak. Others can teach syntax.
-	alts := candidate{field: "image_alt"}
-	for _, img := range page.Images {
-		if (client == nil || !*client) && strings.TrimSpace(img.Alt) != "" && isPlaceholderOnlyText(img.Alt) {
-			alts.values = append(alts.values, img.Alt)
-		}
-	}
-	candidates = append(candidates, alts)
 	var fields []string
 	var tokens []string
 	seenToken := make(map[string]struct{})
-
-	for _, c := range candidates {
-		fieldMatched := false
-		for _, raw := range c.values {
-			matches := templateVariablePattern.FindAllString(raw, -1)
-			if client != nil && *client && (c.field == "heading" || c.field == "h1") {
-				matches = slices.DeleteFunc(matches, func(m string) bool { return !strings.HasPrefix(m, "%") })
-			}
-			if c.field != "heading" && isDefaultText(raw) {
-				matches = []string{cleanText(raw)}
-			}
-			if len(matches) == 0 {
-				continue
-			}
-			if isLikelyIntentionalTemplateDocExample(raw, matches) {
-				continue
-			}
-			fieldMatched = true
-			for _, m := range matches {
-				key := strings.ToLower(strings.TrimSpace(m))
-				if _, exists := seenToken[key]; exists {
-					continue
-				}
-				seenToken[key] = struct{}{}
-				if len(tokens) < maxTemplateLeakExamples {
-					tokens = append(tokens, strings.TrimSpace(m))
-				}
-			}
+	report := func(field string, matches []string) {
+		if len(matches) == 0 {
+			return
 		}
-		if fieldMatched {
-			fields = append(fields, c.field)
+		fields = append(fields, field)
+		for _, m := range matches {
+			key := strings.ToLower(strings.TrimSpace(m))
+			if _, exists := seenToken[key]; exists {
+				continue
+			}
+			seenToken[key] = struct{}{}
+			if len(tokens) < maxTemplateLeakExamples {
+				tokens = append(tokens, strings.TrimSpace(m))
+			}
 		}
 	}
+	unfilled := page.unfilled()
+	for _, c := range candidates {
+		var matches []string
+		for _, raw := range c.values {
+			matches = append(matches, placeholders(raw, true)...)
+		}
+		report(c.field, matches)
+		if c.field == "meta_description" {
+			report("h1", unfilled.H1)
+			report("heading", unfilled.Headings)
+		}
+	}
+	report("image_alt", unfilled.ImageAlts)
 
 	return fields, tokens
+}
+
+// placeholders finds the template text in one value, unless the value teaches how
+// to write templates.
+func placeholders(raw string, defaults bool) []string {
+	if defaults && isDefaultText(raw) {
+		return []string{cleanText(raw)}
+	}
+	matches := templateVariablePattern.FindAllString(raw, -1)
+	if isLikelyIntentionalTemplateDocExample(raw, matches) {
+		return nil
+	}
+	return matches
+}
+
+// unfilled returns the placeholders in headings and image descriptions. Pages
+// saved by earlier versions hold the texts themselves.
+func (page IssuePage) unfilled() seo.UnfilledText {
+	if u := page.ContentSignals.Unfilled; u != nil {
+		return *u
+	}
+	var u seo.UnfilledText
+	client := page.Accessibility.ClientTemplate != nil && *page.Accessibility.ClientTemplate
+	u.H1 = headingPlaceholders(page.H1, true, client)
+	for _, h := range slices.Concat(page.H2, page.H3) {
+		u.Headings = append(u.Headings, headingPlaceholders(h, false, client)...)
+	}
+	for _, img := range page.Images {
+		if !client && AltPlaceholder(img.Alt) {
+			u.ImageAlts = append(u.ImageAlts, img.Alt)
+		}
+	}
+	return u
+}
+
+// headingPlaceholders leaves out what a script fills in. No framework in the
+// browser fills in %title%.
+func headingPlaceholders(text string, h1, filled bool) []string {
+	found := placeholders(text, h1)
+	if filled {
+		found = slices.DeleteFunc(found, func(m string) bool { return strings.HasPrefix(m, "{{") })
+	}
+	return found
+}
+
+// AltPlaceholder reports a description that is all template. Others can teach
+// syntax.
+func AltPlaceholder(alt string) bool {
+	return strings.TrimSpace(alt) != "" && isPlaceholderOnlyText(alt)
+}
+
+// filledByScripts finds the parts of a page where a framework replaces
+// {{ name }} in the browser. Everything outside them stays as it is.
+func filledByScripts(root *html.Node) func(*html.Node) bool {
+	parts := map[*html.Node]bool{}
+	var directives []*html.Node
+	var app *html.Node
+	scripts, react, alpine := false, false, false
+	for n := range root.Descendants() {
+		if n.Type != html.ElementNode {
+			continue
+		}
+		scripts = scripts || executable(n)
+		react = react || hasAttr(n, "data-reactroot")
+		alpine = alpine || hasAttr(n, "x-data")
+		if app == nil && strings.EqualFold(attr(n, "id"), "app") {
+			app = n
+		}
+		if scriptTemplate(n) {
+			parts[root] = true
+		}
+		if clientBinding(n) {
+			directives = append(directives, n)
+		}
+	}
+	if app != nil && scripts && !react { // The usual place for Vue.
+		parts[app] = true
+	}
+	for _, n := range directives {
+		// Alpine shares two short forms with Vue, but never fills in braces.
+		if alpine && !clientBindingName(n, "v-", "ng-", "data-ng-", "data-bind") {
+			continue
+		}
+		// The framework starts somewhere above, at most below the body.
+		for n.Data != "html" && n.Data != "body" && n.Parent != nil && n.Parent.Data != "body" {
+			n = n.Parent
+		}
+		parts[n] = true
+	}
+	return func(n *html.Node) bool {
+		for ; len(parts) > 0 && n != nil; n = n.Parent {
+			if parts[n] {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// clientBinding finds attributes of frameworks that fill in {{ name }} inside the
+// page. React and pages built on a server never do.
+func clientBinding(n *html.Node) bool {
+	return clientBindingName(n, "v-", ":", "@", "ng-", "data-ng-", "data-bind")
+}
+
+func clientBindingName(n *html.Node, prefixes ...string) bool {
+	return slices.ContainsFunc(n.Attr, func(a html.Attribute) bool {
+		return slices.ContainsFunc(prefixes, func(p string) bool {
+			return strings.HasPrefix(a.Key, p) && (p == "data-bind") == (a.Key == p)
+		})
+	})
 }
 
 // splitTrailingBrandSuffixParts splits a single trailing spaced-delimiter brand

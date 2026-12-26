@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -137,7 +138,7 @@ func (p PageIdentity) content() string {
 
 // mediaHash covers what a page shows beside its text and ordinary images. Two
 // lessons can differ only in their video or drawing.
-func mediaHash(root *html.Node, base string) string {
+func mediaHash(root *html.Node, page, base string) string {
 	sum, any := sha256.New(), false
 	add := func(parts ...string) {
 		any = true
@@ -153,28 +154,33 @@ func mediaHash(root *html.Node, base string) string {
 			continue
 		}
 		if n.Namespace == "svg" {
-			// IDs and references to them can change with every request.
+			add(n.Data)
 			for _, a := range n.Attr {
-				switch a.Key {
-				case "d", "points", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "width", "height", "transform":
-					add(a.Key, a.Val)
+				// IDs and references to them can change with every request. A
+				// symbol from the page's own set is the picture itself.
+				local := strings.Contains(a.Val, "url(#") || strings.HasPrefix(a.Val, "#") && a.Key == "href" && n.Data != "use"
+				if a.Key == "id" || a.Key == "class" || a.Key == concealed || strings.HasPrefix(a.Key, "aria-") || strings.HasPrefix(a.Key, "data-") || local {
+					continue
 				}
+				if a.Key == "href" && !strings.HasPrefix(a.Val, "#") {
+					a.Val = mediaAddress(base, a.Val)
+				}
+				add(a.Key, a.Val)
 			}
 			continue
 		}
 		switch n.Data {
 		case "iframe", "frame", "embed", "object", "video", "audio", "source", "track":
-			for _, key := range []string{"src", "data-src", "data", "srcdoc"} {
+			add(n.Data, nonce.ReplaceAllString(attr(n, "srcdoc"), ""))
+			for _, key := range []string{"src", "data-src", "data", "poster"} {
 				if v := attr(n, key); v != "" {
-					if u, _, ok := resolveHTTPLinkMustParse(base, v); ok && key != "srcdoc" {
-						v = imageKey(u)
-					}
-					add(n.Data, v)
+					add(key, withoutOwnAddress(mediaAddress(base, v), page))
 				}
 			}
-		case "img":
-			if src := strings.TrimSpace(attr(n, "src")); strings.HasPrefix(strings.ToLower(src), "data:") && imageSource(base, n) == "data:image" {
-				add("img", src)
+			for _, key := range []string{"srcset", "data-srcset"} {
+				if v := attr(n, key); v != "" {
+					add(key, srcsetSource(base, v), v)
+				}
 			}
 		}
 	}
@@ -182,6 +188,48 @@ func mediaHash(root *html.Node, base string) string {
 		return ""
 	}
 	return hex.EncodeToString(sum.Sum(nil)[:16])
+}
+
+// A security value that changes with every answer.
+var nonce = regexp.MustCompile(`(?i)\snonce\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)`)
+
+// withoutOwnAddress hides the address of the page in the address of a frame. A
+// share button carries it, so it differs at each copy.
+func withoutOwnAddress(raw, page string) string {
+	u, err := url.Parse(raw)
+	own, wrong := url.Parse(page)
+	if err != nil || wrong != nil {
+		return raw
+	}
+	q := u.Query()
+	for name, values := range q {
+		for i, v := range values {
+			if w, err := url.Parse(v); err == nil && w.Host == own.Host && w.Host != "" && w.EscapedPath() == own.EscapedPath() {
+				q[name][i] = "this page"
+			}
+		}
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+// mediaAddress drops campaign tags from an address. Every other part of the query
+// can name another video, as in watch?v=1.
+func mediaAddress(base, raw string) string {
+	address, _, ok := resolveHTTPLinkMustParse(base, raw)
+	u, err := url.Parse(address)
+	if !ok || err != nil {
+		return raw
+	}
+	q := u.Query()
+	for name := range q {
+		switch key := strings.ToLower(name); {
+		case strings.HasPrefix(key, "utm_"), key == "gclid", key == "fbclid", key == "msclkid", key == "si":
+			q.Del(name)
+		}
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 // imageKey drops the parts of a query that change how an image is delivered.

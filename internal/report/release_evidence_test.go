@@ -332,3 +332,17 @@ func TestReleaseUnobservedBaselinePreservesTargetControls(t *testing.T) {
 		})
 	}
 }
+
+// One placeholder that was there before must not cover a new one elsewhere.
+func TestReleaseSeesATemplateMove(t *testing.T) {
+	leak := func(fields string) []seo.DetectedIssue {
+		i := finding(releaseEvidenceURL, extract.IssueCodeTemplateVariableLeak)
+		i.Details = "fields=" + fields + " tokens={{ page.title }}"
+		return []seo.DetectedIssue{i}
+	}
+	for _, tc := range []struct{ before, after, want string }{{"h1", "h1", ReleasePass}, {"h1", "h1,heading", ReleaseRegression}, {"heading", "h1", ReleaseRegression}, {"h1,heading", "h1", ReleasePass}} {
+		before, after := releaseEvidenceRun(t, 1), releaseEvidenceRun(t, 2)
+		before.Issues, after.Issues = leak(tc.before), leak(tc.after)
+		checkEvidenceVerdict(t, before, after, tc.want)
+	}
+}

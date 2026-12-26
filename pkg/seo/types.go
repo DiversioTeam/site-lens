@@ -265,9 +265,18 @@ type ContentSignals struct {
 	ContentWords        *int               `json:"content_words,omitempty"` // words outside menus, site header and footer
 	Titles              []string           `json:"titles,omitempty"`        // head titles, only when they differ
 	Media               string             `json:"media,omitempty"`         // hash of frames, players and drawings
+	Unfilled            *UnfilledText      `json:"unfilled,omitempty"`      // nil when the page was not checked for it
 	NormalizedTokenHash string             `json:"normalized_token_hash,omitempty"`
 	TopTerms            []ContentFrequency `json:"top_terms,omitempty"`
 	TopBigrams          []ContentFrequency `json:"top_bigrams,omitempty"`
+}
+
+// UnfilledText holds template placeholders such as {{ name }} that nothing on the
+// page fills in, by the place where they appear.
+type UnfilledText struct {
+	H1        []string `json:"h1,omitempty"`
+	Headings  []string `json:"headings,omitempty"`
+	ImageAlts []string `json:"image_alts,omitempty"`
 }
 
 // ContentFrequency is one normalized term or n-gram and its deterministic
@@ -362,7 +371,7 @@ type ControlNames struct {
 // Pointer/evaluated flags preserve fail-closed semantics for older SQLite rows
 // created before these fields existed.
 type AccessibilitySignals struct {
-	ClientTemplate           *bool               `json:"client_template,omitempty"`
+	ClientTemplate           *bool               `json:"client_template,omitempty"` // replaced by ContentSignals.Unfilled
 	HasNavigation            *bool               `json:"has_navigation,omitempty"`
 	SkipLink                 bool                `json:"skip_link,omitempty"`
 	LinkLocators             map[string]string   `json:"link_locators,omitempty"`
@@ -383,6 +392,7 @@ type AccessibilitySignals struct {
 	UnlabelledLinksEvaluated bool                `json:"unlabelled_links_evaluated,omitempty"`
 	UnlabelledLinksCount     int                 `json:"unlabelled_links_count,omitempty"`
 	HiddenLinksCount         int                 `json:"hidden_links_count,omitempty"` // part of UnlabelledLinksCount
+	HiddenTargets            []string            `json:"hidden_targets,omitempty"`     // where these links lead
 	UnlabelledLinkExamples   []string            `json:"unlabelled_link_examples,omitempty"`
 }
 

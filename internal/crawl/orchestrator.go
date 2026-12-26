@@ -745,6 +745,9 @@ func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, de
 	}
 	internalLinksCount, externalLinksCount := recomputeExtractedLinkCounts(pageKey, extraction.Links)
 	refresh := extraction.ContentSignals.RefreshURL
+	if refresh != "" {
+		o.scheduler.rememberPrivateAccess(refresh)
+	}
 	extraction.ContentSignals.RefreshURL = normalize.RedactURL(refresh)
 	inserted, err := o.store.SavePage(ctx, PageRecord{
 		Passages:           extraction.Passages,

@@ -241,15 +241,22 @@ func TestAddressOfAnUnfinishedRun(t *testing.T) {
 func TestResumeKeepsBrokenAddressesAndTheLimit(t *testing.T) {
 	for _, c := range []struct {
 		trigger, refusal string
+		redirect         string
 	}{
-		{"BEFORE INSERT ON crawl_recovery WHEN NEW.attempted > 1", "cannot continue"},
-		{"BEFORE INSERT ON url_attempts WHEN NEW.normalized_url LIKE '%/dead2'", "cannot continue"},
+		{"BEFORE INSERT ON crawl_recovery WHEN NEW.attempted > 1", "cannot continue", ""},
+		{"BEFORE INSERT ON crawl_recovery WHEN NEW.attempted > 1", "cannot continue", "http://[broken"},
+		{"BEFORE INSERT ON url_attempts WHEN NEW.normalized_url LIKE '%/dead2'", "cannot continue", ""},
 	} {
 		t.Run(c.trigger, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			hits := 0
 			fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
 				hits++
+				if c.redirect != "" && r.URL.Path != "/" && r.URL.Path != "/robots.txt" {
+					w.Header().Set("Location", c.redirect)
+					w.WriteHeader(302)
+					return
+				}
 				if r.URL.Path != "/" {
 					http.NotFound(w, r)
 					return

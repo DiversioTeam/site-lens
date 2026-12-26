@@ -459,8 +459,17 @@ func changeLines(d RunDiff) (lines []string) {
 	}
 	pages := map[string]map[string]bool{}
 	var order []string
+	open := map[string]bool{}
+	for _, f := range d.FindingChanges {
+		if f.Change == "still_failing" || f.Change == "introduced" {
+			open[f.Code+" "+f.URL] = true
+		}
+	}
 	for _, f := range d.FindingChanges {
 		text := changeText(f)
+		if strings.HasPrefix(text, "Resolved") && open[f.Code+" "+f.URL] {
+			continue // Another part of the page still has the problem.
+		}
 		if text == "" {
 			continue
 		}

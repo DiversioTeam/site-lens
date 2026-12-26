@@ -55,6 +55,9 @@ func typedNodeWithContext(value any, ctx entityContext, legacy bool) bool {
 		if raw, ok := v["@context"]; ok && !legacy {
 			ctx = ctx.with(raw, 0)
 		}
+		if !legacy {
+			v = ctx.keywords(v)
+		}
 		recognized := func(raw any) bool {
 			name, _ := raw.(string)
 			name = strings.TrimSpace(name)

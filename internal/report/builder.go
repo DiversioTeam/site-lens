@@ -726,10 +726,11 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 }
 
 func buildAIGEOSummary(e evidence, codeCounts map[string]int) AIGEOSummary {
-	htmlPages := len(e.distinct)
+	// Count addresses. Of two copies, one can lack the markup.
+	htmlPages := len(e.pages)
 	validJSONLD := 0
-	for _, u := range e.distinct {
-		if e.pages[u].HasValidJSONLD {
+	for _, p := range e.pages {
+		if p.HasValidJSONLD {
 			validJSONLD++
 		}
 	}

@@ -814,7 +814,7 @@ func TestLazyImagesNeedDescriptions(t *testing.T) {
 		for _, img := range imagesMissingAlt(p.Images) {
 			got += img.URL
 		}
-		if got != want {
+		if got, _, _ = strings.Cut(got, "#"); got != want {
 			t.Error(body, got)
 		}
 	}
@@ -1082,6 +1082,8 @@ func TestCopiesShowTheSameMedia(t *testing.T) {
 		`<iframe src="/v/1"></iframe>`: `<iframe src="/v/2"></iframe>`, `<video><source src="1.mp4"></video>`: `<video><source src="2.mp4"></video>`,
 		`<object data="1.pdf"></object>`: `<object data="2.pdf"></object>`, `<svg><path d="M0 0"/></svg>`: `<svg><path d="M1 1"/></svg>`,
 		`<img src="data:image/png;base64,AAAA" alt="Step">`: `<img src="data:image/png;base64,BBBB" alt="Step">`,
+		`<video poster="1.png"></video>`:                    `<video poster="2.png"></video>`, `<svg><use href="#cat"/></svg>`: `<svg><use href="#dog"/></svg>`,
+		`<iframe src="/play?v=1"></iframe>`: `<iframe src="/play?v=2"></iframe>`,
 	} {
 		one, two, same := identity("/a", a), identity("/b", b), identity("/c", a)
 		if keys := PageKeys([]PageIdentity{one, two, same}); keys[one.URL] == keys[two.URL] || keys[one.URL] != keys[same.URL] {
@@ -1109,5 +1111,73 @@ func TestLineBreakInAnAddress(t *testing.T) {
 	page.Links, page.Images = nil, nil
 	if raw, _ := json.Marshal(page); strings.Contains(string(raw), "secret") {
 		t.Fatal(string(raw))
+	}
+}
+
+// These differ at each address or request, but show the same thing.
+func TestCopiesIgnoreWhatNobodySees(t *testing.T) {
+	media := func(path, body string) string {
+		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test"+path, []byte("<title>News</title><main>"+body+"</main>"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.ContentSignals.Media
+	}
+	for a, b := range map[string]string{
+		`<iframe src="https://like.test/?href=https%3A%2F%2Fsite.test%2Fpost"></iframe>`: `<iframe src="https://like.test/?href=https%3A%2F%2Fsite.test%2Fpost%3Fref%3Dmenu"></iframe>`,
+		`<iframe src="https://video.test/1?si=a&utm_source=x"></iframe>`:                 `<iframe src="https://video.test/1?si=b"></iframe>`,
+		`<iframe srcdoc="<script nonce='a1'></script><p>Hi"></iframe>`:                   `<iframe srcdoc="<script nonce='b2'></script><p>Hi"></iframe>`,
+		`<svg id="i1"><path d="M0 0" fill="url(#g1)"/></svg>`:                            `<svg id="i2"><path d="M0 0" fill="url(#g2)"/></svg>`,
+	} {
+		if media("/post", a) != media("/post?ref=menu", b) {
+			t.Error(a)
+		}
+	}
+}
+
+// Each site writes the address of the vocabulary in its own way.
+func TestSpellingsOfTheVocabulary(t *testing.T) {
+	for context, want := range map[string]bool{
+		`"https://schema.org"`: true, `"http://www.schema.org/"`: true, `"schema.org"`: true, `"//schema.org"`: true, `" HTTPS://Schema.org/ "`: true,
+		`{"@vocab":"http://schema.org/"}`: true, `{"s":"https://schema.org/","@vocab":"s:"}`: true, `["https://schema.org",{"kind":"@type"}]`: true,
+		`"https://example.org/terms"`: false, `"https://notschema.org"`: false,
+	} {
+		p := entityFixture(t, []string{`{"@context":` + context + `,"@type":"Product","name":"Boat"}`}, "<p>Boat</p>")
+		if got := len(p.Nodes) > 0 && p.Nodes[0].Vocabulary != "unsupported"; got != want {
+			t.Error(context, p.Nodes)
+		}
+	}
+}
+
+// Only the part that a script fills may hold template text.
+func TestTemplateTextOutsideOfAnApp(t *testing.T) {
+	for page, want := range map[string]string{
+		`<main><h1>{{ page.title }}</h1></main>`:                                                               "h1",
+		`<main><h1>Tides</h1><h2>{{ page.part | escape }}</h2></main>`:                                         "heading",
+		`<main x-data="{on:1}"><button @click="on=0" :class="x">Menu</button><h1>{{ page.title }}</h1></main>`: "h1",
+		`<div><h1>{{ page.title }}</h1></div><div><p v-if="on">Menu</p></div>`:                                 "h1",
+		`<main v-cloak><h1>{{ page.title }}</h1></main>`:                                                       "",
+		`<div id="app"><h1>{{ page.title }}</h1></div><script src="/app.js"></script>`:                         "",
+		`<main><h1>Tides</h1><img src="/a.png" alt="{{ image.alt }}"></main>`:                                  "image_alt",
+		`<main ng-app="shop"><h1>{{ page.title }}</h1><img src="/a.png" alt="{{ image.alt }}"></main>`:         "",
+		`<main><h1>How to write {{ in a template</h1></main>`:                                                  "",
+	} {
+		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte("<title>Tide tables</title><body>"+page))
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := IssuePage{URL: "https://site.test/", StatusCode: 200, ContentType: "text/html", Title: p.Title, H1: p.H1, Images: p.Images, ContentSignals: p.ContentSignals}
+		fields, _ := detectTemplateVariableLeaks(in)
+		if strings.Join(fields, ",") != want {
+			t.Error(page, fields)
+		}
+	}
+}
+
+func TestTitleThatShowsNothing(t *testing.T) {
+	for title, want := range map[string]string{"": IssueCodeMissingTitle, "\u200b": IssueCodeMissingTitle, "\u00a0 \ufeff": IssueCodeMissingTitle, "Opening hours of the harbour": ""} {
+		if code, _ := TitleProblem(title); code != want {
+			t.Errorf("%q: %s", title, code)
+		}
 	}
 }

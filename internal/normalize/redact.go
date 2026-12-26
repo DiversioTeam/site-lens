@@ -195,7 +195,10 @@ func secretStart(part string, encoded bool) int {
 			return 0
 		}
 		start += len(name) + 1
-		if credential(unescape(name), value) {
+		// Another pair can stand in front of it, as in mode=1,token=secret.
+		name = unescape(name)
+		name = name[strings.LastIndexAny(name, ",;:|+ ")+1:]
+		if credential(name, value) {
 			return start
 		}
 	}

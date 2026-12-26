@@ -1230,6 +1230,22 @@ func (e IssueRuleEngine) withDefaults() IssueRuleEngine {
 	return e
 }
 
+// TitleProblem checks one title alone.
+func TitleProblem(title string) (code, details string) {
+	// Invisible characters show nothing in a tab or a search result.
+	if strings.TrimFunc(title, func(r rune) bool { return unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) }) == "" {
+		return IssueCodeMissingTitle, "title is empty"
+	}
+	length, chars := textLengths(title)
+	switch {
+	case length < DefaultTitleTooShortMin && (length < 8 || length < 2*chars): // Four wide characters can hold a full name.
+		return IssueCodeTitleTooShort, fmt.Sprintf("%s min=%d", lengthDetail("title", length, chars), DefaultTitleTooShortMin)
+	case length > DefaultTitleTooLongMax:
+		return IssueCodeTitleTooLong, fmt.Sprintf("%s max=%d", lengthDetail("title", length, chars), DefaultTitleTooLongMax)
+	}
+	return "", ""
+}
+
 func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	issues := make([]seo.DetectedIssue, 0, 22)
 	if page.ContentSignals.ScriptOnly {
@@ -1241,14 +1257,8 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	if titles := page.ContentSignals.Titles; len(titles) > 1 {
 		// The right title may already be there, behind an old one.
 		issues = append(issues, e.issue(page, IssueCodeMultipleTitles, fmt.Sprintf("titles=%d first=%q", len(titles), titles[0])))
-	} else if strings.TrimSpace(page.Title) == "" {
-		issues = append(issues, e.issue(page, IssueCodeMissingTitle, "title is empty"))
-	} else if titleLength, chars := textLengths(page.Title); titleLength < DefaultTitleTooShortMin && (titleLength < 8 || titleLength < 2*chars) { // Four wide characters can hold a full name.
-		issues = append(issues, e.issue(page, IssueCodeTitleTooShort,
-			fmt.Sprintf("%s min=%d", lengthDetail("title", titleLength, chars), DefaultTitleTooShortMin)))
-	} else if titleLength > DefaultTitleTooLongMax {
-		issues = append(issues, e.issue(page, IssueCodeTitleTooLong,
-			fmt.Sprintf("%s max=%d", lengthDetail("title", titleLength, chars), DefaultTitleTooLongMax)))
+	} else if code, details := TitleProblem(page.Title); code != "" {
+		issues = append(issues, e.issue(page, code, details))
 	}
 	if fields, tokens := detectTemplateVariableLeaks(page); len(tokens) > 0 {
 		i := e.issue(page, IssueCodeTemplateVariableLeak,

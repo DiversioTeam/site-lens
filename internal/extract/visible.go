@@ -17,15 +17,16 @@ func scriptOnly(root *html.Node, out *seo.PageExtraction) bool {
 	if len(out.Links) > 0 || len(out.Images) > 0 || out.H1Count > 1 {
 		return false
 	}
+	announced := out.MainText != "" && announcedAsBusy(root, out.MainText)
 	headings := slices.Concat(out.H2, out.H3)
 	if out.H1Count > 0 {
 		headings = append(headings, out.H1)
 	}
-	if slices.ContainsFunc(headings, func(s string) bool { return s == "" || !loadingText(s) }) {
+	if slices.ContainsFunc(headings, func(s string) bool { return s == "" || !loadingText(s, announced) }) {
 		return false
 	}
 	scripts, mount := false, false
-	waiting := out.MainText != "" && loadingText(out.MainText)
+	waiting := out.MainText != "" && loadingText(out.MainText, announced)
 	var content func(*html.Node) bool
 	content = func(n *html.Node) bool {
 		if n.Type == html.ElementNode {
@@ -49,8 +50,12 @@ func scriptOnly(root *html.Node, out *seo.PageExtraction) bool {
 				if !strings.EqualFold(strings.TrimSpace(attr(n, "type")), "hidden") {
 					return true
 				}
+			case "svg":
+				if waiting && spinner(n) {
+					return false
+				}
 			case "path", "rect", "circle", "ellipse", "line", "polygon", "polyline", "image", "use":
-				if n.Namespace == "svg" && !waiting { // A spinner is no content.
+				if n.Namespace == "svg" {
 					return true
 				}
 			case "symbol", "defs":
@@ -81,9 +86,40 @@ func executable(n *html.Node) bool {
 	return kind == "" || kind == "module" || strings.HasSuffix(kind, "javascript")
 }
 
+// spinner reports a small drawing without words, as beside a loading message.
+func spinner(n *html.Node) bool {
+	shapes := 0
+	for d := range n.Descendants() {
+		if d.Type == html.TextNode && d.Parent.Data == "text" && strings.TrimSpace(d.Data) != "" || d.Data == "image" {
+			return false
+		}
+		switch d.Data {
+		case "path", "rect", "circle", "ellipse", "line", "polygon", "polyline", "use":
+			shapes++
+		}
+	}
+	return shapes <= 12
+}
+
+// announcedAsBusy reports that the markup itself calls all the text a message
+// about progress.
+func announcedAsBusy(root *html.Node, text string) bool {
+	for n := range root.Descendants() {
+		if n.Type != html.ElementNode {
+			continue
+		}
+		role := strings.ToLower(strings.TrimSpace(attr(n, "role")))
+		if (strings.EqualFold(attr(n, "aria-busy"), "true") || role == "status" || role == "progressbar") && cleanText(textContent(n)) == text {
+			return true
+		}
+	}
+	return false
+}
+
 // loadingText accepts only words that ask to wait, with at most two more, as in
-// "Loading your dashboard" or "Loading photos…". "Loading dock open" is content.
-func loadingText(text string) bool {
+// "Loading your dashboard" or "Loading photos…". "Loading dock open" and "Page
+// loading speed" are content. Announced text needs no dots.
+func loadingText(text string, announced bool) bool {
 	text = strings.ToLower(strings.TrimSpace(text))
 	if utf8.RuneCountInString(text) > 40 {
 		return false
@@ -96,12 +132,22 @@ func loadingText(text string) bool {
 			if last, _ := utf8.DecodeLastRuneInString(before); wait == "loading" && unicode.IsLetter(last) {
 				continue // Downloading is content.
 			}
-			rest := strings.FieldsFunc(strings.ReplaceAll(before+" "+after, "please wait", " "), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsMark(r) })
-			if wait == "loading" && len(rest) > 0 && !strings.Contains(text, "please wait") && !strings.Contains(text, "...") && !strings.Contains(text, "…") &&
-				!slices.Contains([]string{"your", "the", "this", "app", "application", "page", "content", "data", "site"}, rest[0]) {
-				return false
+			split := func(s string) []string {
+				return strings.FieldsFunc(strings.ReplaceAll(s, "please wait", " "), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsMark(r) })
 			}
-			return len(rest) <= 2
+			first, rest := split(before), split(after)
+			if wait == "loading" && !announced && !strings.Contains(text, "please wait") && !strings.Contains(text, "...") && !strings.Contains(text, "…") {
+				subject := []string{"app", "application", "page", "content", "data", "site"}
+				switch {
+				case len(first) > 0 && len(rest) > 0:
+					return false
+				case len(first) > 0: // Page loading
+					return len(first) <= 2 && slices.Contains(subject, first[len(first)-1])
+				case len(rest) > 0 && !slices.Contains([]string{"your", "the", "this"}, rest[0]):
+					return len(rest) == 1 && slices.Contains(subject, rest[0])
+				}
+			}
+			return len(first)+len(rest) <= 2
 		}
 	}
 	return false

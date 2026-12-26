@@ -126,8 +126,9 @@ PROJECT_SLUG="${SITE_LENS_PROJECT:?Set SITE_LENS_PROJECT}"
 
 # 1. Crawl, check AI readiness and find issues. Keep the ID of this very run.
 # Another site can use the same database, so the newest run may not be yours.
-RUN_ID="$(site-lens --db "$DB_PATH" crawl run --project "$PROJECT_SLUG" "$SITE_URL" |
-  tee /dev/stderr | sed -n 's/^Created run \([0-9][0-9]*\)$/\1/p')"
+OUTPUT="$(site-lens --db "$DB_PATH" crawl run --project "$PROJECT_SLUG" "$SITE_URL")"
+printf '%s\n' "$OUTPUT"
+RUN_ID="$(printf '%s\n' "$OUTPUT" | sed -n 's/^Created run \([0-9][0-9]*\)$/\1/p')"
 
 # 2. Write the report package of that run
 site-lens --db "$DB_PATH" report generate --run "$RUN_ID"

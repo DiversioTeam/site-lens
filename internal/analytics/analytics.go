@@ -289,6 +289,9 @@ func ParseSnapshotJSON(data []byte, fallbackSource seo.AnalyticsSource) (seo.Ana
 	if err := searchRange(&m.Clicks, impressions, &m.AverageCTR, &m.AveragePosition); err != nil {
 		return seo.AnalyticsSnapshot{}, fmt.Errorf("metrics: %w", err)
 	}
+	if m.Has("sessions") && max(m.OrganicSessions, m.AIReferralSessions) > m.Sessions {
+		return seo.AnalyticsSnapshot{}, fmt.Errorf("%d sessions cannot include %d from one channel", m.Sessions, max(m.OrganicSessions, m.AIReferralSessions))
+	}
 	if snap.Metrics.AIReferralSessions > 0 && snap.Metrics.AIReferralConvRate == 0 && snap.Metrics.AIReferralKeyEvents > 0 {
 		snap.Metrics.AIReferralConvRate = float64(snap.Metrics.AIReferralKeyEvents) / float64(snap.Metrics.AIReferralSessions)
 	}
@@ -403,7 +406,7 @@ func SummarizeLongitudinal(snapshots []seo.AnalyticsSnapshot) *LongitudinalSumma
 	}
 	// Compare only periods of one source and property. Others count something else.
 	for _, prev := range slices.Backward(ordered[:len(ordered)-1]) {
-		if prev.Source != latest.Source || prev.PropertyID != "" && latest.PropertyID != "" && prev.PropertyID != latest.PropertyID || prev.PeriodEnd == latest.PeriodEnd || !similarLength(prev, latest) {
+		if prev.Source != latest.Source || prev.PropertyID != latest.PropertyID || prev.PeriodEnd == latest.PeriodEnd || !similarLength(prev, latest) {
 			continue
 		}
 		a, b := prev.Metrics, latest.Metrics

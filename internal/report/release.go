@@ -362,12 +362,8 @@ func (d *ReleaseDecision) checkNewIssues(base, target releaseRouteEvidence) {
 		if code != extract.IssueCodeBrokenInternalLink || target.eligible(target.pages[target.key], code) {
 			d.Eligible = append(d.Eligible, code)
 		}
-		if base.deliveredWithout(code) {
-			before = append(slices.Clone(before), "")
-		}
-		if len(after) == 0 && target.deliveredWithout(code) {
-			after = []string{""}
-		}
+		before = append(slices.Clone(before), base.delivered(code)...)
+		after = append(slices.Clone(after), target.delivered(code)...)
 		previous := map[string]bool{}
 		for _, v := range before {
 			previous[v] = true
@@ -382,7 +378,7 @@ func (d *ReleaseDecision) checkNewIssues(base, target releaseRouteEvidence) {
 			}
 		}
 		slices.Sort(after)
-		for _, v := range after {
+		for _, v := range slices.Compact(after) {
 			if !previous[v] {
 				note := "New finding on " + d.Target.URL
 				if v != "" {
@@ -397,21 +393,19 @@ func (d *ReleaseDecision) checkNewIssues(base, target releaseRouteEvidence) {
 	}
 }
 
-// deliveredWithout looks at the title itself where the rules leave the finding
-// out. A script may still set the title, and a second title may be a good one,
-// but a release must not pass while the delivered title is empty or a template.
-func (e releaseRouteEvidence) deliveredWithout(code string) bool {
+// delivered looks at the title itself where the rules leave the finding out. A
+// script may still set the title, but a release must not pass while the delivered
+// title is empty or a template.
+func (e releaseRouteEvidence) delivered(code string) []string {
 	p, ok := e.pages[e.key]
-	if !ok {
-		return false
+	switch {
+	case !ok:
+	case code == extract.IssueCodeMissingTitle && p.ScriptOnly && strings.TrimSpace(p.Title) == "":
+		return []string{""}
+	case code == extract.IssueCodeTemplateVariableLeak:
+		return extract.TemplateFields(p.Title, p.MetaDescription)
 	}
-	switch code {
-	case extract.IssueCodeMissingTitle:
-		return strings.TrimSpace(p.Title) == "" && (p.ScriptOnly || len(e.findings[e.key][extract.IssueCodeMultipleTitles]) > 0)
-	case extract.IssueCodeTemplateVariableLeak:
-		return p.ScriptOnly && extract.LeaksTemplate(p.Title, p.MetaDescription)
-	}
-	return false
+	return nil
 }
 
 // Provider evidence retains only a digest of the query, including for URLs

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"sort"
@@ -45,11 +46,11 @@ type entityContext struct {
 }
 
 func schemaIRI(v string) bool {
-	switch strings.TrimSuffix(v, "/") {
-	case "https://schema.org", "http://schema.org", "https://schema.org/docs/jsonldcontext.jsonld", "http://schema.org/docs/jsonldcontext.jsonld":
-		return true
-	}
-	return false
+	// Sites write this address in many ways. Search engines accept them.
+	v = strings.ToLower(strings.TrimSpace(v))
+	v = strings.TrimPrefix(strings.TrimPrefix(v, "https:"), "http:")
+	v = strings.TrimPrefix(strings.TrimPrefix(v, "//"), "www.")
+	return v == "schema.org" || v == "schema.org/" || v == "schema.org/docs/jsonldcontext.jsonld"
 }
 
 func (c entityContext) term(v string) string {
@@ -74,6 +75,25 @@ func (c entityContext) schemaTerm(v string) (string, bool) {
 		v = alias
 	}
 	return t, t != "" && !strings.Contains(t, ":") && (t != v || c.vocab == "schema.org")
+}
+
+// keywords gives keys such as "type" their standard name when the context
+// declares them as another word for @type.
+func (c entityContext) keywords(v map[string]any) map[string]any {
+	var out map[string]any
+	for k := range v {
+		if name := c.prefix[k]; strings.HasPrefix(name, "@") && v[name] == nil {
+			if out == nil {
+				out = maps.Clone(v)
+			}
+			out[name] = v[k]
+			delete(out, k)
+		}
+	}
+	if out == nil {
+		return v
+	}
+	return out
 }
 
 func (c entityContext) with(ctx any, depth int) entityContext {
@@ -106,6 +126,7 @@ func (c entityContext) with(ctx any, depth int) entityContext {
 		for k, a := range c.prefix {
 			aliases[k] = a
 		}
+		vocabulary := ""
 		for k, raw := range v {
 			if spec, ok := raw.(map[string]any); ok {
 				raw = spec["@id"]
@@ -115,13 +136,20 @@ func (c entityContext) with(ctx any, depth int) entityContext {
 				return entityContext{vocab: "unsupported"}
 			}
 			if k == "@vocab" {
-				c = c.with(alias, depth+1)
+				vocabulary = alias
 				continue
 			}
 			if strings.HasPrefix(k, "@") || alias == "" {
 				continue
 			}
 			aliases[k] = alias
+		}
+		if _, ok := v["@vocab"]; ok {
+			// It may use a prefix from the same context.
+			if name, rest, ok := strings.Cut(vocabulary, ":"); ok && aliases[name] != "" && !strings.HasPrefix(rest, "//") {
+				vocabulary = aliases[name] + rest
+			}
+			c = c.with(vocabulary, depth+1)
 		}
 		c.prefix = aliases
 	default:
@@ -222,6 +250,7 @@ func (g *entityGraph) walk(x any, path string, ctx entityContext, locale string,
 				g.finding(seo.EntityFinding{Layer: "vocabulary", State: "unknown", Code: "unsupported_context", Source: path + "/@context", Reason: "Context is outside the pinned local vocabulary."})
 			}
 		}
+		v = ctx.keywords(v)
 		if lang := scalarValue(v["@language"]); lang != "" {
 			locale = lang
 		}

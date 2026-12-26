@@ -68,7 +68,7 @@ func scheduleCommand(ctx context.Context, args []string, globalFlags map[string]
 		return err
 	}
 	opts := schedule.Options{Dir: flags["dir"], Database: globalFlags["db"], Foreground: foreground, DryRun: preview, Now: now,
-		Notify: func(n schedule.Notice) { _ = json.NewEncoder(os.Stdout).Encode(n) }}
+		Notify: func(n schedule.Notice) { outputFailed(json.NewEncoder(os.Stdout).Encode(n)) }}
 	return schedule.Run(ctx, plan, opts, executeScheduled)
 }
 

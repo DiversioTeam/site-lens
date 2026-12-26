@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -51,6 +52,30 @@ func (db *DB) RunDiscovery(runID int64) (*seo.Discovery, error) {
 	}
 	if err = validateDiscovery(&d); err != nil {
 		return nil, err
+	}
+	// An earlier version may have saved a key that is hidden today.
+	hide := func(addresses ...*string) {
+		for _, a := range addresses {
+			*a = normalize.RedactURL(*a)
+		}
+	}
+	for i := range d.Inventory {
+		r := &d.Inventory[i]
+		hide(&r.URL, &r.Preferred, &r.MigrationTarget)
+		for j := range r.Aliases {
+			hide(&r.Aliases[j])
+		}
+	}
+	for i := range d.Manifests {
+		m := &d.Manifests[i]
+		hide(&m.URL, &m.FinalURL, &m.Parent)
+	}
+	for i := range d.Memberships {
+		m := &d.Memberships[i]
+		hide(&m.URL)
+		for j := range m.Alternates {
+			hide(&m.Alternates[j].URL)
+		}
 	}
 	return &d, nil
 }

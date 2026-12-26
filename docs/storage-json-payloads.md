@@ -518,7 +518,9 @@ the companion table or row have unknown document types.
 
 A short HTML refresh saves its resolved destination in
 `content_signals_json.refresh_url`. New pages also record
-`accessibility_json.client_template` and `accessibility_json.has_navigation`.
+`accessibility_json.has_navigation`, `accessibility_json.hidden_targets` (where
+hidden links without a name lead) and `content_signals_json.unfilled` (template
+text outside of the parts that a script fills).
 An absent flag means the check was unavailable. A fresh crawl collects
 these facts. Reading a report leaves the stored rows untouched.
 
