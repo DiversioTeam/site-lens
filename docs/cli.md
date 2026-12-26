@@ -17,7 +17,7 @@ Open `first-report/stakeholder.html`. Choose a new folder each time.
 Without `--out`, the command creates `./site-lens-report-<host>-<date>`
 using the UTC date and adds a number if needed. It uses the same delays,
 robots rules and exit codes as `crawl run` and checks declared sitemaps.
-The default limit is 100 attempts. Failed requests count too. Sitemap
+Use `--delay 2` to wait two seconds between pages. The default limit is 100 attempts unless you set `crawl.max_urls`. Failed requests count too. Sitemap
 pages can use up the limit before the crawler follows links. If the limit
 leaves pages waiting, there is no score. The suggested limit covers known
 pages only. More links may turn up. The summary shows up to three page
@@ -104,6 +104,8 @@ site-lens analytics summary --site example.com --format json --read-only
 
 ## Audit a release or migration
 
+First save the [inventory example](route-inventory.md#a-first-inventory) as `routes.json`. Edit the paths and origins to match your site.
+
 ```bash
 # Follow sitemap declarations and check the routes the owner expects.
 site-lens crawl run https://example.org/ --discover-sitemaps --inventory ./routes.json
@@ -186,6 +188,8 @@ The technical report includes the detailed evidence. The health score
 does not establish indexation, AI citations or accessibility conformance.
 
 ## Check a release, benchmark answers and prepare a summary
+
+For a complete local check, try the [title-loss example](../README.md#fail-ci-when-a-page-loses-its-title). To use your site, copy [the production contract](../testdata/release/production.json) to `production.json`. Update both origins, expected routes and the target revision before checking your saved runs.
 
 ```bash
 # Check the intended routes using two existing run IDs.
@@ -270,13 +274,19 @@ For saved PageSpeed Insights responses, the [field data importer](experience.md#
 
 Start with the run's completion reason and coverage. In [report v2](reporting-and-longitudinal-tracking.md), incomplete samples and runs with no eligible HTML return null health scores and an explanation. A previous failure counts as fixed only after a successful retest. Older databases remain readable. Comparisons across URL identity versions require a fresh baseline.
 
-Each logical attempt can include the [HTTP response history](crawler-scheduler.md#response-history). Use `query --run 1 --status all --format json --read-only` to inspect the latest attempts and `--limit` to adjust the result count. New runs keep distinct hosts, path separators and query ordering. A redirect can therefore reveal a real host change.
+Read `attempted`, `saved_pages`, `waiting` and `completion_reason` in the report’s `run` object. Waiting includes addresses that passed the filters but never got a turn. If the reason is `budget`, check the page, request, time and byte limits. For `rate_limited`, retry later.
+
+Use `query --run 1 --status all --format json --read-only` to inspect the [response history](crawler-scheduler.md#response-history). Each address appears once. A redirect keeps its history and its successful destination has its own result. Use `--limit` to change the number of results.
+
+Use an HTTP code from 100 to 599 or `2xx`, `3xx`, `4xx`, `5xx`, `all`, `broken`, `blocked`, `error`, `network` or `0`. Specific reasons include `robots_denied`, `robots_unavailable`, `out_of_scope`, `filtered_out` and `budget_exceeded`. Use `--status 429` for page rate limits and `--status robots_unavailable` if the crawler could not read the site rules.
 
 ## Configuration
 
 Global flags `--db <path>` and `--config <path>` can be placed before or after any command. The default database is `~/.site-lens/site-lens.db`. Supply an explicit JSON file with `--config` to override built-in defaults or configure [crawl filters](crawler-filtering.md#configure-the-cli).
 
-The [request policy](crawler-robots.md) applies to every hop and auxiliary file. Default scope is the seed origin, with a same-host public HTTP-to-HTTPS upgrade. A redirect to a different host stops by default. Seed the intended final host when possible. The CLI is serial by default. Explicitly paused jobs can resume under their original budgets. Hard interruptions require a fresh run.
+The [request policy](crawler-robots.md) applies to every request. A public starting address may switch to HTTPS or move between a registered name and its `www` address. Other destinations are shown without contacting them. An explicit sitemap on the starting site follows an allowed move. For an unrelated redirect, the crawler keeps the original site for that sitemap. Enabling external crawling also keeps the starting address.
+
+The crawler uses one worker by default. It waits up to 30 seconds for `Crawl-delay` and reports larger values. If `robots.txt` returns 429 with a wait of at most a minute, the crawler tries once more within the remaining limits. If the rules cannot be decoded, it leaves the pages for a later crawl.
 
 ## Documentation
 
@@ -292,7 +302,7 @@ The [request policy](crawler-robots.md) applies to every hop and auxiliary file.
 
 ## Capture evidence for check
 
-With `--revision`, a crawl that saves no page but gets an HTTP response prints the reason to stderr and exits 0. Let `check` decide. Without a response or without `--revision`, saving no page means exit 1.
+With `--revision`, a recorded page response, even a redirect, lets an empty crawl exit 0. Read the reason on stderr and use `check` for the verdict. Without a page response or without `--revision`, an empty crawl exits 1. A robots response alone does not count.
 
 ## Input checks
 
@@ -307,11 +317,11 @@ for each page and referral source.
 
 ## Database and recovery
 
-Choose a new path or an existing Site Lens database. The CLI checks
+Choose a new path or an existing Site Lens database. Keep output paths separate from the database and its `-wal` and `-shm` files. This applies even with `--read-only` or a symbolic link. The CLI checks
 the file before it writes. Two crawls can share a local database.
 If a writer stays busy, wait for it to finish and try again.
 Project lists, crawl lists and status checks open the file read-only.
 
 Press Ctrl-C once and wait for the resume command. SIGTERM also asks
-for a pause. After a power failure, check `crawl status` and follow
+for a pause. Resume with the original settings, even after a move to `www`. If the URL comparison version changed, start a new crawl. After a power failure, check `crawl status` and follow
 the [recovery steps](crawl-resume.md).

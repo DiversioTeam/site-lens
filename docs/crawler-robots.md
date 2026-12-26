@@ -15,7 +15,7 @@ access to new private destinations.
 
 - Only absolute HTTP and HTTPS URLs without user credentials are eligible.
   Scope includes scheme, hostname and port. Default ports are equivalent
-  to an omitted port. A public default-port HTTP origin may upgrade to
+  to an omitted port. A default-port HTTP origin may upgrade to
   HTTPS on the same host. The bare host and its `www` variant remain
   distinct origins. Before `crawl run` starts, it follows the redirects of a
   public seed once. When `example.org` forwards to `www.example.org`, the
@@ -23,8 +23,7 @@ access to new private destinations.
   the command stops and prints the address to use.
 - By default a redirect to another origin stops before the destination
   receives a request. `crawl.crawl_external` permits other public origins.
-  An explicit literal loopback address or `localhost` seed authorizes one
-  exact preview origin. A redirect to a different local port is denied
+  An explicit loopback seed authorizes that preview and the same default-port HTTPS upgrade. A redirect to a different local port is denied
   even with external crawling enabled. Private network previews beyond
   loopback are unsupported.
 - Production HTTP transports resolve DNS at connection time. Each address
@@ -32,7 +31,7 @@ access to new private destinations.
   address, with the original hostname retained for HTTPS. System proxies
   are disabled on these transports. Redirects drop credentials and the
   referring URL. See [OWASP destination validation guidance](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
-- `robots.txt` alone may redirect to another public host. RFC 9309, section
+- Outside the initial seed lookup, `robots.txt` alone may redirect to another public host. RFC 9309, section
   2.3.1.2 asks crawlers to follow it there and to apply the rules to the
   initial origin. This grants no access to pages of the other host. Private
   networks stay denied, and the rules of a local preview stay on this
@@ -77,16 +76,15 @@ a conservative approach for ambiguous statuses and incomplete files.
 | Other 2xx with a usable UTF-8 file | Apply the rules | Matching decision or no matching rule |
 | 404 or 410 | Continue | Missing policy |
 | Other 4xx except 429 | Continue | Unknown with the HTTP status |
-| 429 | Defer during the bounded Retry-After interval | Unknown, rate limited |
+| 429 | Retry once for waits up to a minute, then defer | Unknown, rate limited |
 | 5xx, unresolved redirects, timeout, DNS or read error | Defer while the policy is unavailable | Unknown with a reason |
 | More than 512 KiB | Keep complete lines and rules cut off inside a comment | Matching decision or no matching rule |
-| Letters that are not UTF-8 | Match the original bytes against URL escapes | Matching decision or no matching rule |
+| Letters that are not UTF-8 | Check denials against the original bytes and the decoded path | Matching decision or no matching rule |
 | UTF-16 or binary data | Defer | Unknown, invalid encoding |
 
 A direct robots denial records `robots_denied`. A failed policy retrieval
 records `robots_unavailable` unless a scope or budget error applies.
-The current crawl records the deferred URL and moves on. It does not
-schedule a later automatic revisit. A subsequent crawl can retest it.
+After the retries listed above, the crawl records the deferred URL and moves on. Unreadable compression leaves the policy unknown. A subsequent crawl can retest it.
 Robots rules govern crawler behavior. Restrict access to confidential
 content at the server.
 
@@ -119,7 +117,7 @@ Allow: /guides/public/
 Crawl-delay: 0.5
 ```
 
-Crawl-delay is a pacing extension expressed in seconds. Only authorized
+Crawl-delay is expressed in seconds. The crawler reports delays over 30 seconds and uses 30 seconds. Only authorized
 requests reserve a slot. Network and response backoff are additional
 limits.
 
@@ -167,11 +165,11 @@ Pausing keeps the requests spent on a redirected robots file. Resuming still app
 Scheduled and manual crawls use the final path when switching between a
 registered name and its www address. History stays under the original name.
 Update absolute inventory addresses, provider settings, revalidation or a
-render plan before changing sites. External crawls and crawls with an
-explicit sitemap on the original site keep their starting address.
+render plan before changing sites. A sitemap on the starting site follows the same allowed move.
+If the redirect points elsewhere, the crawler keeps the starting site
+for that sitemap. External crawls also keep their starting address.
 
-A preview name ending in `.localhost` connects to 127.0.0.1. Only the exact
-seed origin is allowed. For other local aliases use 127.0.0.1 or localhost.
+A preview name ending in `.localhost` connects to 127.0.0.1. An HTTP preview can upgrade to HTTPS on the same name using the default ports. For other local aliases use 127.0.0.1 or localhost.
 
 If robots.txt returns an HTML document marked as HTML, the crawl continues.
 Examples inside the page give no rules. Simulated access stays unknown.

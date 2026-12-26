@@ -2,72 +2,37 @@
 
 ## Unreleased
 
-### Crawl and report corrections
+New crawls need a fresh baseline because the rules and URL comparisons changed, and old crawls keep their findings.
 
-- Crawls can share a database. List and status commands open it read-only.
-- Interrupting a crawl saves progress. Long waits defer one site at a time.
-- Check sitemap warnings and page errors in the crawl results.
-- Project and analytics commands check flags, dates and counts before writing.
+### Run an audit
 
-- Rule version 18 warns about indexable pages with no visible source text.
-- Version 19 checks JSON-LD context and shape. It adds warnings for canonical loops, broken preferred addresses and invalid alternate language tags.
-- Version 20 separates failed redirects from working ones and counts links to other ports as external.
-- Version 21 uses `url-v6` to compare paths. Only the document head sets the base for links.
+- Use `site-lens audit <url>` to check a site, write offline reports and see up to three fixes. The summary names the run and explains any missing score.
+- Progress, status and reports agree on how many addresses were read, saved and left waiting. If one host runs out of requests, the crawler continues on the others.
+- Press Ctrl+C once to pause. You can resume after a move to or from `www` or a refused robots file. If a pause came from an incompatible version, start another crawl.
+- Crawls can share a database. Lists and status open it read-only. Output files cannot replace the database or its SQLite side files.
 
-- With `--revision`, an HTTP response counts as evidence for `check`, even
-  if the crawl saved no HTML. Other empty crawls still exit 1.
-- Seed redirects share crawl limits. Check absolute addresses before moving
-  to www. A refused robots file leaves other crawlers’ access unknown.
-- Audits respect configured limits, name the run and explain missing scores.
-  Reports separate broken key pages from other failed requests.
+### Follow links and site rules
 
-### The first run
+- The starting address and its sitemap can move to HTTPS or switch to or from `www`. The crawler shows other destinations without contacting them. The lookup counts toward the limits and can supply the first page.
+- After HTTP 429, the crawler gives the site time to recover. It retries `robots.txt` once for waits up to one minute. Longer waits leave addresses pending. The crawler reports any `Crawl-delay` above 30 seconds and uses 30 seconds.
+- For `robots.txt`, other 4xx responses let the crawl continue. A refusal leaves other crawlers’ access unknown. The crawler reads complete rules within the first 512 KiB. It checks blocked paths in both the original encoding and UTF-8.
+- Unreadable compression stops the affected page or sitemap. If the crawler cannot read the robots rules, it defers that site.
+- The crawler reads plain text sitemaps and XML sitemaps in older encodings. Check the report for missing files and malformed addresses.
 
-- `site-lens audit example.org` is one command for a first audit: it crawls,
-  writes the reports and prints the three findings to look at first.
-- `example.org` that forwards to `www.example.org` is crawled there. A seed
-  that forwards to any other host stops with the command to use.
-- A `robots.txt` that redirects to another public host is followed, and a
-  4xx answer means that there are no rules, as RFC 9309 asks. Files over
-  512 KiB or with letters in another encoding are read as far as possible.
-- By default a crawl that saved no page exits with code 1 and says why and what to do.
-  It used to exit with 0 and "No deterministic issues found". Reports of
-  such a run are refused.
-- Progress and `crawl status` show one set of numbers: read of limit, saved,
-  waiting.
+### Read pages
 
-### Findings and reports
+- The crawler checks the response header, byte order mark and page head for the text encoding. It reports invalid labels. It ignores template content and keeps SVG titles separate from page titles.
+- Links in image maps, links with spaces and relative links use the page’s address and any base address in the head. Equivalent escapes compare alike. Different ports count as different sites.
+- New checks flag pages with no visible text, invalid structured data, conflicting or broken preferred addresses, circular references and invalid alternate language tags.
+- Accessibility checks cover button names, form labels and images that use only `srcset`. Reports count each affected control. A named link passes even without visible text. A removed link no longer counts as a repair.
+- The accessibility score covers only the checks that ran. It cannot prove that a site meets an accessibility standard.
 
-- Rule version 17 checks referenced names and compares unnamed links by destination.
+### Review the results
 
-- A link with an accessible name is not reported for its missing text, and
-  a link without one is reported once (rules version 15).
-- P0 is for errors and broken key pages alone, and reports say what P0, P1
-  and P2 mean.
-- `compare` begins with pages and issues before and after.
-- Unknown values of `--severity`, `--category`, `--issue` and `--rule` are
-  errors that name the valid ones.
-- The README has a complete CI check for a page that loses its title.
-
-### Reading pages as a browser does
-
-Crawl again to use these. Saved crawls keep their findings (rules version
-16, URL comparison `url-v4`).
-
-- Text in `windows-1252`, `Shift_JIS` and other encodings is read right, from
-  the HTTP header, the byte order mark or the page.
-- Links with spaces, image maps, links that depend on `<base>` and hidden or
-  template content are read as the HTML standard says. `/~me` and `/%7Eme`
-  are one address.
-- A page that answers 429 is asked again and reported as deferred. It is no
-  broken link. A `Crawl-delay` no longer uses up the time for the request.
-- A page reached by a redirect is not read twice, and one busy host no
-  longer ends the crawl of the others.
-- Text sitemaps are accepted. Wrong locations in a sitemap are reported.
-- New checks: buttons without a name, form fields without a label, pictures
-  that only have `srcset`. The accessibility score says that it covers
-  static checks and proves no conformance.
-- Queries on large crawls load only what they show.
+- Reports reserve P0 for errors and broken key pages. They distinguish confirmed broken addresses from incomplete responses. Comparisons show page and issue totals first and count repeated HTTP 410 failures.
+- A page reached by redirect counts at its own address in `check`, `query` and `compare`. Changing link order gives the same verdict. Try the local release check in the README.
+- Empty crawls explain what to do next and normally exit 1. With `--revision`, a recorded page response, including a redirect, lets the crawl exit 0 so `check` can decide. A report still needs a saved page.
+- Queries read less data on large runs. Unknown filters, invalid project names and impossible analytics dates or counts produce errors.
 
 ## 0.3.0 · 2026-12-19
 
