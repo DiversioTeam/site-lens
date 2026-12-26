@@ -26,3 +26,17 @@ func TestControlLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestOrderTemplateAndRareBarrier(t *testing.T) {
+	data := ReportData{Coverage: CoverageSummary{SavedHTMLPages: 15}}
+	for _, g := range []IssueGroupSummary{{Code: "unlabelled_link_element", Count: 1}, {Code: "heading_level_skip", Count: 15, TemplatePages: 13, TemplateElement: "h5#notice"}, {Code: "html_lang_missing", Count: 14}} {
+		g.Severity = seo.IssueWarning
+		g.EligibleCount = 15
+		g.Examples = []IssueExample{{URL: "https://site.test/"}}
+		data.IssueGroups = append(data.IssueGroups, g)
+	}
+	rows := FirstRequests(data, 3)
+	if rows[2].Affected != 1 || !strings.Contains(rows[0].Scope, "The same element on 13 of 15 pages. Probably one change in the template.") {
+		t.Fatal(rows)
+	}
+}

@@ -156,7 +156,12 @@ func plainFindings(data ReportData) []PlainFinding {
 		if g.TemplatePages > 0 {
 			scope += fmt.Sprintf(". The same element on %d of %d pages. Probably one change in the template.", g.TemplatePages, g.Count)
 		}
-		add(g.Code, priority, scope, examples, g.Count)
+		affected := g.Count
+		if g.InfoPages > 0 && priority == "P1" {
+			affected -= g.InfoPages
+			scope += fmt.Sprintf(" Check the content separately on %d more %s.", affected, map[bool]string{true: "page", false: "pages"}[affected == 1])
+		}
+		add(g.Code, priority, scope, examples, affected)
 	}
 	if previewPriority != "" {
 		n := data.Coverage.IncompletePreviews
@@ -174,6 +179,13 @@ func plainFindings(data ReportData) []PlainFinding {
 		if a.Priority != b.Priority {
 			return a.Priority < b.Priority
 		}
+		// Use a band to keep the ordering transitive. Search exclusions can
+		// make a whole page unreachable even on a large site.
+		rareA := a.Harm < 2 && a.Affected*5 < data.Coverage.SavedHTMLPages
+		rareB := b.Harm < 2 && b.Affected*5 < data.Coverage.SavedHTMLPages
+		if rareA != rareB {
+			return rareB
+		}
 		if a.Harm != b.Harm {
 			return a.Harm > b.Harm
 		}
@@ -182,10 +194,9 @@ func plainFindings(data ReportData) []PlainFinding {
 	return rows
 }
 
-// FirstRequests returns the requests that head the stakeholder report and have
-// an address to look at, so that the terminal never names another order.
+// FirstRequests returns the requests that head the stakeholder report so that the terminal never names another order.
 func FirstRequests(data ReportData, n int) []PlainFinding {
-	rows := slices.DeleteFunc(plainFindings(data), func(f PlainFinding) bool { return len(f.Examples) == 0 })
+	rows := plainFindings(data)
 	return rows[:min(len(rows), n)]
 }
 

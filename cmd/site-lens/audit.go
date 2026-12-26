@@ -173,7 +173,11 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 	}
 	fmt.Println()
 	for _, r := range report.FirstRequests(data, 3) {
-		fmt.Printf("%s — %s (%s)\n", r.Request, r.Scope, r.Examples[0])
+		fmt.Printf("%s — %s", r.Request, r.Scope)
+		if len(r.Examples) > 0 {
+			fmt.Printf(" (%s)", r.Examples[0])
+		}
+		fmt.Println()
 	}
 	fmt.Println(filepath.Join(manifest.PackageDir, manifest.StakeholderFile))
 	return nil

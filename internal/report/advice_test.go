@@ -31,3 +31,27 @@ func TestAliasCountsAndRealPeer(t *testing.T) {
 		t.Fatal(d.IssueGroups)
 	}
 }
+
+func TestTemplateSkipsDoNotPromoteRareContentSkip(t *testing.T) {
+	run := sampledRun(1)
+	for j := range 15 {
+		u := string(rune('a' + j))
+		p := PageFact{URL: u, StatusCode: 200, ContentType: "text/html"}
+		skip := finding(u, "heading_level_skip")
+		if j < 13 {
+			p.Accessible.Locators = map[string][]string{"heading_level_skip": {"h5#notice"}}
+			skip.Severity = seo.IssueInfo
+		}
+		run.Pages = append(run.Pages, p)
+		run.Issues = append(run.Issues, skip)
+		if j < 10 {
+			run.Issues = append(run.Issues, finding(u, "html_lang_missing"))
+		}
+	}
+	d := Build(run, BuildOptions{})
+	rows := FirstRequests(d, 2)
+	technical, err := RenderTechnicalHTML(d)
+	if err != nil || !strings.Contains(technical, "h5#notice") || rows[0].Request != "Set the page language" || !strings.Contains(rows[1].Scope, "13 of 15 pages") {
+		t.Error(rows, err)
+	}
+}
