@@ -134,8 +134,8 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	if err != nil {
 		return err
 	}
-	raw, u, err := ensureHTTPURL(settings.SeedURL)
-	if err != nil || site == nil || u.Host != site.BaseDomain || raw != settings.SeedURL {
+	raw, _, err := ensureHTTPURL(settings.SeedURL)
+	if err != nil || site == nil || raw != settings.SeedURL || !matchesSavedSeed(site.BaseDomain, *settings) {
 		return fmt.Errorf("run %d has inconsistent seed and site", id)
 	}
 	if settings.RevalidateRunID > 0 {
@@ -189,4 +189,16 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	progress := crawl.ProgressOptions{PauseAfter: chunk, PauseRequested: pause, ConfigHash: hash, Resume: cp, ClosedFrontier: true}
 	fmt.Printf("Resuming run %d after %d attempts\n", id, run.Attempted)
 	return executeCrawl(ctx, db, cfg, run, *settings, scheduler, renderer, priorities, progress, nil)
+}
+
+func matchesSavedSeed(domain string, cfg seo.RuntimeConfig) bool {
+	_, u, err := ensureHTTPURL(cfg.SeedURL)
+	if err != nil {
+		return false
+	}
+	if cfg.OriginalSeedURL == "" {
+		return u.Host == domain
+	}
+	_, original, err := ensureHTTPURL(cfg.OriginalSeedURL)
+	return err == nil && original.Host == domain && crawl.SeedPartner(original, u)
 }

@@ -175,6 +175,7 @@ type RuntimeConfig struct {
 	MaxBytes             int64             `json:"max_bytes"`
 	MaxDurationSeconds   int               `json:"max_duration_seconds"`
 	NormalizationVersion string            `json:"normalization_version,omitempty"`
+	OriginalSeedURL      string            `json:"original_seed_url,omitempty"`
 	SeedURL              string            `json:"seed_url,omitempty"`
 	MaxDepth             int               `json:"max_depth"`
 	MaxURLs              int               `json:"max_urls"`

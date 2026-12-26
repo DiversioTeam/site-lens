@@ -90,5 +90,15 @@ func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.Ro
 func (s *Scheduler) BindSeed(cfg seo.RuntimeConfig) error {
 	s.config = cfg
 	s.policy.origin = ""
-	return s.policy.checkURL(cfg.SeedURL, true)
+	if err := s.policy.checkURL(cfg.SeedURL, true); err != nil {
+		return err
+	}
+	// A move changes permissions but never refunds spent requests.
+	for origin := range s.robots.rules {
+		if s.policy.checkURL(origin, false) != nil {
+			delete(s.robots.rules, origin)
+			delete(s.robots.last, origin)
+		}
+	}
+	return nil
 }

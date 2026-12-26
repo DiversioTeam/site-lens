@@ -175,3 +175,23 @@ func TestSeedStopsBeforeLeavingSite(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestMovedSeedCheckpoint(t *testing.T) {
+	const bare = "https://example.test/"
+	const www = "https://www.example.test/"
+	cfg := seo.RuntimeConfig{SeedURL: bare, FollowRedirects: true, RespectRobots: true}
+	s := NewScheduler(cfg, nil)
+	rt := syntheticSite(t, map[string]string{bare + "robots.txt": "404 ", www + "robots.txt": "404 ", bare: "301 " + www, www: "200 x"}, map[string]int{})
+	s.setAuxTransport(rt)
+	cfg.SeedURL = s.LookupSeed(t.Context(), bare, rt)
+	if cfg.SeedURL != www || s.BindSeed(cfg) != nil || s.AddSeed(www, 0) != nil {
+		t.Fatal(cfg)
+	}
+	other := NewScheduler(cfg, nil)
+	if err := other.Restore(frontierSnapshot(t, s)); err != nil {
+		t.Fatal(err)
+	}
+	if other.policy.requests["https://example.test"] != 2 || other.robots.rules["https://example.test"] != nil {
+		t.Error("old permissions or missing counters")
+	}
+}

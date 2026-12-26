@@ -956,6 +956,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		if rawURL, parsedURL, err = ensureHTTPURL(settled); err != nil {
 			return fmt.Errorf("invalid URL %q: %w", settled, err)
 		}
+		runtimeCfg.OriginalSeedURL = normalize.Redact(originalSeed)
 		runtimeCfg.SeedURL = normalize.Redact(rawURL)
 		if audit != nil {
 			audit.host = parsedURL.Hostname()
