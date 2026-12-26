@@ -150,7 +150,7 @@ func plainHost(raw string) string {
 	if err != nil || host == u.Host {
 		return raw
 	}
-	return strings.Replace(raw, u.Host, host, 1)
+	return strings.Replace(raw, "//"+u.Host, "//"+host, 1)
 }
 
 // BindSeed updates the origin after the caller accepts a redirect.

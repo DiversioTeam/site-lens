@@ -74,13 +74,26 @@ func period(words string) string {
 var sentenceEnd = regexp.MustCompile(`[.!?;]\s+`)
 
 // A question states nothing, and its answer can stand in the next element.
+// Beside a link such as "Need help?" the stock is no part of the question.
 var question = regexp.MustCompile(`[^.!?;]*\?(\s|$)`)
+
+func dropStockQuestion(text string) string {
+	words := strings.Fields(entityWords(text))
+	if len(words) == 0 {
+		return " "
+	}
+	asked := " " + strings.Join(words[max(0, len(words)-2):], " ") + " "
+	if slices.Contains([]string{"is", "are", "do", "does", "when", "will", "can"}, words[0]) || strings.Contains(asked, " stock ") || strings.Contains(asked, " sold out ") {
+		return " "
+	}
+	return text
+}
 
 // stock returns "" for a sentence that denies a state, sets a condition for it
 // or names two of them.
 func stock(text string) string {
 	words := ""
-	for _, sentence := range sentenceEnd.Split(question.ReplaceAllString(text, " "), -1) {
+	for _, sentence := range sentenceEnd.Split(question.ReplaceAllStringFunc(text, dropStockQuestion), -1) {
 		words += entityWords(sentence) + "|" // No word reaches into the next sentence.
 	}
 	found := ""
@@ -96,8 +109,12 @@ func stock(text string) string {
 				near = near[max(0, len(near)-4):]
 				for i, word := range near {
 					switch word {
-					case "not", "no", "never", "cannot", "without", "will", "0", "zero", "notify", "when", "once", "if", "until", "unless", "were", "was":
+					case "not", "no", "never", "cannot", "without", "0", "zero", "notify", "when", "once", "if", "until", "unless", "were", "was":
 						return ""
+					case "will": // It will be in stock, but not "We will ship today, in stock".
+						if i+1 < len(near) && near[i+1] == "be" {
+							return ""
+						}
 					case "t": // isn't and can't, but not T-shirt
 						if i > 0 && strings.HasSuffix(near[i-1], "n") {
 							return ""
