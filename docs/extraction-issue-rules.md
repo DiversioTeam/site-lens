@@ -163,7 +163,7 @@ saved_pages already stored
 adapter.IssueRunner.Run(run_id)
       │
       ├─ load saved pages, links, attempts and any run-bound site check
-      ├─ run extraction-issues-v23
+      ├─ run extraction-issues-v24
       └─ replace stored deterministic findings
 ```
 
@@ -220,7 +220,7 @@ Example output shape:
 ```text
 Deterministic issue analysis for run 1
   State:          completed
-  Rule version:   extraction-issues-v23
+  Rule version:   extraction-issues-v24
   Pages scanned:  12
   Issues found:   7
   Rows inserted:  7
@@ -334,7 +334,7 @@ Rechecking saved counts cannot resolve old references or test visibility.
 For older pages without a name check, `empty_anchor_text` still flags
 internal text links with no stored text. Check those by hand.
 
-Rule version `extraction-issues-v23`
+Rule version `extraction-issues-v24`
 
 | Code | Category | Severity | Check |
 |---|---|---|---|

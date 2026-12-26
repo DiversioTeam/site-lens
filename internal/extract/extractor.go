@@ -405,7 +405,7 @@ func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.Pag
 				isInternal := sourceOrigin != "" && normalize.Origin(parsedTarget) == sourceOrigin
 				if isInternal {
 					out.InternalLinksCount++
-					if key, err := normalize.Normalize(linkURL); err == nil && out.Accessibility.LinkElements[key] == "" {
+					if key, err := normalize.Normalize(linkURL); err == nil && len(out.Accessibility.LinkElements) < 200 && out.Accessibility.LinkElements[key] == "" {
 						out.Accessibility.LinkElements[key] = elementExample(n)
 					}
 				} else {
@@ -575,7 +575,7 @@ func linkTextContent(n *html.Node) string {
 func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.PageExtraction) {
 	mainCount := 0
 	prevHeadingLevel := 0
-	var previous *html.Node
+	var previous, lastSkip *html.Node
 	headingSkips := make([]string, 0)
 	seenSkips := make(map[string]bool)
 	// A label may follow the link that refers to it.
@@ -639,7 +639,10 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 						}
 					}
 					if prevHeadingLevel > 0 && level > prevHeadingLevel+1 {
-						rememberElement(out, IssueCodeHeadingLevelSkip, previous)
+						if previous != lastSkip {
+							rememberElement(out, IssueCodeHeadingLevelSkip, previous)
+						}
+						lastSkip = n
 						rememberElement(out, IssueCodeHeadingLevelSkip, n)
 						skip := fmt.Sprintf("h%d->h%d", prevHeadingLevel, level)
 						if !seenSkips[skip] && len(headingSkips) < maxStoredHeadingSkips {
@@ -679,6 +682,12 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	}
 	walk(root)
 
+	if mainCount < 2 {
+		delete(out.Accessibility.Elements, IssueCodeMultipleMainLandmarks)
+	}
+	if out.H1Count < 2 {
+		delete(out.Accessibility.Elements, IssueCodeMultipleH1)
+	}
 	hasMain := mainCount > 0
 	out.Accessibility = seo.AccessibilitySignals{
 		Elements: out.Accessibility.Elements, LinkElements: out.Accessibility.LinkElements,
@@ -716,6 +725,16 @@ func headingLevel(tag string) int {
 // Follow explicit references once. Referenced labels can be hidden, but
 // their own labelledby references cannot start another traversal.
 func accessibleName(n *html.Node, ids map[string]*html.Node) string {
+	return nameFrom(n, ids, false)
+}
+func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
+	if inLabel && n.Type == html.ElementNode {
+		switch n.Data {
+		case "input", "textarea", "button", "select", "meter", "progress", "output":
+			return ""
+		}
+	}
+
 	if n.Type == html.TextNode {
 		return n.Data
 	}
@@ -750,7 +769,7 @@ func accessibleName(n *html.Node, ids map[string]*html.Node) string {
 		if n.Data == "svg" && c.Data != "title" && c.Data != "text" {
 			continue
 		}
-		if part := accessibleName(c, ids); part != "" {
+		if part := nameFrom(c, ids, inLabel || n.Data == "label"); part != "" {
 			parts = append(parts, part)
 		}
 	}

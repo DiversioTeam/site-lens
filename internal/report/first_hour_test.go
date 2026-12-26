@@ -173,3 +173,11 @@ func TestForwardReport(t *testing.T) {
 		}
 	}
 }
+func TestNumberedRules(t *testing.T) {
+	for _, v := range []int{9, 22, 23, 24, 100} {
+		e := evidence{run: RunSnapshot{RuleVersion: fmt.Sprintf("extraction-issues-v%d", v)}}
+		if e.eligible(PageFact{NoIndex: true}, "canonical_missing") != (v < 23) {
+			t.Error(v)
+		}
+	}
+}

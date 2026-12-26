@@ -2,6 +2,7 @@ package report
 
 import (
 	"encoding/hex"
+	"strconv"
 	"strings"
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
@@ -169,6 +170,11 @@ func (e evidence) broken(a AttemptFact) bool {
 	return a.StatusCode == nil || *a.StatusCode >= 400 || seo.AttemptStatus(a.ErrorType).IsRedirectFailure()
 }
 
+func ruleNumber(version string) int {
+	v, _ := strconv.Atoi(strings.TrimPrefix(version, "extraction-issues-v"))
+	return v
+}
+
 func incompleteRules(version string) bool {
 	return version == "unknown" || strings.HasPrefix(version, "mixed (") || strings.HasPrefix(version, "partial (")
 }
@@ -217,7 +223,7 @@ func subjectScope(code string) string {
 // eligible checks that the rule's inputs were present. A smaller denominator
 // avoids diluting a finding with unrelated page templates or skipped checks.
 func (e evidence) eligible(p PageFact, code string) bool {
-	if p.NoIndex && extract.SearchOnly(code) && e.ruleVersion() == extract.DefaultIssueRuleVersion {
+	if p.NoIndex && extract.SearchOnly(code) && ruleNumber(e.ruleVersion()) >= 23 {
 		return false
 	}
 	switch code {

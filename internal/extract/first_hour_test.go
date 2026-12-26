@@ -85,3 +85,20 @@ func TestNoindexPeers(t *testing.T) {
 		}
 	}
 }
+func TestBoundExamples(t *testing.T) {
+	var body strings.Builder
+	for i := range 205 {
+		fmt.Fprintf(&body, "<a href='/%d'>page</a>", i)
+	}
+	page, _ := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(body.String()+"<main><h1>A</h1><h3>B</h3><h5>C</h5></main><label><input><span><button>Help</button></span></label>"))
+	a := page.Accessibility
+	if len(a.LinkElements) != 200 || len(page.Links) != 205 {
+		t.Error(len(a.LinkElements))
+	}
+	if len(a.Elements[IssueCodeMultipleH1])+len(a.Elements[IssueCodeMultipleMainLandmarks]) != 0 || !strings.Contains(fmt.Sprint(a.Elements[IssueCodeHeadingLevelSkip]), "h5") {
+		t.Error(a.Elements)
+	}
+	if a.Controls.UnlabelledFields != 1 {
+		t.Error(a.Controls)
+	}
+}
