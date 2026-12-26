@@ -400,7 +400,7 @@ func (e releaseRouteEvidence) delivered(code string) []string {
 	p, ok := e.pages[e.key]
 	switch {
 	case !ok:
-	case code == extract.IssueCodeMissingTitle && p.ScriptOnly && strings.TrimSpace(p.Title) == "":
+	case code == extract.IssueCodeMissingTitle && p.ScriptOnly && extract.EmptyTitle(p.Title):
 		return []string{""}
 	case code == extract.IssueCodeTemplateVariableLeak:
 		return extract.TemplateFields(p.Title, p.MetaDescription)

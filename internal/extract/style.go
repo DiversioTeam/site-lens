@@ -643,7 +643,7 @@ func isConcealed(n *html.Node) bool { return hasAttr(n, concealed) }
 // markConcealed lets every later step see what the style rules hide.
 func markConcealed(root *html.Node) {
 	s := readStyles(root)
-	if len(s.rules[displayRule]) == 0 && len(s.rules[visibilityRule]) == 0 {
+	if len(s.rules[displayRule]) == 0 && len(s.rules[visibilityRule]) == 0 && len(s.rules[animationRule]) == 0 {
 		return
 	}
 	s.showOverridden(root)

@@ -250,6 +250,10 @@ func TestLayersKeepTheirPlace(t *testing.T) {
 			t.Error(css, got)
 		}
 	}
+	// The rule moves it and the attribute hides it. No other rule is there.
+	if got, _ := severity(t, IssueCodeUnnamedButton, `<style>.x{animation:in 1s forwards}</style><main><h1>Shop</h1><button class=x style="visibility:hidden"></button></main>`); got != seo.IssueWarning {
+		t.Error(got)
+	}
 	for style, want := range map[string]seo.IssueSeverity{"visibility:hidden;animation:in 1s": seo.IssueWarning, "visibility:hidden": ""} {
 		if got, _ := severity(t, IssueCodeUnnamedButton, `<main><h1>Shop</h1><button style="`+style+`"></button></main>`); got != want {
 			t.Error(style, got)

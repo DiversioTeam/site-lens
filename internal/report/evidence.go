@@ -295,7 +295,7 @@ func (e evidence) eligible(p PageFact, code string) bool {
 	}
 	switch code {
 	case extract.IssueCodeTitleTooShort, extract.IssueCodeTitleTooLong, extract.IssueCodeDuplicateTitle, extract.IssueCodeStaleYearInTitle:
-		return strings.TrimSpace(p.Title) != ""
+		return !extract.EmptyTitle(p.Title)
 	case extract.IssueCodeMetaDescriptionTooShort, extract.IssueCodeMetaDescriptionTooLong, extract.IssueCodeDuplicateMetaDescription:
 		return strings.TrimSpace(p.MetaDescription) != ""
 	case extract.IssueCodeMultipleH1:

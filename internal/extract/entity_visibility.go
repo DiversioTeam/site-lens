@@ -77,7 +77,7 @@ var sentenceEnd = regexp.MustCompile(`[.!?;]\s+`)
 func stock(text string) string {
 	words := ""
 	for _, sentence := range sentenceEnd.Split(text, -1) {
-		words += entityWords(sentence) + "·" // No word reaches into the next sentence.
+		words += entityWords(sentence) + "|" // No word reaches into the next sentence.
 	}
 	found := ""
 	for _, v := range []string{"in stock", "out of stock", "sold out", "pre order", "discontinued", "limited availability", "back order"} {
@@ -88,7 +88,7 @@ func stock(text string) string {
 					break
 				}
 				rest = " " + after
-				near := strings.Fields(before[strings.LastIndex(before, "·")+1:])
+				near := strings.Fields(before[strings.LastIndex(before, "|")+1:])
 				near = near[max(0, len(near)-4):]
 				for i, word := range near {
 					switch word {

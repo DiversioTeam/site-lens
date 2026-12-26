@@ -236,3 +236,16 @@ func TestAnnouncedWaiting(t *testing.T) {
 		}
 	}
 }
+
+// A hidden label names its field, however it is hidden.
+func TestHiddenLabel(t *testing.T) {
+	for page, want := range map[string]int{
+		`<label for="q">Search</label><input id="q">`: 0, `<label hidden for="q">Search</label><input id="q">`: 0, `<label hidden for="q">Search</label><input hidden id="q">`: 0,
+		`<style>.off{display:none}</style><label class="off" for="q">Search</label><input id="q">`: 0, `<label for="q"></label><input id="q">`: 1,
+	} {
+		p := extractPage(t, page)
+		if got := p.Accessibility.Controls.UnlabelledFields; got != want {
+			t.Error(page, got)
+		}
+	}
+}

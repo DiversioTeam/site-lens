@@ -128,7 +128,7 @@ func TestReleaseReadsTheDeliveredTitle(t *testing.T) {
 		multiple bool
 		want     string
 	}{
-		{"Example guide", true, false, ReleasePass}, {"", true, false, ReleaseRegression}, {"{{ page.title }}", true, false, ReleaseRegression}, {"", false, true, ReleaseRegression}, {"First", false, true, ReleasePass},
+		{"Example guide", true, false, ReleasePass}, {"", true, false, ReleaseRegression}, {"\u200b", true, false, ReleaseRegression}, {"{{ page.title }}", true, false, ReleaseRegression}, {"", false, true, ReleaseRegression}, {"First", false, true, ReleasePass},
 	} {
 		before, after := releaseEvidenceRun(t, 1), releaseEvidenceRun(t, 2)
 		after.Pages[0].Title, after.Pages[0].ScriptOnly = tc.title, tc.script

@@ -87,9 +87,8 @@ func nativeLabels(root *html.Node, ids map[string]*html.Node) map[*html.Node]boo
 				break
 			}
 		}
-		// Many screen readers skip a hidden label. In a closed popup the label and
-		// the field appear together.
-		if target != nil && accessibleName(label, ids) != "" && (!isConcealed(label) || isConcealed(target)) {
+		// The standard for names reads a hidden label too, however it is hidden.
+		if target != nil && accessibleName(label, ids) != "" {
 			named[target] = true
 		}
 	}

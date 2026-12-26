@@ -495,7 +495,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
     </div>
     <div class="card">
       <div class="mono muted" style="margin-bottom:8px">AI / GEO SIGNALS</div>
-      <div class="kv"><span>Typed JSON-LD Coverage</span><strong>{{if .Coverage.SavedHTMLPages}}{{pct .AIGEO.StructuredDataCoverage}}{{else}}No pages read{{end}}</strong></div>
+      <div class="kv"><span>Typed JSON-LD Coverage</span><strong>{{if .Coverage.Content}}{{pct .AIGEO.StructuredDataCoverage}}{{else}}No pages read{{end}}</strong></div>
       <div class="kv"><span>Invalid JSON-LD Pages</span><strong>{{.AIGEO.InvalidJSONLDPages}}</strong></div>
       <div class="kv"><span>Raw Shortcode / Markup Pollution</span><strong>{{.AIGEO.RawMarkupPollutionPages}}</strong></div>
       <div class="kv"><span>Weak Answer Structure</span><strong>{{.AIGEO.WeakAnswerReadiness}}</strong></div>

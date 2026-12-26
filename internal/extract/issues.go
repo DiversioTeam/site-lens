@@ -1230,10 +1230,15 @@ func (e IssueRuleEngine) withDefaults() IssueRuleEngine {
 	return e
 }
 
+// EmptyTitle also covers invisible characters. They show nothing in a tab or a
+// search result.
+func EmptyTitle(title string) bool {
+	return strings.TrimFunc(title, func(r rune) bool { return unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) }) == ""
+}
+
 // TitleProblem checks one title alone.
 func TitleProblem(title string) (code, details string) {
-	// Invisible characters show nothing in a tab or a search result.
-	if strings.TrimFunc(title, func(r rune) bool { return unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) }) == "" {
+	if EmptyTitle(title) {
 		return IssueCodeMissingTitle, "title is empty"
 	}
 	length, chars := textLengths(title)
@@ -1291,7 +1296,7 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	// h1_count may be zero for older data or pages with no H1. Do not infer a
 	// multiple-H1 issue unless extraction stored a positive count above one.
 	if strings.TrimSpace(page.H1) == "" {
-		issues = append(issues, e.issue(page, IssueCodeMissingH1, "h1 is empty"))
+		issues = append(issues, e.issue(page, IssueCodeMissingH1, "no h1 shows any text"))
 	} else if page.H1Count > 1 {
 		issues = append(issues, e.issue(page, IssueCodeMultipleH1,
 			fmt.Sprintf("h1_count=%d", page.H1Count)))

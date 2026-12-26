@@ -2,6 +2,7 @@ package extract
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -316,6 +317,8 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 	out.Analytics = detectAnalytics(body)
 }
 
+var addressTag = regexp.MustCompile(`^((og|twitter):)?(url|image|video|audio|player)(:(url|secure_url|src|stream))?$`)
+
 func metaTagFromNode(n *html.Node) (seo.MetaTag, bool) {
 	tag := seo.MetaTag{
 		Name:      strings.ToLower(strings.TrimSpace(attr(n, "name"))),
@@ -324,9 +327,10 @@ func metaTagFromNode(n *html.Node) (seo.MetaTag, bool) {
 		Charset:   strings.ToLower(strings.TrimSpace(attr(n, "charset"))),
 		Content:   normalize.Redact(strings.TrimSpace(attr(n, "content"))),
 	}
-	// A shared picture is one address, so a space does not end its key.
-	if content := strings.TrimSpace(attr(n, "content")); strings.HasPrefix(content, "/") || strings.HasPrefix(content, "http:") || strings.HasPrefix(content, "https:") {
-		tag.Content = normalize.RedactURL(content)
+	// A shared picture is one address, so a space does not end its key. A
+	// description is prose, also when it starts with an address.
+	if addressTag.MatchString(cmp.Or(tag.Property, tag.Name)) {
+		tag.Content = normalize.RedactURL(strings.TrimSpace(attr(n, "content")))
 	}
 	ok := tag.Name != "" || tag.Property != "" || tag.HTTPEquiv != "" || tag.Charset != "" || tag.Content != ""
 	return tag, ok

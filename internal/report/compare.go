@@ -569,7 +569,7 @@ func (e evidence) replacement(k FindingChange) string {
 	page := e.pages[k.URL]
 	switch k.Code {
 	case extract.IssueCodeMissingTitle:
-		if strings.TrimSpace(page.Title) == "" || len(extract.TemplateFields(page.Title, "")) > 0 {
+		if extract.EmptyTitle(page.Title) || len(extract.TemplateFields(page.Title, "")) > 0 {
 			return "still_failing"
 		}
 	case extract.IssueCodeMissingImageAlt:

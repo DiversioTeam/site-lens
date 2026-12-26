@@ -81,8 +81,8 @@ func (c entityContext) schemaTerm(v string) (string, bool) {
 // declares them as another word for @type.
 func (c entityContext) keywords(v map[string]any) map[string]any {
 	var out map[string]any
-	for k := range v {
-		if name := c.prefix[k]; strings.HasPrefix(name, "@") && v[name] == nil {
+	for _, k := range slices.Sorted(maps.Keys(v)) { // Two aliases must give one answer each time.
+		if name := c.prefix[k]; strings.HasPrefix(name, "@") && v[name] == nil && (out == nil || out[name] == nil) {
 			if out == nil {
 				out = maps.Clone(v)
 			}

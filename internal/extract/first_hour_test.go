@@ -1095,11 +1095,20 @@ func TestCopiesShowTheSameMedia(t *testing.T) {
 
 // A space in the source of a page does not end an address.
 func TestKeyBeforeASpace(t *testing.T) {
-	page, err := (&HTMLExtractor{}).Extract(context.Background(), "https://site.test/", []byte(`<meta property="og:image" content="https://site.test/a.png?token=part1 secret"><link rel="canonical" href="/x?token=part1 secret"><link rel="alternate" hreflang="de" href="/de?token=part1 secret"><main><a href="/y?token=part1 secret"></a><a href="/y?token=part1 secret">Go</a><img src="/z.png?token=part1 secret"></main>`))
+	page, err := (&HTMLExtractor{}).Extract(context.Background(), "https://site.test/", []byte(`<meta property="og:image" content="HTTPS://site.test/a.png?token=part1 secret"><meta name="twitter:image:src" content="/a.png?token=part1 secret"><link rel="canonical" href="/x?token=part1 secret"><link rel="alternate" hreflang="de" href="/de?token=part1 secret"><main><a href="/y?token=part1 secret"></a><a href="/y?token=part1 secret">Go</a><img src="/z.png?token=part1 secret"></main>`))
 	page.Links, page.Images = nil, nil // The crawler requests these. Saving hides their keys.
 	raw, _ := json.Marshal(page)
 	if err != nil || strings.Contains(string(raw), "secret") {
 		t.Fatal(err, string(raw))
+	}
+}
+
+// A description can start with an address and name an email later.
+func TestDescriptionStaysWhole(t *testing.T) {
+	const text = "https://site.test is our site. Contact info@site.test"
+	page, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<meta name="description" content="`+text+`"><meta property="og:description" content="`+text+`">`))
+	if err != nil || len(page.MetaTags) != 2 || page.MetaTags[0].Content != text || page.MetaTags[1].Content != text {
+		t.Error(err, page.MetaTags)
 	}
 }
 
@@ -1142,10 +1151,14 @@ func TestSpellingsOfTheVocabulary(t *testing.T) {
 	for context, want := range map[string]bool{
 		`"https://schema.org"`: true, `"http://www.schema.org/"`: true, `"schema.org"`: true, `"//schema.org"`: true, `" HTTPS://Schema.org/ "`: true,
 		`{"@vocab":"http://schema.org/"}`: true, `{"s":"https://schema.org/","@vocab":"s:"}`: true, `["https://schema.org",{"kind":"@type"}]`: true,
-		`"https://example.org/terms"`: false, `"https://notschema.org"`: false,
+		`["https://schema.org",{"kind":"@type","sort":"@type"}],"kind":"Product","sort":"Offer"`: true, `"https://example.org/terms"`: false, `"https://notschema.org"`: false,
 	} {
-		p := entityFixture(t, []string{`{"@context":` + context + `,"@type":"Product","name":"Boat"}`}, "<p>Boat</p>")
-		if got := len(p.Nodes) > 0 && p.Nodes[0].Vocabulary != "unsupported"; got != want {
+		body := `,"@type":"Product","name":"Boat"}`
+		if strings.Contains(context, `"sort"`) {
+			body = `,"name":"Boat"}` // The type stands under another word.
+		}
+		p := entityFixture(t, []string{`{"@context":` + context + body}, "<p>Boat</p>")
+		if got := len(p.Nodes) > 0 && slices.Equal(p.Nodes[0].Types, []string{"Product"}) && p.Nodes[0].Vocabulary != "unsupported"; got != want {
 			t.Error(context, p.Nodes)
 		}
 	}
