@@ -40,6 +40,7 @@ type savedBackoff struct {
 }
 
 type progressState struct {
+	Segments     map[string]int          `json:"segments,omitempty"`
 	SetupPending bool                    `json:"setup_pending,omitempty"`
 	Finalizing   bool                    `json:"finalizing,omitempty"`
 	Frontier     json.RawMessage         `json:"frontier"`
@@ -83,7 +84,10 @@ func (o *Orchestrator) saveProgress(ctx context.Context, id int64, stats *Orches
 		return err
 	}
 	state := progressState{
-		SetupPending: o.progress.SetupPending, Finalizing: o.finalizing, Frontier: frontier, Dispositions: o.dispositions, Attempted: o.attempted,
+		Segments:     o.scheduler.queue.segments,
+		SetupPending: o.progress.SetupPending,
+		Finalizing:   o.finalizing,
+		Frontier:     frontier, Dispositions: o.dispositions, Attempted: o.attempted,
 		Saved: o.savedPages, Failed: o.failedAttempts, Depth: o.maxDepth, NotBefore: o.notBefore,
 		Backoff: make(map[string]savedBackoff),
 	}
@@ -136,6 +140,9 @@ func (o *Orchestrator) restoreProgress(ctx context.Context, id int64) error {
 	}
 	m := o.scheduler.Metrics()
 	// The last waiting links may all have been left out at the pause.
+	if o.config.Audit && state.Segments != nil {
+		o.scheduler.queue.segments = state.Segments
+	}
 	o.finalizing = state.Finalizing
 	o.progress.SetupPending = state.SetupPending
 	if m.Pending == 0 && !state.Finalizing && !state.SetupPending {

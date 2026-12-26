@@ -839,6 +839,9 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 		disposition = "rate_limited"
 	}
 	o.dispositions[key] = disposition
+	if o.config.Audit {
+		o.scheduler.queue.segments[pathSegment(key)]++
+	}
 	return nil
 }
 

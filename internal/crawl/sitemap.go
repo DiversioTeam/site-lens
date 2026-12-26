@@ -191,6 +191,9 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 		return nil
 	}
 	for _, ref := range refs {
+		if s.discovery.SampleLimit > 0 {
+			break
+		}
 		if len(s.discovery.Manifests) >= maxRunManifests {
 			s.discovery.Partial = true
 			break
@@ -218,6 +221,8 @@ type manifestRef struct {
 	locationErrors       []string
 	url, parent, lastmod string
 }
+
+var errSampleLimit = errors.New("sitemap sample complete")
 
 func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited map[string]bool, depth int, optional bool) error {
 	key := sitemapVisitKey(ref.url)
@@ -278,9 +283,17 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 	children, err := s.readManifest(ctx, id, base, resp.Body)
 	resp.Body.Close()
 	if err != nil {
+		if errors.Is(err, errSampleLimit) {
+			d.Partial = true
+			d.Manifests[id].PartialReason = "sample_limit"
+			return nil
+		}
 		return fail("invalid_or_incomplete", err)
 	}
 	for i, child := range children {
+		if d.SampleLimit > 0 {
+			break
+		}
 		phase(ctx, fmt.Sprintf("Reading sitemaps, %d of %d", i+1, len(children)), 0)
 		if err := s.loadManifest(ctx, child, visited, depth+1, optional); err != nil {
 			if !optional || ctx.Err() != nil || (errors.Is(err, ErrRequestBudget) && !errors.Is(err, ErrOriginBudget)) || len(d.Manifests) >= maxRunManifests {
@@ -308,11 +321,20 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 	m := &d.Manifests[id]
 	var children []manifestRef
 	err := streamManifest(ctx, reader, m, func(entry xmlEntry) error {
+		if s.config.Audit && m.Kind != "sitemapindex" {
+			s.sampleEntries++
+			if s.sampleEntries >= max(1000, 20*min(s.config.MaxURLs, maxRunMemberships)) {
+				d.SampleLimit = s.sampleEntries
+			}
+		}
 		raw := entry.address(m.Kind)
 		loc, err := absoluteSitemapURL(base, raw)
 		if err != nil || loc == "" || len(loc) > 8192 || entry.ambiguous {
 			d.Partial = true
 			m.PartialReason = "invalid_location"
+			if d.SampleLimit > 0 {
+				return errSampleLimit
+			}
 			return nil
 		}
 		var warnings []string
@@ -362,7 +384,13 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 			member.Alternates = append(member.Alternates, ref)
 		}
 		d.Memberships = append(d.Memberships, member)
-		return s.schedule(loc, 0, false, true)
+		if err := s.schedule(loc, 0, false, true); err != nil {
+			return err
+		}
+		if d.SampleLimit > 0 {
+			return errSampleLimit
+		}
+		return nil
 	})
 	return children, err
 }

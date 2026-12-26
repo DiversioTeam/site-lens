@@ -281,7 +281,7 @@ func parseFlags(args []string) (map[string]string, []string) {
 			continue
 		}
 
-		if key == "discover-sitemaps" || key == "pause-on-interrupt" || key == "capture-validators" {
+		if key == "no-sitemaps" || key == "discover-sitemaps" || key == "pause-on-interrupt" || key == "capture-validators" {
 			setCommandFlag(flags, key, flagValueTrue)
 			continue
 		}
@@ -1069,7 +1069,9 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		progress.SetupPending = true
 	}
 	discovery := sched.Discovery()
-	if discovery != nil && discovery.Partial {
+	if discovery != nil && discovery.SampleLimit > 0 {
+		fmt.Fprintf(os.Stderr, "Stopped after %d sitemap entries. The site may have more.\n", discovery.SampleLimit)
+	} else if discovery != nil && discovery.Partial {
 		fmt.Fprintln(os.Stderr, "Some addresses may be missing. Check the sitemap details in the report.")
 	}
 	if discovery != nil && audit == nil {

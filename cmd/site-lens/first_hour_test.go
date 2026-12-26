@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/DiversioTeam/site-lens/internal/storage"
@@ -69,5 +70,46 @@ func TestPausedAuditReport(t *testing.T) {
 	out, err = captureStdout(t, func() error { return cmdCrawlResume(map[string]string{"run": "1"}, global) })
 	if err != nil || !strings.Contains(out, "first/stakeholder.html") || strings.Count(out, "\n") != 5 {
 		t.Errorf("%s %v", out, err)
+	}
+}
+
+func TestAuditSampleOrder(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var mu sync.Mutex
+	var pages []string
+	maps := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/robots.txt":
+			fmt.Fprintf(w, "User-agent: *\nSitemap: http://%s/map.xml\n", r.Host)
+		case "/map.xml":
+			maps++
+			fmt.Fprint(w, "<urlset>")
+			for i := range 1100 {
+				fmt.Fprintf(w, "<url><loc>http://%s/archive/%d</loc></url>", r.Host, i)
+			}
+			fmt.Fprint(w, "</urlset>")
+		case "/llms.txt":
+			http.NotFound(w, r)
+		default:
+			pages = append(pages, r.URL.Path)
+			fmt.Fprint(w, `<html><a href="/archive/9">a</a><a href="/archive/8">b</a><a href="/archive/7">c</a><a href="/shop">d</a><a href="/help">e</a></html>`)
+		}
+	}))
+	defer server.Close()
+	for _, extra := range [][]string{nil, {"--no-sitemaps"}} {
+		mu.Lock()
+		pages = nil
+		mu.Unlock()
+		out, err := captureStdout(t, func() error {
+			return run(append([]string{"--db", "sample.db", "audit", server.URL, "--max-urls", "5", "--delay", "0"}, extra...))
+		})
+		mu.Lock()
+		if err != nil || fmt.Sprint(pages) != "[/ /archive/9 /archive/8 /shop /help]" || maps != 1 || extra == nil && !strings.Contains(out, "998 waiting") {
+			t.Errorf("%v %v %v %s", err, pages, maps, out)
+		}
+		mu.Unlock()
 	}
 }

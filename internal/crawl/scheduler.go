@@ -115,6 +115,7 @@ var ErrQueueDrained = errors.New("crawl queue drained (idle timeout)")
 // runs table) persist all three so reports can distinguish "we saw it
 // but skipped it" from "we never saw it."
 type Scheduler struct {
+	sampleEntries int
 	budgetSkipped int
 	seedResult    *FetchResult
 	// Discovery producers may perform network work. Never hold mu while reading a manifest.
@@ -161,6 +162,10 @@ func NewScheduler(cfg seo.RuntimeConfig, fs *filter.CompiledSet) *Scheduler {
 		growth:      newGrowthTracker(cfg.Growth),
 		seen:        make(map[string]bool),
 		idleTimeout: defaultIdleTimeout, // default: drain after 5s of idle
+	}
+	if cfg.Audit {
+		s.queue.quota = max(1, cfg.MaxURLs/2)
+		s.queue.segments = map[string]int{}
 	}
 	s.setAuxTransport(nil)
 	return s
@@ -248,6 +253,7 @@ func (s *Scheduler) scheduleFrom(rawURL, sourceURL string, depth int, source can
 		if source == operatorSeed {
 			return ErrOutOfScope
 		}
+	case s.config.Audit && sourceURL != "" && s.queue.promote(nURL, sourceURL, depth):
 	case s.markScheduled(nURL, source != discoveredCandidate):
 		parent, _ := normalize.Normalize(sourceURL)
 		s.queue.pushItem(queueItem{Discovered: source == discoveredCandidate, RawURL: rawURL, NormURL: nURL, Depth: depth, Parent: parent})

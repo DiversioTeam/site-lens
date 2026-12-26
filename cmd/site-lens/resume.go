@@ -200,7 +200,11 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 		if err := readSitemaps(ctx, scheduler, settings.SitemapURLs, *settings, raw); err != nil {
 			return err
 		}
-		return db.UpdateDiscovery(id, scheduler.Discovery())
+		discovery := scheduler.Discovery()
+		if discovery != nil && discovery.SampleLimit > 0 {
+			fmt.Fprintf(os.Stderr, "Stopped after %d sitemap entries. The site may have more.\n", discovery.SampleLimit)
+		}
+		return db.UpdateDiscovery(id, discovery)
 	}
 	return executeCrawl(ctx, db, cfg, run, *settings, scheduler, renderer, priorities, progress, audit)
 }
