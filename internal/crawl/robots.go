@@ -183,6 +183,21 @@ func (c *robotsCache) IsAllowed(rawURL, userAgent string) bool {
 	return rules.isAllowed(target, userAgent)
 }
 
+// deniedNow looks only at rules that were read already. It never waits: while
+// another goroutine reads a robots.txt, nothing is known.
+func (c *robotsCache) deniedNow(rawURL string) (denied, known bool) {
+	origin, _, target, ok := robotsRequestParts(rawURL)
+	if !ok || !c.mu.TryLock() {
+		return false, false
+	}
+	defer c.mu.Unlock()
+	rules := c.rules[origin]
+	if rules == nil || rules.failure != "" {
+		return false, false
+	}
+	return !rules.isAllowed(target, c.userAgent), true
+}
+
 // authorize allows the scheduler to record an explicit denial or an unavailable
 // policy. The HTTP transport additionally paces redirects and retries.
 func (c *robotsCache) authorize(ctx context.Context, rawURL string, pace bool) error {

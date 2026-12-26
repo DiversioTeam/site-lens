@@ -53,7 +53,8 @@ func phase(ctx context.Context, line string, left int) {
 
 func announceWait(ctx context.Context, d, spacing time.Duration, reason string) func() {
 	a, _ := ctx.Value(activityKey{}).(*activity)
-	if a == nil || d <= 0 {
+	// Shorter waits are part of an ordinary crawl. Nobody notices them.
+	if a == nil || d <= 2*time.Second {
 		return func() {}
 	}
 	a.Lock()

@@ -8,7 +8,7 @@ New crawls need a fresh baseline because the rules and URL comparisons changed, 
 
 - Start offline with `site-lens demo`. It prints the report to open.
 - See the run number before the first request. Follow progress on standard error. Press Ctrl+C once to pause a wait or request. The printed command resumes the audit and writes its report.
-- Audits prefer nearby links and mix sections. Sitemap reading stops at 1,000 entries or 20 times the page limit, whichever is greater. Use `--no-sitemaps` to skip it. Use `--user-agent` only on your own sites.
+- Audits prefer nearby links and mix sections. Addresses that robots.txt keeps out come last, so they do not use up the sample. Sitemap reading stops at 1,000 entries or 20 times the page limit, whichever is greater. Use `--no-sitemaps` to skip it. Use `--user-agent` only on your own sites.
 - Reports keep up to 200 unread address examples. `coverage.unread_omitted` counts the rest. `sample_health` covers observed pages. Only strict health affects score comparisons.
 - Stakeholder reports explain each finding and show affected addresses. Technical reports keep the detailed evidence. Comparison tables sum hidden changes. Training restrictions are policy choices.
 - Rule version 22 recognizes Schema.org types in Microdata and RDFa. Wide letters count twice in titles and descriptions. Unavailable word counts and medians can be null.

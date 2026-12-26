@@ -165,6 +165,9 @@ func NewScheduler(cfg seo.RuntimeConfig, fs *filter.CompiledSet) *Scheduler {
 	}
 	if cfg.Audit {
 		s.queue.quota = max(1, cfg.MaxURLs/2)
+		if cfg.RespectRobots {
+			s.queue.denied = s.robots.deniedNow
+		}
 		s.queue.segments = map[string]int{}
 	}
 	s.setAuxTransport(nil)

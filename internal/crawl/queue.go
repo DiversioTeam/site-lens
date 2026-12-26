@@ -25,6 +25,8 @@ type queueItem struct {
 type urlQueue struct {
 	mu       sync.Mutex
 	quota    int
+	denied   func(raw string) (denied, known bool) // Asks no website.
+	refused  map[string]bool
 	segments map[string]int
 	reorder  bool
 	items    []queueItem
@@ -209,13 +211,20 @@ func pathSegment(raw string) string {
 // Prefer breadth first. Once a section has half the allowance, let
 // other sections go first. Still fill the sample on a single-section site.
 func (q *urlQueue) popSample(blocked map[string]string) queueItem {
-	best := -1
+	best, last := -1, -1
 	for i, item := range q.items {
 		if len(blocked) > 0 {
 			origin, _, _, _ := robotsRequestParts(item.RawURL)
 			if blocked[origin] != "" {
 				continue
 			}
+		}
+		// An address that the site keeps to itself would only use up the sample.
+		if q.refuses(item) {
+			if last < 0 {
+				last = i
+			}
+			continue
 		}
 		if best < 0 {
 			best = i
@@ -224,6 +233,9 @@ func (q *urlQueue) popSample(blocked map[string]string) queueItem {
 			best = i
 			break
 		}
+	}
+	if best < 0 {
+		best = last
 	}
 	if best < 0 {
 		return queueItem{}
@@ -237,4 +249,21 @@ func (q *urlQueue) popSample(blocked map[string]string) queueItem {
 	}
 	delete(q.index, item.NormURL)
 	return item
+}
+
+// refuses remembers its answer: robots.txt is matched once for each address.
+func (q *urlQueue) refuses(item queueItem) bool {
+	if q.denied == nil {
+		return false
+	}
+	answer, known := q.refused[item.NormURL]
+	if !known {
+		if q.refused == nil {
+			q.refused = make(map[string]bool)
+		}
+		if answer, known = q.denied(item.RawURL); known {
+			q.refused[item.NormURL] = answer
+		}
+	}
+	return answer
 }
