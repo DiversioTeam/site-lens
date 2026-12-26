@@ -33,6 +33,7 @@ var (
 // requestPolicy belongs to one crawl. All network paths share the same
 // origin selection, deadline and counters, including auxiliary resources.
 type requestPolicy struct {
+	lookupUntil    time.Time // Set only during the single-threaded seed lookup.
 	mu             sync.Mutex
 	origin         string
 	external       bool
@@ -409,6 +410,11 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		cancel()
 		return nil, err
 	}
+	if !t.lookup && !t.robotsFile {
+		if err := waitForRequest(ctx, time.Until(p.lookupUntil)); err != nil {
+			return fail(err)
+		}
+	}
 	if (t.renderAsset || t.lookup) && t.s.config.Delay > 0 {
 		if err := waitForRequest(ctx, time.Duration(t.s.config.Delay*float64(time.Second))); err != nil {
 			return fail(err)
@@ -447,6 +453,9 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	r.Header.Del("Cookie")
 	if t.cookies != nil {
 		t.cookies.apply(r)
+	}
+	if t.lookup {
+		p.lookupUntil = time.Now().Add(time.Duration(t.s.config.Delay * float64(time.Second)))
 	}
 	resp, err := t.base.RoundTrip(r)
 	if err != nil {
