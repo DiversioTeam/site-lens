@@ -151,3 +151,36 @@ func TestGraphemeWidths(t *testing.T) {
 		}
 	}
 }
+
+func TestPassageVisibility(t *testing.T) {
+	p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<body><title>Page</title><dialog><h2>Cookies</h2><a href="/cookie">Confirm</a></dialog><dialog open><p>Welcome</p></dialog><p>Pricing</p>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text []string
+	for _, item := range p.Passages.Items {
+		text = append(text, item.Text)
+		if item.Section != "" || len(item.Links) != 0 {
+			t.Errorf("closed dialog left a section or link in %+v", item)
+		}
+	}
+	if strings.Join(text, " ") != "Welcome Pricing" || p.MainText != "Welcome Pricing" || p.Title != "Page" {
+		t.Fatal(text, p.MainText, p.Title)
+	}
+}
+
+func TestOutlineRoleFallback(t *testing.T) {
+	for role, want := range map[string]bool{
+		"tab": false, "button heading": false, "custom TREEGRID": false, "unknown meter": false,
+		"other none": false, "other presentation": false, "custom heading button": true,
+		"unknown": true, "widget heading": true,
+	} {
+		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<h1>Guide</h1><h3 role="`+role+`">Details</h3><div role="custom heading">More</div>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (len(p.H3) > 0) != want || (len(p.Accessibility.HeadingLevelSkips) > 0) != want || strings.Join(p.H2, "") != "More" {
+			t.Error(role, p.H2, p.H3, p.Accessibility.HeadingLevelSkips)
+		}
+	}
+}

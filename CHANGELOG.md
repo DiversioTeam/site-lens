@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Passages leave out closed dialogs and misplaced titles. The heading outline skips headings used as buttons, tabs or other controls.
 - Resume accepts older pauses that reached a request limit. After a redirect, the crawler waits for the host that refused robots.txt and tries again there.
 
 - Rule version 25 reports blocked web search crawlers and counts access on the pages saved. Training access is a choice. It also handles expired search instructions, accessible heading levels, closed dialogs, misplaced titles and joined characters.

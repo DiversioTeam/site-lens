@@ -97,7 +97,7 @@ func (w *passageWriter) walk(n *html.Node) {
 		return
 	}
 	name := n.Data
-	if skippedTextElements[name] || hasAttr(n, "hidden") || name == "header" && n.Parent != nil && n.Parent.Data == "body" || name == "nav" || name == "footer" {
+	if skipTextElement(n) || name == "header" && n.Parent != nil && n.Parent.Data == "body" || name == "nav" || name == "footer" {
 		return
 	}
 	kind, locale, excluded := w.current.Kind, w.current.Locale, w.current.Excluded

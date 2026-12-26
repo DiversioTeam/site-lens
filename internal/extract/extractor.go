@@ -721,6 +721,21 @@ func headingLevel(n *html.Node) int {
 			if level == 0 {
 				level = 2
 			}
+		// All other concrete WAI-ARIA 1.2 roles replace a native heading.
+		case "alert", "alertdialog", "application", "article", "banner", "blockquote", "button",
+			"caption", "cell", "checkbox", "code", "columnheader", "combobox", "complementary",
+			"contentinfo", "definition", "deletion", "dialog", "directory", "document", "emphasis",
+			"feed", "figure", "form", "generic", "grid", "gridcell", "group", "img", "insertion",
+			"link", "list", "listbox", "listitem", "log", "main", "marquee", "math", "menu",
+			"menubar", "menuitem", "menuitemcheckbox", "menuitemradio", "meter", "navigation",
+			"note", "option", "paragraph", "progressbar", "radio", "radiogroup", "region", "row",
+			"rowgroup", "rowheader", "scrollbar", "search", "searchbox", "separator", "slider",
+			"spinbutton", "status", "strong", "subscript", "superscript", "switch", "tab", "table",
+			"tablist", "tabpanel", "term", "textbox", "time", "timer", "toolbar", "tooltip",
+			"tree", "treegrid", "treeitem":
+			return 0
+		default:
+			continue // Skip unknown and abstract roles in a fallback list.
 		}
 		break
 	}
@@ -849,10 +864,14 @@ func extractDocumentText(root *html.Node, limit int, out *seo.PageExtraction) {
 	out.MainText = mainText
 }
 
+func skipTextElement(n *html.Node) bool {
+	return hiddenUpTo(n, n.Parent, false) || n.Data == "title" || skippedTextElements[strings.ToLower(n.Data)]
+}
+
 // Exclusion offsets are half-open UTF-8 byte ranges in the full cleaned
 // document text before MainText truncation. Nesting preserves DOM order.
 func collectVisibleText(n *html.Node, text *strings.Builder, excluded *[]seo.PassageExclusion) {
-	if n.Type == html.ElementNode && (hiddenUpTo(n, n.Parent, false) || n.Data == "title" || skippedTextElements[strings.ToLower(n.Data)]) {
+	if n.Type == html.ElementNode && skipTextElement(n) {
 		return
 	}
 	if n.Type == html.TextNode {
