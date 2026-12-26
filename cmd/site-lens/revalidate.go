@@ -43,7 +43,7 @@ func validateSource(db *storage.DB, current seo.RuntimeConfig, siteID int64) err
 	if err != nil {
 		return err
 	}
-	if base == nil || base.State != string(seo.RunCompleted) || siteID != 0 && base.SiteID != siteID && current.OriginalSeedURL == "" {
+	if base == nil || base.State != string(seo.RunCompleted) || siteID != 0 && base.SiteID != siteID {
 		return fmt.Errorf("validation source must be a completed run on the same site")
 	}
 	previous, err := storage.UnmarshalConfig(base.ConfigJSON)

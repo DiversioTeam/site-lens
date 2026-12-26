@@ -936,15 +936,6 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	if err != nil {
 		return err
 	}
-	proj, err := resolveProject(db, flags, domain)
-	if err != nil {
-		return err
-	}
-	site, err := resolveSite(db, proj.ID, normalize.Redact(rawURL), domain)
-	if err != nil {
-		return err
-	}
-
 	if flags["render-worker"] != "" && flags["render-plan"] == "" {
 		return fmt.Errorf("--render-worker requires --render-plan")
 	}
@@ -957,6 +948,29 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	if err := configureValidation(db, &runtimeCfg, flags); err != nil {
 		return err
 	}
+	var proj *storage.Project
+	if runtimeCfg.RevalidateRunID > 0 && flags["project"] == "" {
+		// A named source supplies the default project, even across seed aliases.
+		base, err := db.GetRun(runtimeCfg.RevalidateRunID)
+		if err != nil {
+			return err
+		}
+		source, err := db.GetSite(base.SiteID)
+		if err != nil {
+			return err
+		}
+		proj, err = db.GetProject(source.ProjectID)
+	} else {
+		proj, err = resolveProject(db, flags, domain)
+	}
+	if err != nil {
+		return err
+	}
+	site, err := resolveSite(db, proj.ID, normalize.Redact(rawURL), domain)
+	if err != nil {
+		return err
+	}
+
 	if file, ok := flags["inventory"]; ok && runtimeCfg.SiteProfile != nil {
 		preview := crawl.NewScheduler(runtimeCfg, filters)
 		if _, _, err := addInventory(preview, file, rawURL); err != nil {
@@ -1024,6 +1038,10 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		}
 		if rawURL, parsedURL, err = ensureHTTPURL(settled); err != nil {
 			return fmt.Errorf("invalid URL %q: %w", settled, err)
+		}
+		site, err = resolveSite(db, proj.ID, normalize.Redact(rawURL), parsedURL.Host)
+		if err != nil {
+			return err
 		}
 		runtimeCfg.OriginalSeedURL = normalize.Redact(originalSeed)
 		runtimeCfg.SeedURL = normalize.Redact(rawURL)
@@ -1130,7 +1148,8 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		return fmt.Errorf("marshal config: %w", err)
 	}
 
-	err = db.FinishSetup(run.ID, configJSON, discovery)
+	run.SiteID = site.ID
+	err = db.FinishSetup(run.ID, site.ID, configJSON, discovery)
 	if err != nil {
 		return fmt.Errorf("create run: %w", err)
 	}

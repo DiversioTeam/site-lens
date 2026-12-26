@@ -310,14 +310,14 @@ func (db *DB) checkOwner(r *Run) error {
 }
 
 // FinishSetup freezes the settled seed and the evidence that built the queue.
-func (db *DB) FinishSetup(id int64, config string, discovery *seo.Discovery) error {
+func (db *DB) FinishSetup(id, siteID int64, config string, discovery *seo.Discovery) error {
 	tx, err := db.conn.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	var updated int64
-	if err = tx.QueryRow("UPDATE runs SET config_json=? WHERE id=? AND state='queued' RETURNING id", config, id).Scan(&updated); err != nil {
+	if err = tx.QueryRow("UPDATE runs SET site_id=?,config_json=? WHERE id=? AND state='queued' RETURNING id", siteID, config, id).Scan(&updated); err != nil {
 		return err
 	}
 	if err = saveRunDiscovery(tx, id, discovery); err != nil {

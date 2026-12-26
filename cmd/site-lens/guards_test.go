@@ -210,8 +210,8 @@ func TestRevalidateMovedSeed(t *testing.T) {
 			if err != nil || !strings.Contains(out, "Conditional GET source: run 1") || conditional != 1 || !strings.Contains(out, "1 saved") {
 				t.Error("original address must revalidate the saved page")
 			}
-		} else if err == nil || !strings.Contains(err.Error(), "same site") {
-			t.Error("separate site history must still be refused")
+		} else if err != nil || conditional != 2 {
+			t.Error("settled address must share history", err)
 		}
 	}
 }
@@ -316,6 +316,10 @@ func TestRevalidateSettledOrigin(t *testing.T) {
 					t.Errorf("%s: %v, %d conditional", seed, err, conditional)
 				}
 			}
+			if err := run([]string{"--db", "run.db", "crawl", "run", "http://example.test/", "--project", "other", "--revalidate", "1", "--delay", "0"}); err == nil || conditional != 1 {
+				t.Error("cross-project reuse")
+			}
+			ordinaryCLI(t, "crawl", "run", "https://"+host+"/", "--revalidate", "2", "--delay", "0")
 		})
 	}
 }

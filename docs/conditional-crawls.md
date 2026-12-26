@@ -65,3 +65,7 @@ a sample without conditional requests before acting on surprising changes.
 
 The conservative subset is based on [HTTP conditional requests](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.2)
 and [updating stored responses](https://www.rfc-editor.org/rfc/rfc9111.html#section-4.3.4).
+
+With `--revalidate`, the source supplies the default project. An explicit
+`--project` wins. After redirects, the site and origin must match the
+source. The run joins the history of that settled site.

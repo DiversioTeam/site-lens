@@ -120,19 +120,19 @@ func profile(raw string) (map[string]any, bool) {
 	for _, k := range []string{"audit", "audit_out", "site_profile", "validator_version", "capture_validators", "revalidate_run_id", "max_urls", "max_depth", "max_requests", "max_requests_per_origin", "max_bytes", "max_duration_seconds", "source_revision", "delay", "timeout", "retries", "concurrency"} {
 		delete(cfg, k)
 	}
-	for _, key := range []string{"seed_url", "original_seed_url"} {
-		if raw, ok := cfg[key].(string); ok {
-			if u, err := url.Parse(raw); err == nil && u.Host != "" {
-				// Compare only the spelling of the seed. Keep query values and escaped slashes intact.
-				path := u.EscapedPath()
-				if path == "" || !strings.HasSuffix(path, "/") {
-					u.Path += "/"
-					if u.RawPath != "" {
-						u.RawPath += "/"
-					}
+	delete(cfg, "original_seed_url")
+	key := "seed_url"
+	if raw, ok := cfg[key].(string); ok {
+		if u, err := url.Parse(raw); err == nil && u.Host != "" {
+			// Compare only the spelling of the seed. Keep query values and escaped slashes intact.
+			path := u.EscapedPath()
+			if path == "" || !strings.HasSuffix(path, "/") {
+				u.Path += "/"
+				if u.RawPath != "" {
+					u.RawPath += "/"
 				}
-				cfg[key] = u.String()
 			}
+			cfg[key] = u.String()
 		}
 	}
 	return cfg, true
