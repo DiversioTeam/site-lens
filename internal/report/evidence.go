@@ -24,6 +24,7 @@ type evidence struct {
 	attempts           map[string]AttemptFact
 	links              map[string]map[string]linkTarget
 	imageAlt           map[string]map[string]altState
+	misdirected        map[string]bool // pages with a finding about where their preferred address leads
 }
 
 // Source and target form one identity even when the same URL appears in
@@ -40,6 +41,14 @@ func indexRun(run RunSnapshot) evidence {
 		attempts: make(map[string]AttemptFact, len(run.Attempts)),
 		links:    make(map[string]map[string]linkTarget),
 		imageAlt: make(map[string]map[string]altState),
+
+		misdirected: make(map[string]bool),
+	}
+	for _, i := range run.Issues {
+		switch i.Code {
+		case extract.IssueCodeCanonicalCycle, extract.IssueCodeCanonicalInvalid, extract.IssueCodeCanonicalConflict, extract.IssueCodeCanonicalTargetBroken, "canonical_target_chain", "canonical_target_redirect", "canonical_target_return":
+			e.misdirected[i.URL] = true
+		}
 	}
 	if run.Locale != nil {
 		e.noWordReview = make(map[string]bool)

@@ -247,11 +247,17 @@ func writePackage(database string, data report.ReportData, dir string, current b
 			return nil, err
 		}
 	}
+	confirm := func() error { return checkReportFolder(dir, data) }
 	if _, err := os.Lstat(filepath.Join(dir, report.FileManifestJSON)); err != nil {
-		return report.WritePackage(data, dir, current)
+		confirm = func() error {
+			if entries, err := os.ReadDir(dir); err != nil || holdsReport(entries) {
+				return errors.Join(err, fmt.Errorf("%s holds files that this report did not write. Choose a new or empty folder with --out", dir))
+			}
+			return nil
+		}
 	}
-	// A person can edit the old report while the new one is made.
-	return report.WritePackage(data, dir, current, func() error { return checkReportFolder(dir, data) })
+	// A person can write into the folder while the report is made.
+	return report.WritePackage(data, dir, current, confirm)
 }
 
 // A single warning covers the database and all existing SQLite side files.

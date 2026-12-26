@@ -11,6 +11,7 @@
 package analytics
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -254,7 +255,10 @@ func ParseSnapshotJSON(data []byte, fallbackSource seo.AnalyticsSource) (seo.Ana
 	}
 	var given struct {
 		Metrics map[string]json.RawMessage
-		Pages   []struct{ Impressions *int64 } `json:"top_pages"`
+		Pages   []struct {
+			Impressions, Sessions *int64
+			KeyEvents             *int64 `json:"key_events"`
+		} `json:"top_pages"`
 	}
 	_ = json.Unmarshal(data, &given)
 	for i, p := range snap.TopPages {
@@ -264,6 +268,9 @@ func ParseSnapshotJSON(data []byte, fallbackSource seo.AnalyticsSource) (seo.Ana
 		}
 		if err := searchRange(&p.Clicks, impressions, nil, &p.AveragePosition); err != nil {
 			return seo.AnalyticsSnapshot{}, fmt.Errorf("top_pages entry %d: %w", i+1, err)
+		}
+		if i < len(given.Pages) && (given.Pages[i].Sessions != nil && p.AIReferralSessions > p.Sessions || given.Pages[i].KeyEvents != nil && p.AIKeyEvents > p.KeyEvents) {
+			return seo.AnalyticsSnapshot{}, fmt.Errorf("top_pages entry %d: one channel is larger than the total", i+1)
 		}
 		if min(p.Clicks, p.Impressions, p.ExternalBacklinks, p.ReferringDomains, p.Views, p.Sessions, p.KeyEvents, p.AIReferralSessions, p.AIKeyEvents) < 0 {
 			return seo.AnalyticsSnapshot{}, fmt.Errorf("use counts of zero or more in top_pages entry %d", i+1)
@@ -424,7 +431,7 @@ func SummarizeLongitudinal(snapshots []seo.AnalyticsSnapshot) *LongitudinalSumma
 	}
 	// Compare only periods of one source and property. Others count something else.
 	for _, prev := range slices.Backward(ordered[:len(ordered)-1]) {
-		if prev.Source != latest.Source || prev.PropertyID != latest.PropertyID || prev.PeriodEnd == latest.PeriodEnd || !similarLength(prev, latest) {
+		if prev.Source != latest.Source || prev.PropertyID != latest.PropertyID || prev.PeriodEnd >= cmp.Or(latest.PeriodStart, latest.PeriodEnd) || !similarLength(prev, latest) {
 			continue
 		}
 		a, b := prev.Metrics, latest.Metrics

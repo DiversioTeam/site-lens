@@ -575,12 +575,17 @@ func (e evidence) replacement(k FindingChange) string {
 		if extract.EmptyTitle(page.Title) || len(extract.TemplateFields(page.Title, "")) > 0 {
 			return "still_failing"
 		}
+	case extract.IssueCodeCanonicalTargetBroken, "canonical_target_chain", "canonical_target_redirect", "canonical_target_return", extract.IssueCodeCanonicalCycle:
+		if page.CanonicalURL == "" {
+			break // The page names no other address any more.
+		}
+		fallthrough
 	case extract.IssueCodeCanonicalMissing:
 		a, asked := e.attempts[page.CanonicalURL]
 		other, read := e.pages[page.CanonicalURL]
 		switch {
 		case page.CanonicalURL == page.URL:
-		case page.CanonicalURL == "" || asked && (e.broken(a) || redirected(a)):
+		case page.CanonicalURL == "" || e.misdirected[page.URL] || asked && (e.broken(a) || redirected(a)):
 			return "still_failing"
 		case !read || other.NoIndex || !e.observedSuccess(page.CanonicalURL):
 			return "unobserved"

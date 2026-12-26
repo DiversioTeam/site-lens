@@ -106,6 +106,8 @@ func TestOfferEvidenceUsesMatchingUnitsAndVisiblePassages(t *testing.T) {
 		{"a promise", "Basic CAD 8 monthly. Will be in stock on Monday", "unverified_field", "availability"},
 		{"no minimum", "Basic CAD 8 monthly. In stock, no minimum order", "", ""},
 		{"a question", "Basic CAD 8 monthly. In stock? No.", "unverified_field", "availability"},
+		{"an answer elsewhere", "Basic CAD 8 monthly in stock?</p><p>No, sold last week.", "unverified_field", "availability"},
+		{"a question before", "Need a hand? Basic CAD 8 monthly in stock", "", ""},
 		{"raised cents", "Basic CAD 8<sup>.00</sup> monthly in stock", "", ""},
 		{"price in three parts", "Basic monthly 8<span>.</span><span>95</span> CAD in stock", "unverified_field", "price"},
 		{"cents without a mark", "Basic monthly CAD 8<span>99</span> in stock", "unverified_field", "price"},

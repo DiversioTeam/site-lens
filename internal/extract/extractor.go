@@ -2,7 +2,6 @@ package extract
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -329,7 +328,7 @@ func metaTagFromNode(n *html.Node) (seo.MetaTag, bool) {
 	}
 	// A shared picture is one address, so a space does not end its key. A
 	// description is prose, also when it starts with an address.
-	if addressTag.MatchString(cmp.Or(tag.Property, tag.Name)) {
+	if slices.ContainsFunc([]string{tag.Property, tag.Name, strings.ToLower(strings.TrimSpace(attr(n, "itemprop")))}, addressTag.MatchString) {
 		tag.Content = normalize.RedactURL(strings.TrimSpace(attr(n, "content")))
 	}
 	ok := tag.Name != "" || tag.Property != "" || tag.HTTPEquiv != "" || tag.Charset != "" || tag.Content != ""

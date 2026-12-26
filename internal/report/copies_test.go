@@ -878,3 +878,41 @@ func TestMedianIsRoundedUp(t *testing.T) {
 		t.Error(m)
 	}
 }
+
+// The next preferred address must work, whatever was wrong with the last one.
+func TestNextPreferredAddressMustWork(t *testing.T) {
+	const a, b, c = "https://site.test/a", "https://site.test/b", "https://site.test/c"
+	for name, tc := range map[string]struct {
+		change func(*RunSnapshot)
+		want   string
+	}{
+		"works":        {func(*RunSnapshot) {}, "fixed"},
+		"closed":       {func(r *RunSnapshot) { r.Pages[1].NoIndex = true }, "unobserved"},
+		"never read":   {func(r *RunSnapshot) { r.Pages[0].CanonicalURL = "https://site.test/far" }, "unobserved"},
+		"in circles":   {func(r *RunSnapshot) { r.Issues = []seo.DetectedIssue{finding(a, "canonical_cycle")} }, "still_failing"},
+		"redirects":    {func(r *RunSnapshot) { r.Issues = []seo.DetectedIssue{finding(a, "canonical_target_redirect")} }, "still_failing"},
+		"names itself": {func(r *RunSnapshot) { r.Pages[0].CanonicalURL = a }, "fixed"},
+		"is gone":      {func(r *RunSnapshot) { r.Pages[0].CanonicalURL, r.Pages[0].CanonicalCount = "", 0 }, "fixed"},
+	} {
+		before, after := sampledRun(1, a, b, c), sampledRun(2, a, b, c)
+		before.Pages[0].CanonicalURL, before.Pages[0].CanonicalCount = c, 1
+		before.Issues = []seo.DetectedIssue{finding(a, "canonical_target_broken")}
+		after.Pages[0].CanonicalURL, after.Pages[0].CanonicalCount = b, 1
+		tc.change(&after)
+		for _, f := range Compare(before, after).FindingChanges {
+			if f.Code == "canonical_target_broken" && f.Change != tc.want {
+				t.Error(name, f.Change)
+			}
+		}
+	}
+}
+
+func TestHalfRepairedPicturesStayOpen(t *testing.T) {
+	d := RunDiff{FindingChanges: []FindingChange{
+		{URL: "https://site.test/a", Code: "missing_image_alt", Target: "https://site.test/1.png", Change: "fixed"},
+		{URL: "https://site.test/a", Code: "missing_image_alt", Target: "https://site.test/2.png", Change: "unobserved"},
+	}}
+	if got := changeLines(d); len(got) != 0 {
+		t.Error(got)
+	}
+}

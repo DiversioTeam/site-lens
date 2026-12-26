@@ -1098,7 +1098,7 @@ func TestCopiesShowTheSameMedia(t *testing.T) {
 
 // A space in the source of a page does not end an address.
 func TestKeyBeforeASpace(t *testing.T) {
-	page, err := (&HTMLExtractor{}).Extract(context.Background(), "https://site.test/", []byte(`<meta property="og:image" content="HTTPS://site.test/a.png?token=part1 secret"><meta name="msapplication-TileImage" content="/t.png?token=part1 secret"><meta name="twitter:image:src" content="/a.png?token=part1 secret"><link rel="canonical" href="/x?token=part1 secret"><link rel="alternate" hreflang="de" href="/de?token=part1 secret"><main><a href="/y?token=part1 secret"></a><a href="/y?token=part1 secret">Go</a><img src="/z.png?token=part1 secret"></main>`))
+	page, err := (&HTMLExtractor{}).Extract(context.Background(), "https://site.test/", []byte(`<meta property="og:image" content="HTTPS://site.test/a.png?token=part1 secret"><meta property="custom:img" name="twitter:image" content="/d.png?token=part1 secret"><meta itemprop="image" content="/i.png?token=part1 secret"><meta name="msapplication-TileImage" content="/t.png?token=part1 secret"><meta name="twitter:image:src" content="/a.png?token=part1 secret"><link rel="canonical" href="/x?token=part1 secret"><link rel="alternate" hreflang="de" href="/de?token=part1 secret"><main><a href="/y?token=part1 secret"></a><a href="/y?token=part1 secret">Go</a><img src="/z.png?token=part1 secret"></main>`))
 	page.Links, page.Images = nil, nil // The crawler requests these. Saving hides their keys.
 	raw, _ := json.Marshal(page)
 	if err != nil || strings.Contains(string(raw), "secret") {
@@ -1179,6 +1179,7 @@ func TestTemplateTextOutsideOfAnApp(t *testing.T) {
 		`<main><h1>Tides</h1><img src="/a.png" alt="{{ image.alt }}"></main>`:                                                         "image_alt",
 		`<main ng-app="shop"><h1>{{ page.title }}</h1></main>`:                                                                        "h1",
 		`<h1>Rules | dates</h1><img src="/a.png" alt="|"><h2>Liquid template syntax for {{ item.name | escape }}</h2>`:                "",
+		`<h1>Resume templates for {{ job.title | escape }}</h1>`:                                                                      "h1",
 		`<script src="/app.js"></script><main ng-app="shop"><h1>{{ page.title }}</h1><img src="/a.png" alt="{{ image.alt }}"></main>`: "",
 		`<main><h1>How to write {{ in a template</h1></main>`:                                                                         "",
 	} {

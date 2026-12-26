@@ -97,6 +97,15 @@ SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM sites WHERE project_id=? AND base_do
 	return db.GetSite(id)
 }
 
+// MoveSite gives a site that no other run has used the address it forwards to,
+// so what somebody imported for it stays with its first crawl.
+func (db *DB) MoveSite(id, runID int64, baseURL, domain string) error {
+	_, err := db.conn.Exec(`UPDATE sites SET base_url=?3,base_domain=?4 WHERE id=?1
+ AND NOT EXISTS(SELECT 1 FROM runs WHERE site_id=?1 AND id!=?2)
+ AND NOT EXISTS(SELECT 1 FROM sites s WHERE s.project_id=sites.project_id AND s.base_domain=?4)`, id, runID, baseURL, domain)
+	return err
+}
+
 // DropUnusedSite removes a site that nothing refers to.
 func (db *DB) DropUnusedSite(id int64) error {
 	_, err := db.conn.Exec(`DELETE FROM sites WHERE id=?1

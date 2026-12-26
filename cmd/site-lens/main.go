@@ -540,12 +540,27 @@ func resolveProject(db *storage.DB, flags map[string]string, domain string) (*st
 			}
 		}
 	}
-	proj, err := db.GetProjectBySlug(slug)
-	if err != nil {
-		return nil, fmt.Errorf("lookup project %q: %w", slug, err)
-	}
-	if proj != nil {
-		return proj, nil
+	var proj *storage.Project
+	var err error
+	for i, base := 2, slug; ; i++ {
+		if proj, err = db.GetProjectBySlug(slug); err != nil {
+			return nil, fmt.Errorf("lookup project %q: %w", slug, err)
+		}
+		if proj == nil {
+			break
+		}
+		if flags["project"] != "" {
+			return proj, nil
+		}
+		// Another site can have a project with this name already.
+		sites, err := db.ListSites(proj.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(sites) == 0 || slices.ContainsFunc(sites, func(s *storage.Site) bool { return s.BaseDomain == domain || s.BaseDomain == otherName(domain) }) {
+			return proj, nil
+		}
+		slug = fmt.Sprintf("%s-%d", base, i)
 	}
 
 	name := flags["name"]
@@ -1147,6 +1162,11 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		}
 		if flags["project"] == "" && runtimeCfg.RevalidateRunID == 0 {
 			if proj, err = ownerProject(db, proj, domain, parsedURL.Host); err != nil {
+				return err
+			}
+		}
+		if parsedURL.Host == otherName(domain) && site.ProjectID == proj.ID {
+			if err := db.MoveSite(site.ID, run.ID, normalize.RedactURL(rawURL), parsedURL.Host); err != nil {
 				return err
 			}
 		}

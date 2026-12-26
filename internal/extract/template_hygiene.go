@@ -30,7 +30,7 @@ var (
 
 	// Explicit documentation/teaching cues around template syntax.
 	templateDocCuePattern = regexp.MustCompile(
-		`(?i)\b(?:templates?|variables?|placeholders?|syntax|shortcodes?)\b`,
+		`(?i)\b(?:templates? (?:tags?|engines?|languages?|strings?|literals?|files?)|in (?:an? |the |your )?(?:\w+ )?templates?|variables?|placeholders?|syntax|shortcodes?)\b`,
 	)
 
 	// Strict syntax-teaching cue required on a prefix segment before the token segment,

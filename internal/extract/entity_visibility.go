@@ -71,14 +71,16 @@ func period(words string) string {
 	return found
 }
 
-// A question goes on with its answer, as in "In stock? No".
-var sentenceEnd = regexp.MustCompile(`[.!;]\s+`)
+var sentenceEnd = regexp.MustCompile(`[.!?;]\s+`)
+
+// A question states nothing, and its answer can stand in the next element.
+var question = regexp.MustCompile(`[^.!?;]*\?(\s|$)`)
 
 // stock returns "" for a sentence that denies a state, sets a condition for it
 // or names two of them.
 func stock(text string) string {
 	words := ""
-	for _, sentence := range sentenceEnd.Split(text, -1) {
+	for _, sentence := range sentenceEnd.Split(question.ReplaceAllString(text, " "), -1) {
 		words += entityWords(sentence) + "|" // No word reaches into the next sentence.
 	}
 	found := ""

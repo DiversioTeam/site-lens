@@ -206,3 +206,19 @@ func TestMeasuredRateStays(t *testing.T) {
 		}
 	}
 }
+
+// Half a month is no month before.
+func TestTrendSkipsOverlappingPeriods(t *testing.T) {
+	var snaps []seo.AnalyticsSnapshot
+	for i, in := range [][3]string{{"2026-07-01", "2026-07-31", "500"}, {"2026-08-01", "2026-08-29", "900"}, {"2026-08-01", "2026-08-31", "960"}} {
+		s, err := ParseSnapshotJSON(fmt.Appendf(nil, `{"source":"gsc","period_start":%q,"period_end":%q,"metrics":{"clicks":%s,"impressions":2000}}`, in[0], in[1], in[2]), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.ID = int64(i + 1)
+		snaps = append(snaps, s)
+	}
+	if got := SummarizeLongitudinal(snaps); got.Previous == nil || got.Previous.ID != 1 || *got.Deltas.Clicks != 460 {
+		t.Errorf("%+v", got)
+	}
+}

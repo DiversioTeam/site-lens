@@ -461,14 +461,14 @@ func changeLines(d RunDiff) (lines []string) {
 	var order []string
 	open := map[string]bool{}
 	for _, f := range d.FindingChanges {
-		if f.Change == "still_failing" || f.Change == "introduced" || f.Change == "first_seen" {
+		if f.Change == "still_failing" || f.Change == "introduced" || f.Change == "first_seen" || f.Change == "unobserved" {
 			open[f.Code+" "+f.URL] = true
 		}
 	}
 	for _, f := range d.FindingChanges {
 		text := changeText(f)
 		if strings.HasPrefix(text, "Resolved") && open[f.Code+" "+f.URL] {
-			continue // Another part of the page still has the problem.
+			continue // Another part of the page has the problem, or nobody knows.
 		}
 		if text == "" {
 			continue
