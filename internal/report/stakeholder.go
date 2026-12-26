@@ -82,6 +82,7 @@ type PlainFinding struct {
 	Priority, Scope, Request string
 	Examples                 []string
 	Harm, Affected           int
+	Element                  string
 }
 
 func plainFindings(data ReportData) []PlainFinding {
@@ -103,7 +104,7 @@ func plainFindings(data ReportData) []PlainFinding {
 		case "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element", "missing_image_alt":
 			harm = 1
 		}
-		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count})
+		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count, ""})
 	}
 	for _, f := range data.PriorityFixes {
 		if f.Code == "broken_urls" || f.Code == "broken_key_urls" {
@@ -172,8 +173,19 @@ func plainFindings(data ReportData) []PlainFinding {
 			scope += fmt.Sprintf(" %d need a fix. %d are for review.", affected, g.InfoPages)
 		}
 		add(g.Code, priority, scope, examples, affected)
+		row := &rows[len(rows)-1]
+		for _, ex := range g.Examples[:min(len(examples), 3)] {
+			if len(ex.Elements) > 0 {
+				r := []rune(ex.Elements[0])
+				if len(r) > 120 {
+					r = append(r[:119], '…')
+				}
+				row.Element = string(r)
+				break
+			}
+		}
 		if g.Code == "unlabelled_link_element" && g.InfoPages > 0 {
-			rows[len(rows)-1].Impact += fmt.Sprintf(" On %d of these pages, another link names each destination.", g.InfoPages)
+			row.Impact += fmt.Sprintf(" On %d of these pages, another link names each destination.", g.InfoPages)
 		}
 	}
 	if previewPriority != "" {
@@ -331,14 +343,11 @@ func groupCrawlers(policies []seo.AICrawlerPolicy) []crawlerGroup {
 	return slices.DeleteFunc(groups, func(g crawlerGroup) bool { return len(g.Members) == 0 })
 }
 
-func waitingSentence(n int) string {
-	switch n {
-	case 0:
-		return "No addresses are waiting."
-	case 1:
-		return "One address is still waiting."
+func uncountedWords(c CoverageSummary) string {
+	if c.UncountedPages == 0 {
+		return "not counted"
 	}
-	return fmt.Sprintf("%d addresses are still waiting.", n)
+	return fmt.Sprintf("not counted for %d of %d pages", c.UncountedPages, c.SavedHTMLPages)
 }
 
 func eligiblePages(code string) string {

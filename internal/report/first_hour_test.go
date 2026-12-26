@@ -101,7 +101,7 @@ func TestNavigationRequiresLinks(t *testing.T) {
 	for depth := range 2 {
 		d.Run.DepthReached = depth
 		body, err := RenderStakeholderHTML(d)
-		if err != nil || strings.Contains(body, "Reachable from the starting page") != (depth > 0) {
+		if err != nil || strings.Contains(body, "Reachable from the starting page") {
 			t.Error(depth, err)
 		}
 	}
@@ -162,7 +162,7 @@ func TestForwardReport(t *testing.T) {
 	if !strings.Contains(header, "We saved 2 pages.") || !strings.Contains(header, "Give each button a name") {
 		t.Error(header[len(header)-min(380, len(header)):])
 	}
-	for _, v := range []string{"Assistants that answer questions", "Collectors of training text", "@media print", "technical.html", `rel="noreferrer noopener"`, `href="https://site.test/a"`, `href="http://site.test/b"`, "25 addresses are still waiting", "Higher scores", "Link previews are incomplete.</strong><div>1 of 2 pages"} {
+	for _, v := range []string{"Assistants that answer questions", "Collectors of training text", "@media print", "Your choice, no fault.", `rel="noreferrer noopener"`, `href="https://site.test/a"`, `href="http://site.test/b"`, "The site has at least 25 more addresses", "Higher scores", "Link previews are incomplete.</strong><div>1 of 2 pages"} {
 		if !strings.Contains(body, v) {
 			t.Error(v)
 		}

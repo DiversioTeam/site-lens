@@ -355,11 +355,11 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 	}
 
 	medianWords := new(int)
-	if len(wordCounts) > 0 {
+	if uncounted*2 > htmlCount {
+		medianWords = nil
+	} else if len(wordCounts) > 0 {
 		sort.Ints(wordCounts)
 		medianWords = &wordCounts[len(wordCounts)/2]
-	} else if uncounted > 0 {
-		medianWords = nil
 	}
 	avgRespMs := 0
 	if respSamples > 0 {
