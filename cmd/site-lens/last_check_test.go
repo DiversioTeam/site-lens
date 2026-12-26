@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -288,5 +289,64 @@ func TestReportKeepsFilesItDidNotWrite(t *testing.T) {
 	_, err := writePackage("", report.ReportData{RunKey: "x"}, dir, false)
 	if note, _ := os.ReadFile(dir + "/summary.md"); err == nil || string(note) != "my note" {
 		t.Error(string(note), err)
+	}
+}
+
+// A closed address needs no request, but robots.txt does.
+func TestResumeKeepsClosedAddresses(t *testing.T) {
+	for _, first := range []string{"/closed", "/list.pdf", "/gone"} {
+		kept := map[string]int{}
+		for limit := 3; limit < 12; limit++ {
+			t.Chdir(t.TempDir())
+			interruptRun(t)
+			fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/robots.txt":
+					fmt.Fprint(w, "User-agent: *\nDisallow: /closed\n")
+				case "/":
+					html(w, 200, `<a href="`+first+`">1</a><a href="/closed">2</a><a href="/last">3</a>`)
+				case "/list.pdf":
+					w.Header().Set("Content-Type", "application/pdf")
+				case "/last":
+					html(w, 200, "<h1>Last</h1>")
+				default:
+					http.NotFound(w, r)
+				}
+			})
+			db, err := storage.Open("run.db")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Conn().Exec("CREATE TRIGGER refuse BEFORE INSERT ON url_attempts WHEN NEW.normalized_url LIKE '%/last' BEGIN SELECT RAISE(ABORT,'full'); END"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile("c.json", fmt.Appendf(nil, `{"crawl":{"max_requests":%d,"delay":0,"retries":0}}`, limit), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = command(t, "--config", "c.json", "crawl", "run", "https://harbour.example/")
+			before, err := db.ListAttempts(1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Conn().Exec("DROP TRIGGER refuse"); err != nil {
+				t.Fatal(err)
+			}
+			interruptRun(t)
+			out, resumeErr := command(t, "--config", "c.json", "crawl", "resume", "--run", "1")
+			after, err := db.ListAttempts(1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, a := range before {
+				if !slices.ContainsFunc(after, func(b storage.URLAttempt) bool { return b.RawURL == a.RawURL && b.ErrorType == a.ErrorType }) {
+					t.Error(first, limit, "lost", a.RawURL, a.ErrorType, resumeErr, out)
+				}
+			}
+			kept[fmt.Sprint(resumeErr == nil)]++
+			db.Close()
+		}
+		if kept["true"] == 0 {
+			t.Error(first, kept)
+		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
@@ -190,7 +191,10 @@ func ChargeCheckpoint(cfg seo.RuntimeConfig, filters *filter.CompiledSet, c seo.
 		if err != nil {
 			return c, err
 		}
-		if probe.scheduler.ChargeRequests(spent) < len(spent) || probe.scheduler.ChargeRequests(spent[:repeated]) < repeated {
+		// A crawl without a request left ends before it looks at an address that
+		// robots.txt closed, so one more must fit.
+		next := append(slices.Clone(spent[:repeated]), cfg.SeedURL)
+		if probe.scheduler.ChargeRequests(spent) < len(spent) || probe.scheduler.ChargeRequests(next) < len(next) {
 			return c, ErrNoRequestsLeft
 		}
 	}
