@@ -56,26 +56,32 @@ func LoadReportData(db *storage.DB, runID int64, opts ReportLoadOptions) (report
 
 	// Resolve explicit compare run or automatic previous completed run.
 	var baselineID int64
-	if opts.CompareRunID != nil && *opts.CompareRunID > 0 {
-		baselineID = *opts.CompareRunID
+	var candidates []int64
+	explicit := opts.CompareRunID != nil && *opts.CompareRunID > 0
+	if explicit {
+		candidates = []int64{*opts.CompareRunID}
 	} else if opts.IncludeSiteHistory {
 		for _, r := range allSiteRuns {
-			if r.ID != runID && r.State == string(seo.RunCompleted) && r.ID < runID {
-				baselineID = r.ID
-				break
+			if r.State == string(seo.RunCompleted) && r.ID < runID {
+				candidates = append(candidates, r.ID)
 			}
 		}
 	}
-	if baselineID > 0 {
-		baseSnap, err := LoadRunSnapshot(db, baselineID, opts.EvaluateInMemory)
-		if err != nil {
-			return report.ReportData{}, fmt.Errorf("load baseline run %d: %w", baselineID, err)
+	newer := map[int64]bool{} // Only a newer version can read these runs.
+	for _, id := range candidates {
+		baseSnap, err := LoadRunSnapshot(db, id, opts.EvaluateInMemory)
+		if !explicit && errors.Is(err, storage.ErrUnknownField) {
+			newer[id] = true
+			continue
 		}
-		buildOpts.BaselineRun = &baseSnap
+		if err != nil {
+			return report.ReportData{}, fmt.Errorf("load baseline run %d: %w", id, err)
+		}
+		baselineID, buildOpts.BaselineRun = id, &baseSnap
+		break
 	}
 
 	var trend report.TrendBuilder
-	newer := 0
 	if opts.IncludeSiteHistory && len(allSiteRuns) > 0 {
 		sort.Slice(allSiteRuns, func(i, j int) bool {
 			a, b := allSiteRuns[i], allSiteRuns[j]
@@ -88,14 +94,14 @@ func LoadReportData(db *storage.DB, runID int64, opts ReportLoadOptions) (report
 			switch {
 			case r.ID == runID:
 				trend.Add(currentSnap)
-			case r.State != string(seo.RunCompleted):
+			case r.State != string(seo.RunCompleted) || newer[r.ID]:
 				continue
 			case r.ID == baselineID:
 				trend.Add(*buildOpts.BaselineRun)
 			default:
 				snap, err := LoadRunSnapshot(db, r.ID, opts.EvaluateInMemory)
 				if errors.Is(err, storage.ErrUnknownField) {
-					newer++
+					newer[r.ID] = true
 					continue
 				}
 				if err != nil {
@@ -126,8 +132,8 @@ func LoadReportData(db *storage.DB, runID int64, opts ReportLoadOptions) (report
 	if len(trend.Points) > 0 {
 		data.Trend = trend.Points
 	}
-	if newer > 0 {
-		data.Run.Notices = append(data.Run.Notices, fmt.Sprintf("The history leaves out runs of a newer version of Site Lens (%d). Update Site Lens to see them.", newer))
+	if len(newer) > 0 {
+		data.Run.Notices = append(data.Run.Notices, fmt.Sprintf("The history leaves out runs of a newer version of Site Lens (%d). Update Site Lens to see them.", len(newer)))
 	}
 	if currentSnap.CapturedValidators {
 		n, err := db.ValidatorCount(runID)
