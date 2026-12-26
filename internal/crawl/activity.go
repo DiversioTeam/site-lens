@@ -66,9 +66,7 @@ func announceWait(ctx context.Context, d, spacing time.Duration, reason string) 
 		return fmt.Sprintf("%g seconds", seconds)
 	}
 	seconds := math.Ceil(d.Seconds())
-	if d < time.Second {
-		seconds = math.Ceil(d.Seconds()*10) / 10
-	}
+
 	line := reason + " " + duration(seconds)
 	if spacing > 0 {
 		line = "This site asks for " + duration(spacing.Seconds()) + " between pages"

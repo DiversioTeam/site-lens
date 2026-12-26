@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -153,6 +154,9 @@ func TestAuditAdviceAndMarkup(t *testing.T) {
 }
 
 func TestWarnExistingDB(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("File permissions differ on Windows")
+	}
 	t.Chdir(t.TempDir())
 	db, _, err := openDB(map[string]string{"db": "old.db"})
 	if err != nil {

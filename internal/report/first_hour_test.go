@@ -115,3 +115,14 @@ func TestEveryFindingExplained(t *testing.T) {
 		}
 	}
 }
+
+func TestLeftOutReasons(t *testing.T) {
+	for _, d := range []map[string]string{{"a": "sign_in"}, {"b": "calendar_limit"}, {"a": "sign_in", "b": "calendar_limit"}} {
+		r := sampledRun(1, "/")
+		r.Dispositions = d
+		html, _ := RenderStakeholderHTML(Build(r, BuildOptions{}))
+		if strings.Contains(html, "sign-in") != (d["a"] != "") || strings.Contains(html, "similar pages") != (d["b"] != "") {
+			t.Error(d)
+		}
+	}
+}

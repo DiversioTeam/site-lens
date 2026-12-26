@@ -190,7 +190,10 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>Addresses still waiting</span><strong>{{.Run.Waiting}}</strong></div>
       {{if and .Graph (gt .Run.DepthReached 0) (gt .Graph.Reachable 1)}}<div class="kv"><span>Reachable from the starting page</span><strong>{{.Graph.Reachable}} of {{.Graph.Pages}} pages</strong></div>{{end}}
       {{with .Coverage.UnreadOmitted}}<p>We left {{.}} unread addresses out of this report.</p>{{end}}
-      {{if .Run.Notices}}<p>Some addresses were left out to avoid checking too many similar pages.</p>{{end}}
+      {{with .Coverage.DispositionCounts}}
+      {{if or (index . "session_limit") (index . "calendar_limit") (index . "query_family_limit") (index . "template_limit")}}<p>Some addresses were left out to avoid checking too many similar pages.</p>{{end}}
+      {{if index . "sign_in"}}<p>We left out links that may contain private sign-in details.</p>{{end}}
+      {{end}}
       {{with .Discovery}}{{if .InventoryCount}}<p>Inventory supplied by the site team. {{.InventoryCount}} addresses.</p>{{end}}
       {{if .Partial}}<p>We could not check the full list of pages.</p>{{end}}{{end}}
     </div>

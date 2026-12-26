@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/DiversioTeam/site-lens/internal/config"
@@ -100,6 +101,9 @@ func writePackage(database string, data report.ReportData, dir string, current b
 // A single warning covers the database and all existing SQLite side files.
 // Never change access to files that someone may have shared intentionally.
 func warnDatabase(path string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
 	var exposed []string
 	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
 		name := path + suffix
