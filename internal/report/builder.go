@@ -542,7 +542,12 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		if g.Code == extract.IssueCodeAITrainingCrawlerBlocked || g.Code == extract.IssueCodeLLMSTxtMissing || g.Code == extract.IssueCodeNoSnippet {
 			continue // Publisher choices and optional guides do not reduce health.
 		}
-		rate := math.Min(1.0, float64(g.Count)/float64(g.EligibleCount))
+		// A fault in a part that few pages have must not count as a fault of the site.
+		pages := g.EligibleCount
+		if g.Scope != "site" {
+			pages = max(pages, cov.SavedHTMLPages)
+		}
+		rate := math.Min(1.0, float64(g.Count)/float64(pages))
 		weight := 18.0
 		switch g.Severity {
 		case seo.IssueError:
@@ -554,7 +559,7 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		}
 		penalty := rate * weight
 		if g.Severity == seo.IssueWarning && g.InfoPages > 0 {
-			penalty -= 11 * float64(g.InfoPages) / float64(g.EligibleCount)
+			penalty -= 11 * float64(g.InfoPages) / float64(pages)
 		}
 
 		switch g.Category {

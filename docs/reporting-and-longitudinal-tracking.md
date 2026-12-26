@@ -98,9 +98,10 @@ ranks the weighted gain from removing one cause. The comparison and
 trend builders rescore each saved run with this model.
 
 Error, warning and informational control weights are 35, 18 and 7. The
-penalty uses the fraction of eligible subjects affected by each check.
-`issue_groups[].scope` and `eligible_count` expose the denominator.
-For example, an image-alt check needs a known alt-attribute observation.
+penalty uses the share of all saved HTML pages that a check affects. One
+faulty form on a site with 20 pages takes a twentieth of the weight. The
+tables count differently: `issue_groups[].scope` and `eligible_count` name
+the pages a check can apply to, such as pages with forms.
 A site-level search restriction applies to one site regardless of crawl
 size. Training restrictions, snippet preferences and absent optional
 `llms.txt` files are informational and score-neutral. Broken URL penalties

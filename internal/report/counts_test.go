@@ -62,3 +62,15 @@ func TestScopesAndPausedAccess(t *testing.T) {
 		}
 	}
 }
+
+// One page with a faulty optional part must not weigh as much as a fault on
+// every page, although it is the only page that has this part.
+func TestScoreCountsAllSavedPages(t *testing.T) {
+	score := func(count, eligible int, scope string) int {
+		g := IssueGroupSummary{Code: "canonical_target_redirect", Scope: scope, Severity: seo.IssueWarning, Category: seo.IssueCategorySEO, Count: count, EligibleCount: eligible}
+		return *computeHealthScores(CoverageSummary{SavedHTMLPages: 20}, []IssueGroupSummary{g}, "").SEO
+	}
+	if one, all, site := score(1, 1, "page"), score(20, 20, "page"), score(1, 1, "site"); one != 99 || all != 82 || site != 82 {
+		t.Fatal(one, all, site)
+	}
+}
