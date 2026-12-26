@@ -189,6 +189,11 @@ func plainFindings(data ReportData) []PlainFinding {
 				if g.Code == "heading_level_skip" && len(ex.Elements) > 1 {
 					element = ex.Elements[1]
 				}
+				// Say the cause in words. The shortened example can lose it.
+				if before, _, ok := strings.Cut(element, ". An earlier element has the same ID"); ok {
+					element = before
+					row.Impact += " On the example page, an earlier element has the same ID, so a label for that ID does not reach the field."
+				}
 				r := []rune(element)
 				if len(r) > 120 {
 					r = append(r[:119], '…')

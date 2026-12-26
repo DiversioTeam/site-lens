@@ -122,3 +122,13 @@ func TestFullScoreHasNoReason(t *testing.T) {
 		t.Error(*got.AIGEO, got.Causes)
 	}
 }
+
+func TestOwnerReportNamesARepeatedFieldID(t *testing.T) {
+	r := sampledRun(1, "https://site.test/")
+	r.Pages[0].Accessible.Elements = map[string][]string{"unlabelled_form_field": {"<input id=\"name\" class=\"" + strings.Repeat("wide ", 20) + "\"> no name. An earlier element has the same ID, so a label for this ID does not reach this field"}}
+	r.Issues = []seo.DetectedIssue{finding("https://site.test/", "unlabelled_form_field")}
+	rows := plainFindings(Build(r, BuildOptions{}))
+	if len(rows) != 1 || !strings.Contains(rows[0].Impact, "an earlier element has the same ID") || strings.Contains(rows[0].Element, "An e") {
+		t.Error(rows)
+	}
+}
