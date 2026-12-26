@@ -228,7 +228,7 @@ Open an affected address in the technical report to see up to three
 short examples under each finding. These also appear in
 `issue_groups[].examples[].elements` and `crawl issues`. Older captures
 may have counts alone. Examples omit input values and mask known secret
-address fields. Review nearby text before sharing. Site policies and failed requests are separate.
+address fields. Each new example shows the name or says “no name”. Review examples before sharing. Site policies and failed requests are separate.
 Navigation counts require a followed link and an observed path.
 Open `technical.html` for the check names, steps to reproduce, counts
 of eligible pages, access rules and trends. Both files contain private

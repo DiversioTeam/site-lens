@@ -187,3 +187,19 @@ func TestReachableFieldNames(t *testing.T) {
 		t.Fatal(c, got)
 	}
 }
+
+func TestDecidingExamples(t *testing.T) {
+	doc, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<h1><img alt="Store"></h1><h4>Hours</h4><input name=q aria-labelledby=absent placeholder="Quick search" value=secret><a href="/go" aria-labelledby="ref"></a><span id=ref>Next</span>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := fmt.Sprint(doc.Accessibility.Elements, doc.Accessibility.LinkElements)
+	for _, text := range []string{"Store", "Hours", `aria-labelledby="absent"`, `placeholder="Quick search"`, "Next"} {
+		if !strings.Contains(got, text) {
+			t.Error(text, got)
+		}
+	}
+	if strings.Contains(got, "Nearby") || strings.Contains(got, "secret") {
+		t.Fatal(got)
+	}
+}

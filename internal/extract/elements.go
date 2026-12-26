@@ -13,49 +13,40 @@ import (
 
 // Keep the locator, never the original markup, event handlers or form values.
 // Escape for the destination (HTML, JSON or plain text) only when rendering.
-func elementExample(n *html.Node) string {
+func elementExample(n *html.Node, ids map[string]*html.Node) string {
+	name := accessibleName(n, ids)
+	if n.Data == "main" || attr(n, "role") == "main" {
+		// Landmark contents do not name the landmark.
+		name = attr(n, "aria-label")
+	}
+	if name == "" {
+		name = placeholderName(n)
+	}
+	text := "no name"
+	if name != "" {
+		text = "Name “" + shortExample(exampleText(name), 64) + "”"
+	}
 	tag := "<" + n.Data
-	for _, key := range []string{"id", "type", "name", "role", "href", "src", "class"} {
-		if v := exampleText(attr(n, key)); v != "" {
-			if (key == "href" || key == "src") && strings.HasPrefix(strings.ToLower(v), "data:") {
-				continue
-			}
-			part := fmt.Sprintf(" %s=%q", key, shortExample(v, 96))
-			if utf8.RuneCountInString(tag+part) <= 145 {
-				tag += part
-			}
+	keys := []string{"id", "for", "type", "name", "role", "title", "placeholder", "alt", "hidden", "tabindex", "href"}
+	for _, a := range n.Attr {
+		if strings.HasPrefix(a.Key, "aria-") {
+			keys = append(keys, a.Key)
 		}
 	}
-	tag += ">"
-	text := nearText(n)
-	for cur := n; text == "" && cur != nil; cur = cur.Parent {
-		for _, side := range []struct {
-			start *html.Node
-			back  bool
-		}{{cur.PrevSibling, true}, {cur.NextSibling, false}} {
-			for s := side.start; s != nil; {
-				if text = nearText(s); text != "" {
-					text = "Nearby: " + text
-					break
-				}
-				if s.Type == html.ElementNode {
-					break
-				}
-				if side.back {
-					s = s.PrevSibling
-				} else {
-					s = s.NextSibling
-				}
-			}
-			if text != "" {
-				break
-			}
+	for _, key := range append(keys, "class", "src") {
+		if !hasAttr(n, key) {
+			continue
 		}
-		if cur.Parent == nil || cur.Parent.Data == "body" {
-			break
+		v := exampleText(attr(n, key))
+		if (key == "href" || key == "src") && strings.HasPrefix(strings.ToLower(v), "data:") {
+			continue
+		}
+		part := fmt.Sprintf(" %s=%q", key, shortExample(v, 80))
+		if utf8.RuneCountInString(tag+part+"> "+text) <= 200 {
+			tag += part
 		}
 	}
-	return shortExample(strings.TrimSpace(tag+" "+text), 200)
+	return shortExample(tag+"> "+text, 200)
 }
 
 func exampleText(s string) string {
@@ -65,25 +56,6 @@ func exampleText(s string) string {
 		}
 		return r
 	}, normalize.Redact(s)))
-}
-
-func nearText(n *html.Node) string {
-	if n.Type == html.TextNode {
-		return exampleText(n.Data)
-	}
-	if n.Type != html.ElementNode || skippedTextElements[n.Data] || hiddenUpTo(n, n.Parent, true) {
-		return ""
-	}
-	switch n.Data {
-	case "input", "textarea", "select", "option", "output":
-		return ""
-	}
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if text := nearText(c); text != "" {
-			return text
-		}
-	}
-	return ""
 }
 
 func shortExample(s string, limit int) string {
@@ -131,9 +103,9 @@ func (page IssuePage) ElementExamples(code string) []string {
 	return examples
 }
 
-func rememberElement(out *seo.PageExtraction, code string, n *html.Node) {
+func rememberElement(out *seo.PageExtraction, code string, n *html.Node, ids map[string]*html.Node) {
 	samples := out.Accessibility.Elements
 	if len(samples[code]) < 3 {
-		samples[code] = append(samples[code], elementExample(n))
+		samples[code] = append(samples[code], elementExample(n, ids))
 	}
 }
