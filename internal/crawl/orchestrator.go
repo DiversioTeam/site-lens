@@ -610,7 +610,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 			if result.StatusCode == 429 {
 				host = extractDomain(result.FinalURL)
 			}
-			if host != "" && host == o.lastLimitedHost {
+			if host != "" && host == o.lastLimitedHost && (o.config.MaxURLs == 0 || o.attempted < o.config.MaxURLs) && o.scheduler.canResume() {
 				o.lastLimitedHost = ""
 				stats := o.stats()
 				stats.RatePaused = true

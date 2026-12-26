@@ -586,6 +586,19 @@ func (s *Scheduler) RemainingPageRequests() int {
 	return min(p.remaining, p.perOrigin-p.requests[p.origin])
 }
 
+func (s *Scheduler) canResume() bool {
+	for _, item := range s.queue.Snapshot() {
+		if unsafeCheckpointValue(item.RawURL) {
+			continue
+		}
+		origin, _, _, _ := robotsRequestParts(item.RawURL)
+		if err := s.policy.available(origin); err == nil || err == errDeferred {
+			return true
+		}
+	}
+	return false
+}
+
 // ResumeAfter returns the first deadline for a pending host with requests left.
 func (s *Scheduler) ResumeAfter() time.Time {
 	pending := s.PendingURLs()

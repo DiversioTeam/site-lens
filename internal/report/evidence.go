@@ -125,8 +125,7 @@ func (e evidence) unavailableReason() string {
 		return "Discovery sources are incomplete"
 	case incompleteRules(e.ruleVersion()):
 		return "Incomplete or mixed rule evaluation"
-	case e.run.CompletionReason == "budget" || (e.run.CompletionReason == "" && e.run.Scheduled > e.run.Attempted):
-		return "Crawl ended with untested URLs"
+
 	}
 	// Multiple reasons can apply. Emit them in a stable priority order.
 	reasons := make(map[string]bool)
@@ -134,7 +133,9 @@ func (e evidence) unavailableReason() string {
 		reasons[d] = true
 	}
 	switch {
-	case reasons["budget"] || reasons["unobserved"]:
+	case reasons["rate_limited"]:
+		return "The site limited requests. Try again later"
+	case e.run.CompletionReason == "budget" || (e.run.CompletionReason == "" && e.run.Scheduled > e.run.Attempted) || reasons["budget"] || reasons["unobserved"]:
 		return "Crawl ended with untested URLs"
 	case reasons["session_limit"] || reasons["query_family_limit"] || reasons["calendar_limit"] || reasons["template_limit"]:
 		return "Crawl sampled a limited URL family"
@@ -142,8 +143,7 @@ func (e evidence) unavailableReason() string {
 		return "Page extraction failed"
 	case reasons["incomplete_body"] || reasons["file_too_large"]:
 		return "Incomplete response body"
-	case reasons["rate_limited"]:
-		return "The site limited requests. Try again later"
+
 	case reasons["robots_unavailable"]:
 		return "Robots policy unavailable"
 	}

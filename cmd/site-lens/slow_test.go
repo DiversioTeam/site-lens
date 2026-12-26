@@ -158,3 +158,31 @@ func TestDeferredAudit(t *testing.T) {
 		checkAuditReport(t, "rep/stakeholder.html", out, false)
 	})
 }
+func TestLastRefusals(t *testing.T) {
+	for _, limit := range []string{"3", "100"} {
+		t.Run(limit, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				t.Chdir(t.TempDir())
+				interruptRun(t)
+				fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+					switch r.URL.Path {
+					case "/":
+						fmt.Fprint(w, `<html><a href="/a">A</a><a href="/b">B</a>`)
+						if limit == "3" {
+							fmt.Fprint(w, `<a href="/c">C</a>`)
+						}
+					case "/a", "/b":
+						w.WriteHeader(429)
+					default:
+						http.NotFound(w, r)
+					}
+				})
+				out := ordinaryCLI(t, "audit", "https://site.test", "--max-urls", limit, "--no-sitemaps", "--delay", "0", "--out", "rep")
+				if !strings.Contains(out, "site limited requests") || strings.Contains(out, "Resume with") {
+					t.Error(out)
+				}
+				checkAuditReport(t, "rep/stakeholder.html", out, false)
+			})
+		})
+	}
+}
