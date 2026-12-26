@@ -1,6 +1,11 @@
 package seo
 
-import "fmt"
+import (
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+)
 
 // ResponseHop is one outbound request in an ordered, attempt-local trace.
 // The database links the trace to a logical attempt. Sequence starts at 1.
@@ -49,6 +54,50 @@ type CrawlProgress struct {
 	Read, Saved, Waiting, NotAllowed, LeftOut int
 	Reason                                    string
 	Notices                                   []string
+}
+
+// NotFailed counts attempts without a page that are no fault of the address.
+type NotFailed struct {
+	Denied    int // robots.txt asks to stay away
+	Elsewhere int // forwards to another site, which the crawl did not open
+	Limited   int // cut short by a limit of the crawl itself
+}
+
+// Add counts one attempt by its error.
+func (n *NotFailed) Add(status AttemptStatus, address string, hops []ResponseHop) {
+	switch {
+	case status == AttemptRobotsDenied:
+		n.Denied++
+	case status == AttemptBudgetExceeded:
+		n.Limited++
+	case LeavesSite(status, address, hops):
+		n.Elsewhere++
+	}
+}
+
+// Failed returns the rest of all attempts without a page.
+func (n NotFailed) Failed(all int) int { return max(0, all-n.Denied-n.Elsewhere-n.Limited) }
+
+// LeavesSite reports a redirect to another host that the crawl did not open.
+// A move from HTTPS to HTTP has the same error, but stays on its host.
+func LeavesSite(status AttemptStatus, address string, hops []ResponseHop) bool {
+	if status != AttemptOutOfScope {
+		return false
+	}
+	start, err := url.Parse(address)
+	if err != nil {
+		return false
+	}
+	for _, h := range slices.Backward(hops) {
+		if h.StatusCode/100 == 3 && h.StatusCode != 304 {
+			if from, err := url.Parse(h.RequestURL); err == nil && from.Hostname() != "" {
+				start = from
+			}
+			next, err := url.Parse(h.ResolvedURL)
+			return err == nil && next.Hostname() != "" && !strings.EqualFold(next.Hostname(), start.Hostname())
+		}
+	}
+	return false
 }
 
 func SummarizeCrawl(scheduled, read, saved int, reason string, dispositions map[string]string) CrawlProgress {

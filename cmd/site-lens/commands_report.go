@@ -38,11 +38,11 @@ func openDBMode(globalFlags map[string]string, readOnly bool) (*storage.DB, *con
 	if p, ok := globalFlags["db"]; ok {
 		dbPath = p
 	}
-	warnDatabase(dbPath)
 	db, err := storage.OpenReadOnly(dbPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open read-only database %s: %w", dbPath, err)
 	}
+	warnDatabase(dbPath)
 	return db, cfg, nil
 }
 
@@ -856,7 +856,8 @@ func lookupSiteByRef(db *storage.DB, ref string) (*storage.Site, error) {
 		return nil, err
 	}
 	wantDomain := strings.TrimSpace(ref)
-	var match *storage.Site
+	var match, partner *storage.Site
+	partners := 0
 	for _, p := range projects {
 		sites, err := db.ListSites(p.ID)
 		if err != nil {
@@ -869,10 +870,17 @@ func lookupSiteByRef(db *storage.DB, ref string) (*storage.Site, error) {
 				}
 				match = s
 			}
+			if strings.EqualFold(s.BaseDomain, otherName(strings.ToLower(wantDomain))) {
+				partner = s
+				partners++
+			}
 		}
 	}
 	if match != nil {
 		return match, nil
+	}
+	if partners == 1 {
+		return partner, nil // example.com for www.example.com
 	}
 	return nil, fmt.Errorf("site %q not found", ref)
 }

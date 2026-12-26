@@ -98,3 +98,37 @@ func (db *DB) SavedAddress(runID int64, typed string) (string, error) {
 	}
 	return found[0], nil
 }
+
+// NotFailed splits the attempts of a run by the definition that reports use.
+func (db *DB) NotFailed(runID int64) (seo.NotFailed, error) {
+	var n seo.NotFailed
+	_, join, err := db.historyColumns()
+	if err != nil {
+		return n, err
+	}
+	hops := "''"
+	if join != "" {
+		hops = "COALESCE(h.hops_json,'')"
+	}
+	rows, err := db.conn.Query("SELECT error_type,raw_url,"+hops+" FROM url_attempts "+join+` WHERE run_id=? AND error_type IN (?,?,?)`,
+		runID, seo.AttemptRobotsDenied, seo.AttemptBudgetExceeded, seo.AttemptOutOfScope)
+	if err != nil {
+		return n, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var status seo.AttemptStatus
+		var address, raw string
+		if err := rows.Scan(&status, &address, &raw); err != nil {
+			return n, err
+		}
+		var list []seo.ResponseHop
+		if raw != "" {
+			if err := json.Unmarshal([]byte(raw), &list); err != nil {
+				return n, fmt.Errorf("decode redirects of run %d: %w", runID, err)
+			}
+		}
+		n.Add(status, address, list)
+	}
+	return n, rows.Err()
+}

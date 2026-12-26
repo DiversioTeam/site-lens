@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -74,6 +75,7 @@ func LoadReportData(db *storage.DB, runID int64, opts ReportLoadOptions) (report
 	}
 
 	var trend report.TrendBuilder
+	newer := 0
 	if opts.IncludeSiteHistory && len(allSiteRuns) > 0 {
 		sort.Slice(allSiteRuns, func(i, j int) bool {
 			a, b := allSiteRuns[i], allSiteRuns[j]
@@ -92,6 +94,10 @@ func LoadReportData(db *storage.DB, runID int64, opts ReportLoadOptions) (report
 				trend.Add(*buildOpts.BaselineRun)
 			default:
 				snap, err := LoadRunSnapshot(db, r.ID, opts.EvaluateInMemory)
+				if errors.Is(err, storage.ErrUnknownField) {
+					newer++
+					continue
+				}
 				if err != nil {
 					return report.ReportData{}, fmt.Errorf("load historical run %d: %w", r.ID, err)
 				}
@@ -119,6 +125,9 @@ func LoadReportData(db *storage.DB, runID int64, opts ReportLoadOptions) (report
 	data := report.Build(currentSnap, buildOpts)
 	if len(trend.Points) > 0 {
 		data.Trend = trend.Points
+	}
+	if newer > 0 {
+		data.Run.Notices = append(data.Run.Notices, fmt.Sprintf("The history leaves out runs of a newer version of Site Lens (%d). Update Site Lens to see them.", newer))
 	}
 	if currentSnap.CapturedValidators {
 		n, err := db.ValidatorCount(runID)

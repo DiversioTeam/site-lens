@@ -96,3 +96,12 @@ SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM sites WHERE project_id=? AND base_do
 	}
 	return db.GetSite(id)
 }
+
+// DropUnusedSite removes a site that nothing refers to.
+func (db *DB) DropUnusedSite(id int64) error {
+	_, err := db.conn.Exec(`DELETE FROM sites WHERE id=?1
+ AND NOT EXISTS(SELECT 1 FROM runs WHERE site_id=?1)
+ AND NOT EXISTS(SELECT 1 FROM analytics_snapshots WHERE site_id=?1)
+ AND NOT EXISTS(SELECT 1 FROM observation_sets WHERE site_id=?1)`, id)
+	return err
+}

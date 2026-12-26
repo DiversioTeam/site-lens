@@ -118,6 +118,8 @@ func defaultUpgrade(from string, to *url.URL, origin string) bool {
 	return to.Scheme == "https" && (to.Port() == "" || to.Port() == "443") && from == "http://"+strings.TrimPrefix(origin, "https://")
 }
 
+var errPrivateNetwork = fmt.Errorf("%w: this address is on a private network. Site Lens reads public sites, and previews at localhost", ErrOutOfScope)
+
 // Only an operator-supplied seed can establish a local preview origin. A
 // discovered link, redirect or sitemap member cannot expand its authority.
 func (p *requestPolicy) check(u *url.URL, seed bool) (string, error) {
@@ -127,6 +129,9 @@ func (p *requestPolicy) check(u *url.URL, seed bool) (string, error) {
 	}
 	local := loopbackHost(u.Hostname())
 	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && !local && !publicDestination(ip) {
+		if seed {
+			return "", errPrivateNetwork
+		}
 		return "", ErrOutOfScope
 	}
 	p.mu.Lock()
@@ -227,7 +232,7 @@ func policyDial(ctx context.Context, network, addr string) (net.Conn, error) {
 			return nil, fmt.Errorf("%w: this name points to this computer. Use localhost or 127.0.0.1", ErrOutOfScope)
 		}
 		if !(local && ip.Unmap().IsLoopback() || !local && publicDestination(ip)) {
-			return nil, ErrOutOfScope
+			return nil, errPrivateNetwork
 		}
 	}
 	var dial net.Dialer
@@ -414,14 +419,17 @@ func asksToWait(resp *http.Response) bool {
 	return err == nil
 }
 
+// A longer wait than this is a mistake of the server.
+const maxRetryAfter = 7 * 24 * time.Hour
+
 func retryAfter(header string, now time.Time) time.Duration {
 	delay := time.Second
 	if seconds, err := strconv.ParseUint(strings.TrimSpace(header), 10, 64); err == nil {
-		delay = time.Duration(min(seconds, 3600)) * time.Second
+		delay = time.Duration(min(seconds, uint64(maxRetryAfter/time.Second))) * time.Second
 	} else if until, err := http.ParseTime(header); err == nil {
 		delay = until.Sub(now)
 	}
-	return max(time.Second, min(time.Hour, delay))
+	return max(time.Second, min(maxRetryAfter, delay))
 }
 
 func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {

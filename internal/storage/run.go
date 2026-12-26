@@ -73,6 +73,9 @@ func (db *DB) CreateRunWithDiscovery(siteID int64, configJSON string, d *seo.Dis
 	if err = saveRunDiscovery(tx, r.ID, d); err != nil {
 		return nil, fmt.Errorf("save discovery: %w", err)
 	}
+	if err = recordOwner(tx, r.ID); err != nil {
+		return nil, err
+	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -290,7 +293,7 @@ func recordOwner(tx *sql.Tx, id int64) error {
 // infer death from elapsed time, a foreign machine or missing legacy data.
 func (db *DB) checkOwner(r *Run) error { return checkRunOwner(db.conn, r) }
 func checkRunOwner(q checkpointReader, r *Run) error {
-	if r.State != "running" && r.State != "stopping" {
+	if r.State != "queued" && r.State != "running" && r.State != "stopping" {
 		return nil
 	}
 	var pid int

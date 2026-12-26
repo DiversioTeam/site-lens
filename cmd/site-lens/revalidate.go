@@ -7,6 +7,7 @@ import (
 
 	"github.com/DiversioTeam/site-lens/internal/config"
 	"github.com/DiversioTeam/site-lens/internal/extract"
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/internal/storage"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -36,6 +37,23 @@ func configureValidation(db *storage.DB, runtime *seo.RuntimeConfig, flags map[s
 		return nil
 	}
 	return validateSource(db, *runtime, 0)
+}
+
+// settledBefore returns the address where the source of a validation began, so
+// nobody downloads the page to find out. It is empty for any other address.
+func settledBefore(db *storage.DB, id int64, raw string) (string, error) {
+	if id == 0 {
+		return "", nil
+	}
+	base, err := db.GetRun(id)
+	if err != nil || base == nil {
+		return "", err
+	}
+	previous, err := storage.UnmarshalConfig(base.ConfigJSON)
+	if err != nil || raw != normalize.Redact(raw) || raw != previous.SeedURL && raw != previous.OriginalSeedURL {
+		return "", nil
+	}
+	return previous.SeedURL, nil
 }
 
 func validateSource(db *storage.DB, current seo.RuntimeConfig, siteID int64) error {

@@ -2,6 +2,7 @@ package storage
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -121,6 +122,9 @@ func (p SavedPage) ValidateExtractionJSON() error {
 	return err
 }
 
+// ErrUnknownField means that a newer release saved the page.
+var ErrUnknownField = errors.New("this run was saved by a newer version of Site Lens. Update Site Lens to read it")
+
 // decodeExtractionJSON is the small type gate for one JSON column.
 //
 // It does three things on purpose:
@@ -141,6 +145,9 @@ func decodeExtractionJSON[T any](fieldName, raw string) (T, error) {
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&value); err != nil {
+		if strings.HasPrefix(err.Error(), "json: unknown field") { // The package has no error value for it.
+			return value, fmt.Errorf("%s: %w: %w", fieldName, ErrUnknownField, err)
+		}
 		return value, fmt.Errorf("%s: decode JSON: %w", fieldName, err)
 	}
 

@@ -274,7 +274,7 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 		}
 	}
 	for origin, at := range cp.RetryAt {
-		if cp.Requests[origin] < 1 || at.IsZero() || at.After(started.Add(time.Hour)) {
+		if cp.Requests[origin] < 1 || at.IsZero() || at.After(started.Add(maxRetryAfter)) {
 			return errInvalidFrontier
 		}
 	}

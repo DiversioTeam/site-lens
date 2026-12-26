@@ -302,7 +302,7 @@ func TestPolicyExpiredCacheAndCancellation(t *testing.T) {
 	if c.IsAllowed("https://example.test/", "SiteLens") || hits != 2 {
 		t.Fatal("expired policy remained in use")
 	}
-	if retryAfter("7200", now) != time.Hour || retryAfter(now.Add(10*time.Second).UTC().Format(http.TimeFormat), now) != 10*time.Second {
+	if retryAfter("7200", now) != 2*time.Hour || retryAfter("99999999999999", now) != maxRetryAfter || retryAfter(now.Add(10*time.Second).UTC().Format(http.TimeFormat), now) != 10*time.Second {
 		t.Fatal("Retry-After bounds")
 	}
 	ctx, cancel := context.WithCancel(context.Background())

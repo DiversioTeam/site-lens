@@ -322,7 +322,7 @@ func TestSeedRetry(t *testing.T) {
 					}
 					return resp, err
 				})
-				got := ResolveSeed(t.Context(), seo.RuntimeConfig{FollowRedirects: true, MaxRequests: tc.maxRequests, MaxDurationSeconds: tc.duration}, bare, rt)
+				got := ResolveSeed(t.Context(), seo.RuntimeConfig{FollowRedirects: true, Retries: 1, MaxRequests: tc.maxRequests, MaxDurationSeconds: tc.duration}, bare, rt)
 				if got != tc.want || hits[bare] != tc.wantHits || tc.wantHits == 2 && time.Since(start) != 2*time.Second {
 					t.Fatal(got, hits, time.Since(start))
 				}

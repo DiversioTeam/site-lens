@@ -240,14 +240,15 @@ type Orchestrator struct {
 
 	// Running counters — incremented in the crawl loop, flushed periodically.
 	// These are the orchestrator's "working memory" of the run's progress.
-	attempted                  int
-	savedPages                 int
-	failedAttempts, notAllowed int
-	maxDepth                   int
-	finalizing                 bool
-	lastLimitedHost            string
-	lastProgress               time.Time
-	dispositions               map[string]string
+	attempted       int
+	savedPages      int
+	failedAttempts  int
+	notFailed       seo.NotFailed
+	maxDepth        int
+	finalizing      bool
+	lastLimitedHost string
+	lastProgress    time.Time
+	dispositions    map[string]string
 }
 
 // PageRenderer can observe a stored document without altering its extraction.
@@ -520,7 +521,7 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 		lastRecovery = -recoveryPages
 	}
 	for {
-		phase(ctx, FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, o.scheduler.Metrics().Pending, o.failedAttempts, o.notAllowed), max(0, o.config.MaxURLs-o.attempted))
+		phase(ctx, FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, o.scheduler.Metrics().Pending, o.failedAttempts, o.notFailed), max(0, o.config.MaxURLs-o.attempted))
 		if err := context.Cause(ctx); err != nil {
 			return o.stats(), err
 		}
@@ -706,7 +707,7 @@ func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string
 	if ctx.Value(activityKey{}) == nil && (o.attempted == 1 || o.attempted%50 == 0 || time.Since(o.lastProgress) >= 5*time.Second) {
 		m := o.scheduler.Metrics()
 		if m.Pending > 0 && (o.config.MaxURLs == 0 || o.attempted < o.config.MaxURLs) {
-			o.logger.Print(FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, m.Pending, o.failedAttempts, o.notAllowed))
+			o.logger.Print(FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, m.Pending, o.failedAttempts, o.notFailed))
 		}
 		o.lastProgress = time.Now()
 	}
@@ -715,17 +716,22 @@ func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string
 
 // FormatProgress counts attempts against the limit. Waiting includes
 // discovered work beyond this run's limit and unfinished parallel requests.
-func FormatProgress(attempted, limit, saved, waiting, failed, denied int) string {
+func FormatProgress(attempted, limit, saved, waiting, failed int, not seo.NotFailed) string {
 	capText := ""
 	if limit > 0 {
 		capText = fmt.Sprintf(" of %d", limit)
 	}
 	failure := ""
-	if failed > denied {
-		failure = fmt.Sprintf(", %d failed", failed-denied)
+	if n := not.Failed(failed); n > 0 {
+		failure = fmt.Sprintf(", %d failed", n)
 	}
-	if denied > 0 {
-		failure += fmt.Sprintf(", %d not allowed", denied)
+	for _, part := range []struct {
+		n    int
+		text string
+	}{{not.Denied, "not allowed"}, {not.Elsewhere, "on another site"}, {not.Limited, "cut short by a limit"}} {
+		if part.n > 0 {
+			failure += fmt.Sprintf(", %d %s", part.n, part.text)
+		}
 	}
 	return fmt.Sprintf("%d%s read, %d saved%s, %d waiting", seo.ReadCount(attempted, failed), capText, saved, failure, waiting)
 }
@@ -921,6 +927,7 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 	o.attempted++
 	if r.Status != seo.AttemptSuccess && r.Status != seo.AttemptRedirect {
 		o.failedAttempts++
+		o.notFailed.Add(r.Status, r.RawURL, r.Hops)
 	}
 	disposition := "failed"
 	switch r.Status {
@@ -933,7 +940,6 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 	case seo.AttemptOutOfScope:
 		disposition = "scope"
 	case seo.AttemptRobotsDenied:
-		o.notAllowed++
 		disposition = "blocked"
 	case seo.AttemptRobotsUnavailable:
 		disposition = "robots_unavailable"
@@ -1001,7 +1007,7 @@ func (o *Orchestrator) stats() *OrchestratorStats {
 		Scheduled:      metrics.Scheduled,
 		Attempted:      o.attempted,
 		SavedPages:     o.savedPages,
-		FailedAttempts: o.failedAttempts, NotAllowed: o.notAllowed,
+		FailedAttempts: o.failedAttempts, NotFailed: o.notFailed,
 		MaxDepth: o.maxDepth,
 		QueueLen: metrics.Pending,
 	}
@@ -1018,7 +1024,7 @@ type OrchestratorStats struct {
 	Scheduled        int // URLs that passed filter + dedup
 	Attempted        int // URLs that produced attempt records (fetched or policy-denied)
 	SavedPages       int // unique HTML pages successfully saved
-	NotAllowed       int
+	NotFailed        seo.NotFailed
 	FailedAttempts   int // attempts that returned errors or policy denials
 	MaxDepth         int // deepest crawl depth reached
 	QueueLen         int // URLs still waiting in the queue
