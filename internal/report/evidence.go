@@ -132,13 +132,15 @@ func (e evidence) unavailableReason() string {
 	for _, d := range e.run.Dispositions {
 		reasons[d] = true
 	}
+	untested := e.run.Scheduled > e.run.Attempted || reasons["budget"] || reasons["request_limit"] || reasons["unobserved"]
+	family := reasons["session_limit"] || reasons["query_family_limit"] || reasons["calendar_limit"] || reasons["template_limit"]
 	switch {
 	case reasons["rate_limited"]:
 		return "The site limited requests. Try again later"
-	case e.run.CompletionReason == "budget" || (e.run.CompletionReason == "" && e.run.Scheduled > e.run.Attempted) || reasons["budget"] || reasons["unobserved"]:
-		return "Crawl ended with untested URLs"
-	case reasons["session_limit"] || reasons["query_family_limit"] || reasons["calendar_limit"] || reasons["template_limit"]:
+	case family && !untested:
 		return "Crawl sampled a limited URL family"
+	case e.run.CompletionReason == "budget" || e.run.CompletionReason == "" && e.run.Scheduled > e.run.Attempted || reasons["budget"] || reasons["request_limit"] || reasons["unobserved"]:
+		return "Crawl ended with untested URLs"
 	case reasons["extraction_failed"]:
 		return "Page extraction failed"
 	case reasons["incomplete_body"] || reasons["file_too_large"]:
