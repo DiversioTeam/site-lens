@@ -572,22 +572,35 @@ func TestMoveToHTTPSElsewhereLeavesTheSite(t *testing.T) {
 
 // Two copies got different titles. Each one is judged by its own.
 func TestEachCopyIsJudgedAlone(t *testing.T) {
-	const a, b = "https://site.test/a", "https://site.test/b"
-	before, after := sampledRun(1, a, b), sampledRun(2, a, b)
-	for i := range before.Pages {
-		before.Pages[i].TextHash, before.Pages[i].Title = strings.Repeat("a", 64), ""
-		before.Issues = append(before.Issues, finding(before.Pages[i].URL, "missing_title"))
-	}
-	after.Pages[0].Title, after.Pages[1].Title = "Opening hours", "{{ title }}"
-	after.Issues = []seo.DetectedIssue{finding(b, "template_variable_leak")}
-	got := map[string]string{}
-	for _, c := range Compare(before, after).FindingChanges {
-		if c.Code == "missing_title" {
-			got[c.URL] = c.Change
+	pages := []string{"https://site.test/a", "https://site.test/b"}
+	for good, a := range pages {
+		b := pages[1-good]
+		before, after := sampledRun(1, pages...), sampledRun(2, pages...)
+		for i := range before.Pages {
+			before.Pages[i].TextHash, before.Pages[i].Title = strings.Repeat("a", 64), ""
+			before.Issues = append(before.Issues, finding(before.Pages[i].URL, "missing_title"))
 		}
-	}
-	if got[a] != "fixed" || got[b] != "still_failing" {
-		t.Error(got)
+		after.Pages[good].Title, after.Pages[1-good].Title = "Opening hours", "{{ title }}"
+		after.Issues = []seo.DetectedIssue{finding(b, "template_variable_leak")}
+		titles := func() map[string]string {
+			got := map[string]string{}
+			for _, c := range Compare(before, after).FindingChanges {
+				if c.Code == "missing_title" {
+					got[c.URL] = c.Change
+				}
+			}
+			return got
+		}
+		if got := titles(); got[a] != "fixed" || got[b] != "still_failing" {
+			t.Error(a, got)
+		}
+		// Forwarding a copy gives nobody a title.
+		after.Pages = slices.Delete(after.Pages, good, good+1)
+		after.Attempts = slices.DeleteFunc(after.Attempts, func(f AttemptFact) bool { return f.URL == a })
+		after.Attempts = append(after.Attempts, AttemptFact{URL: a, StatusCode: new(200), Redirected: true, FinalURL: b})
+		if got := titles(); got[a] == "fixed" || got[b] != "still_failing" {
+			t.Error(a, got)
+		}
 	}
 }
 

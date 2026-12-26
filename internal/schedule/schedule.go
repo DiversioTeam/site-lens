@@ -106,14 +106,19 @@ func Run(ctx context.Context, p Plan, o Options, execute Execute) error {
 	if s.Last > (time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC).Unix()-start.Unix())/(int64(p.EveryMinutes)*60) {
 		return errors.New("invalid schedule slot")
 	}
+	// A lost notice ends the command, but it must not cost a crawl that is due.
+	var lost error
+	tell := func(n Notice) {
+		if err := o.notify(n); lost == nil {
+			lost = err
+		}
+	}
 	if s.Status == "running" && !o.DryRun {
 		n := Notice{ID: p.ID, At: o.Now().UTC().Format(time.RFC3339), Status: "interrupted", Due: s.Notices[len(s.Notices)-1].Due}
 		if err = w.save(&s, n); err != nil {
 			return err
 		}
-		if err = o.notify(n); err != nil {
-			return err
-		}
+		tell(n)
 	}
 	for {
 		if err = context.Cause(ctx); err != nil {
@@ -130,24 +135,23 @@ func Run(ctx context.Context, p Plan, o Options, execute Execute) error {
 			n.Status = "preview_" + n.Status
 			return o.notify(n)
 		case d.Action == "not_due":
-			err = o.notify(n)
+			tell(n)
 		case d.Action == "skipped":
 			s.Last = d.Slot
 			if err = w.save(&s, n); err != nil {
 				return err
 			}
-			err = o.notify(n)
+			tell(n)
 		default:
 			s.Last = d.Slot
 			n.Status = "running"
 			if err = w.save(&s, n); err != nil {
 				return err
 			}
-			// A lost notice must not cost the crawl that is due.
-			lost := o.notify(n)
-			err = errors.Join(w.dispatch(ctx, p, o, database, &s, n, execute), lost)
+			tell(n)
+			err = w.dispatch(ctx, p, o, database, &s, n, execute)
 		}
-		if err != nil {
+		if err = errors.Join(err, lost); err != nil {
 			return err
 		}
 		if !o.Foreground {

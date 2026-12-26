@@ -614,25 +614,33 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 			k.URL = still
 			add(k, "still_failing")
 		} else {
-			k.URL = u
-			change := target.missingFinding(k, target.knows(base.pages))
-			if change == "fixed" {
-				change = target.replacement(k)
+			judge := func(u string, known bool) string {
+				k.URL = u
+				if state := target.missingFinding(k, known); state != "fixed" {
+					return state
+				}
+				return target.replacement(k)
 			}
+			change, copies := judge(u, target.knows(base.pages)), before.pages[page]
+			if k.Code == "page_alias" {
+				copies = nil
+			}
+			slices.Sort(copies)
+			// Begin with a copy that was repaired, whatever its address.
+			for _, other := range copies {
+				if (change == "still_failing" || change == "unobserved") && target.pages[other].URL != "" && judge(other, false) == "fixed" {
+					u, change = other, "fixed"
+				}
+			}
+			k.URL = u
 			add(k, change)
 			// A repair at one address says nothing about a copy that nobody read.
-			for _, other := range before.pages[page] {
-				copied := k
-				copied.URL = other
-				if change != "fixed" || k.Code == "page_alias" || other == u {
+			for _, other := range copies {
+				if change != "fixed" || other == u {
 					continue
 				}
-				state := target.missingFinding(copied, false)
-				if state == "fixed" {
-					state = target.replacement(copied)
-				}
-				if state == "unobserved" || state == "still_failing" {
-					add(copied, state)
+				if state := judge(other, false); state == "unobserved" || state == "still_failing" {
+					add(k, state)
 				}
 			}
 		}

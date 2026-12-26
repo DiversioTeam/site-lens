@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"encoding/json"
 	"path/filepath"
 	"reflect"
@@ -235,7 +236,10 @@ func TestOldEvidenceShowsNoKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	renderSource(t, db, run.ID, secret)
-	set, err := json.Marshal(seo.ObservationSet{Rows: []seo.Observation{{ObservationKey: seo.ObservationKey{Page: secret}}}})
+	set, err := json.Marshal(seo.ObservationSet{
+		ObservationWindow: seo.ObservationWindow{ObservationSeries: seo.ObservationSeries{InspectionURL: secret, Filters: map[string]string{"page": secret}}},
+		Rows:              []seo.Observation{{ObservationKey: seo.ObservationKey{Page: secret}, Inspection: &seo.IndexObservation{UserCanonical: secret, GoogleCanonical: secret, CoverageState: "See " + secret}}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,11 +254,11 @@ func TestOldEvidenceShowsNoKeys(t *testing.T) {
 		t.Error(renders, err)
 	}
 	sets, err := db.ListObservations(site.ID, "", "", false)
-	if err != nil || len(sets) != 1 || strings.Contains(sets[0].Rows[0].Page, "private-value") {
-		t.Error(sets, err)
+	if shown, _ := json.Marshal(sets); err != nil || len(sets) != 1 || bytes.Contains(shown, []byte("private-value")) {
+		t.Fatal(string(shown), err)
 	}
 	one, err := db.GetObservations(site.ID, sets[0].ID)
-	if err != nil || strings.Contains(one.Rows[0].Page, "private-value") {
-		t.Error(one, err)
+	if shown, _ := json.Marshal(one); err != nil || bytes.Contains(shown, []byte("private-value")) {
+		t.Error(string(shown), err)
 	}
 }

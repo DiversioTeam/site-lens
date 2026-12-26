@@ -98,7 +98,7 @@ func (db *DB) ListObservations(siteID int64, source, scope string, history bool)
 		if err := json.Unmarshal(data, &rec.ObservationSet); err != nil {
 			return nil, err
 		}
-		hideKeys(rec.Rows)
+		hideKeys(&rec.ObservationSet)
 		out = append(out, rec)
 	}
 	return out, rows.Err()
@@ -115,13 +115,25 @@ func (db *DB) GetObservations(siteID, id int64) (seo.StoredObservations, error) 
 		return rec, err
 	}
 	err = json.Unmarshal(data, &rec.ObservationSet)
-	hideKeys(rec.Rows)
+	hideKeys(&rec.ObservationSet)
 	return rec, err
 }
 
-// hideKeys covers rows that an earlier version saved. It hid fewer keys.
-func hideKeys(rows []seo.Observation) {
-	for i := range rows {
-		rows[i].Page = normalize.RedactURL(rows[i].Page)
+// hideKeys covers sets that an earlier version saved. It hid fewer keys.
+func hideKeys(set *seo.ObservationSet) {
+	set.InspectionURL = normalize.RedactURL(set.InspectionURL)
+	for k, v := range set.Filters {
+		if k == "page" {
+			set.Filters[k] = normalize.RedactURL(v)
+		} else {
+			set.Filters[k] = normalize.Redact(v)
+		}
+	}
+	for i := range set.Rows {
+		set.Rows[i].Page = normalize.RedactURL(set.Rows[i].Page)
+		if q := set.Rows[i].Inspection; q != nil {
+			q.UserCanonical, q.GoogleCanonical = normalize.RedactURL(q.UserCanonical), normalize.RedactURL(q.GoogleCanonical)
+			q.CoverageState = normalize.Redact(q.CoverageState)
+		}
 	}
 }

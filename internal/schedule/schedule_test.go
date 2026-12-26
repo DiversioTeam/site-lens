@@ -250,6 +250,29 @@ func TestScheduleInterruptedOrFailedSlotNeverRepeats(t *testing.T) {
 	}
 }
 
+// The notice about the last crash is lost. The crawl that is due runs all the same.
+func TestLostNoticeAfterACrash(t *testing.T) {
+	p, o, _ := scheduleFixture(t)
+	path := filepath.Join(o.Dir, p.ID, "state.json")
+	var claimed []byte
+	_ = Run(t.Context(), p, o, func(context.Context, Job) (Result, error) {
+		claimed, _ = os.ReadFile(path)
+		return Result{}, errors.New("crash")
+	})
+	if err := os.WriteFile(path, claimed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now := o.Now().Add(time.Duration(p.EveryMinutes) * time.Minute)
+	o.Now = func() time.Time { return now }
+	gone := errors.New("nobody listens")
+	o.Notify = func(Notice) error { return gone }
+	runs := 0
+	err := Run(t.Context(), p, o, func(ctx context.Context, job Job) (Result, error) { runs++; return emitBundle(ctx, job) })
+	if runs != 1 || !errors.Is(err, gone) {
+		t.Error(runs, err)
+	}
+}
+
 func TestForegroundWaitCanBeCancelled(t *testing.T) {
 	p, o, _ := scheduleFixture(t)
 	synctest.Test(t, func(t *testing.T) {
