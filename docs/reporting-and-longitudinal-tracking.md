@@ -210,8 +210,22 @@ that check. Reports summarize older runs one at a time.
 ## Share the findings
 
 Open `stakeholder.html` to see what visitors may experience and what to
-ask the site team. Each page finding uses the number of pages read and
-shows up to three examples. Site policies and failed requests are separate.
+ask the site team. Each finding counts only pages that the check applies to.
+The first request considers severity, barriers to completing a task and
+the number of pages affected. A single row covers all link preview problems.
+`coverage.incomplete_preview_pages` counts each affected page once.
+
+In `report.json`, `run.attempted` counts all finished attempts. Subtract
+`run.failed_attempts` to get `run.read`. A successful address can serve a file
+or lead to a page already saved. `run.saved_pages` counts saved HTML pages.
+`run.waiting` counts scheduled addresses without a finished attempt.
+A refusal can count as a failure without proving the link is broken.
+
+Open an affected address in the technical report to see up to three
+short examples under each finding. These also appear in
+`issue_groups[].examples[].elements` and `crawl issues`. Older captures
+may have counts alone. Examples omit input values and mask known secret
+address fields. Review nearby text before sharing. Site policies and failed requests are separate.
 Navigation counts require a followed link and an observed path.
 Open `technical.html` for the check names, steps to reproduce, counts
 of eligible pages, access rules and trends. Both files contain private

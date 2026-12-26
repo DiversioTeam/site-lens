@@ -35,20 +35,25 @@ and stops the server. Open the printed `stakeholder.html` path.
 site-lens demo
 ```
 
-Next, replace the sample address with a site you have permission to check.
+Replace the sample address with a site you own or one whose owner has given you permission to run automated checks.
 
 ```sh
 site-lens audit example.org
 ```
 
-The audit tries up to 100 pages by default. It follows links first and
-fills remaining places from sitemaps. Use `--no-sitemaps` to skip them.
-Use `--user-agent "SiteReview/1.0"` only on your own sites. Both `audit`
-and `crawl run` accept it.
+By default, an audit tries up to 100 addresses and waits one second
+between pages. Site rules and retries can make it slower. Links come
+first, then sitemaps. Use `--no-sitemaps` to skip sitemaps.
 
-Press Ctrl+C once to pause. Run the printed command to continue.
-Open `stakeholder.html` for the findings and `technical.html` for details.
-If pages are left out, the sample score covers only the pages read.
+The audit saves its history in `~/.site-lens/site-lens.db`. Open the printed
+`stakeholder.html` for findings and `technical.html` for repair steps.
+A sample score uses the same checks and weights as a full score, but covers
+only the pages read. Unchecked pages could change the result.
+
+Press Ctrl+C once to pause. If a page was saved, open the unfinished report
+now. Later, run the printed `crawl resume` command from the same folder.
+It updates the same report. If you stopped during the first address lookup,
+run the original command again.
 
 To keep the demo in a new folder and compare its two runs, use
 
@@ -66,10 +71,6 @@ A successful `site-lens audit` writes **self-contained offline HTML reports** (z
 ### Executive Stakeholder Report (`stakeholder.html`)
 
 See what went wrong, who may be affected and what to ask the site team. Each page finding shows up to three addresses. Trends and detailed checks are in the technical report.
-
-<p align="center">
-  <img src="./docs/assets/report-stakeholder.png" alt="Real Site Lens stakeholder.html report generated from a synthetic 3-run crawl showing Overall Health 88/100, SEO 82, Technical 85, Accessibility 95, AI/GEO Readiness 97, crawl coverage, AI crawler allow/block matrix, and a 3-run inline SVG longitudinal health trend chart." width="900" />
-</p>
 
 ### Engineering Action Plan (`technical.html`)
 

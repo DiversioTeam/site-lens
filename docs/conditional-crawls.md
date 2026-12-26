@@ -14,6 +14,8 @@ site-lens --db audit.db report generate --run 2 --read-only --out review
 
 Use the first completed run's ID as the source. Keep the seed origin,
 site, user agent, extraction version, URL identity version and request language compatible.
+The origin check follows permitted redirects first. For example, the typed
+HTTP address can lead to the source HTTPS address with or without `www`.
 Revalidation also captures eligible validators for the next run. Omit both
 options for a full crawl. Use full crawls to validate extractor changes,
 inspect production rendering or establish a fresh baseline. The browser

@@ -4,6 +4,15 @@
 
 New crawls need a fresh baseline because the rules and URL comparisons changed, and old crawls keep their findings.
 
+### Pauses and reports
+
+- Run the command again if you interrupt the first lookup. Resume can now finish the final checks without repeating page requests. Revalidation checks the address after redirects.
+- Audits show how long until the next try. Two addresses in a row that still return HTTP 429 pause the audit. Refusals count as failures. The new `run.read` field excludes them.
+- A paused audit with saved pages writes an unfinished report. Resume updates the same files. A sitemap that exactly fills its allowance is complete.
+- Rule version 23 counts protected email links, uses accessible names for headings and leaves pages marked `noindex` out of search checks.
+- See short element examples in `technical.html`, `report.json` and `crawl issues`. The printable stakeholder report starts with one request and groups link previews and crawler access.
+- Reports explain which links were left out. Windows users no longer see Unix file permission advice.
+
 ### First audit
 
 - Start offline with `site-lens demo`. It prints the report to open.

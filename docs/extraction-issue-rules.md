@@ -313,6 +313,19 @@ adding a catalog entry with evidence fields
 
 ## Current rule set
 
+Version 23 reads names from text, image descriptions and ARIA labels.
+The first named main heading supplies the saved H1. Hidden headings do
+not change the outline. Check the result in a browser if scripts or
+stylesheets change the page. Links starting with the path
+`/cdn-cgi/l/email-protection` count alongside ordinary mail links in
+`accessibility.email_links`. They need a script to open the email address.
+
+A generic `noindex` instruction in the page or response excludes it from
+search checks and duplicate groups. These include preferred addresses,
+title length, descriptions, short text, answer readiness, structured data
+and link previews. Missing titles still affect browser tabs. Restrictions,
+accessibility problems and broken links remain visible.
+
 Version 15 uses `unlabelled_link_element` alone when the page has a link
 name check. It accepts link text, image alt text, a title, an ARIA label,
 a reference to text on the page or an SVG title. A missing or blank label

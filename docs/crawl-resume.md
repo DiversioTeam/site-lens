@@ -5,6 +5,22 @@ machine. The same SQLite run keeps its start time, original evidence, queue
 order, rule inputs and remaining limits. A pause never authorizes extra
 requests. Keep the database and all checkpoint data private.
 
+## When an audit pauses
+
+If you interrupt the first address lookup, run the original command again.
+There is no confirmed starting address to resume yet.
+
+After the first saved page, a pause writes an unfinished report. Open the
+printed path now or use the printed command in the same folder to continue.
+Keep the report folder in place. The next report replaces those files.
+A second Ctrl+C exits immediately and can leave the report incomplete.
+
+HTTP 429 means the site asked for a slower pace. The countdown shows the
+next try. If two addresses on the same host in a row still get 429 after
+retries, the audit pauses. Give the site time before resuming. The two
+refused addresses count as failed. Resume continues with the waiting list.
+Use a new audit to check those two addresses again.
+
 ## Run in chunks
 
 Choose an authorized URL. Substitute the run ID printed by the first
@@ -33,8 +49,8 @@ site-lens --db audit.db report generate --run 1 --read-only --out review
 - A successful pause returns exit code zero and reports `paused` plus
   the remaining queue size. Reports mark incomplete coverage and withhold
   health scores. Final provider checks and the saved issue evaluation run
-  only after the crawl loop finishes. Pending routes have no finding
-  outcome. Run IDs remain local to their database.
+  only after the crawl loop finishes. If interrupted during final checks, resume keeps the saved site
+  and provider checks and finishes the analysis without reading pages again. Run IDs remain local to their database.
 - A paused run may span a deployment or a change in responses. The
   optional `--revision` on resume checks an expected identifier against
   the stored one. It cannot check the live deployment. Start a new run

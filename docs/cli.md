@@ -20,12 +20,13 @@ Open `first-report/stakeholder.html`. Choose a new folder each time.
 Without `--out`, the command creates `./site-lens-report-<host>-<date>`
 using the UTC date and adds a number if needed.
 
-Use `--delay 2` to wait two seconds between pages. The default limit is
+The default wait between pages is one second. Use `--delay 2` to wait two seconds between pages. The default limit is
 100 attempts unless you set `crawl.max_urls`. Failed requests count too.
 The audit follows links first. Use `--no-sitemaps` to leave out sitemaps.
 The sample score covers only the pages read. The strict score stays empty
 when coverage is incomplete. Press Ctrl+C once to pause. Use the printed
-command to resume and write the report.
+command to resume. After a page is saved, even a paused audit writes an
+unfinished report. See [pause and resume](crawl-resume.md).
 
 Use `--user-agent "SiteReview/1.0"` only on your own sites. Both `audit`
 and `crawl run` send this name and follow the site rules for it.
