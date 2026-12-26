@@ -1129,10 +1129,10 @@ func TestPacingBeforeTimeout(t *testing.T) {
 		a, _ := s.robots.rulesFor(t.Context(), checkpointOrigin)
 		b, _ := s.robots.rulesFor(t.Context(), checkpointOrigin)
 		s.robots.reserveDelay(a, "*")
-		if s.robots.reserveDelay(b, "*") != time.Minute {
+		if s.robots.reserveDelay(b, "*") != 30*time.Second {
 			t.Error("refresh reset delay")
 		}
-		time.Sleep(time.Minute)
+		time.Sleep(30 * time.Second)
 		f := NewFetcher(FetcherConfig{Timeout: time.Second})
 		f.client.Transport = s.PageTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) { return batchResponse(r, 200), nil }))
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
@@ -1145,7 +1145,7 @@ func TestPacingBeforeTimeout(t *testing.T) {
 		}
 		start := time.Now()
 		r := f.Fetch(t.Context(), checkpointOrigin)
-		if r.StatusCode != 200 || time.Since(start) != 57*time.Second {
+		if r.StatusCode != 200 || time.Since(start) != 27*time.Second {
 			t.Fatal(r, time.Since(start))
 		}
 	})

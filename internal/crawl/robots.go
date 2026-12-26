@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -266,6 +267,9 @@ func (c *robotsCache) rulesFor(ctx context.Context, rawURL string) (*robotsRules
 		rules = c.fetchRulesLocked(ctx, robotsURL, c.currentTime())
 	}
 	if ctx.Err() == nil {
+		if rules.selectRules(c.userAgent).crawlDelay > 30*time.Second {
+			log.Printf("%s asks for a Crawl-delay longer than 30 seconds. Using 30 seconds.", origin)
+		}
 		rules.origin = origin
 		c.rules[origin] = rules
 	}
@@ -530,9 +534,8 @@ func parseCrawlDelay(value string) (time.Duration, bool) {
 
 	const maxDuration = time.Duration(1<<63 - 1)
 	if seconds > float64(maxDuration)/float64(time.Second) {
-		return 0, false
+		return maxDuration, true
 	}
-
 	return time.Duration(seconds * float64(time.Second)), true
 }
 
@@ -665,7 +668,7 @@ func (r *robotsRules) crawlDelayFor(userAgent string) time.Duration {
 	if r == nil || r.allowAll {
 		return 0
 	}
-	return r.selectRules(userAgent).crawlDelay
+	return min(30*time.Second, r.selectRules(userAgent).crawlDelay)
 }
 
 // selectRules picks the rules that apply to a crawler.
