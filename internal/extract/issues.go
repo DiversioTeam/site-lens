@@ -1454,13 +1454,13 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	}
 	if c := page.Accessibility.Controls; c != nil {
 		if c.UnnamedButtons > 0 {
-			issues = append(issues, e.issue(page, IssueCodeUnnamedButton, fmt.Sprintf("unnamed_buttons=%d", c.UnnamedButtons)))
+			issues = append(issues, hiddenAtFirst(e.issue(page, IssueCodeUnnamedButton, fmt.Sprintf("unnamed_buttons=%d", c.UnnamedButtons)), c.HiddenButtons, c.UnnamedButtons))
 		}
 		if c.PlaceholderOnly > 0 {
 			issues = append(issues, e.issue(page, "placeholder_only_field", fmt.Sprintf("placeholder_only=%d", c.PlaceholderOnly)))
 		}
 		if c.UnlabelledFields > 0 {
-			issues = append(issues, e.issue(page, IssueCodeUnlabelledFormField, fmt.Sprintf("unlabelled_fields=%d", c.UnlabelledFields)))
+			issues = append(issues, hiddenAtFirst(e.issue(page, IssueCodeUnlabelledFormField, fmt.Sprintf("unlabelled_fields=%d", c.UnlabelledFields)), c.HiddenFields, c.UnlabelledFields))
 		}
 	}
 	if page.Accessibility.UnlabelledLinksEvaluated && page.Accessibility.UnlabelledLinksCount > 0 {
@@ -1470,7 +1470,7 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 		}
 		issue := e.issue(page, IssueCodeUnlabelledLink, details)
 		a := page.Accessibility
-		if a.LinkTargetsObserved && len(a.UnnamedTargets) == a.UnlabelledLinksCount {
+		if a.LinkTargetsObserved && len(a.UnnamedTargets)+a.HiddenLinksCount == a.UnlabelledLinksCount {
 			named := make(map[string]bool, len(a.NamedTargets))
 			for _, u := range a.NamedTargets {
 				named[u] = true
@@ -1478,6 +1478,9 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 			if !slices.ContainsFunc(a.UnnamedTargets, func(u string) bool { return scriptTarget(u) || !named[u] }) {
 				issue.Severity = seo.IssueInfo
 			}
+		}
+		if n := a.HiddenLinksCount; n > 0 {
+			issue.Details += fmt.Sprintf(" %s%d", HiddenByStyle, n)
 		}
 		issues = append(issues, issue)
 	}
@@ -1798,6 +1801,21 @@ func (p IssuePage) canonicalFails() bool {
 }
 
 // Scripts give each such link a purpose of its own.
+// HiddenByStyle precedes a count in the details of a finding.
+const HiddenByStyle = "hidden_by_style="
+
+// hiddenAtFirst turns a finding into a note when the page's own style rules
+// hide every cause. A script may still show it, so the note stays.
+func hiddenAtFirst(issue seo.DetectedIssue, hidden, all int) seo.DetectedIssue {
+	if hidden > 0 {
+		issue.Details += fmt.Sprintf(" %s%d", HiddenByStyle, hidden)
+	}
+	if hidden > 0 && hidden == all {
+		issue.Severity = seo.IssueInfo
+	}
+	return issue
+}
+
 func scriptTarget(u string) bool {
 	return u == "" || strings.HasSuffix(u, "#") || strings.HasPrefix(strings.ToLower(u), "javascript:")
 }

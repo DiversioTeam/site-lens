@@ -53,6 +53,10 @@ func elementExample(n *html.Node, ids map[string]*html.Node) string {
 			continue
 		}
 		part := fmt.Sprintf(" %s=%q", key, shortExample(v, 80))
+		// An empty value is why such a button has no name. Never keep a filled one.
+		if key == "type" && n.Data == "input" && hasAttr(n, "value") && attr(n, "value") == "" && slices.Contains([]string{"submit", "button", "reset"}, strings.ToLower(v)) {
+			part += ` value=""`
+		}
 		if utf8.RuneCountInString(tag+part+"> "+text) <= 200 {
 			tag += part
 		}
@@ -146,7 +150,7 @@ func rememberElement(out *seo.PageExtraction, code string, n *html.Node, ids map
 	if a.Locators == nil {
 		a.Locators = map[string][]string{}
 	}
-	key := elementLocator(n)
+	key := causeLocator(n)
 	// Bound distinct causes. An unknown cause prevents automatic downgrades.
 	if len(a.Locators[code]) >= 32 {
 		key = ""
@@ -207,6 +211,30 @@ func SameElement(example, locator string) bool {
 		}
 	}
 	return false
+}
+
+// Page builders put the same class on every element of a kind. It says nothing
+// about a shared layout.
+var builderClasses = []string{"ng-", "et_pb_", "et-", "elementor-", "wp-block-", "wp-image-", "wp-element-", "vc_", "wpb_", "fl-", "fusion-", "brxe-", "wixui-", "framer-", "w-", "css-", "sc-", "attachment-", "size-", "align"}
+
+// causeLocator names an element only if its name can tell it from others.
+func causeLocator(n *html.Node) string {
+	key := elementLocator(n)
+	if key == "" || attr(n, "id") != "" || attr(n, "name") != "" {
+		return key
+	}
+	for _, class := range strings.Fields(attr(n, "class")) {
+		if !slices.ContainsFunc(builderClasses, func(p string) bool { return strings.HasPrefix(class, p) }) {
+			return key
+		}
+	}
+	// The header, the footer and the menu are shared by themselves.
+	for p := n.Parent; p != nil; p = p.Parent {
+		if p.Data == "header" || p.Data == "footer" || p.Data == "nav" {
+			return key
+		}
+	}
+	return ""
 }
 
 func elementLocator(n *html.Node) string {

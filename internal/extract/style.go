@@ -1,0 +1,543 @@
+package extract
+
+import (
+	"cmp"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/net/html"
+)
+
+// A page can carry style rules that hide a popup or a menu until a script
+// opens it. We read only these rules. Linked stylesheets need more requests,
+// so they stay out, and a hidden element is a reason to check, not proof.
+//
+// Every doubt must end in "not hidden":
+//   - a rule that hides counts only outside conditions such as @media
+//   - a rule that shows counts everywhere, also with a selector we read partly
+
+const (
+	displayRule = iota
+	visibilityRule
+)
+
+const maxStyleSteps = 5_000_000 // for one page
+
+type styleRule struct {
+	selector []compound
+	weight   [3]int // !important, selector, order
+	hides    bool
+}
+
+type compound struct {
+	tag, id string
+	classes []string
+	attrs   []attrTest
+	child   bool // the previous part must be the parent
+}
+
+type attrTest struct{ key, op, value string }
+
+type pageStyles struct {
+	rules  [2]map[string][]styleRule // by property, then by the key of the last part
+	hidden map[*html.Node]bool
+	order  int
+	steps  int
+}
+
+func readStyles(root *html.Node) *pageStyles {
+	s := &pageStyles{rules: [2]map[string][]styleRule{{}, {}}, hidden: map[*html.Node]bool{}}
+	for n := range root.Descendants() {
+		if n.Type != html.ElementNode || n.Data != "style" || insideInactive(n) {
+			continue
+		}
+		always, never := mediaCondition(attr(n, "media"))
+		if !never {
+			s.parse(stripComments(rawTextContent(n)), !always, 0)
+		}
+	}
+	return s
+}
+
+func insideInactive(n *html.Node) bool {
+	for n = n.Parent; n != nil; n = n.Parent {
+		if n.Type == html.ElementNode && (n.Data == "noscript" || n.Data == "template") {
+			return true
+		}
+	}
+	return false
+}
+
+func mediaCondition(q string) (always, never bool) {
+	switch strings.ToLower(strings.TrimSpace(q)) {
+	case "", "all", "screen", "only screen":
+		return true, false
+	case "print", "only print", "speech":
+		return false, true
+	}
+	return false, false
+}
+
+func stripComments(css string) string {
+	var b strings.Builder
+	for {
+		before, after, ok := strings.Cut(css, "/*")
+		b.WriteString(before)
+		if !ok {
+			return b.String()
+		}
+		b.WriteByte(' ')
+		_, css, _ = strings.Cut(after, "*/")
+	}
+}
+
+// cssEnd returns the first position of a stop character outside strings,
+// escapes and brackets. The braces around nested blocks count as brackets.
+func cssEnd(s, stops string) int {
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if depth == 0 && strings.IndexByte(stops, c) >= 0 {
+			return i
+		}
+		switch c {
+		case '\\':
+			i++
+		case '"', '\'':
+			for i++; i < len(s) && s[i] != c && s[i] != '\n'; i++ {
+				if s[i] == '\\' {
+					i++
+				}
+			}
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth = max(0, depth-1)
+		}
+	}
+	return len(s)
+}
+
+func (s *pageStyles) parse(css string, conditional bool, depth int) {
+	for depth < 8 {
+		css = strings.TrimLeftFunc(css, func(r rune) bool { return unicode.IsSpace(r) || r == '}' || r == ';' })
+		if css == "" {
+			return
+		}
+		stops := "{"
+		if css[0] == '@' {
+			stops = "{;"
+		}
+		end := cssEnd(css, stops)
+		if end == len(css) {
+			return
+		}
+		prelude := strings.TrimSpace(css[:end])
+		if css[end] == ';' {
+			css = css[end+1:]
+			continue
+		}
+		body := css[end+1:]
+		end = cssEnd(body, "}")
+		css = body[min(len(body), end+1):]
+		body = body[:end]
+		if prelude == "" || prelude[0] != '@' {
+			s.add(prelude, body, conditional)
+			continue
+		}
+		name, query, _ := strings.Cut(prelude[1:], " ")
+		if i := strings.IndexByte(name, '('); i >= 0 {
+			name = name[:i]
+			query = prelude
+		}
+		switch strings.ToLower(name) {
+		case "media":
+			always, never := mediaCondition(query)
+			if !never {
+				s.parse(body, conditional || !always, depth+1)
+			}
+		case "supports", "layer", "container", "scope", "starting-style":
+			s.parse(body, true, depth+1)
+		}
+	}
+}
+
+func (s *pageStyles) add(prelude, body string, conditional bool) {
+	type value struct{ set, hides, important bool }
+	var values [2]value
+	for body != "" {
+		end := cssEnd(body, ";")
+		decl := body[:end]
+		body = body[min(len(body), end+1):]
+		key, raw, _ := strings.Cut(decl, ":")
+		v := strings.ToLower(strings.Join(strings.Fields(raw), " "))
+		v, important := strings.CutSuffix(strings.ReplaceAll(v, "! important", "!important"), "!important")
+		v = strings.TrimSpace(v)
+		property := displayRule
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "display":
+		case "visibility":
+			property = visibilityRule
+		default:
+			continue
+		}
+		if v == "" || values[property].important && !important {
+			continue
+		}
+		hides := property == displayRule && v == "none" || property == visibilityRule && (v == "hidden" || v == "collapse")
+		values[property] = value{true, hides, important}
+	}
+	if !values[displayRule].set && !values[visibilityRule].set {
+		return
+	}
+	for prelude != "" {
+		end := cssEnd(prelude, ",")
+		raw := strings.TrimSpace(prelude[:end])
+		prelude = prelude[min(len(prelude), end+1):]
+		selector, weight, exact, ok := parseSelector(raw)
+		if !ok {
+			continue
+		}
+		s.order++
+		for property, v := range values {
+			if !v.set || v.hides && (conditional || !exact || temporaryState(selector)) {
+				continue
+			}
+			important := 0
+			if v.important {
+				important = 1
+			}
+			key := selector[len(selector)-1].key()
+			s.rules[property][key] = append(s.rules[property][key], styleRule{selector, [3]int{important, weight, s.order}, v.hides})
+		}
+	}
+}
+
+// temporaryState finds rules that end when the page's scripts start.
+func temporaryState(selector []compound) bool {
+	for _, c := range selector {
+		names := append([]string{c.id}, c.classes...)
+		for _, a := range c.attrs {
+			names = append(names, a.key)
+		}
+		if slices.ContainsFunc(names, func(name string) bool {
+			name = strings.ToLower(name)
+			return strings.Contains(name, "cloak") || strings.Contains(name, "no-js") || strings.Contains(name, "nojs") || strings.Contains(name, "loading") || strings.Contains(name, "preload")
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c compound) key() string {
+	switch {
+	case c.id != "":
+		return "#" + c.id
+	case len(c.classes) > 0:
+		return "." + c.classes[0]
+	}
+	return cmp.Or(c.tag, "*")
+}
+
+// parseSelector reports exact=false when it had to drop a condition. Such a
+// selector can match too much. Selectors that need a pointer, the keyboard or
+// a pseudo-element are left out.
+func parseSelector(raw string) (parts []compound, weight int, exact, ok bool) {
+	exact = true
+	var c compound
+	empty, child := true, false
+	finish := func() {
+		if !empty {
+			c.child = child
+			parts = append(parts, c)
+			c, empty, child = compound{}, true, false
+		}
+	}
+	for raw != "" {
+		switch ch := raw[0]; {
+		case ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f':
+			finish()
+			raw = raw[1:]
+		case ch == '>':
+			finish()
+			child, raw = true, raw[1:]
+		case ch == '+' || ch == '~':
+			// The part before it is a sibling. Drop it.
+			finish()
+			if len(parts) == 0 {
+				return nil, 0, false, false
+			}
+			child = parts[len(parts)-1].child
+			parts, exact, raw = parts[:len(parts)-1], false, raw[1:]
+			if child && len(parts) == 0 {
+				child = false
+			}
+		case ch == '*':
+			empty, raw = false, raw[1:]
+		case ch == '#' || ch == '.':
+			name, rest := cssName(raw[1:])
+			if name == "" {
+				return nil, 0, false, false
+			}
+			if ch == '#' {
+				if c.id != "" && c.id != name {
+					return nil, 0, false, false
+				}
+				c.id, weight = name, weight+10_000
+			} else {
+				c.classes, weight = append(c.classes, name), weight+100
+			}
+			empty, raw = false, rest
+		case ch == '[':
+			end := cssEnd(raw[1:], "]") + 1
+			test, good := parseAttrTest(raw[1:end])
+			if good {
+				c.attrs = append(c.attrs, test)
+			} else {
+				exact = false
+			}
+			weight += 100
+			empty, raw = false, raw[min(len(raw), end+1):]
+		case ch == ':':
+			if strings.HasPrefix(raw, "::") {
+				return nil, 0, false, false
+			}
+			name, rest := cssName(raw[1:])
+			if strings.HasPrefix(rest, "(") {
+				end := cssEnd(rest[1:], ")") + 1
+				rest = rest[min(len(rest), end+1):]
+			}
+			switch strings.ToLower(name) {
+			case "", "hover", "focus", "focus-within", "focus-visible", "active", "target", "target-within", "before", "after", "first-line", "first-letter":
+				return nil, 0, false, false
+			case "root":
+				c.tag = "html"
+			default:
+				exact = false
+			}
+			// Assume the most for a condition we do not read.
+			weight += 100
+			if !exact {
+				weight += 10_000
+			}
+			empty, raw = false, rest
+		default:
+			name, rest := cssName(raw)
+			if name == "" || c.tag != "" {
+				return nil, 0, false, false
+			}
+			c.tag, weight = strings.ToLower(name), weight+1
+			empty, raw = false, rest
+		}
+	}
+	finish()
+	if len(parts) > 6 {
+		parts, exact = parts[len(parts)-6:], false
+	}
+	return parts, weight, exact, len(parts) > 0
+}
+
+func cssName(s string) (name, rest string) {
+	var b strings.Builder
+	for s != "" {
+		if s[0] == '\\' && len(s) > 1 {
+			hex := 1
+			for hex < len(s) && hex < 7 && strings.IndexByte("0123456789abcdefABCDEF", s[hex]) >= 0 {
+				hex++
+			}
+			if hex > 1 {
+				code, _ := strconv.ParseInt(s[1:hex], 16, 32)
+				b.WriteRune(rune(code))
+				s = s[hex:]
+				if s != "" && (s[0] == ' ' || s[0] == '\n' || s[0] == '\t') {
+					s = s[1:]
+				}
+				continue
+			}
+			s = s[1:]
+			_, size := utf8.DecodeRuneInString(s)
+			b.WriteString(s[:size])
+			s = s[size:]
+			continue
+		}
+		c := s[0]
+		if c < 0x80 && c != '-' && c != '_' && (c < '0' || c > '9') && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
+			break
+		}
+		b.WriteByte(c)
+		s = s[1:]
+	}
+	return b.String(), s
+}
+
+func parseAttrTest(s string) (attrTest, bool) {
+	key, rest := cssName(strings.TrimSpace(s))
+	rest = strings.TrimSpace(rest)
+	t := attrTest{key: strings.ToLower(key)}
+	if rest == "" {
+		return t, key != ""
+	}
+	i := strings.IndexByte(rest, '=')
+	if key == "" || i < 0 || i > 1 {
+		return t, false
+	}
+	t.op, rest = rest[:i+1], strings.TrimSpace(rest[i+1:])
+	if len(rest) > 1 && (rest[0] == '"' || rest[0] == '\'') && rest[len(rest)-1] == rest[0] {
+		t.value = rest[1 : len(rest)-1]
+		return t, !strings.Contains(t.value, `\`)
+	}
+	t.value, rest = cssName(rest)
+	return t, rest == "" // A flag such as "i" is not read.
+}
+
+func (t attrTest) match(n *html.Node) bool {
+	if !hasAttr(n, t.key) {
+		return false
+	}
+	v := attr(n, t.key)
+	switch t.op {
+	case "":
+		return true
+	case "=":
+		return v == t.value || t.key == "type" && strings.EqualFold(v, t.value)
+	case "~=":
+		return slices.Contains(strings.Fields(v), t.value)
+	case "|=":
+		return v == t.value || strings.HasPrefix(v, t.value+"-")
+	case "^=":
+		return t.value != "" && strings.HasPrefix(v, t.value)
+	case "$=":
+		return t.value != "" && strings.HasSuffix(v, t.value)
+	case "*=":
+		return t.value != "" && strings.Contains(v, t.value)
+	}
+	return false
+}
+
+func (c compound) match(n *html.Node) bool {
+	if n.Type != html.ElementNode || c.tag != "" && c.tag != strings.ToLower(n.Data) || c.id != "" && c.id != attr(n, "id") {
+		return false
+	}
+	if len(c.classes) > 0 {
+		classes := strings.Fields(attr(n, "class"))
+		for _, name := range c.classes {
+			if !slices.Contains(classes, name) {
+				return false
+			}
+		}
+	}
+	for _, a := range c.attrs {
+		if !a.match(n) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *pageStyles) matches(n *html.Node, selector []compound) bool {
+	s.steps++
+	last := selector[len(selector)-1]
+	if s.steps > maxStyleSteps || !last.match(n) {
+		return false
+	}
+	if len(selector) == 1 {
+		return true
+	}
+	for p := n.Parent; p != nil; p = p.Parent {
+		if s.matches(p, selector[:len(selector)-1]) {
+			return true
+		}
+		if last.child {
+			return false
+		}
+	}
+	return false
+}
+
+// winner finds the strongest rule for one property of one element.
+func (s *pageStyles) winner(n *html.Node, property int) (hides, set bool) {
+	if len(s.rules[property]) == 0 {
+		return false, false
+	}
+	keys := []string{"*", strings.ToLower(n.Data)}
+	if id := attr(n, "id"); id != "" {
+		keys = append(keys, "#"+id)
+	}
+	for _, name := range slices.Compact(slices.Sorted(slices.Values(strings.Fields(attr(n, "class"))))) {
+		keys = append(keys, "."+name)
+	}
+	var best [3]int
+	for _, key := range keys {
+		for _, r := range s.rules[property][key] {
+			if set && slices.Compare(r.weight[:], best[:]) < 0 {
+				continue
+			}
+			if s.matches(n, r.selector) {
+				best, hides, set = r.weight, r.hides, true
+			}
+		}
+	}
+	name := "display"
+	if property == visibilityRule {
+		name = "visibility"
+	}
+	// A style attribute that hides was handled before this step.
+	for decl := range strings.SplitSeq(strings.ToLower(attr(n, "style")), ";") {
+		if k, _, ok := strings.Cut(decl, ":"); ok && strings.TrimSpace(k) == name && (best[0] == 0 || strings.Contains(decl, "!important")) {
+			return false, true
+		}
+	}
+	return hides, set
+}
+
+// hides reports whether the page's own style rules hide an element when the
+// page opens. A script may still show it later.
+func (s *pageStyles) hides(n *html.Node) bool {
+	if len(s.rules[displayRule]) == 0 && len(s.rules[visibilityRule]) == 0 {
+		return false
+	}
+	invisible, decided := false, false
+	for p := n; p != nil; p = p.Parent {
+		if p.Type != html.ElementNode {
+			continue
+		}
+		if s.gone(p) {
+			return s.steps <= maxStyleSteps
+		}
+		// Visibility passes down until an element sets its own.
+		if !decided {
+			if hides, set := s.winner(p, visibilityRule); set {
+				invisible, decided = hides && !s.holdsContent(p), true
+			}
+		}
+	}
+	return invisible && s.steps <= maxStyleSteps
+}
+
+func (s *pageStyles) gone(n *html.Node) bool {
+	v, known := s.hidden[n]
+	if !known {
+		v, _ = s.winner(n, displayRule)
+		v = v && !s.holdsContent(n)
+		s.hidden[n] = v
+	}
+	return v
+}
+
+// holdsContent protects pages that hide everything until a script is ready.
+func (s *pageStyles) holdsContent(n *html.Node) bool {
+	if n.Data == "html" || n.Data == "body" || isMain(n) {
+		return true
+	}
+	for c := range n.Descendants() {
+		s.steps++
+		if c.Type == html.ElementNode && isMain(c) {
+			return true
+		}
+	}
+	return false
+}

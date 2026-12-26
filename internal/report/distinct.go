@@ -150,6 +150,18 @@ func (g IssueGroupSummary) firstDetails() string {
 	return g.Examples[0].Details
 }
 
+// templateExample finds the code of the shared element on another page.
+func (g IssueGroupSummary) templateExample() string {
+	for _, ex := range g.Examples {
+		for _, s := range ex.Elements {
+			if extract.SameElement(s, g.TemplateElement) {
+				return s
+			}
+		}
+	}
+	return g.TemplateElement
+}
+
 func (g IssueGroupSummary) describeExamples(row *PlainFinding, examples []string) {
 	if g.Code == "page_alias" {
 		row.Problem = g.Title + "."
@@ -159,6 +171,11 @@ func (g IssueGroupSummary) describeExamples(row *PlainFinding, examples []string
 		row.Problem = "The preferred address is in the wrong part of the page."
 		row.Impact = "Search engines ignore it there and may pick another address."
 		row.Request = "Move the tag into the head. Look for an element before it that ends the head early"
+	}
+	if g.Code == extract.IssueCodeCanonicalHostDiffers && !g.otherHost {
+		row.Problem = "This address opens, but the pages prefer the same address with or without www."
+		row.Impact = "People and search engines can find two copies of the site."
+		row.Request = "Forward this address to the preferred one"
 	}
 	if g.Code == extract.IssueCodeAISearchCrawlerBlocked && g.Severity == seo.IssueInfo {
 		row.Problem = "The site turns away some AI search services by name."

@@ -30,7 +30,7 @@ var explanations = map[string]explanation{
 	"invalid_hreflang":                  {"A link gives the wrong language information.", "Visitors may land on a page they cannot read."},
 	"unnamed_button":                    {"A button has no name.", "People using a screen reader may hear only “button”."},
 	"placeholder_only_field":            {"A field has only a hint.", "The hint disappears when somebody types."},
-	"unlabelled_form_field":             {"A form field has no connected label.", "A screen reader may not say what to enter."},
+	"unlabelled_form_field":             {"A form field has no readable label.", "A screen reader may not say what to enter."},
 	"broken_urls":                       {"Some addresses did not work.", "Visitors may be unable to finish a task."},
 	"broken_key_urls":                   {"An important address did not work.", "Visitors may be unable to enter the site or reach a key page."},
 	"missing_title":                     {"The page has no title.", "Readers may struggle to find it among open tabs."},
@@ -214,7 +214,7 @@ func plainFindings(data ReportData) []PlainFinding {
 					if i := slices.IndexFunc(ex.Elements, func(s string) bool { return extract.SameElement(s, g.TemplateElement) }); i >= 0 {
 						element = ex.Elements[i]
 					} else {
-						element = g.TemplateElement
+						element = g.templateExample()
 					}
 				}
 				if before, ok := strings.CutSuffix(element, extract.LooseLabel); ok {
@@ -241,7 +241,17 @@ func plainFindings(data ReportData) []PlainFinding {
 				row.Impact += " On the pages for review, a short text may be enough."
 			}
 		}
-		if g.Code == "unlabelled_link_element" && g.InfoPages > 0 {
+		if g.hidden && g.InfoPages > 0 {
+			where := " On the pages for review, the page’s own styles hide it at first"
+			if priority == "P2" {
+				where = " The page’s own styles hide it at first"
+			}
+			if g.Code == "unlabelled_link_element" {
+				where += ", or another link names the same destination"
+			}
+			row.Impact += where + "."
+			row.Request += ". Check whether visitors can open the hidden part"
+		} else if g.Code == "unlabelled_link_element" && g.InfoPages > 0 {
 			if priority == "P2" {
 				row.Impact += " Another link on the page names the same destination."
 			} else {
@@ -376,9 +386,9 @@ var actions = map[string]string{
 	"canonical_target_chain":            "Correct the preferred page address",
 	"invalid_hreflang":                  "Check the language listed for each translation",
 	"unnamed_button":                    "Give each button a name",
-	"unlabelled_form_field":             "Connect a label to each form field",
+	"unlabelled_form_field":             "Give each form field a readable label",
 	"placeholder_only_field":            "Connect a visible label that stays beside the field",
-	"broken_urls":                       "Restore pages that could not be reached",
+	"broken_urls":                       "Correct the links to these addresses, or restore the pages",
 	"broken_key_urls":                   "Restore key pages that could not be reached",
 	"missing_title":                     "Add a page title",
 	"title_too_short":                   "Make the short title more specific",
@@ -495,7 +505,7 @@ type crawlerGroup struct {
 }
 
 func groupCrawlers(policies []seo.AICrawlerPolicy) []crawlerGroup {
-	groups := []crawlerGroup{{Name: "Assistants that answer questions"}, {Name: "Collectors of training text"}, {Name: "Web search services"}}
+	groups := []crawlerGroup{{Name: "Assistants that answer questions"}, {Name: "Collectors of training text"}, {Name: "Web search services (Google, Bing)"}}
 	for _, p := range policies {
 		i := 0
 		if p.Role == seo.CrawlerRoleWeb {

@@ -1194,6 +1194,13 @@ covers a button or link with words in a `hidden` child, a control whose own
 class is `hidden`, `is-hidden`, `d-none` or `display-none` on every screen size,
 and a field named as a spam trap, such as `honeypot`. Check those in a browser.
 
+A page's own `<style>` blocks can hide a popup or a menu until a script opens it.
+If they hide every unnamed button, link or field on a page, the finding is a
+note, and its details end with `hidden_by_style=N`. Hidden headings below the
+first level leave the outline. Any doubt counts as visible: a rule that hides is
+ignored inside a condition such as `@media (max-width: 600px)`, and a rule that
+shows is always used. Linked stylesheets are not read.
+
 The accessibility score covers only the static checks that ran. It cannot
 prove WCAG conformance. Check the rendered page with a keyboard and screen
 reader. Older captures lack control counts. Crawl again to add these checks.

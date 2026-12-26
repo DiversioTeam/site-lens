@@ -498,13 +498,15 @@ func buildIssueGroups(e evidence) (
 		if severityRank(iss.Severity) > severityRank(g.Severity) {
 			g.Severity = iss.Severity
 		}
-		mixed := iss.Code == extract.IssueCodeHeadingLevelSkip || iss.Code == extract.IssueCodeUnlabelledLink || iss.Code == extract.IssueCodeThinContent || iss.Code == extract.IssueCodeMainLandmarkMissing || iss.Code == extract.IssueCodeNoindexRobotsMeta || iss.Code == extract.IssueCodeXRobotsNoindex
+		mixed := iss.Code == extract.IssueCodeHeadingLevelSkip || iss.Code == extract.IssueCodeUnlabelledLink || iss.Code == extract.IssueCodeUnnamedButton || iss.Code == extract.IssueCodeUnlabelledFormField || iss.Code == extract.IssueCodeThinContent || iss.Code == extract.IssueCodeMainLandmarkMissing || iss.Code == extract.IssueCodeNoindexRobotsMeta || iss.Code == extract.IssueCodeXRobotsNoindex
 		if mixed {
 			g.InfoPages = counts.Info[iss.Code]
 		}
 		if !strings.Contains(iss.Details, "reason=outside_head") {
 			g.otherReason = true
 		}
+		g.hidden = g.hidden || strings.Contains(iss.Details, extract.HiddenByStyle)
+		g.otherHost = g.otherHost || iss.Code == extract.IssueCodeCanonicalHostDiffers && !sameSiteName(iss.URL, e.pages[iss.URL].CanonicalURL)
 		g.noSkipLink = g.noSkipLink || !strings.Contains(iss.Details, "skip_link=true")
 		g.skipLink = g.skipLink || strings.Contains(iss.Details, "skip_link=true")
 		if locators[iss.Code] == nil {
@@ -512,6 +514,10 @@ func buildIssueGroups(e evidence) (
 		}
 		a := e.pages[iss.URL].Accessible
 		keys := a.Locators[iss.Code]
+		elements := e.elements(iss)
+		if iss.Code == extract.IssueCodeMultipleH1 {
+			keys, elements = e.surplusHeadings(keys, elements)
+		}
 		switch iss.Code {
 		case extract.IssueCodeBrokenInternalLink, extract.IssueCodeInternalLinkToRedirect, extract.IssueCodeInternalLinkToNoncanonical, extract.IssueCodeEmptyAnchorText:
 			for url, link := range e.links[iss.URL] {
@@ -529,7 +535,7 @@ func buildIssueGroups(e evidence) (
 			strong[iss.Code]++
 		}
 		if at < maxIssueExamplesPerGroup {
-			g.Examples = slices.Insert(g.Examples, at, IssueExample{URL: iss.URL, Details: iss.Details, Elements: e.elements(iss)})
+			g.Examples = slices.Insert(g.Examples, at, IssueExample{URL: iss.URL, Details: iss.Details, Elements: elements})
 			g.Examples = g.Examples[:min(len(g.Examples), maxIssueExamplesPerGroup)]
 		}
 	}

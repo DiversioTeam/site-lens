@@ -60,6 +60,10 @@ func (d DiscoveryAudit) Faults() []string {
 			problem = "lists entries that are no web addresses"
 		case "http_error", "fetch_failed":
 			problem = "did not open for us"
+		case "scope":
+			if sameSiteName(m.URL, m.Parent) {
+				problem = "has the other form of this address, with or without www, so we did not read it. Start the review there to include it"
+			}
 		}
 		if problem != "" && m.URL != "" && len(out) < 3 {
 			out = append(out, fmt.Sprintf("The page list %s %s.", m.URL, problem))
