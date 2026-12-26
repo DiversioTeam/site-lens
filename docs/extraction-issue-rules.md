@@ -1120,3 +1120,8 @@ reader. Older captures lack control counts. Crawl again to add these checks.
 Version 17 resolves names from referenced SVG titles, text and ARIA labels.
 Inert content cannot supply a name. New snapshots record unnamed destinations.
 Older snapshots lack this detail, so a newly observed target is first seen.
+
+Version 18 includes an observed empty body in `thin_content` on indexable
+HTML pages. Check the source before scripts run. A page can still show
+text in a browser. Older captures without the `empty_body` flag keep
+their previous treatment.

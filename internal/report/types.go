@@ -58,6 +58,7 @@ type RunSnapshot struct {
 
 // PageFact is the minimal saved-page projection needed for reporting and diffs.
 type PageFact struct {
+	EmptyBody           bool
 	CanonicalCount      int
 	Lang                string
 	NoIndex             bool

@@ -23,7 +23,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v17"
+	DefaultIssueRuleVersion = "extraction-issues-v18"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little
@@ -500,7 +500,7 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Title:        "Thin content",
 		Severity:     seo.IssueWarning,
 		Category:     seo.IssueCategoryContent,
-		Summary:      "The page has a text signal, but the extracted word count is below the configured threshold.",
+		Summary:      "The source HTML has fewer words than the review threshold. Check what appears before scripts run.",
 		WhyItMatters: "Pages with very little visible text may not answer a search intent or provide enough context for AI answer engines.",
 		HowToFix: []string{
 			"Add useful visible content that directly answers the page's target intent.",
@@ -1144,7 +1144,7 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	} else if page.MainText != "" && wordsKnown {
 		wordsKnown = DetectLocale(page.MainText, page.Lang).Segmentation == "whitespace"
 	}
-	if wordsKnown && page.hasTextSignal() && page.WordCount < threshold {
+	if threshold > 0 && (page.ContentSignals.EmptyBody && !noIndex || wordsKnown && page.hasTextSignal() && page.WordCount < threshold) {
 		issues = append(issues, e.issue(page, IssueCodeThinContent,
 			fmt.Sprintf("word_count=%d threshold=%d", page.WordCount, threshold)))
 	}

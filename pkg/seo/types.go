@@ -246,6 +246,7 @@ type PageExtraction struct {
 // `TextHash` is an exact cleaned-text hash, while `NormalizedTokenHash` is a
 // more normalization-friendly fingerprint for topic-level reuse.
 type ContentSignals struct {
+	EmptyBody           bool               `json:"empty_body,omitempty"`
 	NormalizedTokenHash string             `json:"normalized_token_hash,omitempty"`
 	TopTerms            []ContentFrequency `json:"top_terms,omitempty"`
 	TopBigrams          []ContentFrequency `json:"top_bigrams,omitempty"`

@@ -760,6 +760,7 @@ func extractDocumentText(root *html.Node, limit int, out *seo.PageExtraction) {
 	}
 	out.Indexing.Locale = &locale
 	if mainText == "" {
+		out.ContentSignals.EmptyBody = true
 		return
 	}
 	if locale.Segmentation == "whitespace" {

@@ -213,7 +213,7 @@ func (e evidence) eligible(p PageFact, code string) bool {
 	case extract.IssueCodeCanonicalDiffers, extract.IssueCodeCanonicalHostDiffers:
 		return strings.TrimSpace(p.CanonicalURL) != ""
 	case extract.IssueCodeThinContent:
-		return !e.noWordReview[p.URL] && !extract.NeedsSegmentation(p.Lang) && (p.WordCount > 0 || p.TextHash != "")
+		return p.EmptyBody && !p.NoIndex || !e.noWordReview[p.URL] && !extract.NeedsSegmentation(p.Lang) && (p.WordCount > 0 || p.TextHash != "")
 	case extract.IssueCodeDuplicateContentNormalized:
 		_, err := hex.DecodeString(p.NormalizedTokenHash)
 		return p.WordCount >= extract.DefaultDuplicateContentMinWordCount && len(p.NormalizedTokenHash) == 64 && err == nil

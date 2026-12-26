@@ -4,6 +4,8 @@
 
 ### Crawl and report corrections
 
+- Rule version 18 warns about indexable pages with no visible source text.
+
 - With `--revision`, an HTTP response counts as evidence for `check`, even
   if the crawl saved no HTML. Other empty crawls still exit 1.
 - Seed redirects share crawl limits. Check absolute addresses before moving

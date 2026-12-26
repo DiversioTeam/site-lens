@@ -677,3 +677,29 @@ func TestRateLimitDeferred(t *testing.T) {
 		t.Fatal("rate limit marked broken")
 	}
 }
+
+func TestThinEmptySource(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{
+		{"", true}, {"<div></div><script src='/app.js'></script>", true},
+		{"<meta name='robots' content='noindex'>", false}, {strings.Repeat("word ", 350), false},
+	} {
+		p := completeIssuePage(1, "https://example.test/", "Empty source review", "Example page description for a test.")
+		x, err := NewHTMLExtractor().Extract(t.Context(), p.URL, []byte(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.TextHash, p.WordCount, p.ContentSignals, p.Locale, p.RobotsMeta = x.TextHash, x.WordCount, x.ContentSignals, x.Indexing.Locale, x.RobotsMeta
+		found := false
+		for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{p}) {
+			if i.Code == IssueCodeThinContent {
+				found = true
+			}
+		}
+		if found != tc.want {
+			t.Errorf("length %d: thin=%v", len(tc.body), found)
+		}
+	}
+}

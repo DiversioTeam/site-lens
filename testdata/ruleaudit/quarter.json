@@ -3,7 +3,7 @@
   "quarter": "2026-Q4",
   "as_of": "2026-12-31",
   "evidence_type": "synthetic",
-  "rule_version": "extraction-issues-v17",
+  "rule_version": "extraction-issues-v18",
   "provider_registry": "2026-12-11.1",
   "rules": [
     {
