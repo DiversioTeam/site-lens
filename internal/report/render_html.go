@@ -260,18 +260,18 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
  {{with closedPages .}}<div>These pages ask search engines not to list them. That is right for a basket. A page that customers look for should be open.</div>
  <ul class="clean">{{range .}}<li>{{if webAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{.}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>{{end}}
  {{if .Run.LeftOut}}<p>{{.Run.LeftOut}} {{if eq .Run.LeftOut 1}}address{{else}}addresses{{end}} left out because of the limit on requests.</p>{{end}}
- {{with .Run.Waiting}}<p>The site has at least {{.}} more {{if eq . 1}}address{{else}}addresses{{end}}. {{with $.Coverage.PageCount}}This report covers the first {{.}} {{if eq . 1}}page{{else}}pages{{end}}.{{end}}</p>{{end}}
+ {{with .Run.Waiting}}<p>The site names at least {{.}} more {{if eq . 1}}address{{else}}addresses{{end}}. {{with $.Coverage.PageCount}}This report covers the first {{.}} {{if eq . 1}}page{{else}}pages{{end}}.{{end}}</p>{{end}}
       {{with .Coverage.DispositionCounts}}
       {{if or (index . "session_limit") (index . "calendar_limit") (index . "query_family_limit") (index . "template_limit")}}<p>Some addresses were left out to avoid checking too many similar pages.</p>{{end}}
       {{if index . "sign_in"}}<p>We left out links that may contain private sign-in details.</p>{{end}}
       {{end}}
       {{with .Discovery}}{{if .InventoryCount}}<p>Inventory supplied by the site team. {{.InventoryCount}} addresses.</p>{{end}}
-      {{if .SampleOnly}}<p>We read only part of the site’s list of pages. That is enough for a sample.</p>{{else if .Partial}}<p>We could not check the full list of pages.</p>{{end}}{{with .OtherSites}}<p>The file robots.txt also lists {{.}} {{if eq . 1}}sitemap{{else}}sitemaps{{end}} of other websites. Check whether they belong there.</p>{{end}}{{end}}
+      {{if .SampleOnly}}<p>We read only part of the site’s list of pages. That is enough for a sample.</p>{{else if .Partial}}<p>We could not check the full list of pages.</p>{{end}}{{range .Faults}}<p>{{.}}</p>{{end}}{{with .OtherSites}}<p>The file robots.txt also lists {{.}} {{if eq . 1}}sitemap{{else}}sitemaps{{end}} of other websites. Check whether they belong there.</p>{{end}}{{end}}
     </div>
     <div class="card">
       <div class="mono muted">READING AND NAVIGATION</div>
-      <div class="kv"><span>Words per page, menus included (median)</span><strong>{{with .Coverage.MedianWordCount}}{{.}}{{else}}{{uncountedWords .Coverage}}{{end}}</strong></div>
-      <div class="kv"><span>Pages without a main heading</span><strong>{{.Accessibility.MissingH1}}</strong></div>
+      <div class="kv"><span>Words per page, with menus and hidden text (median)</span><strong>{{with .Coverage.MedianWordCount}}{{.}}{{else}}{{uncountedWords .Coverage}}{{end}}</strong></div>
+      <div class="kv"><span>Pages without a main heading in the code</span><strong>{{.Accessibility.MissingH1}}</strong></div>
       <div class="kv"><span>Pages with images that have no text description in the code</span><strong>{{.Accessibility.MissingImageAlt}}</strong></div>
       <p>We do not count images that the code marks as decoration. Check that they show nothing important.</p>
       <p>Automated checks can miss barriers. Try the site with a keyboard and a screen reader.</p>

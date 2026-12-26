@@ -33,6 +33,10 @@ func elementExample(n *html.Node, ids map[string]*html.Node) string {
 	if id := attr(n, "id"); id != "" && ids[id] != nil && ids[id] != n && (n.Data == "input" || n.Data == "select" || n.Data == "textarea") {
 		text += ". An earlier element has the same ID, so a label for this ID does not reach this field"
 	}
+	note := ""
+	if text == "no name" && looseLabel(n, ids) {
+		note = LooseLabel
+	}
 	tag := "<" + n.Data
 	keys := []string{"id", "for", "type", "name", "role", "title", "placeholder", "alt", "hidden", "tabindex", "href"}
 	for _, a := range n.Attr {
@@ -53,7 +57,34 @@ func elementExample(n *html.Node, ids map[string]*html.Node) string {
 			tag += part
 		}
 	}
-	return shortExample(tag+"> "+text, 200)
+	return shortExample(tag+"> "+text, 200) + note
+}
+
+// LooseLabel follows an example when looseLabel is true.
+const LooseLabel = ". A label is beside it, but the code does not connect them"
+
+// looseLabel finds a label that people see beside a field, but that the code
+// does not connect to it.
+func looseLabel(n *html.Node, ids map[string]*html.Node) bool {
+	if n.Data != "input" && n.Data != "select" && n.Data != "textarea" {
+		return false
+	}
+	label := n.Parent
+	for label != nil && label.Data != "label" {
+		label = label.Parent
+	}
+	if label == nil {
+		for s := n.PrevSibling; s != nil; s = s.PrevSibling {
+			if s.Type == html.ElementNode {
+				label = s
+				break
+			}
+		}
+	}
+	if label == nil || label.Data != "label" || hiddenUpTo(label, nil, false) || visuallyHidden(label) || accessibleName(label, ids) == "" {
+		return false
+	}
+	return ids[attr(label, "for")] == nil // Or else it names another field.
 }
 
 func exampleText(s string) string {
@@ -165,12 +196,13 @@ func OnlyElement(pages map[string][]string, element string) bool {
 
 // SameElement compares a stored example with a locator such as a.item.nav.
 func SameElement(example, locator string) bool {
-	tag, err := html.ParseFragment(strings.NewReader(example), nil)
-	if err != nil || len(tag) == 0 {
+	// The fragment parser fails on a select without a page around it.
+	page, err := html.Parse(strings.NewReader(example))
+	if err != nil {
 		return false
 	}
-	for n := range tag[0].Descendants() {
-		if n.Type == html.ElementNode && n.Data != "head" && n.Data != "body" {
+	for n := range page.Descendants() {
+		if n.Type == html.ElementNode && n.Data != "html" && n.Data != "head" && n.Data != "body" {
 			return elementLocator(n) == locator
 		}
 	}

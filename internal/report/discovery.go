@@ -48,6 +48,26 @@ func (d DiscoveryAudit) OtherSites() int {
 	return n
 }
 
+// Faults names up to three page lists that could not be read, in plain words.
+func (d DiscoveryAudit) Faults() []string {
+	var out []string
+	for _, m := range d.Manifests {
+		problem := ""
+		switch m.PartialReason {
+		case "invalid_or_incomplete":
+			problem = "could not be read to the end. Check its code"
+		case "invalid_location":
+			problem = "lists entries that are no web addresses"
+		case "http_error", "fetch_failed":
+			problem = "did not open for us"
+		}
+		if problem != "" && m.URL != "" && len(out) < 3 {
+			out = append(out, fmt.Sprintf("The page list %s %s.", m.URL, problem))
+		}
+	}
+	return out
+}
+
 type RouteCheck struct {
 	TargetState         string           `json:"canonical_target_state,omitempty"`
 	RestrictedProducts  []string         `json:"restricted_products,omitempty"`

@@ -163,7 +163,7 @@ func TestForwardReport(t *testing.T) {
 	if !strings.Contains(header, "We reviewed 2 pages.") || !strings.Contains(header, "Give each button a name") {
 		t.Error(header[len(header)-min(380, len(header)):])
 	}
-	for _, v := range []string{"Assistants that answer questions", "Collectors of training text", "@media print", "Your choice, no fault.", `rel="noreferrer noopener"`, `href="https://site.test/a"`, `href="http://site.test/b"`, "The site has at least 25 more addresses", "Higher scores", "Link previews are incomplete.</strong><div>1 of 2 pages"} {
+	for _, v := range []string{"Assistants that answer questions", "Collectors of training text", "@media print", "Your choice, no fault.", `rel="noreferrer noopener"`, `href="https://site.test/a"`, `href="http://site.test/b"`, "The site names at least 25 more addresses", "Higher scores", "Link previews are incomplete.</strong><div>1 of 2 pages"} {
 		if !strings.Contains(body, v) {
 			t.Error(v)
 		}

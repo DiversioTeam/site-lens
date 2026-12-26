@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/DiversioTeam/site-lens/internal/extract"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -324,8 +325,9 @@ func TestClosedPagesAreNamed(t *testing.T) {
 func TestRequestsFitTheElement(t *testing.T) {
 	for _, tc := range []struct{ code, element, request, term, impact string }{
 		{"unnamed_button", `<input type="submit"> no name`, "Give each button a name", "value", "button"},
+		{"unlabelled_form_field", `<select name="v"> no name` + extract.LooseLabel, "Connect a label to each form field", "label", "code does not connect"},
 		{"unnamed_button", `<button> no name`, "Give each button a name", "aria-label", "button"},
-		{"unlabelled_form_field", `<input id="menu" type="checkbox"> no name`, "Label each form field", "label", "what it switches"},
+		{"unlabelled_form_field", `<input id="menu" type="checkbox"> no name`, "Connect a label to each form field", "label", "what it switches"},
 		{"placeholder_only_field", `<input id="q"> Name “Search”. An earlier element has the same ID, so a label for this ID does not reach this field`, "Give each field its own ID and its own label", "id, label", "same ID"},
 	} {
 		r := sampledRun(1, "https://site.test/")
@@ -556,5 +558,55 @@ func TestMoveToPlainHTTPIsAFault(t *testing.T) {
 		if a.leavesSite() != want {
 			t.Error(next)
 		}
+	}
+}
+
+func TestMenuSentenceFitsThePages(t *testing.T) {
+	const home, about = "https://site.test/", "https://site.test/about"
+	for _, tc := range []struct {
+		skip       [2]string
+		want, miss string
+	}{
+		{[2]string{"", ""}, "no long menu", "at the top"},
+		{[2]string{" skip_link=true", " skip_link=true"}, "at the top", "no long menu"},
+		{[2]string{"", " skip_link=true"}, "marked area.", "menu"},
+	} {
+		r := sampledRun(1, home, about)
+		for i, u := range []string{home, about} {
+			f := finding(u, "main_landmark_missing")
+			f.Severity, f.Details = seo.IssueInfo, "main_landmark_count=0"+tc.skip[i]
+			r.Issues = append(r.Issues, f)
+		}
+		row := plainFindings(Build(r, BuildOptions{}))[0]
+		if !strings.Contains(row.Impact, tc.want) || strings.Contains(row.Impact, tc.miss) {
+			t.Error(tc, row.Impact)
+		}
+	}
+}
+
+// The examples stop at ten pages. The sentence must fit the page after them.
+func TestMenuSentenceCountsEveryPage(t *testing.T) {
+	var urls []string
+	for i := range 12 {
+		urls = append(urls, fmt.Sprintf("https://site.test/%d", i))
+	}
+	r := sampledRun(1, urls...)
+	for i, u := range urls {
+		f := finding(u, "main_landmark_missing")
+		f.Severity, f.Details = seo.IssueInfo, "main_landmark_count=0"
+		if i == 11 {
+			f.Details += " skip_link=true"
+		}
+		r.Issues = append(r.Issues, f)
+	}
+	if row := plainFindings(Build(r, BuildOptions{}))[0]; strings.Contains(row.Impact, "menu") {
+		t.Error(row.Impact)
+	}
+}
+
+func TestPageListFaults(t *testing.T) {
+	d := DiscoveryAudit{Manifests: []seo.Manifest{{URL: "a", PartialReason: "invalid_or_incomplete"}, {URL: "b", PartialReason: "sample_limit"}, {URL: "c", PartialReason: "scope"}, {URL: "d", PartialReason: "http_error"}, {PartialReason: "invalid_location"}}}
+	if got := d.Faults(); len(got) != 2 || got[0] != "The page list a could not be read to the end. Check its code." || got[1] != "The page list d did not open for us." {
+		t.Error(got)
 	}
 }
