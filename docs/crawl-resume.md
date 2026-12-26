@@ -4,6 +4,7 @@ Use a deliberate pause to split a large job into small invocations on one
 machine. The same SQLite run keeps its start time, original evidence, queue
 order, rule inputs and remaining limits. A pause never authorizes extra
 requests. Keep the database and all checkpoint data private.
+Older pauses call a request limit `budget`. Resume reads it as `request_limit` and counts the address as left out.
 
 ## When an audit pauses
 
@@ -23,6 +24,7 @@ the audit pauses only if it can still read another address. Give the site
 time before resuming. The two
 refused addresses count as failed. Resume continues with the waiting list.
 Use a new audit to check those two addresses again.
+After a redirect, a robots.txt refusal counts against the destination. A successful redirect clears the earlier host’s error count.
 
 ## Run in chunks
 

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Resume accepts older pauses that reached a request limit. After a redirect, the crawler waits for the host that refused robots.txt and tries again there.
 
 - Rule version 25 reports blocked web search crawlers and counts access on the pages saved. Training access is a choice. It also handles expired search instructions, accessible heading levels, closed dialogs, misplaced titles and joined characters.
 - Retry-After on HTTP 503 now gives a wait instead of a broken page. Short robots.txt refusals can recover. Redirects slow down the host that answered. Request limits now show how many addresses were left out.

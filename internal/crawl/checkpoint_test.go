@@ -471,3 +471,26 @@ func TestUnavailablePolicyRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionOneBudgetSkip(t *testing.T) {
+	const saved = `{
+		"version":1,
+		"frontier":{"origin":"https://checkpoint.example",
+			"skipped":{"https://checkpoint.example/later":"budget"},
+			"discovered":["https://checkpoint.example/","https://checkpoint.example/later"],
+			"seen":["https://checkpoint.example/"],"total_discovered":2,"queue":[]},
+		"discovery":{"version":1,"partial":false,"discover_sitemaps":false},"manifests_seen":[],
+		"remaining_requests":1,"remaining_bytes":1024,"remaining_time_ns":1000000000,
+		"origin_requests":{"https://checkpoint.example":1},"retry_at":{},"robots":{}
+	}`
+	s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin + "/", MaxRequests: 2, MaxRequestsPerOrigin: 1}, nil)
+	if err := s.Restore([]byte(saved)); err != nil {
+		t.Fatal(err)
+	}
+	if s.budgetSkipped != 1 || s.SkippedURLs()[checkpointOrigin+"/later"] != "request_limit" {
+		t.Fatal(s.budgetSkipped, s.SkippedURLs())
+	}
+	if !strings.Contains(string(frontierSnapshot(t, s)), `"https://checkpoint.example/later":"request_limit"`) {
+		t.Fatal("legacy skip written back")
+	}
+}

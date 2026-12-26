@@ -607,16 +607,13 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 		if o.config.Audit {
 			host := ""
 			if result.rateLimited {
-				host = extractDomain(result.FinalURL)
-				if host == "" {
-					host = extractDomain(raw)
-				}
+				host = extractDomain(result.lastRequest().RequestURL)
 			}
 			if host != "" && host == o.lastLimitedHost && (o.config.MaxURLs == 0 || o.attempted < o.config.MaxURLs) && o.scheduler.canResume() {
 				o.lastLimitedHost = ""
 				stats := o.stats()
 				stats.RatePaused = true
-				stats.RefusalStatus = result.StatusCode
+				stats.RefusalStatus = result.lastRequest().StatusCode
 				return stats, errPauseRequested
 			}
 			o.lastLimitedHost = host
@@ -627,14 +624,32 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 	}
 }
 
+// A robots refusal can stop a redirect before FinalURL changes.
+func (r *FetchResult) lastRequest() seo.ResponseHop {
+	if n := len(r.Hops); n > 0 {
+		return r.Hops[n-1]
+	}
+	raw := r.FinalURL
+	if raw == "" {
+		raw = r.RawURL
+	}
+	return seo.ResponseHop{RequestURL: raw, StatusCode: r.StatusCode}
+}
+
 // commitResult runs only in frontier order, including after parallel I/O.
 func (o *Orchestrator) commitResult(ctx context.Context, runID int64, key string, depth int, result *FetchResult) error {
 	// The final hop can belong to a different host from the queued address.
 	if n := len(result.Hops); n > 0 {
-		domain := extractDomain(result.Hops[n-1].RequestURL)
+		last := result.lastRequest()
+		for _, hop := range result.Hops[:n-1] {
+			if hop.Try == last.Try && redirectStatus(hop.StatusCode) {
+				o.backoff.RecordSuccess(extractDomain(hop.RequestURL))
+			}
+		}
+		domain := extractDomain(last.RequestURL)
 		if result.Status == seo.AttemptServerError || result.Status.IsNetworkError() || result.rateLimited {
 			o.backoff.RecordError(domain)
-		} else if result.StatusCode > 0 {
+		} else if last.StatusCode > 0 {
 			o.backoff.RecordSuccess(domain)
 		}
 	}
@@ -895,7 +910,7 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 	}
 	if r.Status == seo.AttemptRobotsUnavailable && r.rateLimited && o.scheduler.queue.Len() > 0 {
 		// A new address can retry the policy once the transport permits it.
-		origin, _, _, _ := robotsRequestParts(r.RawURL)
+		origin, _, _, _ := robotsRequestParts(r.lastRequest().RequestURL)
 		cache := o.scheduler.robots
 		cache.mu.Lock()
 		if rules := cache.rules[origin]; rules != nil && rules.failure == "rate_limited" {
