@@ -142,7 +142,7 @@ func (g IssueGroupSummary) describeExamples(row *PlainFinding, examples []string
 		row.Examples = examples
 	}
 	if g.Code == extract.IssueCodeMainLandmarkMissing && g.Severity == seo.IssueInfo {
-		row.Impact = "There is no menu to skip on this page."
+		row.Impact = "The page has a short menu or none, so there is little to skip."
 	}
 }
 

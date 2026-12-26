@@ -17,7 +17,7 @@ The accessibility score covers only the static checks that ran. It cannot prove 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/pipeline-dark.svg" />
-    <img src="./docs/assets/pipeline-light.svg" alt="Site Lens end-to-end pipeline: Target Site, Preview, or Sitemap flows through the Crawler and HTML5 Extractor, into the 50-rule SEO, WCAG, and AI/GEO Analysis Engine, into a Pure-Go Local SQLite Evidence DB, producing Offline HTML Reports, Run Diffs and Queries, and CI Release Gates." width="960" />
+    <img src="./docs/assets/pipeline-light.svg" alt="Site Lens end-to-end pipeline: Target Site, Preview, or Sitemap flows through the Crawler and HTML5 Extractor, into the rule-based SEO, WCAG, and AI/GEO Analysis Engine, into a Pure-Go Local SQLite Evidence DB, producing Offline HTML Reports, Run Diffs and Queries, and CI Release Gates." width="960" />
   </picture>
 </p>
 
@@ -42,25 +42,25 @@ site-lens demo
 Replace the sample address with a site you own or one whose owner has given you permission to run automated checks.
 
 ```sh
-site-lens audit example.org
+site-lens audit example.org --max-urls 15
 ```
 
-An audit tries up to 100 addresses by default. To change the limit, use
-`site-lens audit example.org --max-urls 15`.
+This reads up to 15 addresses. Without `--max-urls`, an audit tries up to 100.
 
-Optional: to keep the audit database in this folder instead of your home
-folder, start each command with the same `--db` path. Do not repeat an audit
-only for this.
+The audit keeps its history in `~/.site-lens/site-lens.db`. To keep it in this
+folder instead, start each command with the same `--db` path. There is no need
+to repeat an audit only for this.
 
 ```sh
-site-lens --db ./site-lens.db audit example.org
+site-lens --db ./site-lens.db audit example.org --max-urls 15
 ```
 
-By default, an audit waits one second between pages. Site rules and retries can make it slower. Links come
-first, then sitemaps. Use `--no-sitemaps` to skip sitemaps.
+By default, an audit waits one second between pages. Site rules and retries can make it slower. It
+reads the sitemaps first, then follows links before it uses addresses from the
+sitemaps. Use `--no-sitemaps` to skip sitemaps.
 
-The audit saves its history in `~/.site-lens/site-lens.db`. Open the printed
-`stakeholder.html` for findings and `technical.html` for repair steps.
+Open the printed `stakeholder.html` for findings and `technical.html` in the
+same folder for repair steps.
 A sample score uses the same checks and weights as a full score, but covers
 only the pages read. Unchecked pages could change the result.
 
@@ -105,7 +105,7 @@ Modern website audits usually fracture across slow desktop crawlers, paid SaaS d
 1. **Deterministic single static binary, zero SaaS lock-in.**
    Compiles with `CGO_ENABLED=0` and pure-Go SQLite (`modernc.org/sqlite`). Core audits need no account, API key, Node runtime, or browser binary — every fact stays on your machine or CI runner.
 2. **Technical SEO, static accessibility checks, and AI/GEO in one pass.**
-   50 deterministic, versioned built-in rules (`site-lens crawl rules`) and 8 customizable site profiles inspect redirects, broken links, canonicals, `noindex`/`X-Robots-Tag`, landmarks, heading hierarchy, missing `alt`, typed JSON-LD, `/llms.txt`, and AI crawler policies in a single crawl.
+   More than 50 deterministic, versioned rules (`site-lens crawl rules`) and 8 customizable site profiles inspect redirects, broken links, canonicals, `noindex`/`X-Robots-Tag`, landmarks, heading hierarchy, missing `alt`, typed JSON-LD, `/llms.txt`, and AI crawler policies in a single crawl.
 3. **Honest, coverage-aware diffs and CI release gates.**
    Run-over-run comparisons distinguish confirmed repairs from skipped or unobserved URLs so missing pages never look like "fixed issues." `site-lens check` enforces versioned release contracts with explicit CI exit codes (`0`, `1`, `2`, `3`).
 4. **Local-first privacy with safe redacted sharing.**
@@ -345,7 +345,7 @@ site-lens --db answers.db review answers --run 1 --questions testdata/retrieval/
 ### 3. Accessibility & technical SEO triage
 
 ```sh
-# Inspect all 50 built-in rules and remediation details
+# Inspect the built-in rules and remediation details
 site-lens crawl rules
 site-lens crawl rules --rule missing_image_alt
 
@@ -417,7 +417,7 @@ Site Lens enforces strict package isolation checked mechanically on every commit
 - **`cmd/site-lens/`** — sole composition root wiring CLI commands, flags, and adapters.
 - **`internal/adapter/` & `internal/review/`** — dependency-inversion bridges (`CrawlStore`, `IssueRunner`, `ReportLoader`) plus shared release-desk, profile, and review workflows.
 - **`internal/crawl/`** — scheduler, HTTP fetcher, `robots.txt` & sitemap parsers, backoff, and live AI readiness (strictly isolated from storage, extraction, and reporting).
-- **`internal/extract/`** — deterministic HTML5 extractor, content signals, and 50 versioned issue rules.
+- **`internal/extract/`** — deterministic HTML5 extractor, content signals, and versioned issue rules.
 - **`internal/storage/`** — pure-Go SQLite persistence (`modernc.org/sqlite`), additive schema migrations, and typed JSON payload validation (strictly isolated from crawler, extraction, and reporting).
 - **`internal/report/` & `internal/analytics/`** — deterministic health scoring, run-over-run diffs, offline HTML/Markdown/JSON rendering, and provider-agnostic GSC/GA4/AI referral loaders.
 - **`pkg/seo/`, `pkg/filter/`, `internal/normalize/`** — dependency-light public domain types, include/exclude filter DSL, and canonical URL identity.

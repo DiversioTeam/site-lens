@@ -254,3 +254,18 @@ func TestPrivateAccessBeforeRobots(t *testing.T) {
 		t.Error(check.Crawlers[0])
 	}
 }
+
+// Several views of one list must not use up a small sample.
+func TestSampleReadsOtherPagesBeforeViews(t *testing.T) {
+	q := &urlQueue{index: map[string]bool{}, segments: map[string]int{"news": 1, "?https://site.test/news": 1}, quota: 5, seed: "https://site.test/"}
+	for _, u := range []string{"https://site.test/news?topic=1", "https://site.test/news?topic=2", "https://site.test/about", "https://site.test/item?id=1"} {
+		q.items = append(q.items, queueItem{RawURL: u, NormURL: u, Depth: 1})
+	}
+	var got []string
+	for range 4 {
+		got = append(got, q.popSample(nil).NormURL)
+	}
+	if want := "https://site.test/about https://site.test/item?id=1 https://site.test/news?topic=1 https://site.test/news?topic=2"; strings.Join(got, " ") != want {
+		t.Error(got)
+	}
+}

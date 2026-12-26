@@ -193,7 +193,7 @@ scoring or severity can change while an identifier survives.
 | `canonical_target_return` | A redirect back to the source |
 | `canonical_target_broken` | Observed failure at a preferred address |
 | `invalid_hreflang` | Invalid alternate language tags |
-| `page_alias` | Identical page text at unrelated addresses |
+| `page_alias` | The same text, title, description and images at unrelated addresses |
 | `placeholder_only_field` | A text field named only by its hint (information) |
 | `meta_refresh_redirect` | A page that forwards within ten seconds |
 | `nosnippet` | Observed preview restrictions |

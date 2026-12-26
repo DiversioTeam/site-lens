@@ -559,3 +559,16 @@ func TestFrameworkTemplatesInScripts(t *testing.T) {
 		}
 	}
 }
+
+// A form that appears twice gives its fields the same ID twice.
+func TestRepeatedFieldID(t *testing.T) {
+	form := `<form><label for="name">Name</label><input id="name" type="text"></form>`
+	d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte("<main>"+form+form+"</main>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := d.Accessibility.Elements[IssueCodeUnlabelledFormField]
+	if len(got) != 1 || !strings.Contains(got[0], "An earlier element has the same ID") {
+		t.Error(got)
+	}
+}

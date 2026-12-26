@@ -1019,10 +1019,17 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	}
 	if !runtimeCfg.CrawlExternal {
 		lookup := sched.LookupSeed(ctx, rawURL, nil)
+		command := programName() + " crawl run"
+		if audit != nil {
+			command = programName() + " audit"
+			if v := flags["max-urls"]; v != "" {
+				command += " --max-urls " + shellQuote(v)
+			}
+		}
 		if ctx.Err() != nil {
 			return fmt.Errorf("Stopped before confirming the starting address. Run the command again.")
 		}
-		settled, err = settleSeed(rawURL, lookup)
+		settled, err = settleSeed(rawURL, lookup, command)
 		if err != nil {
 			if !keepSeed {
 				return err
@@ -1312,8 +1319,8 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 			return err
 		}
 		why := noPagesReason(attempts, true, stats.CompletionReason)
-		if audit != nil && why == noSite {
-			return fmt.Errorf(noSite)
+		if audit != nil && strings.HasPrefix(why, noSite) {
+			return fmt.Errorf("%s", why)
 		}
 		reason := fmt.Errorf("run %d saved no page of %s, so there is nothing to report\n%s", run.ID, runtimeCfg.SeedURL, why)
 		if runtimeCfg.SourceRevision != "" && audit == nil {

@@ -954,6 +954,8 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 	o.dispositions[key] = disposition
 	if o.config.Audit {
 		o.scheduler.queue.segments[pathSegment(key)]++
+		path, _, _ := strings.Cut(key, "?")
+		o.scheduler.queue.segments["?"+path]++
 	}
 	return nil
 }

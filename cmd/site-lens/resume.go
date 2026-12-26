@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -238,8 +239,18 @@ func pathFlag(name, v string) string {
 	}
 	return " --" + name + sep + shellQuote(v)
 }
+
+// programName repeats the path that started the program, so that a printed
+// command also works when the folder is not on the search path.
+func programName() string {
+	if name := os.Args[0]; strings.ContainsRune(name, filepath.Separator) && strings.TrimSuffix(filepath.Base(name), ".exe") == "site-lens" {
+		return shellQuote(name)
+	}
+	return "site-lens"
+}
+
 func resumeCommand(id int64, global, flags map[string]string) string {
-	command := "site-lens"
+	command := programName()
 	for _, name := range []string{"db", "config"} {
 		if v := global[name]; v != "" {
 			command += pathFlag(name, v)

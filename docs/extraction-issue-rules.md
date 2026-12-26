@@ -332,7 +332,10 @@ The table gives the default severity. The following checks use page evidence.
 - A search exclusion is informational unless it affects the starting page
   or more than half the saved content pages. Check both the page and its
   response headers before removing an intentional exclusion.
-- `page_alias` counts addresses open to search with identical full body text.
+- `page_alias` counts addresses open to search that show the same page. The full
+  body text, title, description and images must agree. Addresses that each name
+  a different preferred address stay separate. Text shorter than 20 words is no
+  evidence, because pages built by a script often share a short notice.
   It lists up to ten. Directory indexes and agreed preferred addresses
   still count as one page without an extra warning.
 

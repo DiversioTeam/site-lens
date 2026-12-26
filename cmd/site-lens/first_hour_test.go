@@ -127,7 +127,7 @@ func TestAuditSampleOrder(t *testing.T) {
 			return run(append([]string{"--db", "sample.db", "audit", server.URL, "--max-urls", "5", "--delay", "0"}, extra...))
 		})
 		log, _ := os.ReadFile("log")
-		if extra == nil && !strings.Contains(string(log), "1000 sitemap entries. No action is needed") {
+		if extra == nil && !strings.Contains(string(log), "Read the first 1000 sitemap entries. That is enough") {
 			t.Error(string(log))
 		}
 		mu.Lock()

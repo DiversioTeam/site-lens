@@ -122,7 +122,7 @@ func TestOwnerReportSaysWhatHappened(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"No score. Every page asks to stay out of search.", `<a href="https://site.test/guide/"`, ">site.test/guide/<", "The two reviews differ in their pages, settings or checks, or one is unfinished.", "In the code:", "rel=&#34;canonical&#34;"} {
+	for _, want := range []string{"No score. Every page asks to stay out of search.", `<a href="https://site.test/guide/"`, ">site.test/guide/<", "The two reviews differ in their pages, settings or checks, or one is unfinished.", "Name in the code:", "rel=&#34;canonical&#34;"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q", want)
 		}

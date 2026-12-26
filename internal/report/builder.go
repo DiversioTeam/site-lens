@@ -608,6 +608,10 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 
 	// Share out the points each part lost among its findings. A part with many
 	// faults then outranks a small one. Combine both effects of broken addresses.
+	shown := map[string]float64{"overall": float64(overall)}
+	for key := range weights {
+		shown[key] = scores[key]
+	}
 	causes := map[string][]string{}
 	for _, key := range []string{"seo", "technical", "accessibility", "ai_geo", "overall"} {
 		if cov.noSearch && key != "technical" && key != "accessibility" {
@@ -618,7 +622,8 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 			if key != "overall" && scores[key] < 100 {
 				losses["overall"][code] += weights[key] * (100 - scores[key]) * math.Log1p(-loss/100) / math.Log(scores[key]/100)
 			}
-			if explanations[code].Problem != "" {
+			// Nothing explains a full score. A rare fault can round up to it.
+			if explanations[code].Problem != "" && clampScore(shown[key]) < 100 {
 				codes = append(codes, code)
 			}
 		}

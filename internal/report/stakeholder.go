@@ -64,7 +64,7 @@ var explanations = map[string]explanation{
 	"duplicate_title":                   {"Several pages share a title.", "Readers may confuse them in search results."},
 	"duplicate_meta_description":        {"Several pages share a description.", "People searching may struggle to choose the right page."},
 	"duplicate_content_normalized":      {"Several pages have the same wording.", "Readers may be unsure which copy to trust."},
-	"structured_data_missing":           {"The page does not label key details for search engines.", "Search engines may miss details such as prices or opening hours."},
+	"structured_data_missing":           {"The page does not label key details for search engines.", "Search engines may miss some details about the page."},
 	"jsonld_invalid":                    {"Some details for search engines are unreadable.", "People searching may miss useful details about the page."},
 	"raw_markup_pollution":              {"Code appears in the page text.", "Readers may see unfinished content."},
 	"answer_readiness_weak":             {"A long page has no subheadings or extra details for search services.", "Readers may struggle to find a specific answer."},
@@ -104,7 +104,7 @@ func plainFindings(data ReportData) []PlainFinding {
 		switch code {
 		case "noindex_robots_meta", "x_robots_noindex":
 			harm = 2
-		case "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element", "missing_image_alt":
+		case "viewport_missing", "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element", "missing_image_alt":
 			harm = 1
 		}
 		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count, "", terms[code], neverRare})
@@ -170,14 +170,15 @@ func plainFindings(data ReportData) []PlainFinding {
 			}
 			continue
 		}
-		if g.TemplatePages > 0 {
+		// Some of these pages have a fault of their own.
+		if g.TemplatePages > 0 && (g.InfoPages == 0 || priority != "P1") {
 			scope += fmt.Sprintf(". The same element on %d of %d pages. One change to the shared layout may fix them all.", g.TemplatePages, g.Count)
 		}
 		affected := g.Count
 		if g.InfoPages > 0 && priority == "P1" {
 			affected -= g.InfoPages
 			examples = examples[:min(len(examples), affected)]
-			scope = strings.TrimSuffix(scope, ".") + fmt.Sprintf(". Fix %d and review the other %d.", affected, g.InfoPages)
+			scope = strings.TrimSuffix(scope, ".") + fmt.Sprintf(". Fix %d of these pages and review the other %d.", affected, g.InfoPages)
 		}
 		add(g.Code, priority, scope, examples, affected, g.Scope == "site")
 		row := &rows[len(rows)-1]
@@ -512,4 +513,21 @@ func eligiblePages(code string) string {
 		return " with a word count"
 	}
 	return " open to search"
+}
+
+// outsideStart tells the reader when the sample went beyond the section that
+// the review was asked for.
+func outsideStart(d ReportData) string {
+	n := d.Coverage.OutsideSeedPath
+	if n == nil || *n == 0 {
+		return ""
+	}
+	u, err := url.Parse(d.Run.StartURL)
+	if err != nil || strings.Trim(u.Path, "/") == "" {
+		return ""
+	}
+	if *n == 1 {
+		return "The review also read 1 address outside " + u.Path + "."
+	}
+	return fmt.Sprintf("The review also read %d addresses outside %s.", *n, u.Path)
 }

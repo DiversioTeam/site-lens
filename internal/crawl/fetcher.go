@@ -255,7 +255,12 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 		if result.rateLimited && result.ErrorMessage != "" {
 			retry = false
 		}
-		if !retry || try > f.retries || ctx.Err() != nil {
+		tries := f.retries + 1
+		if policy, ok := transport.(*policyTransport); ok && result.rateLimited && policy.s.config.Audit {
+			// Somebody is waiting for the sample. Other pages may still open.
+			tries = min(tries, 2)
+		}
+		if !retry || try >= tries || ctx.Err() != nil {
 			result.ResponseTimeMs = int(time.Since(start).Milliseconds())
 			return result
 		}
@@ -267,7 +272,7 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 			p.mu.Lock()
 			delay = max(delay, time.Until(p.retryAt[origin]))
 			p.mu.Unlock()
-			err = retryCountdown(ctx, time.Now().Add(delay), try+1, f.retries+1)
+			err = retryCountdown(ctx, time.Now().Add(delay), try+1, tries)
 		} else {
 			err = waitWithNotice(ctx, delay, 0, "Retrying in")
 		}

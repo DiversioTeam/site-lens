@@ -51,7 +51,7 @@ func TestTemplateSkipsDoNotPromoteRareContentSkip(t *testing.T) {
 	d := Build(run, BuildOptions{})
 	rows := FirstRequests(d, 2)
 	technical, err := RenderTechnicalHTML(d)
-	if err != nil || !strings.Contains(technical, "h5#notice") || rows[0].Request != "Set the page language" || !strings.Contains(rows[1].Scope, "13 of 15 pages") {
+	if err != nil || !strings.Contains(technical, "h5#notice") || rows[0].Request != "Set the page language" || rows[1].Scope != "15 of 15 pages. Fix 2 of these pages and review the other 13." {
 		t.Error(rows, err)
 	}
 }

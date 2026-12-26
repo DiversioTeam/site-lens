@@ -40,6 +40,8 @@ var htmlFuncs = template.FuncMap{
 	"policySummary":  policyView,
 	"routeReasons":   func(reasons []string) string { return strings.ReplaceAll(strings.Join(reasons, ", "), "_", " ") },
 	"signedDelta":    signedDelta,
+	"subtract":       func(a, b int) int { return max(0, a-b) },
+	"outsideStart":   outsideStart,
 	"scoreDelta":     scoreDelta,
 	"score":          FormatScore,
 	"crawlerPath":    crawlerPath,
@@ -247,9 +249,11 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="mono muted">PAGES AND LINKS</div>
       <div class="kv"><span>Addresses read</span><strong>{{.Run.Read}}</strong></div>
       <div class="kv"><span>Pages reviewed</span><strong>{{.Coverage.PageCount}}</strong></div>
-      <div class="kv"><span>Addresses that failed</span><strong>{{.Run.Failed}}</strong></div>
+      {{$later := index .Coverage.DispositionCounts "rate_limited"}}<div class="kv"><span>Addresses that failed</span><strong>{{subtract .Run.Failed $later}}</strong></div>
+      {{with $later}}<div class="kv"><span>Addresses the site asked us to read later</span><strong>{{.}}</strong></div>{{end}}
       <div class="kv"><span>Addresses the site asked us to skip</span><strong>{{.Run.NotAllowed}}</strong></div>
  <p>We count each page once. An address can also lead to a copy, to another page or to a file, such as a PDF.</p>
+ {{with outsideStart .}}<p>{{.}}</p>{{end}}
  {{if .Run.LeftOut}}<p>{{.Run.LeftOut}} {{if eq .Run.LeftOut 1}}address{{else}}addresses{{end}} left out because of the limit on requests.</p>{{end}}
  {{with .Run.Waiting}}<p>The site has at least {{.}} more {{if eq . 1}}address{{else}}addresses{{end}}. {{with $.Coverage.PageCount}}This report covers the first {{.}} {{if eq . 1}}page{{else}}pages{{end}}.{{end}}</p>{{end}}
       {{with .Coverage.DispositionCounts}}
@@ -290,10 +294,10 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
         <td><span class="pill {{priorityClass .Priority}}">{{priorityLabel .Priority}}</span></td>
         <td><strong>{{.Problem}}</strong><div>{{.Scope}}</div>
           <ul class="clean">{{range .Examples}}<li>{{if webAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{.}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>
-          {{with .Element}}<code>{{.}}</code>{{end}}
+          {{with .Element}}<div class="muted">In the code: <code>{{.}}</code></div>{{end}}
         </td>
         <td>{{.Impact}}</td>
-        <td>{{.Request}}.{{with .Term}}<div class="muted">In the code: <code>{{.}}</code></div>{{end}}</td>
+        <td>{{.Request}}.{{with .Term}}<div class="muted">Name in the code: <code>{{.}}</code></div>{{end}}</td>
       </tr>
     {{end}}
     </tbody>

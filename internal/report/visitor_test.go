@@ -166,7 +166,7 @@ func TestCopiesAddNoWeight(t *testing.T) {
 	for _, f := range plainFindings(d) {
 		scopes = append(scopes, f.Scope)
 	}
-	if got := strings.Join(scopes, "|"); !strings.Contains(got, "2 of 2 distinct pages. Fix 1 and review the other 1.") || !strings.Contains(got, "1 of 2 distinct pages") {
+	if got := strings.Join(scopes, "|"); !strings.Contains(got, "2 of 2 distinct pages. Fix 1 of these pages and review the other 1.") || !strings.Contains(got, "1 of 2 distinct pages") {
 		t.Error(got)
 	}
 	single := r
@@ -184,7 +184,7 @@ func TestMixedMainLandmark(t *testing.T) {
 	hint.Severity = seo.IssueInfo
 	r.Issues = []seo.DetectedIssue{hint, finding("/b", "main_landmark_missing")}
 	d := Build(r, BuildOptions{})
-	if row := plainFindings(d)[0]; !strings.HasSuffix(row.Scope, ". Fix 1 and review the other 1.") || row.Examples[0] != "/b" {
+	if row := plainFindings(d)[0]; !strings.HasSuffix(row.Scope, ". Fix 1 of these pages and review the other 1.") || row.Examples[0] != "/b" {
 		t.Error(row.Scope, row.Examples)
 	}
 }

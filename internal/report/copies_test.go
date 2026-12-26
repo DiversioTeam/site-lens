@@ -96,3 +96,29 @@ func TestCopiesInComparisons(t *testing.T) {
 		t.Error("nobody asked for the copy", d.FindingCounts)
 	}
 }
+
+func TestReportNamesPagesOutsideTheStart(t *testing.T) {
+	r := sampledRun(1, "https://site.test/docs/", "https://site.test/docs/a", "https://site.test/shop", "https://site.test/about")
+	r.BaseURL = "https://site.test"
+	for start, want := range map[string]string{"https://site.test/docs/": "The review also read 2 addresses outside /docs/.", "https://site.test/": ""} {
+		r.ConfigJSON = `{"audit":true,"seed_url":"` + start + `"}`
+		d := Build(r, BuildOptions{})
+		if got := outsideStart(d); got != want {
+			t.Error(start, got, d.Run.StartURL)
+		}
+	}
+	// The typed address forwards into a section. Nobody asked to stay there.
+	r.ConfigJSON = `{"audit":true,"seed_url":"https://site.test/"}`
+	r.Pages = append(r.Pages, PageFact{URL: "https://site.test/", ContentType: "text/html", StatusCode: 200, RefreshURL: "https://site.test/docs/"})
+	if n := Build(r, BuildOptions{}).Coverage.OutsideSeedPath; n == nil || *n != 0 {
+		t.Error(n)
+	}
+}
+
+func TestFullScoreHasNoReason(t *testing.T) {
+	g := IssueGroupSummary{Code: "structured_data_missing", Category: seo.IssueCategoryAIGEO, Severity: seo.IssueInfo, Count: 1, EligibleCount: 20}
+	got := computeHealthScores(CoverageSummary{SavedHTMLPages: 20}, []IssueGroupSummary{g}, "")
+	if *got.AIGEO != 100 || len(got.Causes["ai_geo"]) != 0 || len(got.Causes["overall"]) != 0 {
+		t.Error(*got.AIGEO, got.Causes)
+	}
+}

@@ -427,6 +427,10 @@ func (s SiteAIReadiness) DocumentNotes() []string {
 	case "partial":
 		notes = append(notes, "Only part of /llms.txt was available. Guide content is unverified.")
 	case "empty":
+		// An absent optional file has its own finding.
+		if s.LLMSTxtStatus >= 300 {
+			break
+		}
 		notes = append(notes, "The /llms.txt response has no usable text.")
 	}
 	return notes
