@@ -30,7 +30,7 @@ var explanations = map[string]explanation{
 	"invalid_hreflang":                  {"A link gives the wrong language information.", "Visitors may land on a page they cannot read."},
 	"unnamed_button":                    {"A button has no name.", "People using a screen reader may hear only “button”."},
 	"placeholder_only_field":            {"A field has only a hint.", "The hint disappears when somebody types."},
-	"unlabelled_form_field":             {"A form field has no label.", "People filling in the form may have to guess what to enter."},
+	"unlabelled_form_field":             {"A form field has no connected label.", "A screen reader may not say what to enter."},
 	"broken_urls":                       {"Some addresses did not work.", "Visitors may be unable to finish a task."},
 	"broken_key_urls":                   {"An important address did not work.", "Visitors may be unable to enter the site or reach a key page."},
 	"missing_title":                     {"The page has no title.", "Readers may struggle to find it among open tabs."},
@@ -42,7 +42,7 @@ var explanations = map[string]explanation{
 	"meta_description_too_short":        {"The description is very short.", "People searching may miss what makes this page useful."},
 	"meta_description_too_long":         {"The description is long.", "The description may be cut in search results."},
 	"missing_h1":                        {"There is no main heading.", "Readers who scan headings may miss the topic."},
-	"multiple_h1":                       {"Several headings claim to be the main one.", "Readers may struggle to find the start of the page."},
+	"multiple_h1":                       {"The code has several main headings.", "Readers may struggle to find the start of the page. Styles can hide extra headings, so look at the page first."},
 	"html_lang_missing":                 {"The page does not say which language it uses.", "A screen reader may pronounce words incorrectly."},
 	"viewport_missing":                  {"The page does not tell phones how to fit it on screen.", "Phone users may need to zoom in to read."},
 	"charset_missing":                   {"The page leaves the text format unclear.", "Readers may see symbols in place of letters."},
@@ -217,6 +217,10 @@ func plainFindings(data ReportData) []PlainFinding {
 						element = g.TemplateElement
 					}
 				}
+				if before, ok := strings.CutSuffix(element, extract.LooseLabel); ok {
+					element = before
+					row.Impact += " On the example page, a label is beside the field, but the code does not connect them."
+				}
 				// Say the cause in words. The shortened example can lose it.
 				if before, _, ok := strings.Cut(element, ". An earlier element has the same ID"); ok {
 					element = before
@@ -372,8 +376,8 @@ var actions = map[string]string{
 	"canonical_target_chain":            "Correct the preferred page address",
 	"invalid_hreflang":                  "Check the language listed for each translation",
 	"unnamed_button":                    "Give each button a name",
-	"unlabelled_form_field":             "Label each form field",
-	"placeholder_only_field":            "Add a visible label that stays beside the field",
+	"unlabelled_form_field":             "Connect a label to each form field",
+	"placeholder_only_field":            "Connect a visible label that stays beside the field",
 	"broken_urls":                       "Restore pages that could not be reached",
 	"broken_key_urls":                   "Restore key pages that could not be reached",
 	"missing_title":                     "Add a page title",
@@ -535,7 +539,7 @@ func eligiblePages(code string) string {
 	case "multiple_h1":
 		return " with a main heading"
 	case "canonical_target_chain", "canonical_target_redirect", "canonical_target_return", "canonical_target_broken":
-		return " with a checked preferred address"
+		return " that names another preferred address"
 	case "canonical_conflict", "canonical_invalid", "canonical_cycle", "canonical_host_differs", "canonical_points_to_different_url":
 		return " with preferred addresses"
 	case "invalid_hreflang":

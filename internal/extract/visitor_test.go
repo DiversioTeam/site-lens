@@ -15,7 +15,7 @@ func visitorPage(t *testing.T, html string) IssuePage {
 		t.Fatal(err)
 	}
 	p.Title, p.MetaDescription, p.OGTags = d.Title, d.MetaDescription, d.OGTags
-	p.H1, p.H2, p.H3, p.MainText = d.H1, d.H2, d.H3, d.MainText
+	p.H1, p.H2, p.H3, p.MainText, p.H1Count = d.H1, d.H2, d.H3, d.MainText, d.H1Count
 	p.Accessibility, p.ContentSignals = d.Accessibility, d.ContentSignals
 	return p
 }

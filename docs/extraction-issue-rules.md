@@ -351,7 +351,9 @@ The table gives the default severity. The following checks use page evidence.
   each blocked service. A block that comes from the wildcard group is a warning.
 - `multiple_titles` replaces `missing_title` and the length checks when a page
   head holds different titles.
-- `answer_readiness_weak` counts words outside menus, site headers and footers.
+- `answer_readiness_weak` counts words in the main area, or in the body without
+  menus, site headers, footers, sidebars and cookie notices. Several main
+  headings count as subheadings.
 - An unnamed checkbox that only opens a menu is not a form field. An empty link
   that a sharing service fills in needs no name.
 - `template_variable_leak` also reads image descriptions that hold nothing else.
@@ -473,9 +475,9 @@ Default thresholds:
 
 ```text
 DefaultTitleTooShortMin = 12
-DefaultTitleTooLongMax = 60
+DefaultTitleTooLongMax = 70
 DefaultMetaDescriptionTooShortMin = 20
-DefaultMetaDescriptionTooLongMax = 160
+DefaultMetaDescriptionTooLongMax = 180
 DefaultDuplicateContentMinWordCount = 50
 ```
 

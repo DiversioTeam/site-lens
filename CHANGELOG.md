@@ -7,8 +7,12 @@
 - An address that forwards to another site no longer counts as failed. The report has a line for it.
 - Different titles in one page get one finding, `multiple_titles`. Before, the report asked for a title that was already there.
 - Sitemaps of other websites in robots.txt no longer make the list of pages incomplete. The report counts them.
-- Menus, headers and footers no longer make a short page long. A checkbox that opens a menu is not a form field.
+- Menus, headers, footers, sidebars and cookie notices no longer make a short page long. A checkbox that opens a menu is not a form field.
 - The owner report leaves out the optional file llms.txt. The technical report still has it.
+- A title is long above 70 characters and a description above 180. The old limits, 60 and 160, asked people to rewrite good text for one character.
+- The report says what the code shows, because it does not read styles. A label beside a field that the code does not connect gets its own note.
+- Examples show the cause first: a link that nothing else names, or the extra main area.
+- The owner report names page lists that did not open or could not be read to the end.
 - A logo marked as the main heading no longer hides a long menu.
 - Rule version 26 follows HTML refreshes of up to ten seconds. Forwarding pages get one warning. The destination keeps its depth and starting path after a pause.
 - Score model `deterministic-v3` and version 26 findings count identical pages once. Reports show how many addresses share the page and which pages each check covers.

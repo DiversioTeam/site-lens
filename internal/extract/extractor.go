@@ -567,6 +567,11 @@ func hiddenUpTo(n, stop *html.Node, accessible bool) bool {
 	return false
 }
 
+type unnamedLink struct {
+	node   *html.Node
+	target string
+}
+
 func linkTextContent(n *html.Node) string {
 	var b strings.Builder
 	var walk func(*html.Node)
@@ -636,6 +641,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	controls := new(seo.ControlNames)
 	var targets, named []string
 	unlabelledCount, low := 0, false
+	var unnamed []unnamedLink
 	unlabelledExamples := make([]string, 0, maxStoredUnlabelledLinks)
 
 	var walk func(*html.Node, bool)
@@ -700,7 +706,9 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 			}
 			if tag == "main" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "main") {
 				mainCount++
-				rememberElement(out, IssueCodeMultipleMainLandmarks, n, labels)
+				if mainCount > 1 { // The first one is usually right.
+					rememberElement(out, IssueCodeMultipleMainLandmarks, n, labels)
+				}
 			}
 			if level := headingLevel(n); level > 0 {
 				if name := accessibleName(n, labels); name != "" {
@@ -755,6 +763,9 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 					} else if !nameUnsure(n) {
 						unlabelledCount++
 						rememberElement(out, IssueCodeUnlabelledLink, n, labels)
+						if len(unnamed) < 200 {
+							unnamed = append(unnamed, unnamedLink{n, target})
+						}
 						targets = append(targets, target)
 						if len(unlabelledExamples) < maxStoredUnlabelledLinks {
 							unlabelledExamples = append(unlabelledExamples, normalize.Redact(rawHref))
@@ -769,9 +780,16 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	}
 	walk(root, false)
 
-	if mainCount < 2 {
-		delete(out.Accessibility.Elements, IssueCodeMultipleMainLandmarks)
-		delete(out.Accessibility.Locators, IssueCodeMultipleMainLandmarks)
+	// Show the links that nothing else on the page names. They matter most.
+	if i := slices.IndexFunc(unnamed, func(l unnamedLink) bool { return !slices.Contains(named, l.target) }); i > 0 {
+		delete(out.Accessibility.Elements, IssueCodeUnlabelledLink)
+		for _, twin := range []bool{false, true} {
+			for _, l := range unnamed {
+				if slices.Contains(named, l.target) == twin {
+					rememberExample(out, IssueCodeUnlabelledLink, l.node, labels)
+				}
+			}
+		}
 	}
 	if out.H1Count < 2 {
 		delete(out.Accessibility.Elements, IssueCodeMultipleH1)
@@ -965,7 +983,7 @@ func extractDocumentText(root *html.Node, limit int, out *seo.PageExtraction) {
 	out.TextHash = hex.EncodeToString(sum[:])
 	out.ContentSignals = contentSignalsFromTokens(tokens, DefaultContentSignalLimit)
 	if locale.Segmentation == "whitespace" {
-		out.ContentSignals.ContentWords = new(contentWords(body))
+		out.ContentSignals.ContentWords = new(contentWords(mainArea(body)))
 	}
 
 	if len(mainText) > limit {
@@ -1001,7 +1019,7 @@ func contentWords(n *html.Node) int {
 	if n.Type == html.TextNode {
 		return len(strings.Fields(n.Data))
 	}
-	if n.Type == html.ElementNode && (skipTextElement(n) || siteFrame(n)) {
+	if n.Type == html.ElementNode && (skipTextElement(n) || siteFrame(n) || besideContent(n)) {
 		return 0
 	}
 	total := 0
@@ -1009,6 +1027,34 @@ func contentWords(n *html.Node) int {
 		total += contentWords(c)
 	}
 	return total
+}
+
+// mainArea is the marked main area, or the whole body without one.
+func mainArea(body *html.Node) *html.Node {
+	for n := range body.Descendants() {
+		if n.Type == html.ElementNode && (n.Data == "main" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "main")) {
+			return n
+		}
+	}
+	return body
+}
+
+// besideContent finds sidebars and cookie notices. Styles often hide a notice.
+func besideContent(n *html.Node) bool {
+	beside := n.Data == "aside" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "complementary")
+	for _, name := range strings.Fields(strings.ToLower(attr(n, "id") + " " + attr(n, "class"))) {
+		beside = beside || name == "sidebar" || name == "widget-area" || strings.Contains(name, "cookie") || strings.Contains(name, "consent")
+	}
+	if !beside || n.Data == "body" || n.Data == "main" || n.Data == "article" {
+		return false
+	}
+	// A wrapper can carry the same name as the box inside it.
+	for d := range n.Descendants() {
+		if d.Data == "main" || d.Data == "article" {
+			return false
+		}
+	}
+	return true
 }
 
 // siteFrame reports a menu, or a header or footer of the site. An article can

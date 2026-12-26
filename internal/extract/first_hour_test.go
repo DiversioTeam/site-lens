@@ -932,3 +932,67 @@ func TestShortTitlesInWideScripts(t *testing.T) {
 		}
 	}
 }
+
+func TestTextBesideTheContent(t *testing.T) {
+	words := strings.Repeat("word ", 310)
+	for body, want := range map[string]bool{
+		"<p>" + words:                                             true,
+		"<aside>" + words + "</aside><p>Text":                     false,
+		`<div class="sidebar">` + words + "</div><p>Text":         false,
+		`<div id="site-cookie-notice">` + words + "</div><p>Text": false,
+		`<div class="sidebar"><main>` + words + "</main></div>":   true,
+		`<body class="cookie-banner"><p>` + words:                 true,
+		"<main><h1>Empty</h1></main><div>" + words + "</div>":     false,
+		"<h1>One</h1><h1>Two</h1><p>" + words:                     false,
+	} {
+		got := slices.ContainsFunc(localIssues(t, body), func(i seo.DetectedIssue) bool { return i.Code == IssueCodeAnswerReadinessWeak })
+		if got != want {
+			t.Error(body[:40], got)
+		}
+	}
+}
+
+func TestLooseLabels(t *testing.T) {
+	const note = "A label is beside it, but the code does not connect them"
+	for body, want := range map[string]bool{
+		`<label>View as</label><select name="v"></select>`:                      true,
+		`<label for="wrong"><input type="checkbox" id="right"> I agree</label>`: true,
+		`<label for="other">City</label><input name="v"><input id="other">`:     false,
+		`<label></label><input name="v">`:                                       false,
+		`<p>View as</p><input name="v">`:                                        false,
+	} {
+		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := p.Accessibility.Elements[IssueCodeUnlabelledFormField]
+		if len(e) != 1 || strings.Contains(e[0], note) != want {
+			t.Error(body, e)
+		}
+	}
+}
+
+func TestExamplesShowTheCause(t *testing.T) {
+	p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<main id="right"><main id="extra"></main></main>
+		<a href="/photos"></a><a href="/photos">Photos</a><a href="/help"><img src="/a.png" alt=""></a>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := p.Accessibility.Elements
+	if m, l := e[IssueCodeMultipleMainLandmarks], e[IssueCodeUnlabelledLink]; len(m) != 1 || !strings.Contains(m[0], "extra") || len(l) != 2 || !strings.Contains(l[0], "/help") {
+		t.Error(e)
+	}
+}
+
+func TestSameElementReadsEachTag(t *testing.T) {
+	for example, locator := range map[string]string{
+		`<select name="v" class="b a"> no name`:           `select.a.b[name="v"]`,
+		`<main class="x"> no name`:                        `main.x`,
+		`<img class="logo" src="/a.png"> no text`:         `img.logo`,
+		`<input id="q" type="text"> no name` + LooseLabel: `input#q`,
+	} {
+		if !SameElement(example, locator) || SameElement(example, "p.other") {
+			t.Error(example)
+		}
+	}
+}

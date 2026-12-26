@@ -41,9 +41,9 @@ const (
 	// Metadata length thresholds use normalized display width. Missing
 	// fields are handled by their own rules and are not double-counted here.
 	DefaultTitleTooShortMin           = 12
-	DefaultTitleTooLongMax            = 60
+	DefaultTitleTooLongMax            = 70
 	DefaultMetaDescriptionTooShortMin = 20
-	DefaultMetaDescriptionTooLongMax  = 160
+	DefaultMetaDescriptionTooLongMax  = 180
 
 	maxDuplicateIssueExampleURLs = 3
 	contentSignalHashHexLength   = sha256.Size * 2
@@ -1425,7 +1425,7 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 			fmt.Sprintf("markers=%s", strings.Join(markers, ", "))))
 	}
 	if wordsKnown && page.hasTextSignal() && !noIndex && !noSnippet && page.contentWords() >= e.ThinContentWordThreshold &&
-		len(page.H2) == 0 && len(page.H3) == 0 && !typed &&
+		len(page.H2) == 0 && len(page.H3) == 0 && page.H1Count < 2 && !typed &&
 		!page.Accessibility.LowHeadings {
 		issues = append(issues, e.issue(page, IssueCodeAnswerReadinessWeak,
 			fmt.Sprintf("word_count=%d h2=0 h3=0 valid_structured_data=false", page.contentWords())))
@@ -1434,7 +1434,11 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	// Deterministic HTML accessibility controls (fail-closed for legacy rows).
 	if page.Accessibility.HasMainLandmark != nil {
 		if !*page.Accessibility.HasMainLandmark {
-			i := e.issue(page, IssueCodeMainLandmarkMissing, "main_landmark_count=0")
+			details := "main_landmark_count=0"
+			if page.Accessibility.SkipLink {
+				details += " skip_link=true"
+			}
+			i := e.issue(page, IssueCodeMainLandmarkMissing, details)
 			if nav := page.Accessibility.HasNavigation; nav != nil && (!*nav || page.Accessibility.SkipLink) {
 				i.Severity = seo.IssueInfo
 			}

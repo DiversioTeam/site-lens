@@ -166,7 +166,19 @@ func (g IssueGroupSummary) describeExamples(row *PlainFinding, examples []string
 		row.Request = "Confirm that this is what you want"
 	}
 	if g.Code == extract.IssueCodeMainLandmarkMissing && g.Severity == seo.IssueInfo {
-		row.Impact = "Screen readers can jump straight to a marked area. We saw no long menu that people must listen to first."
+		row.Impact = "Screen readers can jump straight to a marked area."
+		links := 0
+		for _, ex := range g.Examples {
+			if strings.Contains(ex.Details, "skip_link=true") {
+				links++
+			}
+		}
+		switch links {
+		case 0:
+			row.Impact += " We saw no long menu that people must listen to first."
+		case len(g.Examples):
+			row.Impact += " A link at the top already leads past the menu."
+		}
 	}
 }
 

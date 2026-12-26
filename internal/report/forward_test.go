@@ -87,7 +87,7 @@ func TestForwardCopyAndMedian(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"26 December 2026", "The site has at least 10 more addresses. This report covers the first 15 pages.", "speed, forms, payments", "&lt;button&gt;", "Fix first", "Plan a fix", "Review", "not counted for 14 of 15 pages"} {
+	for _, s := range []string{"26 December 2026", "The site names at least 10 more addresses. This report covers the first 15 pages.", "speed, forms, payments", "&lt;button&gt;", "Fix first", "Plan a fix", "Review", "not counted for 14 of 15 pages"} {
 		if !strings.Contains(h, s) {
 			t.Error(s)
 		}
