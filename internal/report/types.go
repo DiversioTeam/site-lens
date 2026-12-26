@@ -189,6 +189,7 @@ func (s RunSnapshot) Exhausted() bool {
 
 // RunSummary captures explicit crawl counters without inferring state.
 type RunSummary struct {
+	StartURL         string             `json:"start_url,omitempty"`
 	Read             int                `json:"read"`
 	Notices          []string           `json:"notices,omitempty"`
 	Waiting          int                `json:"waiting"`

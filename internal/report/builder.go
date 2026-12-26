@@ -108,6 +108,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			BaseDomain: current.BaseDomain,
 		},
 		Run: RunSummary{
+			StartURL:         normalize.Redact(runtime.SeedURL),
 			Notices:          progress.Notices,
 			ID:               current.RunID,
 			State:            current.State,

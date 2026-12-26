@@ -108,3 +108,28 @@ func TestSiteFindingsAreNotRare(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// The owner reads why there is no score, which address was reviewed and
+// what to ask for. Names of settings help nobody there.
+func TestOwnerReportSaysWhatHappened(t *testing.T) {
+	d := ReportData{Site: SiteSummary{BaseURL: "https://site.test/", BaseDomain: "site.test"}, Coverage: CoverageSummary{SavedHTMLPages: 1}}
+	d.Run.StartURL = "https://site.test/guide/"
+	d.Health.UnavailableReason = "Discovery sources are incomplete"
+	d.SampleHealth = HealthScores{UnavailableReason: "Every page asks to stay out of search"}
+	d.Diff = &RunDiff{ScoreUnavailableReason: "The starting address (seed_url) differs"}
+	d.IssueGroups = []IssueGroupSummary{{Code: "canonical_missing", Severity: seo.IssueInfo, Count: 1, EligibleCount: 1}}
+	html, err := RenderStakeholderHTML(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"No score. Every page asks to stay out of search.", `<a href="https://site.test/guide/"`, ">site.test/guide/<", "The two reviews did not cover the same pages or settings.", "In the code:", "rel=&#34;canonical&#34;"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	for _, bad := range []string{"seed_url", "Discovery sources"} {
+		if strings.Contains(html, bad) {
+			t.Errorf("found %q", bad)
+		}
+	}
+}

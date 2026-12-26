@@ -82,7 +82,7 @@ type PlainFinding struct {
 	Priority, Scope, Request string
 	Examples                 []string
 	Harm, Affected           int
-	Element                  string
+	Element, Term            string
 	NeverRare                bool // about the whole site or a key page
 }
 
@@ -105,7 +105,7 @@ func plainFindings(data ReportData) []PlainFinding {
 		case "search_crawler_blocked", "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element", "missing_image_alt":
 			harm = 1
 		}
-		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count, "", neverRare})
+		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count, "", terms[code], neverRare})
 	}
 	for _, f := range data.PriorityFixes {
 		if f.Code == "broken_urls" || f.Code == "broken_key_urls" {
@@ -255,6 +255,49 @@ func FirstRequests(data ReportData, n int) []PlainFinding {
 	return rows[:min(len(rows), n)]
 }
 
+// terms give a developer the exact name of what a plain request asks for.
+var terms = map[string]string{
+	"canonical_cycle":                   `link rel="canonical"`,
+	"canonical_target_broken":           `link rel="canonical"`,
+	"canonical_target_return":           `link rel="canonical"`,
+	"canonical_target_redirect":         `link rel="canonical"`,
+	"canonical_target_chain":            `link rel="canonical"`,
+	"canonical_missing":                 `link rel="canonical"`,
+	"canonical_invalid":                 `link rel="canonical"`,
+	"canonical_conflict":                `link rel="canonical"`,
+	"canonical_points_to_different_url": `link rel="canonical"`,
+	"canonical_host_differs":            `link rel="canonical"`,
+	"page_alias":                        `link rel="canonical"`,
+	"invalid_hreflang":                  "hreflang",
+	"missing_title":                     "title",
+	"title_too_short":                   "title",
+	"title_too_long":                    "title",
+	"duplicate_title":                   "title",
+	"missing_meta_description":          `meta name="description"`,
+	"meta_description_too_short":        `meta name="description"`,
+	"meta_description_too_long":         `meta name="description"`,
+	"duplicate_meta_description":        `meta name="description"`,
+	"missing_h1":                        "h1",
+	"multiple_h1":                       "h1",
+	"heading_level_skip":                "h1 to h6",
+	"html_lang_missing":                 "html lang",
+	"viewport_missing":                  `meta name="viewport"`,
+	"charset_missing":                   "meta charset",
+	"previews":                          "og:title, og:description, og:image",
+	"missing_image_alt":                 "alt",
+	"noindex_robots_meta":               "noindex",
+	"x_robots_noindex":                  "X-Robots-Tag",
+	"structured_data_missing":           "JSON-LD, schema.org",
+	"jsonld_invalid":                    "JSON-LD",
+	"main_landmark_missing":             "main",
+	"multiple_main_landmarks":           "main",
+	"unlabelled_form_field":             "label",
+	"placeholder_only_field":            "label",
+	"unnamed_button":                    "aria-label",
+	"unlabelled_link_element":           "aria-label",
+	"llms_txt_missing":                  "llms.txt",
+}
+
 var actions = map[string]string{
 	"search_crawler_blocked":            "Allow search crawlers to read public pages in robots.txt",
 	"ai_search_crawler_blocked":         "Confirm which search services should have access",
@@ -349,6 +392,28 @@ func changeText(f FindingChange) string {
 		return "Resolved since the last review — “" + problem + "”"
 	}
 	return ""
+}
+
+// startAddress prefers the page where the review began. A site can hold
+// several reviews that started at different pages.
+func startAddress(d ReportData) string {
+	for _, s := range []string{d.Run.StartURL, d.Site.BaseURL} {
+		if webAddress(s) {
+			return s
+		}
+	}
+	return ""
+}
+
+func addressName(s string) string {
+	u, err := url.Parse(s)
+	if err != nil {
+		return s
+	}
+	if u.Path == "/" {
+		return u.Host
+	}
+	return u.Host + u.Path
 }
 
 func webAddress(s string) bool {

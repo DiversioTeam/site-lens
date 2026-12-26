@@ -12,6 +12,8 @@ const priorityGuide = "P0 · Fix first. These are errors or broken key pages. Ke
 
 var htmlFuncs = template.FuncMap{
 	"webAddress":     webAddress,
+	"startAddress":   startAddress,
+	"addressName":    addressName,
 	"groupCrawlers":  groupCrawlers,
 	"uncountedWords": uncountedWords,
 	"priorityLabel": func(p string) string {
@@ -173,7 +175,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   <header>
     <div>
       <div class="mono muted">SITE LENS &middot; WEBSITE REVIEW &middot; {{readableDate .Run.CreatedAt}}</div>
-      <h1>{{if webAddress .Site.BaseURL}}<a href="{{.Site.BaseURL}}" rel="noreferrer noopener">{{.Site.BaseDomain}}</a>{{else}}{{.Site.BaseDomain}}{{end}}</h1>
+      <h1>{{with startAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{addressName .}}</a>{{else}}{{.Site.BaseDomain}}{{end}}</h1>
       {{if eq .Run.State "paused"}}<strong>Unfinished report</strong>{{end}}
       <p>We reviewed {{.Coverage.SavedHTMLPages}} {{if eq .Coverage.SavedHTMLPages 1}}page{{else}}pages{{end}}.
       {{with $rows}}{{with index . 0}}<strong>First request for the website team</strong> &mdash; {{.Request}}.{{end}}
@@ -230,14 +232,14 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       {{if $scores.AIGEO}}<div class="bar"><span style="width:{{$scores.AIGEO}}%;background:var(--{{scoreTone $scores.AIGEO}})"></span></div>{{end}}
     </div>
   </section>
-  {{else}}<div class="card">No score. {{if eq .Run.State "paused"}}The review is paused. Resume it to finish the checks.{{else if not .Coverage.SavedHTMLPages}}There were no pages to check.{{else}}{{.Health.UnavailableReason}}.{{end}}</div>{{end}}
+  {{else}}<div class="card">No score. {{if eq .Run.State "paused"}}The review is paused. Resume it to finish the checks.{{else if not .Coverage.SavedHTMLPages}}There were no pages to check.{{else}}{{or .SampleHealth.UnavailableReason .Health.UnavailableReason}}.{{end}}</div>{{end}}
 
 
   {{with .Diff}}{{if .OverallScoreDelta}}
   <section class="card"><h2>What changed</h2>
   {{range .FixedBrokenURLs}}<p>Works again — {{.}}</p>{{end}}
   {{range .FindingChanges}}{{with changeText .}}<p>{{.}}</p>{{end}}{{end}}
-  </section>{{end}}{{with .ScoreUnavailableReason}}<p>{{.}}.</p>{{end}}{{end}}
+  </section>{{end}}{{if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews did not cover the same pages or settings.</p>{{end}}{{end}}
  <h2>What we checked</h2>
   <p>We did not test speed, forms, payments or how the pages look.</p>
   <section class="grid grid-3">
@@ -291,7 +293,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
           {{with .Element}}<code>{{.}}</code>{{end}}
         </td>
         <td>{{.Impact}}</td>
-        <td>{{.Request}}.</td>
+        <td>{{.Request}}.{{with .Term}}<div class="muted">In the code: <code>{{.}}</code></div>{{end}}</td>
       </tr>
     {{end}}
     </tbody>
