@@ -224,12 +224,23 @@ func (e evidence) excluded(a AttemptFact) bool {
 	return false
 }
 
-func (e evidence) observedSuccess(url string) bool {
-	if _, forwards := e.forward[url]; forwards {
-		// The visitor sees the last page. It can be missing, or lead back.
-		_, saved := e.pages[normalize.Destination(url, e.forward)]
-		return saved
+// landed reports whether the visitor ends on a saved page. A page that forwards
+// answers with success, but its destination can be missing or lead back.
+func (e evidence) landed(url string) bool {
+	seen := map[string]bool{}
+	for !seen[url] {
+		seen[url] = true
+		if next, forwards := e.forward[url]; forwards {
+			url = next
+		} else if a := e.attempts[url]; redirected(a) && a.FinalURL != "" {
+			url = a.FinalURL
+		}
 	}
+	_, saved := e.pages[url]
+	return saved
+}
+
+func (e evidence) observedSuccess(url string) bool {
 	a, ok := e.attempts[url]
 	if !ok {
 		_, saved := e.pages[url]

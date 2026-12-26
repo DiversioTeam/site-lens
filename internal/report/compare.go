@@ -316,7 +316,9 @@ func (d *RunDiff) compareURLs(base, target evidence, oldBroken, newBroken []Brok
 				d.RemovedURLs = append(d.RemovedURLs, u)
 			}
 		case target.observedSuccess(u) && !redirected(a):
-			if oldFailures[u] {
+			if _, forwards := target.forward[u]; oldFailures[u] && forwards && !target.landed(u) {
+				d.UnobservedBrokenURLs = append(d.UnobservedBrokenURLs, u)
+			} else if oldFailures[u] {
 				d.FixedBrokenURLs = append(d.FixedBrokenURLs, u)
 			}
 		default:
@@ -520,7 +522,8 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 			if e.moved(k.Target) {
 				return "moved"
 			}
-			if !e.observedSuccess(k.Target) || redirected(e.attempts[k.Target]) {
+			_, forwards := e.forward[k.Target]
+			if !e.observedSuccess(k.Target) || redirected(e.attempts[k.Target]) || forwards && !e.landed(k.Target) {
 				return "unobserved"
 			}
 		}

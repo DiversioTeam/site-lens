@@ -577,7 +577,7 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		pages := g.EligibleCount
 		if g.Scope != "site" {
 			sample := cov.SavedHTMLPages
-			if cov.openPages > 0 && extract.SearchOnly(g.Code) {
+			if cov.openPages > 0 && (extract.SearchOnly(g.Code) || g.Code == "previews") {
 				sample = cov.openPages
 			}
 			pages = max(pages, sample)

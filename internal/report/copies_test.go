@@ -1,6 +1,7 @@
 package report
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -277,5 +278,44 @@ func TestCopiesInSummaries(t *testing.T) {
 	r.Issues = []seo.DetectedIssue{note}
 	if d := Build(r, BuildOptions{}); *d.Health.SEO != 100 || len(plainFindings(d)) != 0 {
 		t.Error(*d.Health.SEO)
+	}
+}
+
+// Forwarding pages were checked, wherever they lead.
+func TestForwardingPagesKeepTheComparison(t *testing.T) {
+	const home, partner, bridge, moved = "https://site.test/", "https://site.test/partner", "https://site.test/bridge", "https://site.test/moved"
+	run := func(id int64) RunSnapshot {
+		r := sampledRun(id, home, "https://site.test/end")
+		r.Pages[0].CanonicalURL = partner
+		r.Issues = []seo.DetectedIssue{finding(home, "canonical_target_redirect")}
+		for from, to := range map[string]string{partner: "https://other.test/", bridge: moved, "https://site.test/x": "https://site.test/gone", "https://site.test/y": "https://site.test/y2", "https://site.test/y2": "https://site.test/y"} {
+			r.Pages = append(r.Pages, PageFact{URL: from, ContentType: "text/html", StatusCode: 200, RefreshURL: to})
+			r.Attempts = append(r.Attempts, AttemptFact{URL: from, StatusCode: new(200)})
+		}
+		r.Attempts = append(r.Attempts, AttemptFact{URL: moved, StatusCode: new(200), Redirected: true, FinalURL: "https://site.test/end"}, AttemptFact{URL: "https://site.test/gone", StatusCode: new(404)})
+		return r
+	}
+	base, target := run(1), run(2)
+	d := Compare(base, target)
+	if d.OverallScoreDelta == nil || d.URLCounts.Unobserved != 0 || d.FindingCounts["fixed"]+d.FindingCounts["first_seen"]+d.FindingCounts["introduced"] != 0 {
+		t.Error(d.ScoreUnavailableReason, d.UnobservedURLs, d.FindingCounts)
+	}
+	if indexRun(target).denominator("canonical_target_redirect") != 1 {
+		t.Error("the page with the finding was not counted")
+	}
+	// A broken address that now leads to a saved page over both kinds of redirect is repaired.
+	for i, p := range base.Pages {
+		if p.URL == bridge {
+			base.Pages = slices.Delete(base.Pages, i, i+1)
+			break
+		}
+	}
+	for i := range base.Attempts {
+		if base.Attempts[i].URL == bridge {
+			base.Attempts[i].StatusCode = new(404)
+		}
+	}
+	if d := Compare(base, target); !slices.Equal(d.FixedBrokenURLs, []string{bridge}) {
+		t.Error(d.FixedBrokenURLs, d.UnobservedBrokenURLs)
 	}
 }
