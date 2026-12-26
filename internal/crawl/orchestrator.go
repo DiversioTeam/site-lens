@@ -758,6 +758,17 @@ func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, de
 	}
 	if inserted {
 		o.savedPages++
+		preferred := extraction.CanonicalURL
+		if parser, ok := o.extractor.(interface {
+			PreferredAddress(string, seo.PageExtraction, []string) string
+		}); ok && len(result.Hops) > 0 {
+			preferred = parser.PreferredAddress(pageURL, extraction, result.Hops[len(result.Hops)-1].Links)
+		}
+		if dest, err := normalize.Normalize(preferred); err == nil && dest != "" && dest != pageKey {
+			if err := o.scheduler.AddDiscovered(preferred, pageURL, depth, pageOrigin(preferred) == pageOrigin(pageURL)); err == nil {
+				o.scheduler.queue.prefer(dest)
+			}
+		}
 		if err := o.recordLinksAndDiscover(ctx, runID, pageURL, pageKey, depth, extraction.Links); err != nil {
 			return err
 		}

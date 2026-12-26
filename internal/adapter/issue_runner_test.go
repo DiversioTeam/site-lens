@@ -207,7 +207,6 @@ func TestIssueRunnerMapsStoredLinkFactsForWave2ALinkHealthRules(t *testing.T) {
 		extract.IssueCodeBrokenInternalLink,
 		extract.IssueCodeInternalLinkToRedirect,
 		extract.IssueCodeEmptyAnchorText,
-		extract.IssueCodeInternalLinkToNoncanonical,
 	}
 	if result.IssuesFound != len(wantCodes) || result.IssuesInserted != len(wantCodes) {
 		t.Fatalf("issues found/inserted = %d/%d, want %d/%d", result.IssuesFound, result.IssuesInserted, len(wantCodes), len(wantCodes))
@@ -720,5 +719,49 @@ func legacyImageAltSavedPage(runID int64, pageURL string) storage.SavedPage {
 		TextHash:        "hash",
 		ImagesJSON:      `[{"url":"https://example.com/legacy.jpg","alt":""}]`,
 		IsInternal:      true,
+	}
+}
+
+func TestOnlyVerifiedCanonicalGetsLinkAdvice(t *testing.T) {
+	const source = "https://site.test/source"
+	const variant = "https://site.test/variant"
+	const target = "https://site.test/target"
+	for _, tc := range []struct {
+		status                        int
+		final, chain, preferred, want string
+	}{
+		{200, target, "", target, extract.IssueCodeInternalLinkToNoncanonical},
+		{200, target, "", "", extract.IssueCodeInternalLinkToNoncanonical},
+		{200, variant, "", "", "canonical_target_return"},
+		{200, source, "", "", "canonical_target_redirect"},
+		{200, "", `["https://site.test/target","https://site.test/variant"]`, "", "canonical_target_return"},
+		{404, target, "", "", "canonical_target_broken"},
+		{200, target, "", source, "canonical_target_chain"},
+		{0, "", "", "", ""},
+	} {
+		var pages []storage.SavedPage
+		for _, u := range []string{source, variant, target} {
+			if u == target && (tc.status != 200 || tc.final != target && tc.chain == "") {
+				continue
+			}
+			pages = append(pages, contentSignalSavedPage(1, u, "Title", "Description", "", 120, ""))
+		}
+		var attempts []storage.URLAttempt
+		if tc.status > 0 {
+			attempts = []storage.URLAttempt{{NormalizedURL: target, FinalURL: tc.final, RedirectChainJSON: tc.chain, StatusCode: &tc.status}}
+		}
+		inputs, err := issuePagesFromRunData(pages, []storage.Link{{SourceURL: source, TargetURL: variant, IsInternal: true}}, attempts, map[string]pageControls{variant: {preferred: target}, target: {preferred: tc.preferred}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, i := range extract.NewIssueRuleEngine().AnalyzePages(inputs) {
+			if i.Code == extract.IssueCodeInternalLinkToNoncanonical || strings.HasPrefix(i.Code, "canonical_target_") {
+				got += i.Code
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%+v got %s", tc, got)
+		}
 	}
 }

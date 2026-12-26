@@ -196,6 +196,9 @@ func (q *urlQueue) promote(key, parent string, depth int) bool {
 }
 
 func (item queueItem) rank() int {
+	if item.Priority == math.MaxInt {
+		return -1
+	}
 	if item.Discovered && item.Depth == 0 {
 		return math.MaxInt
 	}
@@ -229,7 +232,7 @@ func (q *urlQueue) popSample(blocked map[string]string) queueItem {
 		if best < 0 {
 			best = i
 		}
-		if q.segments[pathSegment(item.NormURL)] < q.quota {
+		if item.Priority == math.MaxInt || q.segments[pathSegment(item.NormURL)] < q.quota {
 			best = i
 			break
 		}
@@ -266,4 +269,23 @@ func (q *urlQueue) refuses(item queueItem) bool {
 		}
 	}
 	return answer
+}
+
+// Promote only an admitted address. Preserve the priority across pauses.
+func (q *urlQueue) prefer(key string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !q.index[key] {
+		return
+	}
+	for i, item := range q.items {
+		if item.NormURL == key {
+			if item.Priority == 0 && q.quota == 0 {
+				q.nonzero++
+			}
+			q.items[i].Priority = math.MaxInt
+			q.reorder = true
+			return
+		}
+	}
 }

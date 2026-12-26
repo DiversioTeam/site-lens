@@ -235,9 +235,9 @@ func (e evidence) eligible(p PageFact, code string) bool {
 		return p.H1Count > 0
 	case extract.IssueCodeInvalidHreflang:
 		return p.AlternateCount > 0
-	case extract.IssueCodeCanonicalTargetBroken:
+	case "canonical_target_chain", "canonical_target_redirect", "canonical_target_return", extract.IssueCodeCanonicalTargetBroken:
 		a := e.attempts[p.CanonicalURL]
-		return p.CanonicalURL != "" && p.CanonicalURL != p.URL && (e.observedSuccess(p.CanonicalURL) || a.StatusCode != nil && *a.StatusCode >= 400 && !seo.RetryLater(*a.StatusCode, a.ErrorType) || seo.AttemptStatus(a.ErrorType).IsRedirectFailure())
+		return p.CanonicalURL != "" && p.CanonicalURL != p.URL && (e.observedSuccess(p.CanonicalURL) || a.StatusCode != nil && *a.StatusCode >= 300 && *a.StatusCode < 400 || seo.AttemptStatus(a.ErrorType).IsNetworkError() || a.StatusCode != nil && *a.StatusCode >= 400 && !seo.RetryLater(*a.StatusCode, a.ErrorType) || seo.AttemptStatus(a.ErrorType).IsRedirectFailure())
 	case extract.IssueCodeCanonicalCycle:
 		_, ok := e.pages[p.CanonicalURL]
 		return ok
@@ -287,8 +287,14 @@ func (e evidence) linkObserved(code, url string, l linkTarget) bool {
 	case extract.IssueCodeEmptyAnchorText:
 		return l.textLink
 	case extract.IssueCodeInternalLinkToNoncanonical:
-		_, ok := e.pages[url]
-		return ok
+		p, ok := e.pages[url]
+		if !ok || ruleNumber(e.ruleVersion()) < 26 || p.CanonicalURL == "" || p.CanonicalURL == url {
+			return ok
+		}
+		dest := e.pages[p.CanonicalURL]
+		attempt := e.attempts[p.CanonicalURL]
+		return dest.StatusCode == 200 && !dest.NoIndex && (dest.CanonicalURL == dest.URL || dest.CanonicalCount == 0 && dest.CanonicalURL == "") &&
+			e.observedSuccess(p.CanonicalURL) && attempt.StatusCode != nil && *attempt.StatusCode == 200 && !redirected(attempt)
 	}
 	a, ok := e.attempts[url]
 	if code == extract.IssueCodeInternalLinkToRedirect && redirected(a) {

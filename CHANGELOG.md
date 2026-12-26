@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Rule version 26 checks preferred addresses within the crawl limits. Correct the canonical tag when it leads back, redirects elsewhere, fails or names another page.
+
 - Rule version 25 reports blocked web search crawlers and counts access on the pages saved. Training access is a choice. It also handles expired search instructions, accessible heading levels, closed dialogs, misplaced titles and joined characters.
 - Retry-After on HTTP 503 now gives a wait instead of a broken page. Short robots.txt refusals can recover. Redirects slow down the host that answered. Request limits now show how many addresses were left out.
 

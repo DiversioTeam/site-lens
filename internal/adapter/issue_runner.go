@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -475,7 +476,6 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 			Images:         payloads.Images,
 		})
 		inputIndexByURL[page.NormalizedURL] = len(inputs) - 1
-		canonicalByURL[page.NormalizedURL] = control.preferred
 	}
 
 	attemptStateByURL := latestAttemptByURL(attempts)
@@ -484,6 +484,16 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 			a := attemptStateByURL[key]
 			inputs[i].CanonicalStatus = a.statusCode
 			inputs[i].CanonicalError = a.errorType
+			inputs[i].CanonicalRedirect = a.redirectStatus
+			inputs[i].CanonicalMoved = a.moved
+			inputs[i].CanonicalFinal = a.final
+			if j, saved := inputIndexByURL[key]; saved && a.statusCode != nil && *a.statusCode == 200 && !a.moved && a.redirectStatus == 0 && (a.final == "" || a.final == key) && (a.errorType == "" || a.errorType == string(seo.AttemptSuccess)) {
+				target := inputs[j]
+				self, _ := normalize.Normalize(target.CanonicalURL)
+				if !target.ExcludedFromSearch() && target.StatusCode == 200 && (self == key || len(target.Canonicals) == 0 && target.CanonicalURL == "") {
+					canonicalByURL[p.URL] = key
+				}
+			}
 		}
 	}
 
@@ -501,6 +511,7 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 			TargetStatusCode:   state.statusCode,
 			RedirectStatus:     state.redirectStatus,
 			TargetErrorType:    state.errorType,
+			CanonicalVerified:  canonicalByURL[link.TargetURL] != "",
 			TargetCanonicalURL: canonicalByURL[link.TargetURL],
 		})
 	}
@@ -508,6 +519,8 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 }
 
 type attemptTargetState struct {
+	moved          bool
+	final          string
 	redirectStatus int
 	statusCode     *int
 	errorType      string
@@ -519,7 +532,16 @@ type attemptTargetState struct {
 func latestAttemptByURL(attempts []storage.URLAttempt) map[string]attemptTargetState {
 	attemptStateByURL := make(map[string]attemptTargetState, len(attempts))
 	for _, attempt := range attempts {
-		attemptStateByURL[attempt.NormalizedURL] = attemptTargetState{
+		final, _ := normalize.Normalize(attempt.FinalURL)
+		// Legacy attempts can have a chain but no individual hops or final URL.
+		var chain []string
+		if attempt.RedirectChainJSON != "" {
+			_ = json.Unmarshal([]byte(attempt.RedirectChainJSON), &chain)
+		}
+		if final == "" && len(chain) > 0 {
+			final, _ = normalize.Normalize(chain[len(chain)-1])
+		}
+		attemptStateByURL[attempt.NormalizedURL] = attemptTargetState{final: final, moved: len(chain) > 0,
 			statusCode:     attempt.StatusCode,
 			redirectStatus: attempt.RedirectStatus(),
 			errorType:      attempt.ErrorType,

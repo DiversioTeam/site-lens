@@ -157,3 +157,11 @@ func CanonicalCycles(edges map[string]string) map[string]bool {
 	}
 	return cycles
 }
+
+// PreferredAddress combines HTML and final response headers for discovery.
+func (*HTMLExtractor) PreferredAddress(base string, page seo.PageExtraction, fields []string) string {
+	decls := HTTPCanonicals(base, fields)
+	decls = append(decls, page.Indexing.Canonicals...)
+	url, _ := UniqueCanonical(decls)
+	return url
+}

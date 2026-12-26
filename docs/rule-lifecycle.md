@@ -16,6 +16,15 @@ measurements solely to demonstrate the calculation. The
 a quarter with no observations. JSON is the default. Store private review
 files and results outside the repository.
 
+## Version 26
+
+One revision covers the changes below. No codes were retired. The local
+fixtures check the examples, not precision on a representative sample.
+The new preferred address warnings distinguish a redirect back
+(`canonical_target_return`), a redirect elsewhere (`canonical_target_redirect`)
+and a second preference (`canonical_target_chain`). Only recommend changing
+links after a direct 200 and a saved destination. Recheck with a fresh crawl.
+
 ## Version 25
 
 The new search_crawler_blocked check warns when a web search crawler
@@ -133,7 +142,7 @@ publisher's intent. A deliberate training exclusion can be correct.
 
 The [source registry](../internal/ruleaudit/catalog.go) freezes 42 codes
 from `fda8690` at `extraction-issues-v11`. All 42 are still present in
-`extraction-issues-v25`. Nine additional codes are active, giving 51
+`extraction-issues-v26`. Twelve additional codes are active, giving 54
 total. **No code was removed or renamed in this comparison.** The retirement
 and alias lists are empty. This comparison covers identifiers. Eligibility,
 scoring or severity can change while an identifier survives.

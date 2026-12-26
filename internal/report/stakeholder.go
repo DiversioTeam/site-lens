@@ -17,6 +17,9 @@ var explanations = map[string]explanation{
 	"search_crawler_blocked":            {"The site blocks a search crawler.", "People may miss these pages in search results."},
 	"previews":                          {"Link previews are incomplete.", "People sharing a link may see the wrong picture or an unclear description."},
 	"canonical_cycle":                   {"Preferred addresses point in a circle.", "Search engines cannot tell which page to show."},
+	"canonical_target_chain":            {"The preferred address names another page.", "Search engines may choose the wrong page."},
+	"canonical_target_redirect":         {"The preferred address redirects elsewhere.", "Search engines may choose the wrong page."},
+	"canonical_target_return":           {"The preferred address redirects back to this page.", "Search engines may choose the wrong page."},
 	"canonical_target_broken":           {"The preferred address did not work.", "People coming from search may hit a dead end."},
 	"invalid_hreflang":                  {"A link gives the wrong language information.", "Visitors may land on a page they cannot read."},
 	"unnamed_button":                    {"A button has no name.", "People using a screen reader may hear only “button”."},
@@ -108,6 +111,9 @@ func plainFindings(data ReportData) []PlainFinding {
 	previewPriority := ""
 	previewEligible := 0
 	for _, g := range data.IssueGroups {
+		if g.Code == "internal_link_to_noncanonical_url" && ruleNumber(data.Provenance.RuleVersion) < 26 {
+			continue
+		}
 		scope := fmt.Sprintf("%d of %d pages", g.Count, g.EligibleCount)
 		if g.Scope == "site" {
 			scope = "Site policy"
@@ -185,7 +191,10 @@ var actions = map[string]string{
 	"ai_training_crawler_blocked":       "Confirm the policy for training on this material",
 	"llms_txt_missing":                  "Decide whether a guide would help people find key pages",
 	"canonical_cycle":                   "Choose one preferred address for these pages",
-	"canonical_target_broken":           "Fix the broken preferred address",
+	"canonical_target_broken":           "Correct the canonical tag",
+	"canonical_target_return":           "Correct the canonical tag",
+	"canonical_target_redirect":         "Correct the canonical tag",
+	"canonical_target_chain":            "Correct the canonical tag",
 	"invalid_hreflang":                  "Check the language listed for each translation",
 	"unnamed_button":                    "Give each button a name",
 	"unlabelled_form_field":             "Label each form field",

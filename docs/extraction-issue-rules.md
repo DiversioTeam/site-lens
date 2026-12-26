@@ -163,7 +163,7 @@ saved_pages already stored
 adapter.IssueRunner.Run(run_id)
       │
       ├─ load saved pages, links, attempts and any run-bound site check
-      ├─ run extraction-issues-v25
+      ├─ run extraction-issues-v26
       └─ replace stored deterministic findings
 ```
 
@@ -220,7 +220,7 @@ Example output shape:
 ```text
 Deterministic issue analysis for run 1
   State:          completed
-  Rule version:   extraction-issues-v25
+  Rule version:   extraction-issues-v26
   Pages scanned:  12
   Issues found:   7
   Rows inserted:  7
@@ -334,7 +334,7 @@ Rechecking saved counts cannot resolve old references or test visibility.
 For older pages without a name check, `empty_anchor_text` still flags
 internal text links with no stored text. Check those by hand.
 
-Rule version `extraction-issues-v25`
+Rule version `extraction-issues-v26`
 
 | Code | Category | Severity | Check |
 |---|---|---|---|
@@ -364,6 +364,9 @@ Rule version `extraction-issues-v25`
 | `x_robots_noindex` | SEO | warning | HTTP response prevents indexing |
 | `nosnippet` | SEO | info | Search snippets are restricted |
 | `canonical_cycle` | SEO | warning | Canonical loop |
+| `canonical_target_chain` | SEO | warning | The preferred address names another page |
+| `canonical_target_redirect` | SEO | warning | The preferred address redirects elsewhere |
+| `canonical_target_return` | SEO | warning | The preferred address redirects back to this page |
 | `canonical_target_broken` | SEO | warning | Broken canonical destination |
 | `invalid_hreflang` | SEO | warning | Invalid language tag |
 | `canonical_missing` | SEO | warning | Missing canonical URL |

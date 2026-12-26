@@ -151,3 +151,20 @@ func TestGraphemeWidths(t *testing.T) {
 		}
 	}
 }
+
+func TestPreferredAddressAdvice(t *testing.T) {
+	p := completeIssuePage(1, "https://site.test/a", "A long enough title", "Sample")
+	p.CanonicalURL = "https://site.test/b"
+	p.OutboundLinks = []IssueLink{{IsInternal: true, TargetURL: p.URL, TargetCanonicalURL: p.CanonicalURL, AnchorText: "Read"}}
+	for final, want := range map[string]string{"": "", "https://site.test/a": "canonical_target_return", "https://site.test/c": "canonical_target_redirect"} {
+		p.CanonicalFinal = final
+		if final != "" {
+			p.CanonicalRedirect = 301
+			p.CanonicalStatus = new(200)
+		}
+		got := strings.Join(issueCodes(NewIssueRuleEngine().AnalyzePages([]IssuePage{p})), ",")
+		if !strings.Contains(got, want) || strings.Contains(got, IssueCodeInternalLinkToNoncanonical) || strings.Contains(got, IssueCodeCanonicalDiffers) {
+			t.Error(final, got)
+		}
+	}
+}

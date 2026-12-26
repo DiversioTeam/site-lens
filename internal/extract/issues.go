@@ -27,7 +27,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v25"
+	DefaultIssueRuleVersion = "extraction-issues-v26"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little
@@ -449,13 +449,25 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		EvidenceFields: []string{"saved_pages.indexing_json", "attempt_history.hops_json"},
 	},
 	{
+		Code: "canonical_target_chain", Title: "The preferred address names another page", Summary: "The preferred address names another page.", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
+		WhyItMatters: "Search engines may choose the wrong page.", HowToFix: []string{"Correct the canonical tag. Choose the final address of the page."}, EvidenceFields: []string{"saved_pages.indexing_json", "attempt_history.hops_json"},
+	},
+	{
+		Code: "canonical_target_redirect", Title: "The preferred address redirects elsewhere", Summary: "The preferred address redirects elsewhere.", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
+		WhyItMatters: "Search engines may choose the wrong page.", HowToFix: []string{"Correct the canonical tag. Choose the final address of the page."}, EvidenceFields: []string{"saved_pages.indexing_json", "attempt_history.hops_json"},
+	},
+	{
+		Code: "canonical_target_return", Title: "The preferred address redirects back to this page", Summary: "The preferred address redirects back to this page.", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
+		WhyItMatters: "Search engines may choose the wrong page.", HowToFix: []string{"Correct the canonical tag. Choose the final address of the page."}, EvidenceFields: []string{"saved_pages.indexing_json", "attempt_history.hops_json"},
+	},
+	{
 		Code:           IssueCodeCanonicalTargetBroken,
 		Title:          "Broken canonical destination",
 		Summary:        "The preferred address returned an error or failed to redirect.",
 		WhyItMatters:   "The preferred page may be unreachable.",
 		Severity:       seo.IssueWarning,
 		Category:       seo.IssueCategorySEO,
-		HowToFix:       []string{"Open the preferred address. Repair it or choose a working page."},
+		HowToFix:       []string{"Correct the canonical tag. Choose a working page."},
 		EvidenceFields: []string{"saved_pages.indexing_json", "url_attempts.status_code", "url_attempts.error_type"},
 	},
 	{
@@ -781,35 +793,38 @@ func cloneIssueRuleDefinition(definition seo.IssueRuleDefinition) seo.IssueRuleD
 // It deliberately mirrors stored/extracted facts instead of accepting raw HTML:
 // issue analysis should not re-fetch or re-parse pages.
 type IssuePage struct {
-	Markup          *seo.EntityMarkup
-	CanonicalStatus *int
-	CanonicalError  string
-	Alternates      []seo.HreflangReference
-	Locale          *seo.LocaleEvidence
-	ReviewThreshold *seo.LocaleThreshold
-	ID              int64
-	RunID           int64
-	URL             string
-	StatusCode      int
-	ContentType     string
-	Title           string
-	MetaDescription string
-	H1              string
-	H1Count         int
-	H2              []string
-	H3              []string
-	CanonicalURL    string
-	Canonicals      []seo.CanonicalDeclaration
-	ExpiredSource   string
-	RobotsMeta      string
-	MetaTags        []seo.MetaTag
-	RobotsHeader    RobotsDirectives
-	WordCount       int
-	TextHash        string
-	MainText        string
-	Lang            string
-	Charset         string
-	Viewport        string
+	Markup            *seo.EntityMarkup
+	CanonicalStatus   *int
+	CanonicalError    string
+	CanonicalMoved    bool
+	CanonicalRedirect int
+	CanonicalFinal    string
+	Alternates        []seo.HreflangReference
+	Locale            *seo.LocaleEvidence
+	ReviewThreshold   *seo.LocaleThreshold
+	ID                int64
+	RunID             int64
+	URL               string
+	StatusCode        int
+	ContentType       string
+	Title             string
+	MetaDescription   string
+	H1                string
+	H1Count           int
+	H2                []string
+	H3                []string
+	CanonicalURL      string
+	Canonicals        []seo.CanonicalDeclaration
+	ExpiredSource     string
+	RobotsMeta        string
+	MetaTags          []seo.MetaTag
+	RobotsHeader      RobotsDirectives
+	WordCount         int
+	TextHash          string
+	MainText          string
+	Lang              string
+	Charset           string
+	Viewport          string
 	// OGTags and TwitterTags are already-normalized typed payloads decoded at
 	// the storage boundary. Rules should read these maps as stored facts, not as
 	// raw JSON strings, so reruns stay deterministic and easy to test.
@@ -856,6 +871,7 @@ type IssueLink struct {
 	TargetStatusCode   *int
 	TargetErrorType    string
 	TargetCanonicalURL string
+	CanonicalVerified  bool
 }
 
 // IssueRuleEngine evaluates versioned deterministic SEO/content rules over a
@@ -979,7 +995,7 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	var searchable []IssuePage
 	excluded := make(map[string]bool)
 	for _, page := range eligible {
-		if !e.IncludeExcludedForScoring && (page.ExpiredSource != "" || page.RobotsHeader.NoIndex != "" || RobotsMetaDirectives(page.RobotsMeta, page.MetaTags).NoIndex != "") {
+		if !e.IncludeExcludedForScoring && page.ExcludedFromSearch() {
 			excluded[page.URL] = true
 			continue
 		}
@@ -1017,8 +1033,19 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 			if page.CanonicalStatus != nil {
 				status = *page.CanonicalStatus
 			}
-			if status >= 400 && !seo.RetryLater(status, page.CanonicalError) || seo.AttemptStatus(page.CanonicalError).IsRedirectFailure() {
+			failure := seo.AttemptStatus(page.CanonicalError)
+			switch {
+			case failure.IsRedirectFailure() || failure.IsNetworkError() || status >= 400 && !seo.RetryLater(status, page.CanonicalError):
 				issues = append(issues, e.issue(page, IssueCodeCanonicalTargetBroken, fmt.Sprintf("canonical_url=%s status=%d error=%s", target, status, page.CanonicalError)))
+			case page.CanonicalMoved || page.CanonicalRedirect != 0 || status >= 300 && status < 400 && status != 304 || page.CanonicalFinal != "" && page.CanonicalFinal != target:
+				code := "canonical_target_redirect"
+				if page.CanonicalFinal == page.URL {
+					code = "canonical_target_return"
+				}
+				issues = append(issues, e.issue(page, code, target+" → "+page.CanonicalFinal))
+			case !cycles[page.URL] && edges[target] != "" && edges[target] != target:
+				page.CanonicalStatus = nil
+				issues = append(issues, e.issue(page, "canonical_target_chain", target+" → "+edges[target]))
 			}
 		}
 		for _, a := range page.Alternates {
@@ -1053,7 +1080,7 @@ func SearchOnly(code string) bool {
 	case IssueCodeTitleTooLong, IssueCodeTitleTooShort, IssueCodeStaleYearInTitle,
 		IssueCodeMissingMetaDescription, IssueCodeMetaDescriptionTooShort, IssueCodeMetaDescriptionTooLong,
 		IssueCodeDuplicateTitle, IssueCodeDuplicateMetaDescription, IssueCodeDuplicateContentNormalized,
-		IssueCodeCanonicalCycle, IssueCodeCanonicalTargetBroken, IssueCodeCanonicalMissing, IssueCodeCanonicalInvalid,
+		"canonical_target_chain", "canonical_target_redirect", "canonical_target_return", IssueCodeCanonicalCycle, IssueCodeCanonicalTargetBroken, IssueCodeCanonicalMissing, IssueCodeCanonicalInvalid,
 		IssueCodeCanonicalConflict, IssueCodeCanonicalDiffers, IssueCodeCanonicalHostDiffers,
 		IssueCodeInternalLinkToNoncanonical, IssueCodeInvalidHreflang, IssueCodeThinContent, IssueCodeAnswerReadinessWeak,
 		IssueCodeStructuredDataMissing, IssueCodeJSONLDInvalid, IssueCodeOGTitleMissing, IssueCodeOGDescriptionMissing,
@@ -1245,7 +1272,7 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	} else if !validHTTPCanonicalURL(page.CanonicalURL) {
 		issues = append(issues, e.issue(page, IssueCodeCanonicalInvalid,
 			fmt.Sprintf("canonical_url=%q", strings.TrimSpace(page.CanonicalURL))))
-	} else {
+	} else if page.CanonicalStatus != nil && *page.CanonicalStatus == 200 && !page.CanonicalMoved && page.CanonicalRedirect == 0 && (page.CanonicalFinal == "" || !canonicalPointsToDifferentURL(page.CanonicalFinal, page.CanonicalURL)) {
 		hostDiffers := canonicalHostDiffers(page.URL, page.CanonicalURL)
 		if canonicalPointsToDifferentURL(page.URL, page.CanonicalURL) && !hostDiffers {
 			issues = append(issues, e.issue(page, IssueCodeCanonicalDiffers,
@@ -1752,7 +1779,7 @@ func internalLinksToNoncanonicalTargets(links []IssueLink) []IssueLink {
 			continue
 		}
 		canonicalURL := strings.TrimSpace(link.TargetCanonicalURL)
-		if canonicalURL == "" || !validHTTPCanonicalURL(canonicalURL) {
+		if !link.CanonicalVerified || canonicalURL == "" || !validHTTPCanonicalURL(canonicalURL) {
 			continue
 		}
 		if canonicalPointsToDifferentURL(link.TargetURL, canonicalURL) {
@@ -1873,4 +1900,9 @@ func wordDetails(words, threshold int, known bool) string {
 		return "Empty page body. Words not counted."
 	}
 	return fmt.Sprintf("word_count=%d threshold=%d", words, threshold)
+}
+
+// ExcludedFromSearch reports whether the captured page opts out of search.
+func (p IssuePage) ExcludedFromSearch() bool {
+	return p.ExpiredSource != "" || p.RobotsHeader.NoIndex != "" || RobotsMetaDirectives(p.RobotsMeta, p.MetaTags).NoIndex != ""
 }
