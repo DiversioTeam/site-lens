@@ -271,3 +271,26 @@ func TestSearchFixUsesObservedPages(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// Addresses dropped at a request limit leave a site without a full score.
+// The reason must be the most exact one.
+func TestReasonForMissingScore(t *testing.T) {
+	for reason, want := range map[string]string{
+		"budget":         "Crawl ended with untested URLs",
+		"request_limit":  "Crawl ended with untested URLs",
+		"sign_in":        "",
+		"calendar_limit": "Crawl sampled a limited URL family",
+	} {
+		r := sampledRun(1, "/")
+		r.Dispositions = map[string]string{"https://site.test/a": reason}
+		if got := indexRun(r).unavailableReason(); got != want {
+			t.Errorf("%s: %q", reason, got)
+		}
+	}
+	r := sampledRun(1, "/")
+	r.CompletionReason = "budget"
+	r.Dispositions = map[string]string{"https://site.test/a": "calendar_limit"}
+	if got := indexRun(r).unavailableReason(); got != "Crawl sampled a limited URL family" {
+		t.Error(got)
+	}
+}
