@@ -2,7 +2,11 @@ package report
 
 import (
 	"fmt"
+	"net/url"
+	"slices"
 	"sort"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 type explanation struct{ Problem, Impact string }
@@ -10,6 +14,7 @@ type explanation struct{ Problem, Impact string }
 // Each entry describes what was actually observed and who may be affected.
 // Keep the repair request in the same vocabulary as the command line.
 var explanations = map[string]explanation{
+	"previews":                          {"Link previews are incomplete.", "People sharing a link may see the wrong picture or an unclear description."},
 	"canonical_cycle":                   {"Preferred addresses point in a circle.", "Search engines cannot tell which page to show."},
 	"canonical_target_broken":           {"The preferred address did not work.", "People coming from search may hit a dead end."},
 	"invalid_hreflang":                  {"A link gives the wrong language information.", "Visitors may land on a page they cannot read."},
@@ -68,11 +73,12 @@ type plainFinding struct {
 	explanation
 	Priority, Scope, Request string
 	Examples                 []string
+	Harm, Affected           int
 }
 
 func plainFindings(data ReportData) []plainFinding {
 	var rows []plainFinding
-	add := func(code, priority, scope string, examples []string) {
+	add := func(code, priority, scope string, examples []string, count int) {
 		text, ok := explanations[code]
 		if !ok {
 			text = explanation{"An earlier check found a problem.", "Ask the site team who may be affected."}
@@ -81,13 +87,22 @@ func plainFindings(data ReportData) []plainFinding {
 		if action == "" {
 			action = "Review the saved finding with the site team"
 		}
-		rows = append(rows, plainFinding{text, priority, scope, action, examples[:min(len(examples), 3)]})
+		// Among findings of equal severity, put barriers to completing a task first.
+		harm := 0
+		switch code {
+		case "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element":
+			harm = 1
+		}
+		rows = append(rows, plainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count})
 	}
 	for _, f := range data.PriorityFixes {
 		if f.Code == "broken_urls" || f.Code == "broken_key_urls" {
-			add(f.Code, f.Priority, fmt.Sprintf("%d of %d addresses checked", f.Affected, data.Coverage.ObservedURLs), f.SampleURLs)
+			add(f.Code, f.Priority, fmt.Sprintf("%d of %d addresses checked", f.Affected, data.Coverage.ObservedURLs), f.SampleURLs, f.Affected)
 		}
 	}
+	var previewURLs []string
+	previewPriority := ""
+	previewEligible := 0
 	for _, g := range data.IssueGroups {
 		scope := fmt.Sprintf("%d of %d pages", g.Count, g.EligibleCount)
 		if g.Scope == "site" {
@@ -108,9 +123,41 @@ func plainFindings(data ReportData) []plainFinding {
 		case "warning":
 			priority = "P1"
 		}
-		add(g.Code, priority, scope, examples)
+		if previewRule(g.Code) {
+			if previewPriority == "" || priority < previewPriority {
+				previewPriority = priority
+			}
+			previewEligible = max(previewEligible, g.EligibleCount)
+			for _, raw := range examples {
+				if !slices.Contains(previewURLs, raw) {
+					previewURLs = append(previewURLs, raw)
+				}
+			}
+			continue
+		}
+		add(g.Code, priority, scope, examples, g.Count)
 	}
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Priority < rows[j].Priority })
+	if previewPriority != "" {
+		n := data.Coverage.IncompletePreviews
+		scope := "Shared links"
+		if n > 0 {
+			scope = fmt.Sprintf("%d of %d pages", n, previewEligible)
+			if previewEligible == 1 {
+				scope = "1 of 1 page"
+			}
+		}
+		add("previews", previewPriority, scope, previewURLs, n)
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if a.Priority != b.Priority {
+			return a.Priority < b.Priority
+		}
+		if a.Harm != b.Harm {
+			return a.Harm > b.Harm
+		}
+		return a.Affected > b.Affected
+	})
 	return rows
 }
 
@@ -123,6 +170,7 @@ func PageAction(code string) string {
 }
 
 var actions = map[string]string{
+	"previews":                          "Set the title, description and picture for shared links",
 	"ai_search_crawler_blocked":         "Confirm which search services should have access",
 	"ai_training_crawler_blocked":       "Confirm the policy for training on this material",
 	"llms_txt_missing":                  "Decide whether a guide would help people find key pages",
@@ -175,4 +223,51 @@ var actions = map[string]string{
 	"heading_level_skip":                "Put headings in order without skipping levels",
 	"unlabelled_link_element":           "Give unnamed links a name",
 	"empty_anchor_text":                 "Check links with no text",
+}
+
+func previewRule(code string) bool {
+	switch code {
+	case "og_title_missing", "og_description_missing", "og_image_missing", "twitter_card_missing":
+		return true
+	}
+	return false
+}
+
+func webAddress(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Hostname() != "" && u.User == nil && (u.Scheme == "http" || u.Scheme == "https")
+}
+
+type crawlerGroup struct {
+	Name, State string
+	Members     []seo.AICrawlerPolicy
+}
+
+func groupCrawlers(policies []seo.AICrawlerPolicy) []crawlerGroup {
+	groups := []crawlerGroup{{Name: "Assistants that answer questions"}, {Name: "Collectors of training text"}}
+	for _, p := range policies {
+		i := 0
+		if p.Role == seo.AICrawlerRoleTraining {
+			i = 1
+		}
+		g := &groups[i]
+		state := crawlerState(p)
+		if len(g.Members) == 0 {
+			g.State = state
+		} else if g.State != state {
+			g.State = ""
+		}
+		g.Members = append(g.Members, p)
+	}
+	return slices.DeleteFunc(groups, func(g crawlerGroup) bool { return len(g.Members) == 0 })
+}
+
+func waitingSentence(n int) string {
+	switch n {
+	case 0:
+		return "No addresses are waiting."
+	case 1:
+		return "One address is still waiting."
+	}
+	return fmt.Sprintf("%d addresses are still waiting.", n)
 }

@@ -142,3 +142,34 @@ func TestSearchDenominator(t *testing.T) {
 		t.Error(data.Health)
 	}
 }
+
+func TestForwardReport(t *testing.T) {
+	const a = "https://site.test/a"
+	const b = "http://site.test/b"
+	r := sampledRun(1, a, b)
+	r.Attempted = 2
+	r.Scheduled = 27
+	r.SavedPagesCount = 2
+	r.SiteAIReadiness = &seo.SiteAIReadiness{Crawlers: []seo.AICrawlerPolicy{{Role: seo.AICrawlerRoleUser, UserAgent: "FirstBot", Allowed: true}, {Role: seo.AICrawlerRoleSearch, UserAgent: "SecondBot", Allowed: true}, {Role: seo.AICrawlerRoleTraining, UserAgent: "CollectorBot"}}}
+	r.Issues = []seo.DetectedIssue{finding(a, "og_title_missing"), finding(a, "og_description_missing"), finding(b, "twitter_card_missing"), finding(a, "og_image_missing"), finding(a, "unnamed_button"), finding(b, "unnamed_button"), finding(b, "missing_h1"), finding("javascript:alert(1)", "unlabelled_link_element")}
+	d := Build(r, BuildOptions{})
+	d.Coverage.UnreadOmitted = 12
+	body, err := RenderStakeholderHTML(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	header, _, _ := strings.Cut(body, "</header>")
+	if !strings.Contains(header, "We read 2 pages.") || !strings.Contains(header, "Give each button a name") {
+		t.Error(header[len(header)-min(380, len(header)):])
+	}
+	for _, v := range []string{"Assistants that answer questions", "Collectors of training text", "@media print", "technical.html", `rel="noreferrer noopener"`, `href="https://site.test/a"`, `href="http://site.test/b"`, "25 addresses are still waiting", "Higher scores", "Link previews are incomplete.</strong><div>2 of 2 pages"} {
+		if !strings.Contains(body, v) {
+			t.Error(v)
+		}
+	}
+	for _, v := range []string{"FirstBot", "SecondBot", "12 unread", "Shared links have no", `href="javascript:`, "#ZgotmplZ"} {
+		if strings.Contains(body, v) {
+			t.Error(v)
+		}
+	}
+}

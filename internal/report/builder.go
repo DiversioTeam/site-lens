@@ -42,6 +42,13 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	}
 
 	coverage, brokenURLs := buildCoverage(currentEvidence)
+	previews := map[string]bool{}
+	for _, issue := range current.Issues {
+		if previewRule(issue.Code) {
+			previews[issue.URL] = true
+		}
+	}
+	coverage.IncompletePreviews = len(previews)
 	sevCounts, catCounts, codeCounts, groups := buildIssueGroups(currentEvidence)
 	health := computeHealthScores(coverage, groups, currentEvidence.unavailableReason())
 	aiGEO := buildAIGEOSummary(currentEvidence, codeCounts)

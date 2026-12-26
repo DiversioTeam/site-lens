@@ -10,22 +10,25 @@ import (
 const priorityGuide = "P0 · Fix first. These are errors or broken key pages. Key pages are the starting page and pages given a positive priority in the inventory. P1 · Plan a fix for warnings and other broken pages. P2 · Review these notes when useful."
 
 var htmlFuncs = template.FuncMap{
-	"findings":       plainFindings,
-	"siteProfile":    ProfileHTML,
-	"overlap":        OverlapHTML,
-	"graph":          GraphHTML,
-	"parity":         ParityHTML,
-	"experience":     ExperienceHTML,
-	"localeAudit":    LocaleHTML,
-	"entities":       EntitiesHTML,
-	"providerPolicy": ProviderPolicyHTML,
-	"policySummary":  policyView,
-	"routeReasons":   func(reasons []string) string { return strings.ReplaceAll(strings.Join(reasons, ", "), "_", " ") },
-	"signedDelta":    signedDelta,
-	"scoreDelta":     scoreDelta,
-	"score":          FormatScore,
-	"crawlerState":   crawlerState,
-	"crawlerPath":    crawlerPath,
+	"webAddress":      webAddress,
+	"groupCrawlers":   groupCrawlers,
+	"waitingSentence": waitingSentence,
+	"findings":        plainFindings,
+	"siteProfile":     ProfileHTML,
+	"overlap":         OverlapHTML,
+	"graph":           GraphHTML,
+	"parity":          ParityHTML,
+	"experience":      ExperienceHTML,
+	"localeAudit":     LocaleHTML,
+	"entities":        EntitiesHTML,
+	"providerPolicy":  ProviderPolicyHTML,
+	"policySummary":   policyView,
+	"routeReasons":    func(reasons []string) string { return strings.ReplaceAll(strings.Join(reasons, ", "), "_", " ") },
+	"signedDelta":     signedDelta,
+	"scoreDelta":      scoreDelta,
+	"score":           FormatScore,
+	"crawlerState":    crawlerState,
+	"crawlerPath":     crawlerPath,
 	"scoreColor": func(score *int) string {
 		if score == nil {
 			return "#a1a1aa"
@@ -128,17 +131,30 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     h2 {flex-wrap:wrap;}
     .kv {flex-wrap:wrap;}
   }
+  @media print {
+    :root { --bg:white; --surface:white; --raised:#eee; --text:#111; --border:#bbb; --muted:#333; }
+    .wrap { padding:0; max-width:none; }
+    .score-val,.pill,a { color:#111 !important; background:white; }
+    .bar { display:none; }
+    table { display:table; overflow:visible; }
+    tr,.card { break-inside:avoid; }
+    th,td { min-width:0; padding:6px; }
+    h2 { break-after:avoid; }
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
+  {{$rows := findings .}}
   <header>
     <div>
-      <div class="mono muted">SITE LENS &middot; WEBSITE REVIEW</div>
-      <h1>{{.Site.BaseDomain}}</h1>{{if eq .Run.State "paused"}}<strong>Unfinished report. This check is paused.</strong>{{end}}
-      <div class="mono muted">Run #{{.Run.ID}} &middot; {{.Run.CreatedAt}}</div>
+      <div class="mono muted">SITE LENS &middot; WEBSITE REVIEW &middot; {{.Run.CreatedAt}}</div>
+      <h1>{{if webAddress .Site.BaseURL}}<a href="{{.Site.BaseURL}}" rel="noreferrer noopener">{{.Site.BaseDomain}}</a>{{else}}{{.Site.BaseDomain}}{{end}}</h1>
+      {{if eq .Run.State "paused"}}<strong>Unfinished report</strong>{{end}}
+      <p>We read {{.Coverage.SavedHTMLPages}} {{if eq .Coverage.SavedHTMLPages 1}}page{{else}}pages{{end}}.
+      {{with $rows}}{{with index . 0}}<strong>First request for the website team</strong> &mdash; {{.Request}}.{{end}}
+      {{else}}{{if .Coverage.SavedHTMLPages}}These checks found no problems.{{else}}Check the starting address and try again.{{end}}{{end}}</p>
     </div>
-    <div><span class="pill pill-fact">{{.Coverage.SavedHTMLPages}} {{if eq .Coverage.SavedHTMLPages 1}}page{{else}}pages{{end}} read</span></div>
   </header>
   {{$scores := .Health}}
   {{if and (not .Health.Overall) .SampleHealth.Overall}}
@@ -151,30 +167,35 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="mono muted">OVERALL HEALTH</div>
       <div class="score-val" style="color:{{scoreColor $scores.Overall}}">{{score $scores.Overall}}{{if $scores.Overall}}<span class="muted" style="font-size:14px">/100</span>{{end}}</div>
       {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">vs Run #{{.Diff.BaseRunID}}: {{scoreDelta .Diff.OverallScoreDelta}}</div>{{end}}
+      <p>Higher scores mean fewer problems or fewer pages affected.</p>
       {{if $scores.Overall}}<div class="bar"><span style="width:{{$scores.Overall}}%;background:{{scoreColor $scores.Overall}}"></span></div>{{end}}
     </div>
     <div class="card">
       <div class="mono muted">SEARCH</div>
       <div class="score-val" style="color:{{scoreColor $scores.SEO}}">{{score $scores.SEO}}</div>
       {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.SEOScoreDelta}}</div>{{end}}
+      <p>This measures how clearly pages describe themselves to search engines.</p>
       {{if $scores.SEO}}<div class="bar"><span style="width:{{$scores.SEO}}%;background:{{scoreColor $scores.SEO}}"></span></div>{{end}}
     </div>
     <div class="card">
       <div class="mono muted">SITE RELIABILITY</div>
       <div class="score-val" style="color:{{scoreColor $scores.Technical}}">{{score $scores.Technical}}</div>
       <div class="mono muted">Broken addresses: {{.Coverage.BrokenURLCount}}</div>
+      <p>This measures how reliably visitors can open pages and follow links.</p>
       {{if $scores.Technical}}<div class="bar"><span style="width:{{$scores.Technical}}%;background:{{scoreColor $scores.Technical}}"></span></div>{{end}}
     </div>
     <div class="card">
       <div class="mono muted">ACCESSIBILITY</div>
       <div class="score-val" style="color:{{scoreColor $scores.Accessibility}}">{{score $scores.Accessibility}}</div>
       {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.A11yScoreDelta}}</div>{{end}}
+      <p>This measures how well pages support people who use assistive tools.</p>
       {{if $scores.Accessibility}}<div class="bar"><span style="width:{{$scores.Accessibility}}%;background:{{scoreColor $scores.Accessibility}}"></span></div>{{end}}
     </div>
     <div class="card">
       <div class="mono muted">AI SEARCH</div>
       <div class="score-val" style="color:{{scoreColor $scores.AIGEO}}">{{score $scores.AIGEO}}</div>
       {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.AIGEOScoreDelta}}</div>{{end}}
+      <p>This measures how easily assistants can access and understand the content.</p>
       {{if $scores.AIGEO}}<div class="bar"><span style="width:{{$scores.AIGEO}}%;background:{{scoreColor $scores.AIGEO}}"></span></div>{{end}}
     </div>
   </section>
@@ -189,9 +210,9 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>Addresses read</span><strong>{{.Run.Read}}</strong></div>
       <div class="kv"><span>Pages saved</span><strong>{{.Run.SavedPages}}</strong></div>
       <div class="kv"><span>Addresses that failed</span><strong>{{.Run.FailedAttempts}}</strong></div>
-      <div class="kv"><span>Addresses still waiting</span><strong>{{.Run.Waiting}}</strong></div>
+      <p>{{waitingSentence .Run.Waiting}}</p>
       {{if and .Graph (gt .Run.DepthReached 0) (gt .Graph.Reachable 1)}}<div class="kv"><span>Reachable from the starting page</span><strong>{{.Graph.Reachable}} of {{.Graph.Pages}} pages</strong></div>{{end}}
-      {{with .Coverage.UnreadOmitted}}<p>We left {{.}} unread addresses out of this report.</p>{{end}}
+
       {{with .Coverage.DispositionCounts}}
       {{if or (index . "session_limit") (index . "calendar_limit") (index . "query_family_limit") (index . "template_limit")}}<p>Some addresses were left out to avoid checking too many similar pages.</p>{{end}}
       {{if index . "sign_in"}}<p>We left out links that may contain private sign-in details.</p>{{end}}
@@ -209,14 +230,17 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     <div class="card">
       <div class="mono muted">ACCESS FOR AUTOMATED SERVICES</div>
       {{with .AIGEO.SiteCheck}}
-      {{range .Crawlers}}<div class="kv"><span>{{.UserAgent}} on {{crawlerPath .}}</span><strong>{{crawlerState .}}</strong></div>{{end}}
+      {{range groupCrawlers .Crawlers}}
+      <div class="kv"><span>{{.Name}}</span>{{if .State}}<strong>{{.State}}</strong>{{end}}</div>
+      {{if not .State}}{{range .Members}}<div class="kv"><span>{{.UserAgent}}</span><strong>{{crawlerState .}}</strong></div>{{end}}{{end}}
+      {{end}}
       {{if .DocumentNotes}}<p>Ask the site team to check the instructions for automated services.</p>{{end}}
       {{else}}<p>We could not check access for these services.</p>{{end}}
     </div>
   </section>
   <h2>What to ask the site team</h2>
   <p>P0 · Fix first. P1 · Plan a fix. P2 · Review when useful.</p>
-  {{with findings .}}
+  {{with $rows}}
   <table>
     <thead><tr><th>Priority</th><th>What we found</th><th>Who it affects</th><th>What to ask for</th></tr></thead>
     <tbody>
@@ -224,7 +248,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <tr>
         <td><span class="pill {{priorityClass .Priority}}">{{.Priority}}</span></td>
         <td><strong>{{.Problem}}</strong><div>{{.Scope}}</div>
-          <ul class="clean">{{range .Examples}}<li>{{.}}</li>{{end}}</ul>
+          <ul class="clean">{{range .Examples}}<li>{{if webAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{.}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>
         </td>
         <td>{{.Impact}}</td>
         <td>{{.Request}}.</td>
@@ -233,6 +257,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
     </tbody>
   </table>
   {{else}}<div class="card muted">{{if .Coverage.SavedHTMLPages}}These checks found no problems.{{else}}There were no pages to check.{{end}}</div>{{end}}
+  <p>The website team can open <strong>technical.html</strong> for examples and repair steps.</p>
   <footer>Site Lens &middot; {{.Provenance.GeneratedAt}}</footer>
 </div>
 </body>
