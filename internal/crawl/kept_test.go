@@ -3,6 +3,7 @@ package crawl
 import (
 	"bytes"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -70,5 +71,33 @@ func TestChargedCheckpointKeepsTheCount(t *testing.T) {
 	}
 	if _, err := ChargeCheckpoint(cfg, nil, next, []string{"https://site.test/a", "https://site.test/b"}, false); err != nil {
 		t.Error(err)
+	}
+}
+
+// Such a site gets two requests for each page, also after a crash.
+func TestChargedRequestsCountRobotsThatNobodyMayKeep(t *testing.T) {
+	for header, want := range map[string]int{"no-store": 6, "max-age=600": 8} {
+		cfg := seo.RuntimeConfig{SeedURL: "https://site.test/", MaxRequests: 11, RespectRobots: true}
+		s := NewScheduler(cfg, nil)
+		s.setAuxTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			resp := batchResponse(r, 404)
+			resp.Header = http.Header{"Cache-Control": {header}}
+			return resp, nil
+		}))
+		if err := s.robots.authorize(t.Context(), cfg.SeedURL, false); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := s.Snapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := NewScheduler(cfg, nil)
+		if err := next.Restore(raw); err != nil {
+			t.Fatal(err)
+		}
+		next.ChargeRequests([]string{"https://site.test/a", "https://site.test/b"})
+		if next.policy.remaining != want {
+			t.Error(header, next.policy.remaining)
+		}
 	}
 }

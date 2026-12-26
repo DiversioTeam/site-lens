@@ -588,8 +588,8 @@ func (s *pageStyles) showOverridden(root *html.Node) {
 			continue
 		}
 		for property, name := range styleProperties {
-			value := styleAttr(n, name)
-			if value != "none" && value != "hidden" && value != "collapse" {
+			value, important := styleValue(n, name)
+			if important || value != "none" && value != "hidden" && value != "collapse" {
 				continue
 			}
 			if best, hides, _ := s.strongest(n, property); hides || best[0] == 0 || s.spent() {
@@ -603,9 +603,7 @@ func (s *pageStyles) showOverridden(root *html.Node) {
 					key, _, _ := strings.Cut(decl, ":")
 					return strings.EqualFold(strings.TrimSpace(key), name)
 				})
-				if !strings.Contains(strings.ToLower(a.Val), "important") {
-					n.Attr[i].Val = strings.Join(kept, ";")
-				}
+				n.Attr[i].Val = strings.Join(kept, ";")
 			}
 		}
 	}
@@ -623,6 +621,7 @@ func markConcealed(root *html.Node) {
 	if len(s.rules[displayRule]) == 0 && len(s.rules[visibilityRule]) == 0 {
 		return
 	}
+	s.showOverridden(root)
 	s.findShown(root)
 	var found []*html.Node
 	for n := range root.Descendants() {

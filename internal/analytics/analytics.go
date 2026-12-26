@@ -252,9 +252,14 @@ func ParseSnapshotJSON(data []byte, fallbackSource seo.AnalyticsSource) (seo.Ana
 	if m.OrganicConvRate < 0 || m.AIReferralConvRate < 0 {
 		return seo.AnalyticsSnapshot{}, fmt.Errorf("use rates of zero or more in metrics")
 	}
+	var given struct {
+		Metrics map[string]json.RawMessage
+		Pages   []struct{ Impressions *int64 } `json:"top_pages"`
+	}
+	_ = json.Unmarshal(data, &given)
 	for i, p := range snap.TopPages {
 		var impressions *int64
-		if p.Impressions > 0 {
+		if i < len(given.Pages) && given.Pages[i].Impressions != nil {
 			impressions = &p.Impressions
 		}
 		if err := searchRange(&p.Clicks, impressions, nil, &p.AveragePosition); err != nil {
@@ -269,8 +274,6 @@ func ParseSnapshotJSON(data []byte, fallbackSource seo.AnalyticsSource) (seo.Ana
 			return seo.AnalyticsSnapshot{}, fmt.Errorf("use counts of zero or more in ai_engines entry %d", i+1)
 		}
 	}
-	var given struct{ Metrics map[string]json.RawMessage }
-	_ = json.Unmarshal(data, &given)
 	snap.Metrics.Measured = nil
 	for name, value := range given.Metrics {
 		name = strings.ToLower(name)

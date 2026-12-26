@@ -490,8 +490,8 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 		}
 	case extract.IssueCodeCanonicalDiffers, extract.IssueCodeCanonicalHostDiffers:
 		// The two addresses alone prove which host is preferred.
-		if k.Code == extract.IssueCodeCanonicalHostDiffers && page.CanonicalURL != "" && !extract.CanonicalHostDiffers(page.URL, page.CanonicalURL) {
-			return "fixed"
+		if k.Code == extract.IssueCodeCanonicalHostDiffers && extract.CanonicalOnOwnHost(page.URL, page.CanonicalURL) {
+			break
 		}
 		// The rule stays silent when the other address was not read this time.
 		if page.CanonicalURL != "" && page.CanonicalURL != page.URL {

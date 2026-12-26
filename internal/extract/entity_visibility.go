@@ -76,21 +76,29 @@ func stock(words string) string {
 	found := ""
 	for _, v := range []string{"in stock", "out of stock", "sold out", "pre order", "discontinued", "limited availability", "back order"} {
 		for _, form := range []string{v, strings.ReplaceAll(v, " ", "")} {
-			before, _, ok := strings.Cut(words, " "+form+" ")
-			if !ok {
-				continue
-			}
-			near := strings.Fields(before)
-			for _, word := range near[max(0, len(near)-4):] {
-				switch word {
-				case "not", "no", "never", "t", "cannot", "without", "when", "once", "if", "until", "unless", "were", "was":
+			for rest := words; ; {
+				before, after, ok := strings.Cut(rest, " "+form+" ")
+				if !ok {
+					break
+				}
+				rest = " " + after
+				near := strings.Fields(before)
+				near = near[max(0, len(near)-4):]
+				for i, word := range near {
+					switch word {
+					case "not", "no", "never", "cannot", "without", "when", "once", "if", "until", "unless", "were", "was":
+						return ""
+					case "t": // isn't and can't, but not T-shirt
+						if i > 0 && strings.HasSuffix(near[i-1], "n") {
+							return ""
+						}
+					}
+				}
+				if found != "" && found != v {
 					return ""
 				}
+				found = v
 			}
-			if found != "" && found != v {
-				return ""
-			}
-			found = v
 		}
 	}
 	return found

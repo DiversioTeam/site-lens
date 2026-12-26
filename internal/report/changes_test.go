@@ -58,6 +58,8 @@ func TestOnlyAUsableReplacementIsAFix(t *testing.T) {
 		{"two addresses", "canonical_missing", "canonical_conflict", func(p *PageFact) { p.CanonicalCount = 2 }, "still_failing"},
 		{"other address not read", "canonical_points_to_different_url", "", func(p *PageFact) { p.CanonicalURL, p.CanonicalCount = "https://site.test/b", 1 }, "unobserved"},
 		{"another page of the own host", "canonical_host_differs", "", func(p *PageFact) { p.CanonicalURL, p.CanonicalCount = "https://site.test/b", 1 }, "fixed"},
+		{"no address", "canonical_host_differs", "canonical_invalid", func(p *PageFact) { p.CanonicalURL, p.CanonicalCount = "://bad", 1 }, "unobserved"},
+		{"an email address", "canonical_host_differs", "canonical_invalid", func(p *PageFact) { p.CanonicalURL, p.CanonicalCount = "mailto:info@site.test", 1 }, "unobserved"},
 		{"another foreign host", "canonical_host_differs", "", func(p *PageFact) { p.CanonicalURL, p.CanonicalCount = "https://else.test/a", 1 }, "unobserved"},
 		{"own address", "canonical_points_to_different_url", "", func(p *PageFact) { p.CanonicalURL, p.CanonicalCount = page, 1 }, "fixed"},
 	} {

@@ -125,7 +125,7 @@ func TestImpossibleNumbers(t *testing.T) {
 			t.Error(metrics, err)
 		}
 	}
-	for page, ok := range map[string]bool{`"clicks":2,"impressions":3`: true, `"clicks":4,"impressions":3`: false, `"average_position":-2`: false} {
+	for page, ok := range map[string]bool{`"clicks":2,"impressions":3`: true, `"clicks":4,"impressions":3`: false, `"clicks":4,"impressions":0`: false, `"clicks":4`: true, `"average_position":-2`: false} {
 		if _, err := ParseSnapshotJSON([]byte(`{"source":"gsc","period_start":"2026-08-01","period_end":"2026-08-31","metrics":{},"top_pages":[{"url":"/","`+page[1:]+`}]}`), ""); (err == nil) != ok {
 			t.Error(page, err)
 		}

@@ -456,7 +456,8 @@ func (s *Scheduler) ChargeRequests(urls []string) (charged int) {
 		cost := 1
 		if s.config.RespectRobots {
 			s.robots.mu.Lock()
-			if s.robots.rules[origin] == nil {
+			r := s.robots.rules[origin]
+			if r == nil || r.failure == "expired" || robotsRulesExpired(s.robots.currentTime(), r.fetchedAt, min(r.maxAge, s.robots.ttl)) {
 				cost = 2 // The site wants robots.txt read again each time.
 			}
 			s.robots.mu.Unlock()

@@ -211,6 +211,7 @@ func TestInlineStyleResets(t *testing.T) {
 		`<div style="display:none;all:initial"><h1>Shop</h1></div>`:                                    1,
 		`<style>.show{display:block!important}</style><h1 class="show" style="display:none">Shop</h1>`: 1, `<style>.show{display:block}</style><h1 class="show" style="display:none">Shop</h1>`: 0,
 		`<style>.show{display:block!important}</style><h1 class="show" style="display:none!important">Shop</h1>`: 0, `<style>@media (min-width:9px){.show{display:block!important}}</style><h1 class="show" style="color:red;display:none">Shop</h1>`: 1,
+		`<style>.show{display:block!IMPORTANT}</style><h1 class="show" style="color:red!important;display:none">Shop</h1>`: 1, `<style>.show{display:block!important}</style><h1 class="show" style="color:red;display:none!IMPORTANT">Shop</h1>`: 0,
 		`<style>.show{visibility:visible!important}</style><h1 class="show" style="visibility:hidden">Shop</h1>`: 1, `<h1 style="visibility:hidden;animation:show .5s forwards">Shop</h1>`: 1, `<h1 style="visibility:hidden;animation:none">Shop</h1>`: 0,
 		`<style>@layer base{h1{display:block}.pop{display:none}}</style><h1>Shop</h1><h1 class="pop">Sign up</h1>`: 1,
 		`<div style="all:initial;display:none"><h1>Shop</h1></div>`:                                                0,

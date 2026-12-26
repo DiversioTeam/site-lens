@@ -163,9 +163,6 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 		}
 		body = active.Bytes()
 	}
-	if bytes.Contains(body, []byte("important")) {
-		readStyles(root).showOverridden(root)
-	}
 	markConcealed(root)
 	baseURL := effectiveBaseURL(root, pageURL)
 
@@ -583,8 +580,12 @@ func visibleInside(n *html.Node) bool {
 
 // styleAttr reads one property of a style attribute. The last value wins,
 // unless an earlier one is important.
-func styleAttr(n *html.Node, name string) (value string) {
-	important := false
+func styleAttr(n *html.Node, name string) string {
+	value, _ := styleValue(n, name)
+	return value
+}
+
+func styleValue(n *html.Node, name string) (value string, important bool) {
 	for decl := range strings.SplitSeq(strings.ToLower(attr(n, "style")), ";") {
 		k, v, _ := strings.Cut(decl, ":")
 		if v, k = strings.TrimSpace(v), strings.TrimSpace(k); k != name && k != "all" || v == "" {
@@ -598,7 +599,7 @@ func styleAttr(n *html.Node, name string) (value string) {
 			value, important = v, strong
 		}
 	}
-	return value
+	return value, important
 }
 
 // ARIA affects the accessibility tree. It does not hide visible text.
