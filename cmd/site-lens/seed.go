@@ -34,7 +34,7 @@ func settleSeed(seed, final, command string) (string, error) {
 		return to.String(), nil
 	}
 	to.RawQuery = ""
-	return "", fmt.Errorf("%s forwards to another host, port or scheme (%s). To check it, run\n  %s %s", from.Host, to.Host, command, normalize.Redact(to.String()))
+	return "", fmt.Errorf("%s forwards to another host, port or scheme (%s). To check it, run\n  %s %s", from.Host, to.Host, command, normalize.RedactURL(to.String()))
 }
 
 const budgetAdvice = "The limit on requests, bytes or time was used up before the first page. Raise it in the configuration."
@@ -89,7 +89,7 @@ func noPagesReason(attempts []storage.URLAttempt, includeServerText bool, reason
 			from, e1 := url.Parse(first.RawURL)
 			to, e2 := url.Parse(first.Hops[n-2].ResolvedURL)
 			if e1 == nil && e2 == nil && from.Hostname() != to.Hostname() && crawl.SeedPartner(from, to) {
-				return "The site redirects to " + normalize.Redact(to.String()) + ". Start a new crawl at that address."
+				return "The site redirects to " + normalize.RedactURL(to.String()) + ". Start a new crawl at that address."
 			}
 		}
 		return "It leads to a different host, port, scheme or a private network. Open it in a browser, and crawl the address that you see there."
@@ -189,5 +189,5 @@ func checkSeedMove(old, next string, flags map[string]string, p seo.ProviderPoli
 	if reason == "" {
 		return nil
 	}
-	return fmt.Errorf("The site moved but %s uses the old address. Update the settings and run\n  %s crawl run %s", reason, programName(), normalize.Redact(next))
+	return fmt.Errorf("The site moved but %s uses the old address. Update the settings and run\n  %s crawl run %s", reason, programName(), normalize.RedactURL(next))
 }

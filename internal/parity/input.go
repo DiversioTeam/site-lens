@@ -90,7 +90,7 @@ func strictJSON(d *json.Decoder, depth int) bool {
 }
 
 func checkedURL(raw string, base *url.URL) (string, error) {
-	if raw == "" || len(raw) > 4096 || !utf8.ValidString(raw) || normalize.Redact(raw) != raw || strings.Contains(strings.ToLower(raw), "redacted-") || strings.HasPrefix(raw, "//") || strings.ContainsAny(raw, "#\\ \r\n\t") {
+	if raw == "" || len(raw) > 4096 || !utf8.ValidString(raw) || normalize.RedactURL(raw) != raw || strings.Contains(strings.ToLower(raw), "redacted-") || strings.HasPrefix(raw, "//") || strings.ContainsAny(raw, "#\\ \r\n\t") {
 		return "", errPlan
 	}
 	u, err := url.Parse(raw)

@@ -168,7 +168,7 @@ func decodeRows(s seo.ObservationSet, export []byte) (seo.ObservationSet, error)
 	if _, err := time.Parse(time.RFC3339, s.RetrievedAt); err != nil {
 		return s, fmt.Errorf("retrieved_at must include an RFC3339 timestamp and offset")
 	}
-	s.InspectionURL = normalize.Redact(s.InspectionURL)
+	s.InspectionURL = normalize.RedactURL(s.InspectionURL)
 	if export != nil {
 		if s.Rows != nil {
 			return s, fmt.Errorf("choose inline rows or an export, not both")
@@ -209,7 +209,7 @@ func decodeRows(s seo.ObservationSet, export []byte) (seo.ObservationSet, error)
 }
 
 func checkRow(s seo.ObservationSet, r *seo.Observation) error {
-	r.Page = normalize.Redact(strings.TrimSpace(r.Page))
+	r.Page = normalize.RedactURL(strings.TrimSpace(r.Page))
 	r.Query = normalize.Redact(strings.TrimSpace(r.Query))
 	r.SessionSource = normalize.Redact(strings.TrimSpace(r.SessionSource))
 	if (r.Page != "") != (s.Grain == "page" || s.Grain == "page_source") || (r.Query != "") != (s.Grain == "query") || (r.SessionSource != "") != (s.Grain == "page_source") {

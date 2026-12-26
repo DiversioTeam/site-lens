@@ -164,9 +164,9 @@ func (g *entityGraph) localID(value string) string {
 	ref, err := url.Parse(value)
 	base, baseErr := url.Parse(g.page.URL)
 	if err != nil || baseErr != nil {
-		return normalize.Redact(value)
+		return normalize.RedactURL(value)
 	}
-	return normalize.Redact(base.ResolveReference(ref).String())
+	return normalize.RedactURL(base.ResolveReference(ref).String())
 }
 
 func scalarValue(x any) string {

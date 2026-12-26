@@ -815,13 +815,13 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 			if (tag == "a" || tag == "area") && hasAttr(n, "href") {
 				rawHref := strings.TrimSpace(attr(n, "href"))
 				if rawHref != "" {
-					target := normalize.Redact(rawHref)
+					target := normalize.RedactURL(rawHref)
 					if resolved, _, ok := resolveHTTPLinkMustParse(baseURL, rawHref); ok {
 						if key, err := normalize.Normalize(resolved); err == nil {
 							target = key
 							// A section is a destination of its own.
 							if i := strings.IndexByte(rawHref, '#'); i >= 0 {
-								target += normalize.Redact(rawHref[i:])
+								target += normalize.RedactURL(rawHref[i:])
 							}
 						}
 					}
@@ -838,7 +838,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 							targets = append(targets, target)
 						}
 						if len(unlabelledExamples) < maxStoredUnlabelledLinks {
-							unlabelledExamples = append(unlabelledExamples, normalize.Redact(rawHref))
+							unlabelledExamples = append(unlabelledExamples, normalize.RedactURL(rawHref))
 						}
 					}
 				}

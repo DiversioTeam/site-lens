@@ -95,7 +95,7 @@ func indexRun(run RunSnapshot) evidence {
 				if e.imageAlt[p.URL] == nil {
 					e.imageAlt[p.URL] = make(map[string]bool)
 				}
-				target := normalize.Redact(img.URL)
+				target := normalize.RedactURL(img.URL)
 				known, seen := e.imageAlt[p.URL][target]
 				e.imageAlt[p.URL][target] = (!seen || known) && *img.HasAlt
 			}

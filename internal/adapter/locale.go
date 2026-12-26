@@ -153,7 +153,7 @@ func LocaleAudit(configJSON string, pages []storage.SavedPage, attempts []storag
 		row.Alternates = append(row.Alternates, alt)
 	}
 	for _, p := range pages {
-		key := normalize.Redact(p.NormalizedURL)
+		key := normalize.RedactURL(p.NormalizedURL)
 		row := get(key)
 		row.Declared = p.Lang
 		row.Threshold = templateThreshold(cfg.LocaleThresholds, key, p.Lang)
@@ -192,7 +192,7 @@ func LocaleAudit(configJSON string, pages []storage.SavedPage, attempts []storag
 	}
 	redirects, broken, headers := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, a := range attempts {
-		key := normalize.Redact(a.NormalizedURL)
+		key := normalize.RedactURL(a.NormalizedURL)
 		if a.RedirectStatus() != 0 {
 			redirects[key] = true
 		}

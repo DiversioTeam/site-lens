@@ -308,7 +308,7 @@ func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, block
 // AuditEntityPage consumes saved observations only. This review has no
 // influence on any crawl score or release decision.
 func AuditEntityPage(pageURL, locale string, markup *seo.EntityMarkup, blocks []seo.JSONLDRecord, passages *seo.PassageSet, profiles []seo.EntityProfile) seo.EntityPage {
-	g := entityGraph{page: seo.EntityPage{URL: normalize.Redact(pageURL), Locale: locale, Markup: markup}, ids: map[string]*graphNode{}}
+	g := entityGraph{page: seo.EntityPage{URL: normalize.RedactURL(pageURL), Locale: locale, Markup: markup}, ids: map[string]*graphNode{}}
 	g.parse(blocks)
 	var visible []visibleBlock
 	if passages != nil {

@@ -66,7 +66,7 @@ func localeReference(base, href, tag string) seo.HreflangReference {
 		ref.Error = "invalid_target"
 		return ref
 	}
-	ref.URL = normalize.Redact(target)
+	ref.URL = normalize.RedactURL(target)
 	if !u.IsAbs() {
 		ref.Error = "relative_target"
 	}

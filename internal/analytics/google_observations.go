@@ -75,7 +75,7 @@ func (g *googleReader) Fetch(ctx context.Context, domain string, manifest []byte
 		if err != nil || s.PeriodStart != retrieved.In(location).Format(time.DateOnly) {
 			return s, fmt.Errorf("inspection fetch requires today's date in the selected timezone")
 		}
-		if normalize.Redact(s.InspectionURL) != s.InspectionURL {
+		if normalize.RedactURL(s.InspectionURL) != s.InspectionURL {
 			return s, fmt.Errorf("inspection fetch requires a public URL without credential parameters")
 		}
 		endpoint = "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect"

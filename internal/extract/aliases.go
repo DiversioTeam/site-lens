@@ -187,7 +187,7 @@ func mediaHash(root *html.Node, base string) string {
 // imageKey drops the parts of a query that change how an image is delivered.
 // Any other part can name a different picture.
 func imageKey(raw string) string {
-	u, err := url.Parse(normalize.Redact(raw))
+	u, err := url.Parse(normalize.RedactURL(raw))
 	if err != nil {
 		return raw
 	}

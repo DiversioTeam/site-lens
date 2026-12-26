@@ -21,7 +21,7 @@ var projectionPlaceholder = regexp.MustCompile(`(?i)redacted-[0-9a-f]{32}`)
 // Replace only the exact authority. Keep the complete escaped request target,
 // including repeated slashes, trailing slash, query spelling and key order.
 func projectedURL(raw, public, preview string) string {
-	if !strings.HasPrefix(raw, public+"/") || strings.Contains(raw, "#") || projectionPlaceholder.MatchString(raw) || normalize.Redact(raw) != raw {
+	if !strings.HasPrefix(raw, public+"/") || strings.Contains(raw, "#") || projectionPlaceholder.MatchString(raw) || normalize.RedactURL(raw) != raw {
 		return ""
 	}
 	return preview + raw[len(public):]
@@ -187,7 +187,7 @@ func projectGraph(snap report.RunSnapshot, original *seo.GraphAudit, f QueryFilt
 	target := ""
 	if f.Destination != "" {
 		raw := f.Destination
-		if strings.Contains(raw, "#") || normalize.Redact(raw) != raw || projectionPlaceholder.MatchString(raw) {
+		if strings.Contains(raw, "#") || normalize.RedactURL(raw) != raw || projectionPlaceholder.MatchString(raw) {
 			return nil, 0, fmt.Errorf("expected a non-sensitive destination without a fragment")
 		}
 		p.Requested, err = normalize.Normalize(raw)

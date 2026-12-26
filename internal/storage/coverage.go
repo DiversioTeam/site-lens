@@ -114,7 +114,7 @@ func (db *DB) HiddenAddress(runID int64, shown string) (string, error) {
 		if err := pages.Scan(&key, &raw); err != nil {
 			return "", err
 		}
-		if normalize.Redact(key) != shown && normalize.Redact(raw) != shown {
+		if normalize.RedactURL(key) != shown && normalize.RedactURL(raw) != shown {
 			continue
 		}
 		if found != "" && found != key {

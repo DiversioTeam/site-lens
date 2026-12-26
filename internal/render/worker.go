@@ -84,7 +84,7 @@ func (r *Runner) Observe(parent context.Context, f *crawl.FetchResult, raw seo.P
 		o.Reason = "document_limit"
 		return o
 	}
-	if u.User != nil || normalize.Redact(f.FinalURL) != f.FinalURL {
+	if u.User != nil || normalize.RedactURL(f.FinalURL) != f.FinalURL {
 		o.Reason = "sensitive_url"
 		return o
 	}
@@ -233,7 +233,7 @@ func (r *Runner) asset(ctx context.Context, msg workerMessage, job startMessage,
 		return answer
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, msg.URL, nil)
-	if err != nil || req.URL.User != nil || req.URL.Fragment != "" || normalize.Redact(msg.URL) != msg.URL ||
+	if err != nil || req.URL.User != nil || req.URL.Fragment != "" || normalize.RedactURL(msg.URL) != msg.URL ||
 		req.URL.Scheme != doc.Scheme || (doc.Scheme != "https" && doc.Scheme != "http") {
 		o.Blocked++
 		return answer

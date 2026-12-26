@@ -391,6 +391,7 @@ func TestCheckpointKeepsHiddenNestedAddresses(t *testing.T) {
 		"?Policy=shipping?code=private-value&x=1", "?Policy=short?" + strings.Repeat("x", 40), "?a=1;jsessionid=private-value/more", "?a=1;a/b.token=private-value",
 		"?Policy=privacy?utm_source=newsletter-2026-annual-report", "?a=1;next=/cb?token%3Dprivate-value", "?a=1;token=one?private-value", "?a=1;token=?private-value",
 		"?a=1;=%2Fcb%3Ftoken%3Dprivate-value", "?a=1;x/token=private-value", "docs/token=1?page=2", "path;token='private-value", "?%74oken=secret'private-value", "?next=%2Fcb%3Ftoken%3Dsecret'private-value", "?token=\"private-value\"",
+		"?token=part1 private-value", "?a=1 b&token=\"private-value\"", "?state=api_key%3Dprivate-value%26foo%3Dbar", "?state=token=private-value", "?next=%2Fcb%3Ftoken%3Dpart1 private-value", "?Policy=privacy terms and conditions for 2026 newsletter", "?Policy=redacted-prefix-and-forty-characters-of-private-value",
 	} {
 		s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin + "/"}, nil)
 		if err := s.AddDiscovered("https://outside.example/"+suffix, checkpointOrigin, 0, false); err != nil {
@@ -401,7 +402,7 @@ func TestCheckpointKeepsHiddenNestedAddresses(t *testing.T) {
 		}
 	}
 	id := normalize.Redact("?key=sample")[len("?key="):]
-	for _, key := range []string{"?next=" + id + "'private-value", "?next=" + id + "?private-value", "?next=/path?code=" + id + "'private-value", "?next=/cb?token%3Dprivate-value"} {
+	for _, key := range []string{"?next=" + id + "'private-value", "?next=" + id + "?private-value", "?next=" + id + "')private-value", "?next=" + id + "',private-value", "?next=" + id + "''private-value", "?Policy=" + id + "'private-value", "?Policy=" + id + "')private-value", "?next=/path?code=" + id + "'private-value", "?next=/cb?token%3Dprivate-value"} {
 		if !unsafeCheckpointReference("https://outside.example/" + key) {
 			t.Error("accepted", key)
 		}
@@ -410,16 +411,19 @@ func TestCheckpointKeepsHiddenNestedAddresses(t *testing.T) {
 
 // A page can hold any link. What Redact hid must never prevent a pause.
 func TestRedactionAndCheckpointAgree(t *testing.T) {
-	parts := strings.Fields("' ? & ; # = ( mailto: , %3D %3F %26 %2F %40 %25 %253D / @ token next page Policy 2 + %20 // https:// secret : %zz [x]")
+	parts := strings.Fields("' ? & ; # = ( mailto: , %3D %3F %26 %2F %40 %25 %253D / @ token next page Policy 2 + %20 ~ redacted- // https:// secret : %zz [x]")
 	random := rand.New(rand.NewSource(1))
 	for range 20000 {
 		raw := "https://outside.example/"
 		for range 2 + random.Intn(9) {
-			raw += parts[random.Intn(len(parts))]
+			raw += strings.ReplaceAll(parts[random.Intn(len(parts))], "~", " ")
 		}
-		clean := normalize.Redact(raw)
-		if normalize.Redact(clean) != clean || unsafeCheckpointReference(clean) {
+		clean := normalize.RedactURL(raw)
+		if normalize.RedactURL(clean) != clean || unsafeCheckpointReference(clean) {
 			t.Error(raw, clean)
+		}
+		if key, err := normalize.Normalize(raw); err == nil && unsafeCheckpointReference(key) {
+			t.Error("address", raw, key)
 		}
 	}
 }

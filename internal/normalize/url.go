@@ -61,7 +61,7 @@ func Normalize(raw string) (string, error) {
 	u.User = nil
 	u.Fragment = ""
 	u.RawFragment = ""
-	return Redact(u.String()), nil
+	return RedactURL(u.String()), nil
 }
 
 // NormalizeKey is like Normalize but also removes the scheme for

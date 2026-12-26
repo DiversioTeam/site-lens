@@ -132,7 +132,7 @@ func executeScheduled(ctx context.Context, job schedule.Job) (schedule.Result, e
 	if err != nil {
 		return result, err
 	}
-	runtime.SeedURL = normalize.Redact(seed)
+	runtime.SeedURL = normalize.RedactURL(seed)
 	if err := sched.BindSeed(runtime); err != nil {
 		return result, err
 	}

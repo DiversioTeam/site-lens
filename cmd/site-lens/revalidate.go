@@ -51,7 +51,7 @@ func settledBefore(db *storage.DB, id int64, raw string) (string, error) {
 		return "", err
 	}
 	previous, err := storage.UnmarshalConfig(base.ConfigJSON)
-	if err != nil || raw != normalize.Redact(raw) {
+	if err != nil || raw != normalize.RedactURL(raw) {
 		return "", nil
 	}
 	key, err := normalize.Normalize(raw)

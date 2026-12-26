@@ -85,7 +85,7 @@ func (p Plan) validate() error {
 		return errors.New("invalid schedule crawl limits")
 	}
 	u, err := url.Parse(p.URL)
-	if err != nil || len(p.URL) > 4096 || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || strings.HasSuffix(u.Host, ":") || strings.ContainsAny(p.URL, "?#\\ \t\r\n") || normalize.Redact(p.URL) != p.URL {
+	if err != nil || len(p.URL) > 4096 || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || strings.HasSuffix(u.Host, ":") || strings.ContainsAny(p.URL, "?#\\ \t\r\n") || normalize.RedactURL(p.URL) != p.URL {
 		return errors.New("schedule URL must be absolute HTTP(S) without credentials, query or fragment")
 	}
 	if u.Port() != "" {

@@ -65,8 +65,8 @@ WHERE l.run_id=? AND l.is_internal=1 ORDER BY l.id,o.position`, runID)
 		if err := rows.Scan(&anchor.Source, &anchor.Target, &anchor.Placement, &anchor.Position, &anchor.Text); err != nil {
 			return false, err
 		}
-		anchor.Source = normalize.Redact(anchor.Source)
-		anchor.Target = normalize.Redact(anchor.Target)
+		anchor.Source = normalize.RedactURL(anchor.Source)
+		anchor.Target = normalize.RedactURL(anchor.Target)
 		anchor.Text = normalize.Redact(anchor.Text)
 		visit(anchor)
 	}

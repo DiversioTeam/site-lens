@@ -21,10 +21,11 @@ var (
 		`|(?:^|[-_.])(?:auth|access|reset|recovery|verify|verification|confirm|confirmation|activation|login|invite|invitation|security|otp|pass)[-_.]?code$` +
 		`|(?:^|[-_.])(?:api|auth|access|private|secret|signing|encryption|client|consumer|license|reset|activation|share|sharing)[-_.]?key(?:[-_.]?id)?$`)
 	jsonName    = regexp.MustCompile(`"([^"]+)"[\s+]*:[\s+]*"[^"]`)
+	digests     = regexp.MustCompile(`redacted-[a-f0-9]{32}`)
 	digestValue = regexp.MustCompile(`^redacted-[a-f0-9]{32}$`)
 	// One address and nothing else. In text, a quote or a space ends an address.
 	oneAddress  = regexp.MustCompile(`^(?:(?:[A-Za-z][A-Za-z0-9+.-]*:)?//|[/?])\S*$`)
-	hostAndPort = regexp.MustCompile(`^[^:()\[\],']+:[0-9]+[()\[\],']`)
+	hostAndPort = regexp.MustCompile(`^(?:localhost|[^:()\[\],']+\.[^:()\[\],']+):[0-9]+[()\[\],]`)
 )
 
 // Redact removes URL userinfo and replaces known credential parameters with
@@ -58,7 +59,14 @@ func Redact(s string) string {
 
 // RedactURL is Redact for one address. A quote or a space belongs to it here.
 func RedactURL(s string) string {
-	s, _ = hideFields(hideUserInfo(s))
+	// What is left after one pass can read like a name and password.
+	for range 4 {
+		next, _ := hideFields(hideUserInfo(s))
+		if next == s {
+			break
+		}
+		s = next
+	}
 	return s
 }
 
@@ -133,10 +141,9 @@ func hideFields(s string) (hidden string, found bool) {
 		// front of it, it starts the query of a nested address.
 		for encoded := encodedSecret(field); ; {
 			part, _, more := strings.Cut(field, "?")
-			name, value, ok := strings.Cut(part, "=")
-			if ok && (encoded || secretName(name, value)) {
+			if start := secretStart(part, encoded); start > 0 {
 				found = true
-				out.WriteString(name + "=" + opaque(field[len(name)+1:]))
+				out.WriteString(field[:start] + opaque(field[start:]))
 				break
 			}
 			if encoded { // The equals sign can be encoded too.
@@ -153,6 +160,29 @@ func hideFields(s string) (hidden string, found bool) {
 		}
 	}
 	return out.String(), found
+}
+
+// secretStart returns where the secret in one parameter begins, or 0. A second
+// name can stand in the value, as in state=token=secret.
+func secretStart(part string, encoded bool) int {
+	name, value, ok := strings.Cut(part, "=")
+	if !ok {
+		return 0
+	}
+	start := len(name) + 1
+	if encoded || secretName(name, value) {
+		return start
+	}
+	for {
+		name, value, ok = strings.Cut(value, "=")
+		if !ok {
+			return 0
+		}
+		start += len(name) + 1
+		if credential(unescape(name), value) {
+			return start
+		}
+	}
 }
 
 func secretName(name, value string) bool {
@@ -183,8 +213,8 @@ func encodedSecret(value string) bool {
 				host = after[:i]
 			}
 			// Words between an address and an email address are a sentence.
-			user, _, ok := strings.Cut(host, "@")
-			if ok && !besideEmail(user) && (strings.Contains(user, ":") || !strings.ContainsAny(user, " \t\r\n")) {
+			at := strings.LastIndexByte(host, '@')
+			if user := host[:max(at, 0)]; at >= 0 && !besideEmail(user) && (strings.Contains(user, ":") || !strings.ContainsAny(user, " \t\r\n")) {
 				return true
 			}
 			rest = after
@@ -193,9 +223,15 @@ func encodedSecret(value string) bool {
 			for more := true; more; {
 				var part string
 				part, _, more = strings.Cut(field, "?")
-				key, v, ok := strings.Cut(part, "=")
-				if whole := field[min(len(field), len(key)+1):]; ok && credential(key, v) && whole != opaque(whole) {
-					return true
+				for start, v := 0, part; ; {
+					key, rest, ok := strings.Cut(v, "=")
+					if !ok {
+						break
+					}
+					start, v = start+len(key)+1, rest
+					if credential(key, v) && field[start:] != opaque(field[start:]) {
+						return true
+					}
 				}
 				field = field[min(len(field), len(part)+1):]
 			}
@@ -242,11 +278,19 @@ func opaque(value string) string {
 	return "redacted-" + hex.EncodeToString(digest[:16]) + value[end:]
 }
 
+// A key that is hidden already must not make a short value long.
+func longPolicy(value string) bool {
+	if digest := digests.FindStringIndex(value); digest != nil && digest[0] == 0 {
+		return true
+	}
+	return len(value) >= 40 && len(digests.ReplaceAllString(value, "")) >= 40
+}
+
 var brackets = strings.NewReplacer("[", ".", "]", "")
 
 // credential reads auth[token] like auth.token. A signed policy is long. Other
 // uses of that word, as in policy=shipping, are short.
 func credential(key, value string) bool {
 	key = strings.ToLower(brackets.Replace(key))
-	return credentialKey.MatchString(key) || key == "policy" && len(value) >= 40 && !strings.Contains(value, "redacted-")
+	return credentialKey.MatchString(key) || key == "policy" && longPolicy(value)
 }

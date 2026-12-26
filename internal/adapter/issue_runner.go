@@ -321,7 +321,7 @@ func ensureScopedPageURLsExist(inputs []extract.IssuePage, pageURLs []string) er
 	}
 	for _, pageURL := range pageURLs {
 		if !seen[pageURL] {
-			return fmt.Errorf("scoped issue rerun URL %q is not a saved page in this run", normalize.Redact(pageURL))
+			return fmt.Errorf("scoped issue rerun URL %q is not a saved page in this run", normalize.RedactURL(pageURL))
 		}
 	}
 	return nil
@@ -457,7 +457,7 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 		if err != nil {
 			return nil, fmt.Errorf("decode extraction payloads for page %q: %w", page.NormalizedURL, err)
 		}
-		control := controls[normalize.Redact(page.NormalizedURL)]
+		control := controls[normalize.RedactURL(page.NormalizedURL)]
 		var markup *seo.EntityMarkup
 		var locale *seo.LocaleEvidence
 		if page.Indexing != nil {
