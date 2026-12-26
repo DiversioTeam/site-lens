@@ -247,6 +247,7 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 		updateCurrent = true
 	} else {
 		updateCurrent = boolFlag(flags, "update-current")
+		outDir = filepath.Clean(outDir)
 		data.RunKey, err = reportRunKey(db.Path(), data)
 		if err != nil {
 			return err

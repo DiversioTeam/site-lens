@@ -86,6 +86,13 @@ func TestReportOutputOwnership(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Use the same path for the ownership check and the eventual write.
+	if err := os.MkdirAll("parent/child", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("parent/child", "alias"); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		db, id, dir string
 		ok          bool
@@ -96,6 +103,7 @@ func TestReportOutputOwnership(t *testing.T) {
 		{"two.db", "1", "empty", false},
 		{"one.db", "1", "notes", false},
 		{"one.db", "1", "damaged", false},
+		{"one.db", "1", "alias/../notes", false},
 	} {
 		err := run([]string{"--db", tc.db, "report", "generate", "--run", tc.id, "--read-only", "--out", tc.dir})
 		if (err == nil) != tc.ok || err != nil && !strings.Contains(err.Error(), "empty folder") {
