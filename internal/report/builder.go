@@ -119,7 +119,10 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			}
 		}
 	}
-	otherForm, otherFormLinks := currentEvidence.otherForm()
+	otherForm, otherFormLinks, ownLinks := currentEvidence.otherForm()
+	if otherFormLinks <= max(len(currentEvidence.pages), ownLinks) {
+		otherForm, otherFormLinks = "", 0 // A few old links need no advice.
+	}
 	data := ReportData{
 		SampleHealth:   sample,
 		Rendering:      current.Rendering,

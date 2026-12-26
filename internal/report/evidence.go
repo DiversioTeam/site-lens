@@ -153,9 +153,7 @@ func (e evidence) unavailableReason() string {
 		return "Discovery sources are incomplete"
 	case incompleteRules(e.ruleVersion()):
 		return "Incomplete or mixed rule evaluation"
-	}
-	if host, n := e.otherForm(); n > len(e.pages) {
-		return "Most links lead to " + host + ", which this crawl did not read"
+
 	}
 	// Multiple reasons can apply. Emit them in a stable priority order.
 	reasons := make(map[string]bool)
@@ -164,9 +162,12 @@ func (e evidence) unavailableReason() string {
 	}
 	untested := e.run.Scheduled > e.run.Attempted || reasons["budget"] || reasons["request_limit"] || reasons["unobserved"]
 	family := reasons["session_limit"] || reasons["query_family_limit"] || reasons["calendar_limit"] || reasons["template_limit"]
+	otherHost, otherLinks, ownLinks := e.otherForm()
 	switch {
 	case reasons["rate_limited"]:
 		return "The site limited requests. Try again later"
+	case otherLinks > max(len(e.pages), ownLinks):
+		return "Most links lead to " + otherHost + ", which this crawl did not read"
 	case family && !untested:
 		return "Crawl sampled a limited URL family"
 	case e.run.CompletionReason == "budget" || e.run.CompletionReason == "" && e.run.Scheduled > e.run.Attempted || reasons["budget"] || reasons["request_limit"] || reasons["unobserved"]:
@@ -435,20 +436,35 @@ func surplusHeadings(usual map[string]bool, keys, elements []string) ([]string, 
 	return extra, shown
 }
 
-// otherForm counts linked addresses on the same host with or without www.
-// The crawl stays on its own host, so it reads none of them.
-func (e evidence) otherForm() (host string, links int) {
+// otherForm counts linked addresses on the same host with or without www, next
+// to the linked addresses that belong to the crawl. A crawl stays on its own
+// hosts, so it reads none of the first kind.
+func (e evidence) otherForm() (host string, links, own int) {
 	seen := map[string]bool{}
+	hosts := map[string]int{}
 	for _, l := range e.run.Links {
-		if l.IsInternal || seen[l.TargetURL] || e.attempts[l.TargetURL].URL != "" || !onlyWWWDiffers(l.SourceURL, l.TargetURL) {
+		if seen[l.TargetURL] {
+			continue
+		}
+		if l.IsInternal {
+			seen[l.TargetURL] = true
+			own++
+			continue
+		}
+		if e.attempts[l.TargetURL].URL != "" || !onlyWWWDiffers(l.SourceURL, l.TargetURL) {
 			continue
 		}
 		seen[l.TargetURL] = true
 		if u, err := url.Parse(l.TargetURL); err == nil {
-			host = u.Host
+			hosts[strings.ToLower(u.Host)]++
 		}
 	}
-	return host, len(seen)
+	for h, n := range hosts {
+		if n > links || n == links && h < host {
+			host, links = h, n
+		}
+	}
+	return host, links, own
 }
 
 // onlyWWWDiffers reports two forms of one address, with and without www.

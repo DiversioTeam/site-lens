@@ -259,7 +259,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
  {{with outsideStart .}}<p>{{.}}</p>{{end}}
  {{with closedPages .}}<div>These pages ask search engines not to list them. That is right for a basket or an old archive. A page that customers look for should be open.</div>
  <ul class="clean">{{range .}}<li>{{if webAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{.}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>{{end}}
- {{if .Run.OtherFormLinks}}<p>The pages link to {{.Run.OtherFormLinks}} {{if eq .Run.OtherFormLinks 1}}address{{else}}addresses{{end}} at {{.Run.OtherForm}}, the other form of this address. We did not read them. Start the review there to include them.</p>{{end}}
+ {{if .Run.OtherFormLinks}}<p>The pages link to {{.Run.OtherFormLinks}} {{if eq .Run.OtherFormLinks 1}}address{{else}}addresses{{end}} at {{.Run.OtherForm}}, the other form of this address. {{if eq .Run.OtherFormLinks 1}}We did not read it.{{else}}We did not read them.{{end}} Start the review there.</p>{{end}}
  {{if .Run.LeftOut}}<p>{{.Run.LeftOut}} {{if eq .Run.LeftOut 1}}address{{else}}addresses{{end}} left out because of the limit on requests.</p>{{end}}
  {{with .Run.Waiting}}<p>The site names at least {{.}} more {{if eq . 1}}address{{else}}addresses{{end}}. {{with $.Coverage.PageCount}}This report covers the first {{.}} {{if eq . 1}}page{{else}}pages{{end}}.{{end}}</p>{{end}}
       {{with .Coverage.DispositionCounts}}

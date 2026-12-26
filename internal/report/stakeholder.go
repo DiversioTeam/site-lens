@@ -205,7 +205,7 @@ func plainFindings(data ReportData) []PlainFinding {
 		row := &rows[len(rows)-1]
 		for _, ex := range g.Examples {
 			if len(ex.Elements) > 0 && slices.Contains(row.Examples, ex.URL) {
-				element := g.commonElement(ex.Elements)
+				element := g.commonElement(ex.Elements, examples)
 				// Skips store the previous heading followed by the one that jumps.
 				if g.Code == "heading_level_skip" && len(ex.Elements) > 1 {
 					element = ex.Elements[1]

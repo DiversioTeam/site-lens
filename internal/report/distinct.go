@@ -150,8 +150,9 @@ func (g IssueGroupSummary) firstDetails() string {
 	return g.Examples[0].Details
 }
 
-// commonElement picks the element that most of the example pages share.
-func (g IssueGroupSummary) commonElement(elements []string) string {
+// commonElement picks the element that most of the pages share. The pages are
+// the ones in the row, so copies and pages for review have no vote.
+func (g IssueGroupSummary) commonElement(elements, pages []string) string {
 	best, most := elements[0], 0
 	if g.Code == extract.IssueCodeHeadingLevelSkip {
 		return best // These come in pairs.
@@ -159,7 +160,7 @@ func (g IssueGroupSummary) commonElement(elements []string) string {
 	for _, s := range elements {
 		n := 0
 		for _, ex := range g.Examples {
-			if slices.Contains(ex.Elements, s) {
+			if slices.Contains(pages, ex.URL) && slices.Contains(ex.Elements, s) {
 				n++
 			}
 		}

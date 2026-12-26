@@ -1722,21 +1722,18 @@ func comparableText(raw string) string {
 // Leftover separators, such as "||", join two addresses or end one.
 func brokenShareImage(values map[string][]string) string {
 	first := ""
-	for key, list := range values {
-		if !strings.EqualFold(strings.TrimSpace(key), "og:image") {
+	for _, raw := range collectMetaValuesIgnoreCase(values, "og:image") {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
 			continue
 		}
-		for _, raw := range list {
-			raw = strings.TrimSpace(raw)
-			if raw == "" {
-				continue
-			}
-			if _, err := url.Parse(raw); err == nil && !strings.Contains(raw, "||") {
-				return ""
-			}
-			if first == "" {
-				first = normalize.Redact(raw)
-			}
+		u, err := url.Parse(raw)
+		web := err == nil && (strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https")) && u.Host != ""
+		if err == nil && (u.Scheme == "" || web) && !strings.Contains(raw, "||") {
+			return ""
+		}
+		if first == "" {
+			first = normalize.Redact(raw)
 		}
 	}
 	return first

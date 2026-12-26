@@ -1036,7 +1036,7 @@ func TestWarningLinksComeFirst(t *testing.T) {
 func TestShareImageMustBeAnAddress(t *testing.T) {
 	for raw, bad := range map[string]bool{
 		"https://site.test/a.jpg": false, "/a.jpg": false, "https://site.test/my photo.jpg": false,
-		"https://site.test||": true, "https://site.test/a.jpg||https://site.test/b.jpg": true, "http://[bad": true,
+		"https://site.test||": true, "https://site.test/a.jpg||https://site.test/b.jpg": true, "http://[bad": true, "https://": true, "javascript:void(0)": true, "data:image/png;base64,AA": true, "//cdn.site.test/a.jpg": false,
 	} {
 		page := IssuePage{URL: "https://site.test/", StatusCode: 200, ContentType: "text/html", OGTags: map[string][]string{"og:image": {raw}}}
 		found := false
