@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -18,6 +19,10 @@ func protectOutput(database, path string) error {
 	if database == "" || database == ":memory:" || path == "" {
 		return nil
 	}
+	full, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
 	db, err := filepath.Abs(database)
 	if err != nil {
 		return err
@@ -30,9 +35,9 @@ func protectOutput(database, path string) error {
 		if name == "" {
 			continue
 		}
-		for _, suffix := range []string{"", "-wal", "-shm"} {
+		for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
 			protected := name + suffix
-			for _, out := range []string{path, filepath.Clean(path)} {
+			for _, out := range []string{path, full} {
 				if sameFile(out, protected) || filepath.Base(out) == filepath.Base(protected) && sameFile(rawParent(out), filepath.Dir(protected)) {
 					return fmt.Errorf("choose another output path. This one belongs to the database")
 				}
@@ -97,6 +102,9 @@ func reportRunKey(database string, data report.ReportData) (string, error) {
 }
 
 func checkReportFolder(dir string, data report.ReportData) error {
+	if st, err := os.Lstat(filepath.Clean(dir)); err == nil && !st.IsDir() {
+		return fmt.Errorf("%s is not a real folder. Choose a new or empty folder with --out", dir)
+	}
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) || err == nil && len(entries) == 0 {
 		return nil
@@ -112,6 +120,63 @@ func checkReportFolder(dir string, data report.ReportData) error {
 		}
 	}
 	return fmt.Errorf("cannot confirm that %s belongs to run %d in this database. Choose a new or empty folder with --out", dir, data.Run.ID)
+}
+
+// Claim a folder for one run. Creating the manifest is a single step, so of two
+// reports that start together only one gets the folder. The result undoes a
+// claim that was not used.
+func claimReportFolder(dir string, data report.ReportData) (func(), error) {
+	keep := func() {}
+	if err := checkReportFolder(dir, data); err != nil {
+		return keep, err
+	}
+	if err := os.MkdirAll(filepath.Dir(filepath.Clean(dir)), 0700); err != nil {
+		return keep, err
+	}
+	err := os.Mkdir(dir, 0700)
+	created := err == nil
+	if err != nil && !os.IsExist(err) {
+		return keep, err
+	}
+	claim, err := json.Marshal(report.PackageManifest{RunKey: data.RunKey, RunID: data.Run.ID})
+	if err != nil {
+		return keep, err
+	}
+	name := filepath.Join(dir, report.FileManifestJSON)
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if os.IsExist(err) {
+		return keep, checkReportFolder(dir, data)
+	}
+	if err != nil {
+		return keep, err
+	}
+	undo := func() {
+		// A second report of the same run can have finished in the meantime.
+		if b, err := os.ReadFile(name); err == nil && bytes.Equal(b, claim) {
+			os.Remove(name)
+		}
+		if created {
+			os.Remove(dir) // Only an empty folder goes.
+		}
+	}
+	_, err = f.Write(claim)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		undo()
+		return keep, err
+	}
+	return undo, nil
+}
+
+// printAll reports output that did not arrive. Programs read these formats, so
+// half a document must not look like success.
+func printAll(text string) error {
+	if _, err := os.Stdout.WriteString(text); err != nil {
+		return fmt.Errorf("the output is incomplete: %w", err)
+	}
+	return nil
 }
 
 func writePackage(database string, data report.ReportData, dir string, current bool) (*report.PackageManifest, error) {

@@ -1412,7 +1412,7 @@ func TestRecoverySpacingAndFinalSignIn(t *testing.T) {
 	}
 	o.finalize = func(context.Context) error { return nil }
 	stats, err := o.Run(t.Context(), 1)
-	if err != nil || fmt.Sprint(points) != "[1 51 52]" || stats.QueueLen != 0 {
+	if err != nil || fmt.Sprint(points) != "[1 11 21 31 41 51 52]" || stats.QueueLen != 0 {
 		t.Fatal(stats, err, points)
 	}
 }

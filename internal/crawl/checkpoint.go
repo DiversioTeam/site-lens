@@ -21,7 +21,7 @@ import (
 
 // Leave room in the enclosing checkpoint for attempt and backoff state.
 // Checkpoints are local, versioned data, never a source of crawl authority.
-const maxFrontierBytes = 60 << 20
+const maxFrontierBytes = 240 << 20
 
 type frontierCheckpoint struct {
 	SampleSeed     string                      `json:"sample_seed,omitempty"`
@@ -63,6 +63,7 @@ type checkpointRule struct {
 
 var (
 	errUnsafeFrontier  = errors.New("cannot resume frontier with credential-bearing, redacted or invalid request data")
+	errQueueTooLong    = errors.New("too many addresses are waiting to save the place")
 	errInvalidFrontier = errors.New("invalid or incompatible scheduler checkpoint")
 	redactedToken      = regexp.MustCompile(`(?i)redacted-[0-9a-f]{32}`)
 )
@@ -210,8 +211,11 @@ func (s *Scheduler) Snapshot() (json.RawMessage, error) {
 		return nil, err
 	}
 	raw, err := json.Marshal(cp)
-	if err != nil || len(raw) > maxFrontierBytes {
-		return nil, errors.New("scheduler checkpoint exceeds format or 60 MiB limit")
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxFrontierBytes {
+		return nil, errQueueTooLong
 	}
 	return raw, nil
 }
@@ -464,4 +468,25 @@ func (s *Scheduler) Restore(raw json.RawMessage) error {
 	p.requests, p.retryAt = cp.Requests, cp.RetryAt
 	p.deadline = time.Now().Add(cp.RemainingTime)
 	return nil
+}
+
+// ChargeRequests counts requests that a site received after the restored
+// point. Reading those pages again must not lift the limits of the crawl.
+func (s *Scheduler) ChargeRequests(urls []string) (charged int) {
+	p := s.policy
+	for _, raw := range urls {
+		u, err := url.Parse(raw)
+		if err != nil {
+			continue
+		}
+		origin, err := p.check(u, false)
+		p.mu.Lock()
+		if err == nil && p.remaining > 0 && p.requests[origin] < p.perOrigin {
+			p.requests[origin]++
+			p.remaining--
+			charged++
+		}
+		p.mu.Unlock()
+	}
+	return charged
 }
