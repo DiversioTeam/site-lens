@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS crawl_checkpoints (
 );
 `
 
-const maxCheckpointBytes = 64 << 20
+const maxCheckpointBytes = 256 << 20
 
 var checkpointHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
@@ -42,7 +42,7 @@ func validateCheckpoint(c seo.CrawlCheckpoint) error {
 		return errors.New("invalid checkpoint configuration hash")
 	}
 	if len(c.Payload) > maxCheckpointBytes {
-		return errors.New("checkpoint exceeds 64 MiB")
+		return errors.New("checkpoint exceeds 256 MiB")
 	}
 	body := bytes.TrimSpace(c.Payload)
 	if len(body) == 0 || body[0] != '{' || !utf8.Valid(c.Payload) || !json.Valid(c.Payload) {
@@ -85,7 +85,7 @@ func (db *DB) PauseRun(id int64, c seo.CrawlCheckpoint, m seo.RunMetrics, covera
 		return err
 	}
 	if len(data) > maxCheckpointBytes {
-		return errors.New("paused coverage exceeds 64 MiB")
+		return errors.New("paused coverage exceeds 256 MiB")
 	}
 	tx, err := db.conn.Begin()
 	if err != nil {
@@ -240,32 +240,85 @@ func (db *DB) RecoveryPoint(id int64, c seo.CrawlCheckpoint, m seo.RunMetrics, v
 	return err
 }
 
+// Recoverable reports whether a run left a recovery point.
+func (db *DB) Recoverable(id int64) (ok bool, err error) {
+	err = db.conn.QueryRow("SELECT EXISTS(SELECT 1 FROM crawl_recovery WHERE run_id=?)", id).Scan(&ok)
+	return
+}
+
+// Recovery describes the work after the last recovery point.
+type Recovery struct {
+	Pages    int      // saved pages that will be read again
+	Requests []string // each address the crawl had already asked for
+}
+
+// withoutRequest reports an outcome that the crawl decided on its own, so the
+// server was never asked.
+func withoutRequest(outcome string) bool {
+	switch seo.AttemptStatus(outcome) {
+	case seo.AttemptRobotsDenied, seo.AttemptRobotsUnavailable, seo.AttemptFilteredOut, seo.AttemptBudgetExceeded, seo.AttemptOutOfScope, seo.AttemptRateLimited:
+		return true
+	}
+	return false
+}
+
+func tailRequests(tx *sql.Tx, id int64) ([]string, error) {
+	rows, err := tx.Query(`SELECT a.raw_url,coalesce(h.hops_json,''),coalesce(a.error_type,'') FROM url_attempts a LEFT JOIN attempt_history h ON h.attempt_id=a.id
+ WHERE a.run_id=?1 ORDER BY a.id LIMIT -1 OFFSET (SELECT attempted FROM crawl_recovery WHERE run_id=?1)`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var raw, history, outcome string
+		if err := rows.Scan(&raw, &history, &outcome); err != nil {
+			return nil, err
+		}
+		var hops []seo.ResponseHop
+		if json.Unmarshal([]byte(history), &hops) != nil || len(hops) == 0 {
+			hops = []seo.ResponseHop{{RequestURL: raw, Termination: outcome}}
+		}
+		for _, h := range hops {
+			if h.StatusCode > 0 || !withoutRequest(h.Termination) {
+				out = append(out, h.RequestURL)
+			}
+		}
+	}
+	return out, rows.Err()
+}
+
 // RecoverRun discards only the unfinished tail. Verify the restored checkpoint
 // against the stored row counts and digest before making the pause visible.
-func (db *DB) RecoverRun(id int64, writer bool) (bool, error) {
+// Call accept with that checkpoint before anything is final. If it returns an
+// error, every saved page stays. The result lists each request of the tail.
+func (db *DB) RecoverRun(id int64, accept func(seo.CrawlCheckpoint, Recovery) error) (*Recovery, error) {
 	tx, err := db.conn.Begin()
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	defer tx.Rollback()
 	var state string
 	err = tx.QueryRow(`SELECT state FROM runs JOIN crawl_recovery ON id=run_id WHERE id=?`, id).Scan(&state)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	if state == "running" && !writer {
-		run := &Run{ID: id, State: state}
-		if err := checkRunOwner(tx, run); err != nil {
-			return false, err
-		}
-		if run.State != "stopped" {
-			return false, nil
-		}
-	} else if state != "failed" && state != "running" {
-		return false, nil
+	run := &Run{ID: id, State: state}
+	if err := checkRunOwner(tx, run); err != nil {
+		return nil, err
+	}
+	if run.State != "failed" && run.State != "stopped" {
+		return nil, nil
+	}
+	out := new(Recovery)
+	if err := tx.QueryRow(`SELECT (SELECT count(*) FROM saved_pages WHERE run_id=?1)-saved FROM crawl_recovery WHERE run_id=?1`, id).Scan(&out.Pages); err != nil {
+		return nil, err
+	}
+	if out.Requests, err = tailRequests(tx, id); err != nil {
+		return nil, err
 	}
 	for _, q := range []string{
 		`UPDATE runs SET state='paused',failed_at=NULL,paused_at=datetime('now'),
@@ -281,11 +334,18 @@ func (db *DB) RecoverRun(id int64, writer bool) (bool, error) {
 		`DELETE FROM crawl_recovery WHERE run_id=?`,
 	} {
 		if _, err = tx.Exec(q, id); err != nil {
-			return false, err
+			return nil, err
 		}
 	}
-	if _, err = readCheckpoint(tx, id); err != nil {
-		return false, err
+	cp, err := readCheckpoint(tx, id)
+	if err != nil {
+		return nil, err
 	}
-	return true, tx.Commit()
+	if cp == nil {
+		return nil, fmt.Errorf("run %d has no durable checkpoint", id)
+	}
+	if err = accept(*cp, *out); err != nil {
+		return nil, err
+	}
+	return out, tx.Commit()
 }

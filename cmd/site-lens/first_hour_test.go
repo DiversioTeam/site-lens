@@ -352,8 +352,8 @@ func TestWriteRecovery(t *testing.T) {
 			}
 			db.Conn().Exec("DROP TRIGGER refuse")
 			row, _ := db.GetRun(1)
-			if row.State != "paused" || row.SavedPages != row.Attempted {
-				t.Fatal(row.State, row.SavedPages, row.Attempted)
+			if pages, _ := db.ListPages(1); row.State != "failed" || len(pages) != 2 {
+				t.Fatal(row.State, len(pages))
 			}
 			ordinaryCLI(t, "crawl", "resume", "--run", "1")
 			row, _ = db.GetRun(1)

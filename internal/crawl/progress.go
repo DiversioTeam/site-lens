@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
+	"github.com/DiversioTeam/site-lens/pkg/filter"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -26,10 +27,18 @@ type ProgressOptions struct {
 	PauseRequested <-chan struct{}
 	ConfigHash     string
 	Resume         *seo.CrawlCheckpoint
+	Recovered      bool     // the run ended without a pause
+	Charge         []string // requests after the recovery point
 	// Only the crawler itself can add discoveries after setup. Polling for
 	// asynchronous producers would waste the remaining deadline in this mode.
 	ClosedFrontier bool
 }
+
+// Large queues get a recovery point less often, because each one is a copy.
+const recoveryPages = 50
+
+// ErrNoRequestsLeft means that going back would lose pages for good.
+var ErrNoRequestsLeft = errors.New("the request limit leaves no room to read the last pages again")
 
 var ErrInterrupt = errors.New("crawl interrupted")
 var errPauseRequested = errors.New("pause requested at an attempt boundary")
@@ -108,6 +117,9 @@ func (o *Orchestrator) saveProgress(ctx context.Context, id int64, stats *Orches
 	if err != nil {
 		return err
 	}
+	if len(payload) > maxFrontierBytes+8<<20 {
+		return errQueueTooLong
+	}
 	cp := seo.CrawlCheckpoint{Version: 1, ConfigHash: o.progress.ConfigHash, Payload: payload}
 	m := o.scheduler.Metrics()
 	metrics := seo.RunMetrics{Discovered: m.Discovered, Scheduled: m.Scheduled, Attempted: o.attempted, SavedPages: o.savedPages, FailedAttempts: o.failedAttempts, DepthReached: o.maxDepth}
@@ -134,6 +146,32 @@ func (o *Orchestrator) saveProgress(ctx context.Context, id int64, stats *Orches
 }
 
 func (o *Orchestrator) restoreProgress(ctx context.Context, id int64) error {
+	if err := o.loadProgress(); err != nil {
+		return err
+	}
+	o.scheduler.ChargeRequests(o.progress.Charge)
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	// The final compare-and-swap is after every validation and before I/O.
+	return o.store.ResumeRun(ctx, id, *o.progress.Resume)
+}
+
+// CheckCheckpoint reports whether a crawl with these settings can continue
+// from c. again lists requests that it would have to repeat. It changes nothing.
+func CheckCheckpoint(cfg seo.RuntimeConfig, filters *filter.CompiledSet, c seo.CrawlCheckpoint, again []string) error {
+	s := NewScheduler(cfg, filters)
+	if err := (&Orchestrator{config: cfg, scheduler: s, backoff: newBackoffTracker(),
+		progress: ProgressOptions{Resume: &c, ConfigHash: c.ConfigHash}}).loadProgress(); err != nil {
+		return err
+	}
+	if s.ChargeRequests(again) < len(again) || s.ChargeRequests(again) < len(again) {
+		return ErrNoRequestsLeft
+	}
+	return nil
+}
+
+func (o *Orchestrator) loadProgress() error {
 	cp := o.progress.Resume
 	if cp.Version != 1 || cp.ConfigHash == "" || cp.ConfigHash != o.progress.ConfigHash {
 		return errors.New("different crawl settings or unsupported checkpoint version")
@@ -182,11 +220,7 @@ func (o *Orchestrator) restoreProgress(ctx context.Context, id int64) error {
 		o.backoff.domains[domain] = &domainBackoff{consecutiveErrors: b.Errors, backoffUntil: b.Until, lastRequest: b.LastRequest}
 	}
 	o.dispositions, o.attempted, o.savedPages, o.failedAttempts, o.maxDepth, o.notBefore = state.Dispositions, state.Attempted, state.Saved, state.Failed, state.Depth, state.NotBefore
-	if err := context.Cause(ctx); err != nil {
-		return err
-	}
-	// The final compare-and-swap is after every validation and before I/O.
-	return o.store.ResumeRun(ctx, id, *cp)
+	return nil
 }
 
 // PausedAccess replays the captured rules as of collection. This private

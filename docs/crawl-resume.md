@@ -95,16 +95,17 @@ original browser limit.
 ## Limits and recovery
 
 Resume needs a valid pause or recovery point.
-A killed process, power failure, stopped or failed run has no guaranteed
-recovery point. Page writes occur during the run. The pause transaction
-does not rewind earlier writes. Preserve the original database and start
-a fresh run after a hard interruption. When the recorded process on this computer is gone,
+A killed process, power failure, stopped or failed run may lack a
+recovery point. Its saved pages stay in the database until a resume passes
+every check. Then the pages after the recovery point are read again, and
+the command says how many. If the request limit leaves no room for that,
+the resume is refused and the pages stay. When the recorded process on this computer is gone,
 list and status show the run as stopped. They leave the database unchanged.
 Older runs and runs from other computers may lack this evidence.
 Use the original executable and settings to resume an older checkpoint.
 
-The scheduler snapshot is limited to 60 MiB, the enclosing checkpoint
-and paused coverage to 64 MiB each. Waiting addresses with sign-in parameters such as `code`, `key`, `sid`
+The scheduler snapshot is limited to 240 MiB, the enclosing checkpoint
+and paused coverage to 256 MiB each. Waiting addresses with sign-in parameters such as `code`, `key`, `sid`
 or `token` are left out. Only a masked address stays in the list of skipped links.
 Pause and resume show the count. The run ends with `budget` even if all
 other pages were read. Start a new crawl to read those links.
@@ -129,10 +130,12 @@ robots expiry, redirected URLs, unavailable renderers and denied requests.
 
 Fix the write error, then use the printed resume command. A resumed crawl
 keeps its last checkpoint. A first crawl tries to save a recovery point
-after its first attempt and at multiples of 50 attempts between batches.
+after its first attempt, then every 10 attempts, or every 50 while 5,000 or
+more addresses wait.
 A queue containing private addresses or too much data can prevent this.
 Only a complete checkpoint can be restored. Work since that point can be
-requested again. The report counts the retained attempts once.
+requested again. Those requests count towards the request limits. The report
+counts the retained attempts once.
 
 When all remaining hosts ask for more than a minute, an audit pauses
 and prints the earliest time to continue in UTC. Resume after that time.

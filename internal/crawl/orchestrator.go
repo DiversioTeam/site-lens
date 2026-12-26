@@ -379,9 +379,12 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 	}
 	reason := "exhausted"
 	switch {
+	case errors.Is(err, errQueueTooLong):
+		reason = "stopped"
+		err = errors.New("This crawl stopped and cannot continue later, because too many addresses are waiting. The pages already read are saved.")
 	case errors.Is(err, errUnsafeFrontier):
 		reason = "stopped"
-		err = errors.New("This crawl stopped because some addresses could not be saved safely. Start a new crawl with public links.")
+		err = errors.New("This crawl stopped because some addresses could not be saved safely. The pages already read are saved.")
 	case ctx.Err() != nil:
 		reason = "stopped"
 		err = ctx.Err()
@@ -414,7 +417,7 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 	}
 	if err == nil && o.finalize != nil && o.progress.RecoveryPoint != nil && !o.finalizing && o.savedPages > 0 {
 		o.finalizing = true
-		if e := o.saveProgress(finish, runID, nil); e != nil {
+		if e := o.saveProgress(finish, runID, nil); e != nil && !errors.Is(e, errQueueTooLong) {
 			err = e
 			reason = "failed"
 		}
@@ -513,6 +516,9 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 	o.lastProgress = time.Now()
 	startedAt := o.attempted
 	lastRecovery := startedAt
+	if o.progress.Recovered { // Keep the charged requests if this fails again.
+		lastRecovery = -recoveryPages
+	}
 	for {
 		phase(ctx, FormatProgress(o.attempted, o.config.MaxURLs, o.savedPages, o.scheduler.Metrics().Pending, o.failedAttempts, o.notAllowed), max(0, o.config.MaxURLs-o.attempted))
 		if err := context.Cause(ctx); err != nil {
@@ -526,9 +532,10 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 		}
 		if o.scheduler.queue.Len() > 0 {
 			// Only snapshot between batches. Keep large queues out of the per-page write path.
-			if o.progress.RecoveryPoint != nil && (lastRecovery == 0 && o.attempted > 0 || o.attempted-lastRecovery >= 50) {
+			if o.progress.RecoveryPoint != nil && (lastRecovery == 0 && o.attempted > 0 || o.attempted-lastRecovery >= recoveryPages ||
+				o.attempted-lastRecovery >= 10 && o.scheduler.queue.Len() < 5000) {
 				lastRecovery = o.attempted
-				if err := o.saveProgress(ctx, runID, nil); err != nil {
+				if err := o.saveProgress(ctx, runID, nil); err != nil && !errors.Is(err, errQueueTooLong) {
 					return o.stats(), err
 				}
 			}
