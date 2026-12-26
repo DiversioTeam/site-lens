@@ -46,6 +46,8 @@ func normalContext(flags map[string]string) (context.Context, func(), <-chan str
 		case <-ctx.Done():
 			return
 		case <-signals:
+			// Restore normal signal handling before starting the pause report.
+			signal.Stop(signals)
 			close(pause)
 			cancel(crawl.ErrInterrupt)
 		}
@@ -194,9 +196,8 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	if settings.Audit {
 		_, u, _ := ensureHTTPURL(raw)
 		audit = &auditOptions{out: settings.AuditOut, host: strings.ReplaceAll(u.Hostname(), ":", "-")}
-	} else {
-		fmt.Printf("Resuming run %d after %d attempts\n", id, run.Attempted)
 	}
+	fmt.Printf("Resuming run %d for %s\n", id, normalize.Redact(raw))
 	progress.ResumeCommand = resumeCommand(id, globalFlags, flags)
 	progress.RetrySetup = func(ctx context.Context) error {
 		if err := readSitemaps(ctx, scheduler, settings.SitemapURLs, *settings, raw); err != nil {

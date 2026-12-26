@@ -15,12 +15,17 @@ func TestSlowAudit(t *testing.T) {
 		t.Chdir(t.TempDir())
 		interruptRun(t)
 		hits := 0
+		recovered := false
 		fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/":
 				fmt.Fprint(w, `<html><a href="/a">First</a><a href="/b">Second</a><a href="/c">Third</a></html>`)
 			case "/a", "/b", "/c":
 				hits++
+				if recovered {
+					fmt.Fprint(w, "<html>Recovered</html>")
+					return
+				}
 				w.Header().Set("Retry-After", "45")
 				w.WriteHeader(429)
 			default:
@@ -43,6 +48,80 @@ func TestSlowAudit(t *testing.T) {
 					t.Error(err, word)
 				}
 			}
+		}
+		recovered = true
+		interruptRun(t)
+		out = ordinaryCLI(t, "crawl", "resume", "--run", "1")
+		if hits != 9 || !strings.Contains(out, "2 read, 2 pages saved, 2 failed, 0 waiting.") {
+			t.Error(out, hits)
+		}
+		checkAuditReport(t, "review/stakeholder.html", out, false)
+	})
+}
+
+func TestInterruptSlowAudit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		stop := interruptRun(t)
+		first := true
+		hits := 0
+
+		fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/":
+				hits++
+				fmt.Fprint(w, `<html><a href="/next">Next</a></html>`)
+			case "/next":
+				if first {
+					first = false
+					time.AfterFunc(2*time.Second, stop)
+					w.Header().Set("Retry-After", "45")
+					w.WriteHeader(429)
+					return
+				}
+				fmt.Fprint(w, "<html>Next</html>")
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		start := time.Now()
+		out := ordinaryCLI(t, "audit", "https://site.test/", "--delay", "0")
+		if time.Since(start) > 3*time.Second || !strings.Contains(out, "crawl resume") {
+			t.Fatal(out)
+		}
+		path := strings.Split(strings.TrimSpace(out), "\n")
+		last := path[len(path)-1]
+		checkAuditReport(t, last, out, true)
+		interruptRun(t)
+		out = ordinaryCLI(t, "crawl", "resume", "--run", "1")
+		if hits != 1 || time.Since(start) < 45*time.Second || !strings.HasPrefix(out, "Resuming run 1 for https://site.test/") {
+			t.Error(out, hits, time.Since(start))
+		}
+		checkAuditReport(t, last, out, false)
+	})
+}
+
+func TestAuditRateLimitedRobots(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		interruptRun(t)
+		hits := 0
+		fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/robots.txt" {
+				t.Error("sent a page request", r.URL)
+			}
+			hits++
+			w.Header().Set("Retry-After", "45")
+			w.WriteHeader(429)
+		})
+		start := time.Now()
+		err := run([]string{"--db", "run.db", "audit", "https://site.test/", "--delay", "0"})
+		if hits != 2 || time.Since(start) < 45*time.Second || err == nil || !strings.Contains(err.Error(), "Try again later") {
+			t.Error(hits, time.Since(start), err)
+		}
+		status := ordinaryCLI(t, "crawl", "status", "--run", "1")
+		if !strings.Contains(status, "0 of 100 read, 0 saved") {
+			t.Error(status)
 		}
 	})
 }

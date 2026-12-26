@@ -246,7 +246,7 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 		updateCurrent = boolFlag(flags, "update-current")
 	}
 
-	manifest, err := saveBundle(db, data, outDir, updateCurrent, readOnly)
+	manifest, err := saveBundle(db, data, outDir, updateCurrent, readOnly, "")
 	if err != nil {
 		return err
 	}
@@ -268,7 +268,7 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 	return nil
 }
 
-func saveBundle(db *storage.DB, data report.ReportData, outDir string, updateCurrent, readOnly bool) (*report.PackageManifest, error) {
+func saveBundle(db *storage.DB, data report.ReportData, outDir string, updateCurrent, readOnly bool, reportType string) (*report.PackageManifest, error) {
 	manifest, err := writePackage(db.Path(), data, outDir, updateCurrent)
 	if err != nil {
 		return nil, err
@@ -282,9 +282,11 @@ func saveBundle(db *storage.DB, data report.ReportData, outDir string, updateCur
 		if proj == nil {
 			return nil, fmt.Errorf("report project missing")
 		}
-		reportType := "full"
-		if data.Diff != nil {
-			reportType = "comparison"
+		if reportType == "" {
+			reportType = "full"
+			if data.Diff != nil {
+				reportType = "comparison"
+			}
 		}
 		_, saveErr := db.SaveReportPackage(storage.ReportPackageRecord{
 			ProjectID:       proj.ID,

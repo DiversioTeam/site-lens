@@ -135,7 +135,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   <header>
     <div>
       <div class="mono muted">SITE LENS &middot; WEBSITE REVIEW</div>
-      <h1>{{.Site.BaseDomain}}</h1>
+      <h1>{{.Site.BaseDomain}}</h1>{{if eq .Run.State "paused"}}<strong>Unfinished report. This check is paused.</strong>{{end}}
       <div class="mono muted">Run #{{.Run.ID}} &middot; {{.Run.CreatedAt}}</div>
     </div>
     <div><span class="pill pill-fact">{{.Coverage.SavedHTMLPages}} {{if eq .Coverage.SavedHTMLPages 1}}page{{else}}pages{{end}} read</span></div>
@@ -302,7 +302,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
     <div class="mono muted">SITE LENS &middot; TECHNICAL ENGINEERING ACTION PLAN</div>
     <h1>{{.Site.BaseDomain}} — Run #{{.Run.ID}}</h1>
     <p>` + priorityGuide + `</p>
-    <div class="mono muted">State: {{.Run.State}} &middot; Discovered: {{.Run.Discovered}} &middot; Attempted: {{.Run.Attempted}} &middot; Saved HTML: {{.Coverage.SavedHTMLPages}} &middot; Broken: {{.Coverage.BrokenURLCount}} &middot; Rules: {{.Provenance.RuleVersion}}</div>
+    <div class="mono muted">{{if eq .Run.State "paused"}}Unfinished report. {{end}}State: {{.Run.State}} &middot; Discovered: {{.Run.Discovered}} &middot; Attempted: {{.Run.Attempted}} &middot; Saved HTML: {{.Coverage.SavedHTMLPages}} &middot; Broken: {{.Coverage.BrokenURLCount}} &middot; Rules: {{.Provenance.RuleVersion}}</div>
   </header>
   <nav aria-label="Report sections">
    <a href="#broken">Fetch failures</a>

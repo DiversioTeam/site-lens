@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -64,20 +65,45 @@ func (a auditOptions) directory() (string, error) {
 }
 
 func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorStats, settings seo.RuntimeConfig, remaining int) error {
-	data, err := adapter.LoadReportData(db, id, adapter.ReportLoadOptions{IncludeSiteHistory: true, IncludeAnalytics: true})
+	paused := stats.CompletionReason == "paused"
+	data, err := adapter.LoadReportData(db, id, adapter.ReportLoadOptions{EvaluateInMemory: paused, IncludeSiteHistory: !paused, IncludeAnalytics: !paused})
 	if err != nil {
 		return fmt.Errorf("load run %d: %w", id, err)
 	}
-	dir, err := a.directory()
+	dir, err := db.PausedAuditPath(id)
 	if err != nil {
-		return fmt.Errorf("create report folder for run %d: %w", id, err)
+		return err
 	}
-	manifest, err := saveBundle(db, data, dir, false, false)
+	fresh := dir == ""
+	if fresh {
+		dir, err = a.directory()
+		if err != nil {
+			return fmt.Errorf("create report folder for run %d: %w", id, err)
+		}
+	} else {
+		raw, err := os.ReadFile(filepath.Join(dir, report.FileManifestJSON))
+		var previous report.PackageManifest
+		if err != nil || json.Unmarshal(raw, &previous) != nil || previous.RunID != id || previous.SiteDomain != data.Site.BaseDomain || previous.PackageDir != dir {
+			return fmt.Errorf("Check the unfinished report folder %s. Use site-lens report generate --run %d with a new --out folder", dir, id)
+		}
+	}
+	kind := ""
+	if paused {
+		kind = "paused_audit"
+	}
+	manifest, err := saveBundle(db, data, dir, false, false, kind)
 	if err != nil {
-		if cleanup := os.RemoveAll(dir); cleanup != nil {
-			return fmt.Errorf("run %d: %w (could not remove failed report: %v)", id, err, cleanup)
+		if fresh {
+			if cleanup := os.RemoveAll(dir); cleanup != nil {
+				return fmt.Errorf("run %d: %w (could not remove failed report: %v)", id, err, cleanup)
+			}
 		}
 		return fmt.Errorf("save report for run %d: %w", id, err)
+	}
+	if paused {
+		fmt.Println("Unfinished report")
+		fmt.Println(filepath.Join(dir, manifest.StakeholderFile))
+		return nil
 	}
 	fmt.Printf("Run %d. ", id)
 	for _, notice := range stats.Notices {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -20,6 +21,7 @@ func interruptRun(t *testing.T) func() {
 	}
 	return func() { cancel(crawl.ErrInterrupt) }
 }
+
 func TestInterruptFirstLookup(t *testing.T) {
 	t.Chdir(t.TempDir())
 	stop := interruptRun(t)
@@ -86,6 +88,7 @@ func TestInterruptAnalysisSteps(t *testing.T) {
 				if !strings.Contains(out, "paused") {
 					t.Fatal(out)
 				}
+				checkAuditReport(t, "review/stakeholder.html", out, true)
 				analysisBoundary = old
 				crawlContext = normalContext
 				out, err = captureStdout(t, func() error { return run([]string{"--db", "run.db", "crawl", "resume", "--run", "1"}) })
@@ -93,6 +96,7 @@ func TestInterruptAnalysisSteps(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			checkAuditReport(t, "review/stakeholder.html", out, false)
 			db, err := storage.OpenReadOnly("run.db")
 			if err != nil {
 				t.Fatal(err)
@@ -106,7 +110,24 @@ func TestInterruptAnalysisSteps(t *testing.T) {
 			if ai == nil || ai.ID != 1 || e != nil || policy == nil || len(issues) == 0 || pages != 1 || guides != 1 {
 				t.Fatalf("ai=%v policy error=%v issues=%d pages=%d guides=%d", ai, e, len(issues), pages, guides)
 			}
-			got := fmt.Sprint(row.State, row.Attempted, row.SavedPages, cov, len(issues), policy.RegistryHash)
+			evaluations, err := db.ListIssueEvaluations(1)
+			if err != nil || len(evaluations) != 1 || !evaluations[0].Full {
+				t.Fatal(evaluations, err)
+			}
+			// Only timestamps and database row identifiers can differ.
+			ai.CheckedAt = ""
+			policy.AsOf = ""
+			for i := range policy.Decisions {
+				policy.Decisions[i].CheckedAt = ""
+			}
+			for i := range issues {
+				issues[i].ID = 0
+			}
+			payload, err := json.Marshal([]any{row.State, row.Attempted, row.Scheduled, row.SavedPages, row.FailedAttempts, cov, ai, issues, policy})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := string(payload)
 			if at == 0 {
 				control = got
 			} else if got != control {

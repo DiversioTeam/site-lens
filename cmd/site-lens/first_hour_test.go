@@ -68,12 +68,20 @@ func TestPausedAuditReport(t *testing.T) {
 	if err != nil || !strings.Contains(out, "site-lens --db test.db --config settings.json crawl resume --run 1") {
 		t.Errorf("%s %v", out, err)
 	}
+	checkAuditReport(t, "first/stakeholder.html", out, true)
 	out, err = captureStdout(t, func() error { return cmdCrawlResume(map[string]string{"run": "1"}, global) })
-	if err != nil || !strings.Contains(out, "first/stakeholder.html") || strings.Count(out, "\n") != 5 {
+	if err != nil || !strings.Contains(out, "first/stakeholder.html") || !strings.HasPrefix(out, "Resuming run 1 for "+server.URL) {
 		t.Errorf("%s %v", out, err)
 	}
 }
 
+func checkAuditReport(t *testing.T, path, out string, paused bool) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(out, path) || strings.Contains(string(b), "Unfinished") != paused {
+		t.Errorf("%s: %v, paused=%v\n%s", path, err, paused, out)
+	}
+}
 func TestAuditSampleOrder(t *testing.T) {
 	t.Chdir(t.TempDir())
 	var mu sync.Mutex

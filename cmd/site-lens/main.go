@@ -1184,9 +1184,9 @@ func crawlPipeline(db *storage.DB, cfg *config.Config, run *storage.Run, runtime
 			}
 
 		}
-		if err := analysisBoundary(ctx); err != nil {
-			return err
-		}
+		// Freeze both views of the same robots rules before yielding.
+		// They may expire while this run is paused.
+		interrupted := analysisBoundary(ctx)
 		policy, err := db.ProviderPolicy(run.ID)
 		if err != nil {
 			return err
@@ -1196,6 +1196,9 @@ func crawlPipeline(db *storage.DB, cfg *config.Config, run *storage.Run, runtime
 				return fmt.Errorf("save run %d provider policy: %w", run.ID, err)
 			}
 
+		}
+		if interrupted != nil {
+			return interrupted
 		}
 		// All collected pages now have stored facts. Refresh
 		// deterministic issues immediately so a new run is useful without a
@@ -1275,7 +1278,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 			fmt.Println("The site refused two addresses in a row (HTTP 429). We stopped asking. Try again later.")
 		}
 		fmt.Printf("Crawl paused. %s. Resume with %s\n", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.Scheduled, stats.FailedAttempts), progress.ResumeCommand)
-		if stats.RatePaused && audit != nil && stats.SavedPages > 0 {
+		if audit != nil && stats.SavedPages > 0 {
 			return audit.write(db, run.ID, stats, runtimeCfg, sched.RemainingPageRequests())
 		}
 		return nil
