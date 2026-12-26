@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/DiversioTeam/site-lens/internal/crawl"
 	"github.com/DiversioTeam/site-lens/internal/storage"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -29,10 +30,10 @@ func TestSettleSeed(t *testing.T) {
 			t.Errorf("%s -> %s: %q %v", tc.seed, tc.final, got, err)
 		}
 	}
-	if got := moveHost("https://example.test/map.xml?a=1", "https://example.test/x", "https://www.example.test/x"); got != "https://www.example.test/map.xml?a=1" {
+	if got := crawl.MoveSitemap("https://example.test/map.xml?a=1", "https://example.test/x", "https://www.example.test/x"); got != "https://www.example.test/map.xml?a=1" {
 		t.Error(got)
 	}
-	if got := moveHost("https://cdn.test/map.xml", "https://example.test/x", "https://www.example.test/x"); got != "https://cdn.test/map.xml" {
+	if got := crawl.MoveSitemap("https://cdn.test/map.xml", "https://example.test/x", "https://www.example.test/x"); got != "https://cdn.test/map.xml" {
 		t.Error(got)
 	}
 }

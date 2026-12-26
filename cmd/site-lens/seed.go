@@ -37,17 +37,6 @@ func settleSeed(seed, final string) (string, error) {
 	return "", fmt.Errorf("%s forwards to another host, port or scheme (%s). To crawl it, run\n  site-lens crawl run %s", from.Host, to.Host, normalize.Redact(to.String()))
 }
 
-// moveHost gives an address that was typed for the old host the new one.
-func moveHost(raw, from, to string) string {
-	u, err := url.Parse(raw)
-	settled, errNew := url.Parse(to)
-	if err != nil || errNew != nil || !sameOrigin(raw, from) {
-		return raw
-	}
-	u.Scheme, u.Host = settled.Scheme, settled.Host
-	return u.String()
-}
-
 const budgetAdvice = "The limit on requests, bytes or time was used up before the first page. Raise it in the configuration."
 
 // nothingSaved says why a crawl has no page, and what can be done about it. A

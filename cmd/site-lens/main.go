@@ -957,7 +957,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 			fmt.Printf("%s forwards to %s, so that one is crawled.\n", normalize.Redact(rawURL), normalize.Redact(settled))
 		}
 		for i := range sitemapURLs {
-			sitemapURLs[i] = moveHost(sitemapURLs[i], rawURL, settled)
+			sitemapURLs[i] = crawl.MoveSitemap(sitemapURLs[i], rawURL, settled)
 			runtimeCfg.SitemapURLs[i] = normalize.Redact(sitemapURLs[i])
 		}
 		if rawURL, parsedURL, err = ensureHTTPURL(settled); err != nil {

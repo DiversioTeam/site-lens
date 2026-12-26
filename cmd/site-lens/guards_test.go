@@ -240,3 +240,49 @@ func TestLateWWWRedirect(t *testing.T) {
 		t.Error("missing partner address", hits)
 	}
 }
+
+func TestDeclaredSitemapMove(t *testing.T) {
+	for _, host := range []string{"example.test", "other.test"} {
+		t.Run(host, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			reads := 0
+			fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Host == "other.test" {
+					t.Fatal("contacted an unrelated site")
+				}
+				switch r.URL.Path {
+				case "/robots.txt":
+					if r.URL.Host == "www.example.test" {
+						fmt.Fprintf(w, "User-agent: *\nAllow: /\nSitemap: http://%s/sitemap.xml\n", host)
+					} else {
+						http.NotFound(w, r)
+					}
+				case "/":
+					if r.URL.Host == "example.test" {
+						http.Redirect(w, r, "http://www.example.test/", 301)
+						return
+					}
+					fmt.Fprint(w, "<html>Home</html>")
+				case "/sitemap.xml":
+					reads++
+					if r.URL.Host != "www.example.test" {
+						t.Fatal("sitemap did not move with the seed")
+					}
+					fmt.Fprint(w, "<urlset><url><loc>http://www.example.test/listed</loc></url></urlset>")
+				case "/listed":
+					fmt.Fprint(w, "<html>Listed</html>")
+				default:
+					http.NotFound(w, r)
+				}
+			})
+			out := ordinaryCLI(t, "audit", "http://example.test", "--delay", "0")
+			if host == "example.test" {
+				if reads != 1 || !strings.Contains(out, "2 pages saved") || strings.Contains(out, "No score") {
+					t.Error("missed the declared sitemap")
+				}
+			} else if reads != 0 || !strings.Contains(out, "No score") {
+				t.Error("followed an unrelated site")
+			}
+		})
+	}
+}

@@ -148,6 +148,27 @@ func (s *Scheduler) addSitemap(ctx context.Context, rawURL string, visited map[s
 	return s.loadManifest(ctx, manifestRef{url: rawURL}, visited, depth, false)
 }
 
+// MoveSitemap applies a verified seed move only to the original site.
+// The resulting address still goes through normal sitemap checks.
+func MoveSitemap(raw, original, settled string) string {
+	if original == "" || original == settled {
+		return raw
+	}
+	from, e1 := url.Parse(original)
+	to, e2 := url.Parse(settled)
+	u, e3 := url.Parse(raw)
+	if e1 != nil || e2 != nil || e3 != nil || !SeedPartner(from, to) {
+		return raw
+	}
+	origin, err := requestOrigin(u)
+	old, _ := requestOrigin(from)
+	if err != nil || origin != old {
+		return raw
+	}
+	u.Scheme, u.Host = to.Scheme, to.Host
+	return u.String()
+}
+
 // DiscoverSitemaps is optional. A bad declaration or missing child leaves
 // evidence of the gap while other inputs remain available for the audit.
 func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
@@ -179,6 +200,7 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 			s.discovery.Manifests = append(s.discovery.Manifests, seo.Manifest{Parent: robotsURL, Kind: "declaration", PartialReason: "invalid_location"})
 			continue
 		}
+		abs = MoveSitemap(abs, s.config.OriginalSeedURL, s.config.SeedURL)
 		if err = s.loadManifest(ctx, manifestRef{url: abs, parent: robotsURL}, s.manifestsSeen, 0, true); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
