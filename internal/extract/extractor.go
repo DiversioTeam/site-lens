@@ -688,6 +688,10 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 					if resolved, _, ok := resolveHTTPLinkMustParse(baseURL, rawHref); ok {
 						if key, err := normalize.Normalize(resolved); err == nil {
 							target = key
+							// A section is a destination of its own.
+							if i := strings.IndexByte(rawHref, '#'); i >= 0 {
+								target += normalize.Redact(rawHref[i:])
+							}
 						}
 					}
 					if accessibleName(n, labels) != "" {

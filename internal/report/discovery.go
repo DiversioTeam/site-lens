@@ -273,10 +273,20 @@ func (ctx routeContext) evaluate(row *RouteCheck) {
 }
 
 func (row *RouteCheck) inspectMemberships(manifests []seo.Manifest) (bool, bool) {
-	sitemapCount, feedCount := 0, 0
+	var sitemap *seo.Membership
+	second := false
+	feedCount := 0
 	for _, m := range row.Memberships {
 		if manifests[m.Manifest].Kind == "urlset" {
-			sitemapCount++
+			// A separate image listing complements the page listing.
+			if second || sitemap != nil && (sitemap.Manifest == m.Manifest || sitemap.HasImages == m.HasImages) {
+				row.flag("conflict", "duplicate_sitemap_entry")
+			}
+			if sitemap == nil {
+				sitemap = &m
+			} else {
+				second = true
+			}
 		} else {
 			feedCount++
 		}
@@ -287,15 +297,11 @@ func (row *RouteCheck) inspectMemberships(manifests []seo.Manifest) (bool, bool)
 			row.flag("conflict", "invalid_lastmod")
 		}
 	}
-	listed, feed := sitemapCount > 0, feedCount > 0
-	if sitemapCount > 1 {
-		row.flag("conflict", "duplicate_sitemap_entry")
-	}
 	if feedCount > 1 {
 		row.flag("conflict", "duplicate_feed_entry")
 	}
 
-	return listed, feed
+	return sitemap != nil, feedCount > 0
 }
 
 func (row *RouteCheck) checkPublication(source string, moved bool) {

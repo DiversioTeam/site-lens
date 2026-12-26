@@ -100,6 +100,7 @@ func (s *Scheduler) CheckSiteAIReadiness(ctx context.Context, rawBaseURL string)
 	if err := ctx.Err(); err != nil {
 		return seo.SiteAIReadiness{}, err
 	}
+	s.rememberPrivateAccess(rawBaseURL)
 	policies := crawlerPolicies(rules, target, false)
 	llmsURL := origin + "/llms.txt"
 	status, body, err := fetchPlainResource(ctx, s.aux, llmsURL, s.robots.defaultUserAgent())
@@ -167,6 +168,10 @@ func (s *Scheduler) rememberPrivateAccess(raw string) {
 	}
 	s.robots.mu.Lock()
 	defer s.robots.mu.Unlock()
+	origin, _, _, _ := robotsRequestParts(raw)
+	if s.robots.rules[origin] == nil {
+		return
+	}
 	if s.privateAccess == nil {
 		s.privateAccess = make(map[string][]seo.AICrawlerPolicy)
 	}

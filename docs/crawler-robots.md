@@ -186,13 +186,15 @@ chain on the same origin. A change of host, port or scheme drops them.
 Retries and new pages start without cookies. Cookie headers are never saved.
 
 Search access uses the rules for each address's own origin. After a redirect,
-the address that answered is the starting page. The audit checks it even
-when it saves no pages. Only saved pages count toward `pages`,
+use the last request of the latest attempt. If robots.txt denied the
+destination, check that address even when no page was saved. Only saved pages count toward `pages`,
 `blocked_pages` and `unknown_pages`. The fields `target`, `allowed`,
 `unknown` and `start_blocked` describe the starting address.
 
 The audit checks the actual request, including query values. It keeps the
-decision for a private address in memory until the run finishes. A pause
+decision for a private address in memory until the run finishes. If
+collection skipped the rules, wait for the final check before recording
+a decision. Never match a rule against a hidden value. A pause
 does not save the private value. If only a hidden value remains after
 resume, access is unknown. Crawl again to check that address. No simulated
 crawler sends a request.

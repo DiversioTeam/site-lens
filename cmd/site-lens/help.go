@@ -91,6 +91,7 @@ Usage:
   site-lens report generate --run <id> [--compare <base-id>] [--out <dir>]
                             [--format all|json|markdown|stakeholder|technical]
                             [--read-only] [--re-eval]
+    For report generate, use a new or empty folder with --out, or a report for the same run in the same database.
   site-lens report export --run <id> --out <new-dir> [--re-eval]
   site-lens report export-links --run <id> --out <new-file.jsonl> [--read-only]
 `,

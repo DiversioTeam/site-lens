@@ -31,6 +31,7 @@ type Manifest struct {
 
 // Membership preserves duplicate occurrences even if a URL is scheduled once.
 type Membership struct {
+	HasImages      bool                `json:"has_images,omitempty"`
 	LocationErrors []string            `json:"location_errors,omitempty"`
 	URL            string              `json:"url"`
 	Manifest       int                 `json:"manifest_index"`

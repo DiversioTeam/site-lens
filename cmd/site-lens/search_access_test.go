@@ -210,6 +210,37 @@ func TestSearchRedirectAndQuery(t *testing.T) {
 	}
 }
 
+func TestDeniedRedirectWithoutPage(t *testing.T) {
+	for destination, target := range map[string]string{"/shop": "/shop", "/shop?token=open-value": "/shop?[redacted]"} {
+		t.Run(target, func(t *testing.T) { deniedRedirect(t, destination, target) })
+	}
+}
+
+func deniedRedirect(t *testing.T, destination, target string) {
+	t.Chdir(t.TempDir())
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/robots.txt":
+			fmt.Fprint(w, "User-agent: *\nDisallow: /shop\n")
+		case "/start":
+			http.Redirect(w, r, destination, 302)
+		case "/shop":
+			t.Error("requested a denied address")
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	if err := run([]string{"--db", "run.db", "crawl", "run", "https://site.test/start", "--delay", "0"}); err == nil {
+		t.Fatal("expected no saved page")
+	}
+	s := savedAccess(t)
+	for _, p := range s.SiteAIReadiness.Crawlers {
+		if !p.StartBlocked || p.Unknown || !strings.HasPrefix(p.Target, target) || strings.Contains(p.Target, "open-value") || p.Pages != 0 {
+			t.Error(p)
+		}
+	}
+}
+
 // A canonical address is stored without its private values. Such a stored
 // form must never be requested, and must not keep the real link from being read.
 func TestPrivateCanonicalIsNotRequested(t *testing.T) {

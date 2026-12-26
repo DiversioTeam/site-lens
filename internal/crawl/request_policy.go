@@ -480,6 +480,9 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			if t.renderAsset && errors.Is(err, errRobotsDenied) {
 				return fail(ErrOutOfScope)
 			}
+			if !t.lookup && errors.Is(err, errRobotsDenied) {
+				t.s.rememberPrivateAccess(req.URL.String())
+			}
 			return fail(err)
 		}
 	}

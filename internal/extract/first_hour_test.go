@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 func catalogTable() string {
@@ -45,7 +47,7 @@ func TestDisplayWidthAndWordBoundaries(t *testing.T) {
 		}
 	}
 	for raw, want := range map[string]int{"図書館の使い方": 14, "한글": 4, "ＡB": 3, "a  b": 3, "e\u0301": 1} {
-		if got := normalizedTextLength(raw); got != want {
+		if got, _ := textLengths(raw); got != want {
 			t.Errorf("%s = %d want %d", raw, got, want)
 		}
 	}
@@ -147,7 +149,7 @@ func TestReportedHeadings(t *testing.T) {
 }
 func TestGraphemeWidths(t *testing.T) {
 	for s, n := range map[string]int{"👨‍👩‍👧‍👦": 2, "도서관": 6, "a‍b": 2, "👩🏽‍🔧": 2} {
-		if got := normalizedTextLength(s); got != n {
+		if got, _ := textLengths(s); got != n {
 			t.Error(s, got, n)
 		}
 	}
@@ -331,6 +333,48 @@ func TestOutlineRoleFallback(t *testing.T) {
 	}
 }
 
+func TestAdviceUsesPageEvidence(t *testing.T) {
+	wide := strings.Repeat("本", 119) + "abcdefghij"
+	p := completeIssuePage(1, "https://site.test/", wide, wide)
+	p.CanonicalURL = ""
+	p.WordCount = 12
+	for _, tc := range []struct {
+		body       string
+		empty      bool
+		link, thin string
+	}{
+		{`<a href="/a"></a><a href="https://site.test/a">Read</a>`, false, "info", "info"},
+		{`<a href="/a"></a><a href="/a">Read</a><a href="/b"></a>`, false, "warning", "info"},
+		{"", true, "warning", "warning"},
+	} {
+		doc, err := NewHTMLExtractor().Extract(t.Context(), p.URL, []byte(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Accessibility = doc.Accessibility
+		if tc.empty {
+			p.Accessibility.LinkTargetsObserved = false
+			p.Accessibility.UnlabelledLinksCount = 1
+		}
+		p.ContentSignals.EmptyBody = tc.empty
+		want := map[string]string{"canonical_missing": "info", "thin_content": tc.thin, "unlabelled_link_element": tc.link, "title_too_long": "info", "meta_description_too_long": "info"}
+		for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{p}) {
+			if w, ok := want[i.Code]; ok {
+				if string(i.Severity) != w {
+					t.Errorf("%s: %s want %s", i.Code, i.Severity, w)
+				}
+				if strings.HasSuffix(i.Code, "too_long") && !strings.Contains(i.Details, "length 248 (129 characters, wide ones count double)") {
+					t.Error(i.Details)
+				}
+				delete(want, i.Code)
+			}
+		}
+		if len(want) > 0 {
+			t.Error(want)
+		}
+	}
+}
+
 // A default crawl never asks another host, so the address alone must do.
 func TestOtherHostNeedsNoAnswer(t *testing.T) {
 	p := completeIssuePage(1, "https://site.test/a", "A long enough title", "Sample")
@@ -370,5 +414,35 @@ func TestHiddenButtonAndStoredLocators(t *testing.T) {
 	}
 	if l := d.Accessibility.Locators; len(l[IssueCodeMultipleMainLandmarks])+len(l[IssueCodeMultipleH1]) != 0 {
 		t.Error(l)
+	}
+}
+
+func TestNamedLinkCoversOnlyItsOwnDestination(t *testing.T) {
+	for links, want := range map[string]seo.IssueSeverity{
+		`<a href="/shop">Shop</a><a href="/shop"></a>`:                              seo.IssueInfo,
+		`<a href="/shop#new">New</a><a href="/shop#new"></a>`:                       seo.IssueInfo,
+		`<a href="/">Home</a><a href="#"></a>`:                                      seo.IssueWarning,
+		`<a href="#">Top</a><a href="#"></a>`:                                       seo.IssueWarning,
+		`<a href="#main">Skip</a><a href="#pricing"></a>`:                           seo.IssueWarning,
+		`<a href="/">Home</a><a href="#pricing"></a>`:                               seo.IssueWarning,
+		`<a href="javascript:void(0)">Menu</a><a href="JavaScript:void(0)"></a>`:    seo.IssueWarning,
+		`<a href="javascript:void(0)">Menu</a><a href="javascript:void(0)"></a>`:    seo.IssueWarning,
+		`<a href="mailto:hi@site.test">Write</a><a href="mailto:hi@site.test"></a>`: seo.IssueInfo,
+	} {
+		d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte("<main>"+links+"</main>"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := completeIssuePage(1, "https://site.test/", "Chairs and tables made by hand", "A workshop that makes chairs and tables by hand")
+		p.Accessibility = d.Accessibility
+		var got seo.IssueSeverity
+		for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{p}) {
+			if i.Code == IssueCodeUnlabelledLink {
+				got = i.Severity
+			}
+		}
+		if got != want {
+			t.Error(links, got, d.Accessibility.NamedTargets, d.Accessibility.UnnamedTargets)
+		}
 	}
 }

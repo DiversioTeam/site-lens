@@ -37,7 +37,7 @@ func TestOrderTemplateAndRareBarrier(t *testing.T) {
 		data.IssueGroups = append(data.IssueGroups, g)
 	}
 	rows := FirstRequests(data, 3)
-	if rows[2].Affected != 1 || !strings.Contains(rows[0].Scope, "The same element on 13 of 15 pages. Probably one change in the template.") {
+	if rows[2].Affected != 1 || !strings.Contains(rows[0].Scope, "The same element on 13 of 15 pages. One change to the shared layout may fix them all.") {
 		t.Fatal(rows)
 	}
 }
@@ -57,7 +57,7 @@ func TestScopesAndPausedAccess(t *testing.T) {
 	d := ReportData{Coverage: CoverageSummary{SavedHTMLPages: 10}, AIGEO: AIGEOSummary{PausedAccess: []seo.AICrawlerPolicy{{Role: seo.CrawlerRoleWeb, Pages: 1}}}, IssueGroups: []IssueGroupSummary{{Code: "unlabelled_form_field", Count: 7, EligibleCount: 9}, {Code: "unnamed_button", Count: 1, EligibleCount: 1}}}
 	d.Run.State = "paused"
 	html, err := RenderStakeholderHTML(d)
-	for _, s := range []string{"7 of 9 pages with forms", "1 of 1 page with buttons", "Web search crawlers", "allowed"} {
+	for _, s := range []string{"7 of 9 pages with forms", "1 of 1 page with buttons", "Web search services", "allowed"} {
 		if err != nil || !strings.Contains(html, s) {
 			t.Error(s, err)
 		}
@@ -106,5 +106,54 @@ func TestSiteFindingsAreNotRare(t *testing.T) {
 	want := []string{actions["broken_key_urls"], actions["template_variable_leak"], actions["search_crawler_blocked"], actions["missing_meta_description"]}
 	if !slices.Equal(got, want) {
 		t.Fatalf("%q", got)
+	}
+}
+
+// The owner reads why there is no score, which address was reviewed and
+// what to ask for. Names of settings help nobody there.
+func TestOwnerReportSaysWhatHappened(t *testing.T) {
+	d := ReportData{Site: SiteSummary{BaseURL: "https://site.test/", BaseDomain: "site.test"}, Coverage: CoverageSummary{SavedHTMLPages: 1}}
+	d.Run.StartURL = "https://site.test/guide/"
+	d.Health.UnavailableReason = "Discovery sources are incomplete"
+	d.SampleHealth = HealthScores{UnavailableReason: "Every page asks to stay out of search"}
+	d.Diff = &RunDiff{ScoreUnavailableReason: "The starting address (seed_url) differs"}
+	d.IssueGroups = []IssueGroupSummary{{Code: "canonical_missing", Severity: seo.IssueInfo, Count: 1, EligibleCount: 1}}
+	html, err := RenderStakeholderHTML(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"No score. Every page asks to stay out of search.", `<a href="https://site.test/guide/"`, ">site.test/guide/<", "The two reviews differ in their pages, settings or checks, or one is unfinished.", "In the code:", "rel=&#34;canonical&#34;"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	for _, bad := range []string{"seed_url", "Discovery sources"} {
+		if strings.Contains(html, bad) {
+			t.Errorf("found %q", bad)
+		}
+	}
+}
+
+// The hint for a developer names only what is missing. An empty page needs
+// another sentence than a short one.
+func TestRowsFitTheFinding(t *testing.T) {
+	d := ReportData{Coverage: CoverageSummary{SavedHTMLPages: 4, IncompletePreviews: 3}}
+	d.IssueGroups = []IssueGroupSummary{
+		{Code: "og_image_missing", Severity: seo.IssueInfo, Count: 3, EligibleCount: 1},
+		{Code: "thin_content", Severity: seo.IssueWarning, Count: 3, InfoPages: 2, EligibleCount: 4},
+	}
+	for _, r := range plainFindings(d) {
+		switch r.Problem {
+		case explanations["previews"].Problem:
+			if r.Term != "og:image" || !strings.HasPrefix(r.Scope, "3 of 3 pages") {
+				t.Error(r)
+			}
+		case explanations["thin_content"].Problem:
+			if r.Impact != "Visitors may find an empty page. On the pages for review, a short text may be enough." {
+				t.Error(r)
+			}
+		default:
+			t.Error(r)
+		}
 	}
 }

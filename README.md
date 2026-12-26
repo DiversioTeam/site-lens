@@ -28,6 +28,9 @@ The accessibility score covers only the static checks that ran. It cannot prove 
 <a id="quick-start"></a>
 ## 10-Second Quick Start
 
+If the program is in this folder and is not on your PATH, use
+`./site-lens` in place of `site-lens` in these commands.
+
 Try the tool offline. It starts its own temporary site, checks two repairs
 and stops the server. It keeps the reports, comparison and demo.db in a new
 `site-lens-demo-*` folder in the system temporary directory. Open the printed `stakeholder.html` path.
@@ -42,6 +45,9 @@ Replace the sample address with a site you own or one whose owner has given you 
 site-lens audit example.org
 ```
 
+An audit tries up to 100 addresses by default. To change the limit, use
+`site-lens audit example.org --max-urls 15`.
+
 To keep the audit database in this folder, use the same `--db` path
 for the audit, resume and comparison commands.
 
@@ -49,8 +55,7 @@ for the audit, resume and comparison commands.
 site-lens --db ./site-lens.db audit example.org
 ```
 
-By default, an audit tries up to 100 addresses and waits one second
-between pages. Site rules and retries can make it slower. Links come
+By default, an audit waits one second between pages. Site rules and retries can make it slower. Links come
 first, then sitemaps. Use `--no-sitemaps` to skip sitemaps.
 
 The audit saves its history in `~/.site-lens/site-lens.db`. Open the printed
@@ -78,7 +83,9 @@ A successful `site-lens audit` writes **self-contained offline HTML reports** (z
 
 ### Executive Stakeholder Report (`stakeholder.html`)
 
-See what went wrong, who may be affected and what to ask the site team. Each page finding shows up to three addresses. Trends and detailed checks are in the technical report.
+See what went wrong, who may be affected and what to ask the site team. Each page finding shows up to three addresses and one short example when available.
+The badges say **Fix first**, **Plan a fix** or **Review**. If only the picture
+is missing from a shared link, the request is “Add a picture for shared links.” Trends and detailed checks are in the technical report.
 
 ### Engineering Action Plan (`technical.html`)
 
@@ -378,6 +385,9 @@ site-lens report export --run 1 --out ./shareable-summary
 ---
 
 ## Offline Report Bundles
+
+Use a new or empty folder with `report generate --out`. An existing report
+can be updated only for the same run in the same database file.
 
 Keep detailed reports and databases private. Use `report export` for a summary with counts only. Choose an output path separate from the database and its `-wal` and `-shm` files. Review a summary before sharing it.
 

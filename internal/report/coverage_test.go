@@ -391,11 +391,9 @@ func TestPriorityMeansUrgency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, out := range []string{html, RenderMarkdown(r)} {
-		for _, want := range []string{"P0 · Fix first", "P1 · Plan a fix", "P2 · Review"} {
-			if !strings.Contains(out, want) {
-				t.Errorf("missing %s", want)
-			}
+	for code, label := range map[string]string{"P0": "Fix first", "P1": "Plan a fix", "P2": "Review"} {
+		if !strings.Contains(html, ">"+label+"</span>") || strings.Contains(html, code) || !strings.Contains(RenderMarkdown(r), code+" · "+label) {
+			t.Error(label)
 		}
 	}
 	run.Discovery = &seo.Discovery{Inventory: []seo.RouteIntent{{URL: "/old", Priority: 1}}}

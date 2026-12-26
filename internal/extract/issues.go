@@ -146,7 +146,7 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Code:  IssueCodeTemplateVariableLeak,
 		Title: "Unfinished template text", Severity: seo.IssueError, Category: seo.IssueCategorySEO,
 		Summary: "The page still shows a template instruction or default text.", WhyItMatters: "Readers may think the page is unfinished.", HowToFix: []string{"Replace the sample text or fill in the missing part of the template."},
-		EvidenceFields: []string{"saved_pages.content_signals_json", "saved_pages.title", "saved_pages.meta_description", "saved_pages.h1", "saved_pages.og_tags_json", "saved_pages.twitter_tags_json"},
+		EvidenceFields: []string{"saved_pages.title", "saved_pages.meta_description", "saved_pages.h1", "saved_pages.h2", "saved_pages.h3", "saved_pages.og_tags_json", "saved_pages.twitter_tags_json"},
 	},
 	{
 		Code:         IssueCodeStaleYearInTitle,
@@ -456,10 +456,10 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 	{
 		Code:         IssueCodeCanonicalMissing,
 		Title:        "Missing canonical URL",
-		Severity:     seo.IssueWarning,
+		Severity:     seo.IssueInfo,
 		Category:     seo.IssueCategorySEO,
 		Summary:      "The page does not have a stored canonical URL.",
-		WhyItMatters: "Canonical facts are needed to explain preferred URLs and reason about duplicates or variants.",
+		WhyItMatters: "This matters only when the same page opens at more than one address.",
 		HowToFix: []string{
 			"Add a <link rel=\"canonical\" href=\"https://...\"> tag.",
 			"Use an absolute HTTP(S) URL for the preferred version of the page.",
@@ -521,13 +521,12 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 	{
 		Code:         IssueCodeThinContent,
 		Title:        "Thin content",
-		Severity:     seo.IssueWarning,
+		Severity:     seo.IssueInfo,
 		Category:     seo.IssueCategoryContent,
 		Summary:      "The source HTML has fewer words than the review threshold. Check what appears before scripts run.",
-		WhyItMatters: "Pages with very little visible text may not answer a search intent or provide enough context for AI answer engines.",
+		WhyItMatters: "The page has little text.",
 		HowToFix: []string{
-			"Add useful visible content that directly answers the page's target intent.",
-			"If the page is intentionally short, make sure structured content, headings, and metadata clarify its purpose.",
+			"Check that it answers what visitors come for.",
 		},
 		EvidenceFields: []string{"saved_pages.word_count", "saved_pages.text_hash"},
 	},
@@ -1154,12 +1153,12 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 
 	if strings.TrimSpace(page.Title) == "" {
 		issues = append(issues, e.issue(page, IssueCodeMissingTitle, "title is empty"))
-	} else if titleLength := normalizedTextLength(page.Title); titleLength < DefaultTitleTooShortMin {
+	} else if titleLength, chars := textLengths(page.Title); titleLength < DefaultTitleTooShortMin {
 		issues = append(issues, e.issue(page, IssueCodeTitleTooShort,
-			fmt.Sprintf("title_length=%d min=%d", titleLength, DefaultTitleTooShortMin)))
+			fmt.Sprintf("%s min=%d", lengthDetail("title", titleLength, chars), DefaultTitleTooShortMin)))
 	} else if titleLength > DefaultTitleTooLongMax {
 		issues = append(issues, e.issue(page, IssueCodeTitleTooLong,
-			fmt.Sprintf("title_length=%d max=%d", titleLength, DefaultTitleTooLongMax)))
+			fmt.Sprintf("%s max=%d", lengthDetail("title", titleLength, chars), DefaultTitleTooLongMax)))
 	}
 	if fields, tokens := detectTemplateVariableLeaks(page); len(tokens) > 0 {
 		issues = append(issues, e.issue(page, IssueCodeTemplateVariableLeak,
@@ -1171,12 +1170,12 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	}
 	if strings.TrimSpace(page.MetaDescription) == "" {
 		issues = append(issues, e.issue(page, IssueCodeMissingMetaDescription, "meta description is empty"))
-	} else if descriptionLength := normalizedTextLength(page.MetaDescription); descriptionLength < DefaultMetaDescriptionTooShortMin {
+	} else if descriptionLength, chars := textLengths(page.MetaDescription); descriptionLength < DefaultMetaDescriptionTooShortMin {
 		issues = append(issues, e.issue(page, IssueCodeMetaDescriptionTooShort,
-			fmt.Sprintf("meta_description_length=%d min=%d", descriptionLength, DefaultMetaDescriptionTooShortMin)))
+			fmt.Sprintf("%s min=%d", lengthDetail("meta_description", descriptionLength, chars), DefaultMetaDescriptionTooShortMin)))
 	} else if descriptionLength > DefaultMetaDescriptionTooLongMax {
 		issues = append(issues, e.issue(page, IssueCodeMetaDescriptionTooLong,
-			fmt.Sprintf("meta_description_length=%d max=%d", descriptionLength, DefaultMetaDescriptionTooLongMax)))
+			fmt.Sprintf("%s max=%d", lengthDetail("meta_description", descriptionLength, chars), DefaultMetaDescriptionTooLongMax)))
 	}
 	// H1 rules intentionally use both stored heading facts:
 	//
@@ -1312,8 +1311,11 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 		wordsKnown = DetectLocale(page.MainText, page.Lang).Segmentation == "whitespace"
 	}
 	if threshold > 0 && (page.ContentSignals.EmptyBody && !noIndex || wordsKnown && page.hasTextSignal() && page.WordCount < threshold) {
-		issues = append(issues, e.issue(page, IssueCodeThinContent,
-			wordDetails(page.WordCount, threshold, wordsKnown)))
+		issue := e.issue(page, IssueCodeThinContent, wordDetails(page.WordCount, threshold, wordsKnown))
+		if page.ContentSignals.EmptyBody {
+			issue.Severity = seo.IssueWarning
+		}
+		issues = append(issues, issue)
 	}
 
 	// Deterministic AI/GEO readiness controls.
@@ -1364,7 +1366,18 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 		if len(page.Accessibility.UnlabelledLinkExamples) > 0 {
 			details += " examples=" + strings.Join(page.Accessibility.UnlabelledLinkExamples, ", ")
 		}
-		issues = append(issues, e.issue(page, IssueCodeUnlabelledLink, details))
+		issue := e.issue(page, IssueCodeUnlabelledLink, details)
+		a := page.Accessibility
+		if a.LinkTargetsObserved && len(a.UnnamedTargets) == a.UnlabelledLinksCount {
+			named := make(map[string]bool, len(a.NamedTargets))
+			for _, u := range a.NamedTargets {
+				named[u] = true
+			}
+			if !slices.ContainsFunc(a.UnnamedTargets, func(u string) bool { return scriptTarget(u) || !named[u] }) {
+				issue.Severity = seo.IssueInfo
+			}
+		}
+		issues = append(issues, issue)
 	}
 
 	return issues
@@ -1618,7 +1631,15 @@ func comparableContentHash(raw string) string {
 	return hash
 }
 
-func normalizedTextLength(raw string) int {
+func lengthDetail(field string, cells, chars int) string {
+	if cells != chars {
+		return fmt.Sprintf("length %d (%d characters, wide ones count double)", cells, chars)
+	}
+	return fmt.Sprintf("%s_length=%d", field, cells)
+}
+
+func textLengths(raw string) (int, int) {
+	chars := 0
 	cells := 0
 	// Compose Korean syllables and count a joined emoji sequence once.
 	emoji, joined := false, false
@@ -1639,18 +1660,24 @@ func normalizedTextLength(raw string) int {
 		if skip {
 			continue
 		}
+		chars++
 		cells++
 		switch width.LookupRune(r).Kind() {
 		case width.EastAsianWide, width.EastAsianFullwidth:
 			cells++
 		}
 	}
-	return cells
+	return cells, chars
 }
 
 // duplicateGroups builds one map from comparable duplicate keys to pages. This
 // is the intentional first duplicate heuristic: cheap O(n) grouping before we
 // ever add heavier similarity algorithms.
+// Scripts give each such link a purpose of its own.
+func scriptTarget(u string) bool {
+	return u == "" || strings.HasSuffix(u, "#") || strings.HasPrefix(strings.ToLower(u), "javascript:")
+}
+
 func duplicateGroups(pages []IssuePage, keyFunc func(IssuePage) string) map[string][]IssuePage {
 	groups := make(map[string][]IssuePage)
 	for _, page := range pages {

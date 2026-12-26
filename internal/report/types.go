@@ -129,6 +129,7 @@ type BuildOptions struct {
 
 // ReportData is the complete, deterministic, machine-readable report structure.
 type ReportData struct {
+	RunKey         string                         `json:"-"` // Private package manifest only.
 	SampleHealth   HealthScores                   `json:"sample_health"`
 	Profile        *seo.ProfileAudit              `json:"profile,omitempty"`
 	Overlap        *seo.OverlapAudit              `json:"overlap,omitempty"`
@@ -188,6 +189,7 @@ func (s RunSnapshot) Exhausted() bool {
 
 // RunSummary captures explicit crawl counters without inferring state.
 type RunSummary struct {
+	StartURL         string             `json:"start_url,omitempty"`
 	Read             int                `json:"read"`
 	Notices          []string           `json:"notices,omitempty"`
 	Waiting          int                `json:"waiting"`
