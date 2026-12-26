@@ -393,11 +393,14 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if (t.renderAsset || t.lookup) && (req.Method != http.MethodGet || !t.s.filterMatch(req.URL.String(), req.URL.String())) {
 		return nil, ErrOutOfScope
 	}
-	if seed, ok := req.Context().Value(lookupOrigin{}).(*url.URL); ok && !SeedPartner(seed, req.URL) {
+	// During the seed lookup no unrelated host is asked. The seed's own rules may
+	// be kept on one: a robots.txt that redirects is followed there.
+	rulesElsewhere := t.robotsFile && req.Response != nil
+	if seed, ok := req.Context().Value(lookupOrigin{}).(*url.URL); ok && !rulesElsewhere && !SeedPartner(seed, req.URL) {
 		return nil, ErrOutOfScope
 	}
 	origin, err := p.check(req.URL, false)
-	if err != nil && t.robotsFile && req.Response != nil {
+	if err != nil && rulesElsewhere {
 		origin, err = p.checkRulesElsewhere(req.URL)
 	}
 	if err != nil {

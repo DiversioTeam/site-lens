@@ -230,3 +230,44 @@ func TestUpgradeDoesNotAllowDowngrade(t *testing.T) {
 		t.Fatal(hits, result.Status)
 	}
 }
+
+// The two rules meet here: a seed lookup asks no unrelated host, and the rules
+// of the seed itself may still be kept on one.
+func TestSeedLookupFollowsItsOwnRulesElsewhere(t *testing.T) {
+	const seed = "https://www.example.test/"
+	hits := map[string]int{}
+	site := syntheticSite(t, map[string]string{
+		"https://www.example.test/robots.txt":   "301 https://rules.example.test/robots.txt",
+		"https://rules.example.test/robots.txt": "200 User-agent: *\nDisallow: /private\n",
+		seed:                                    "200 <h1>Hi</h1>",
+	}, hits)
+	cfg := seo.RuntimeConfig{SeedURL: seed, RespectRobots: true, FollowRedirects: true}
+	s := NewScheduler(cfg, nil)
+	s.setAuxTransport(site)
+	if got := s.LookupSeed(context.Background(), seed, site); got != seed {
+		t.Fatalf("lookup gave %q", got)
+	}
+	if err := s.BindSeed(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.robots.authorize(context.Background(), seed, false); err != nil {
+		t.Errorf("the seed: %v", err)
+	}
+	if err := s.robots.authorize(context.Background(), seed+"private", false); !errors.Is(err, errRobotsDenied) {
+		t.Errorf("a private page: %v", err)
+	}
+	if hits["https://rules.example.test/robots.txt"] != 1 {
+		t.Errorf("rules read %d times", hits["https://rules.example.test/robots.txt"])
+	}
+
+	// An unrelated page is still reported from its address alone, and so are its rules.
+	hits = map[string]int{}
+	away := syntheticSite(t, map[string]string{
+		"https://www.example.test/robots.txt":   "301 https://rules.example.test/robots.txt",
+		"https://rules.example.test/robots.txt": "404 ",
+		seed:                                    "301 https://elsewhere.test/x",
+	}, hits)
+	if got := ResolveSeed(context.Background(), cfg, seed, away); got != "https://elsewhere.test/x" {
+		t.Errorf("got %q", got)
+	}
+}
