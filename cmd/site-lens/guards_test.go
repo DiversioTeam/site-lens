@@ -160,3 +160,58 @@ func TestGuardExplicitSitemapMove(t *testing.T) {
 		})
 	}
 }
+
+// Use the same in-memory site for the lookup, policy checks and page requests.
+func fixtureSite(t *testing.T, handler http.HandlerFunc) {
+	t.Helper()
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original; pageTransport = nil })
+	http.DefaultTransport = seedFixture(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "" {
+			r = r.Clone(r.Context())
+			r.URL.Path = "/"
+		}
+		w := httptest.NewRecorder()
+		handler(w, r)
+		resp := w.Result()
+		resp.Request = r
+		return resp, nil
+	})
+	pageTransport = http.DefaultTransport
+}
+
+func TestRevalidateMovedSeed(t *testing.T) {
+	t.Chdir(t.TempDir())
+	conditional := 0
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Host == "example.test" {
+			http.Redirect(w, r, "http://www.example.test/", 301)
+			return
+		}
+		w.Header().Set("ETag", `"page"`)
+		if r.Header.Get("If-None-Match") == `"page"` {
+			conditional++
+			w.WriteHeader(304)
+			return
+		}
+		fmt.Fprint(w, "<html><title>Home</title></html>")
+	})
+	ordinaryCLI(t, "crawl", "run", "http://example.test", "--capture-validators", "--delay", "0")
+	for _, seed := range []string{"http://example.test", "http://www.example.test/"} {
+		out, err := captureStdout(t, func() error {
+			return run([]string{"--db", "run.db", "crawl", "run", seed, "--revalidate", "1", "--delay", "0"})
+		})
+		t.Log(out, err)
+		if seed == "http://example.test" {
+			if err != nil || !strings.Contains(out, "Conditional GET source: run 1") || conditional != 1 || !strings.Contains(out, "1 saved") {
+				t.Error("original address must revalidate the saved page")
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "same site") {
+			t.Error("separate site history must still be refused")
+		}
+	}
+}

@@ -48,6 +48,7 @@ import (
 	"io"
 	"log"
 	"math"
+	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
@@ -1110,12 +1111,16 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	return executeCrawl(ctx, db, cfg, run, runtimeCfg, sched, renderer, priorities, progress, audit)
 }
 
+// Optional transport for offline runs. A nil value keeps the normal page client.
+var pageTransport http.RoundTripper
+
 // Both normal crawls and the local demo use the same fetch, extraction,
 // persistence and pre-completion checks.
 func crawlPipeline(db *storage.DB, cfg *config.Config, run *storage.Run, runtimeCfg seo.RuntimeConfig, sched *crawl.Scheduler, renderer crawl.PageRenderer, priorities []string, progress crawl.ProgressOptions) (crawl.OrchestratorConfig, *adapter.IssueAnalysisResult) {
 	// Start from crawl defaults instead of duplicating fetcher constants in the
 	// CLI. Runtime config only overrides user-controlled knobs.
 	fetcherCfg := crawl.DefaultFetcherConfig()
+	fetcherCfg.Transport = pageTransport
 	fetcherCfg.Timeout = time.Duration(runtimeCfg.Timeout) * time.Second
 	fetcherCfg.Retries = runtimeCfg.Retries
 	fetcherCfg.UserAgent = runtimeCfg.UserAgent

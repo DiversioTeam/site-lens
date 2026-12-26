@@ -154,9 +154,6 @@ func checkSeedMove(old, next string, flags map[string]string, p seo.ProviderPoli
 		return nil
 	}
 	reason := ""
-	if flags["revalidate"] != "" {
-		reason = "--revalidate"
-	}
 	if flags["render-plan"] != "" {
 		reason = "the render plan"
 	}

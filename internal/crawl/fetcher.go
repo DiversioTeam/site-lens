@@ -92,6 +92,7 @@ type Fetcher struct {
 
 // FetcherConfig configures the HTTP fetcher.
 type FetcherConfig struct {
+	Transport      http.RoundTripper
 	Timeout        time.Duration // HTTP timeout per dispatch after pacing
 	Retries        int           // retry count for network/5xx errors (0 = no retries)
 	UserAgent      string        // User-Agent header
@@ -144,6 +145,9 @@ func NewFetcher(cfg FetcherConfig) *Fetcher {
 		Timeout:   cfg.Timeout,
 	}
 
+	if cfg.Transport != nil {
+		client.Transport = cfg.Transport
+	}
 	f := &Fetcher{
 		client:         client,
 		userAgent:      cfg.UserAgent,
