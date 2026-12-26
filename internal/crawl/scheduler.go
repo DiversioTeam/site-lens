@@ -115,6 +115,7 @@ var ErrQueueDrained = errors.New("crawl queue drained (idle timeout)")
 // runs table) persist all three so reports can distinguish "we saw it
 // but skipped it" from "we never saw it."
 type Scheduler struct {
+	sampleEntries int
 	budgetSkipped int
 	seedResult    *FetchResult
 	// Discovery producers may perform network work. Never hold mu while reading a manifest.
@@ -161,6 +162,13 @@ func NewScheduler(cfg seo.RuntimeConfig, fs *filter.CompiledSet) *Scheduler {
 		growth:      newGrowthTracker(cfg.Growth),
 		seen:        make(map[string]bool),
 		idleTimeout: defaultIdleTimeout, // default: drain after 5s of idle
+	}
+	if cfg.Audit {
+		s.queue.quota = max(1, cfg.MaxURLs/2)
+		if cfg.RespectRobots {
+			s.queue.denied = s.robots.deniedNow
+		}
+		s.queue.segments = map[string]int{}
 	}
 	s.setAuxTransport(nil)
 	return s
@@ -231,6 +239,12 @@ func (s *Scheduler) schedule(rawURL string, depth int, seed, isInternal bool) er
 }
 
 func (s *Scheduler) scheduleFrom(rawURL, sourceURL string, depth int, source candidateSource, isInternal bool) error {
+	if u, err := url.Parse(rawURL); err == nil && normalize.EmailPath(u) {
+		if source == operatorSeed {
+			return errors.New("This is an email link. Start with a web page.")
+		}
+		return nil
+	}
 	s.markDiscovered(rawURL)
 	nURL, err := normalize.Normalize(rawURL)
 	if err != nil {
@@ -248,6 +262,7 @@ func (s *Scheduler) scheduleFrom(rawURL, sourceURL string, depth int, source can
 		if source == operatorSeed {
 			return ErrOutOfScope
 		}
+	case s.config.Audit && sourceURL != "" && s.queue.promote(nURL, sourceURL, depth):
 	case s.markScheduled(nURL, source != discoveredCandidate):
 		parent, _ := normalize.Normalize(sourceURL)
 		s.queue.pushItem(queueItem{Discovered: source == discoveredCandidate, RawURL: rawURL, NormURL: nURL, Depth: depth, Parent: parent})

@@ -20,6 +20,7 @@ const (
 
 // RunSnapshot is the storage-agnostic input representing one crawl run.
 type RunSnapshot struct {
+	ScoreIssues          []seo.DetectedIssue `json:"-"`
 	CapturedValidators   bool
 	Rendering            *RenderAudit
 	Experience           *ExperienceSummary
@@ -127,6 +128,7 @@ type BuildOptions struct {
 
 // ReportData is the complete, deterministic, machine-readable report structure.
 type ReportData struct {
+	SampleHealth   HealthScores                   `json:"sample_health"`
 	Profile        *seo.ProfileAudit              `json:"profile,omitempty"`
 	Overlap        *seo.OverlapAudit              `json:"overlap,omitempty"`
 	Graph          *seo.GraphAudit                `json:"graph,omitempty"`
@@ -185,6 +187,7 @@ func (s RunSnapshot) Exhausted() bool {
 
 // RunSummary captures explicit crawl counters without inferring state.
 type RunSummary struct {
+	Read             int                `json:"read"`
 	Notices          []string           `json:"notices,omitempty"`
 	Waiting          int                `json:"waiting"`
 	Settings         *EffectiveSettings `json:"settings,omitempty"`
@@ -198,6 +201,8 @@ type RunSummary struct {
 	Scheduled        int                `json:"scheduled"`
 	Attempted        int                `json:"attempted"`
 	SavedPages       int                `json:"saved_pages"`
+	NotAllowed       int                `json:"not_allowed,omitempty"`
+	Failed           int                `json:"failed"`
 	FailedAttempts   int                `json:"failed_attempts"`
 	DepthReached     int                `json:"depth_reached"`
 }
@@ -214,6 +219,10 @@ type HealthScores struct {
 
 // CoverageSummary summarizes HTTP status distribution and HTML page metrics.
 type CoverageSummary struct {
+	StartExcluded             bool `json:"start_excluded,omitempty"`
+	noSearch                  bool
+	IncompletePreviews        int               `json:"incomplete_preview_pages,omitempty"`
+	UnreadOmitted             int               `json:"unread_omitted"`
 	ValidatorsCaptured        *int              `json:"validators_captured,omitempty"`
 	ConditionalRequests       int               `json:"conditional_requests,omitempty"`
 	RevalidatedPages          int               `json:"revalidated_pages,omitempty"`
@@ -232,7 +241,8 @@ type CoverageSummary struct {
 	RedirectURLCount          int               `json:"redirect_url_count"`
 	NoindexPages              int               `json:"noindex_pages"`
 	NonCanonicalPages         int               `json:"non_canonical_pages"`
-	MedianWordCount           int               `json:"median_word_count"`
+	UncountedPages            int               `json:"words_not_counted_pages,omitempty"`
+	MedianWordCount           *int              `json:"median_word_count"`
 	AvgResponseTimeMs         int               `json:"avg_response_time_ms"`
 }
 
@@ -249,8 +259,9 @@ type BrokenURLEntry struct {
 
 // IssueExample represents one affected URL sample inside an IssueGroupSummary.
 type IssueExample struct {
-	URL     string `json:"url"`
-	Details string `json:"details,omitempty"`
+	Elements []string `json:"elements,omitempty"`
+	URL      string   `json:"url"`
+	Details  string   `json:"details,omitempty"`
 }
 
 // IssueGroupSummary aggregates findings for one deterministic control code.
@@ -298,6 +309,7 @@ type AIGEOSummary struct {
 
 // AccessibilitySummary distills deterministic HTML accessibility counts.
 type AccessibilitySummary struct {
+	EmailLinks            *int   `json:"email_links,omitempty"`
 	Scope                 string `json:"scope,omitempty"`
 	UnnamedButtons        *int   `json:"unnamed_buttons,omitempty"`
 	UnlabelledFields      *int   `json:"unlabelled_fields,omitempty"`

@@ -91,7 +91,15 @@ func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.Ro
 			return seed
 		}
 		until := look.policy.retryAt[origin]
-		if !until.Before(look.Deadline()) || waitForRequest(ctx, time.Until(until)) != nil {
+		if !until.Before(look.Deadline()) {
+			return seed
+		}
+		if result.StatusCode == 429 {
+			err = retryCountdown(ctx, until, 2, 2)
+		} else {
+			err = waitWithNotice(ctx, time.Until(until), 0, "The site asked us to wait")
+		}
+		if err != nil {
 			return seed
 		}
 		result = f.fetchOnce(ctx, transport, seed, 2, result.Hops, nil)

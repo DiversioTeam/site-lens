@@ -183,6 +183,21 @@ func (c *robotsCache) IsAllowed(rawURL, userAgent string) bool {
 	return rules.isAllowed(target, userAgent)
 }
 
+// deniedNow looks only at rules that were read already. It never waits: while
+// another goroutine reads a robots.txt, nothing is known.
+func (c *robotsCache) deniedNow(rawURL string) (denied, known bool) {
+	origin, _, target, ok := robotsRequestParts(rawURL)
+	if !ok || !c.mu.TryLock() {
+		return false, false
+	}
+	defer c.mu.Unlock()
+	rules := c.rules[origin]
+	if rules == nil || rules.failure != "" {
+		return false, false
+	}
+	return !rules.isAllowed(target, c.userAgent), true
+}
+
 // authorize allows the scheduler to record an explicit denial or an unavailable
 // policy. The HTTP transport additionally paces redirects and retries.
 func (c *robotsCache) authorize(ctx context.Context, rawURL string, pace bool) error {
@@ -197,7 +212,7 @@ func (c *robotsCache) authorize(ctx context.Context, rawURL string, pace bool) e
 			if wait == 0 {
 				return nil
 			}
-			if err := waitForRequest(ctx, wait); err != nil {
+			if err := waitWithNotice(ctx, wait, delay, "Waiting"); err != nil {
 				return err
 			}
 		}
@@ -281,6 +296,14 @@ func (c *robotsCache) rulesForRequest(ctx context.Context, rawURL string, yield 
 		rules.failure, rules.cause = "retry_pending", errRetryRobots
 		rules.maxAge = defaultRobotsTTL
 	} else if !retrying && (rules.failure == "partial_response" || retryRate) && ctx.Err() == nil {
+		if retryRate && c.policy != nil {
+			c.policy.mu.Lock()
+			until := c.policy.retryAt[origin]
+			c.policy.mu.Unlock()
+			if err := retryCountdown(ctx, until, 2, 2); err != nil {
+				return rules, target
+			}
+		}
 		rules = c.fetchRulesLocked(ctx, robotsURL, c.currentTime())
 	}
 	if rules.failure == "rate_limited" {

@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
-	"unicode/utf8"
+	"unicode"
+
+	"golang.org/x/text/width"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -23,7 +26,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v21"
+	DefaultIssueRuleVersion = "extraction-issues-v24"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little
@@ -34,7 +37,7 @@ const (
 	// pages duplicate content just because their normalized token stream matches.
 	DefaultDuplicateContentMinWordCount = 50
 
-	// Metadata length thresholds use normalized text length in runes. Missing
+	// Metadata length thresholds use normalized display width. Missing
 	// fields are handled by their own rules and are not double-counted here.
 	DefaultTitleTooShortMin           = 12
 	DefaultTitleTooLongMax            = 60
@@ -582,16 +585,16 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 	},
 	{
 		Code:         IssueCodeStructuredDataMissing,
-		Title:        "Structured data (JSON-LD) is missing",
+		Title:        "Structured data is missing",
 		Severity:     seo.IssueInfo,
 		Category:     seo.IssueCategoryAIGEO,
-		Summary:      "No explicit typed JSON-LD node or extracted Schema.org entity was found.",
+		Summary:      "No typed JSON-LD or Schema.org type was found in the saved evidence.",
 		WhyItMatters: "Typed entities can clarify the subject of a page. The appropriate markup depends on its purpose.",
 		HowToFix: []string{
 			"Add valid JSON-LD (<script type=\"application/ld+json\">) matching the page template (e.g., Organization, Article, Product, FAQPage, BreadcrumbList).",
 			"Keep structured data synchronized with visible page facts.",
 		},
-		EvidenceFields: []string{"saved_pages.json_ld_json", "saved_pages.schema_org_json"},
+		EvidenceFields: []string{"saved_pages.json_ld_json", "saved_pages.schema_org_json", "saved_pages.indexing_json"},
 	},
 	{
 		Code:         IssueCodeJSONLDInvalid,
@@ -770,6 +773,7 @@ func cloneIssueRuleDefinition(definition seo.IssueRuleDefinition) seo.IssueRuleD
 // It deliberately mirrors stored/extracted facts instead of accepting raw HTML:
 // issue analysis should not re-fetch or re-parse pages.
 type IssuePage struct {
+	Markup          *seo.EntityMarkup
 	CanonicalStatus *int
 	CanonicalError  string
 	Alternates      []seo.HreflangReference
@@ -852,6 +856,8 @@ type IssueLink struct {
 // tiny test engine without a config object. withDefaults() turns zero values
 // back into production defaults before any issue rows are emitted.
 type IssueRuleEngine struct {
+	// Score the same content regardless of publication choices. Never publish this pass as findings.
+	IncludeExcludedForScoring    bool
 	RuleVersion                  string
 	ThinContentWordThreshold     int
 	DuplicateContentMinWordCount int
@@ -961,9 +967,18 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	// That keeps the first deterministic duplicate pass O(n). The content key
 	// comes from stored ContentSignals, not MainText, so issue analysis can rerun
 	// without reparsing HTML or scanning full body text.
-	titleGroups := duplicateGroups(eligible, func(page IssuePage) string { return comparableText(page.Title) })
-	metaDescriptionGroups := duplicateGroups(eligible, func(page IssuePage) string { return comparableText(page.MetaDescription) })
-	contentGroups := duplicateGroups(eligible, func(page IssuePage) string {
+	var searchable []IssuePage
+	excluded := make(map[string]bool)
+	for _, page := range eligible {
+		if !e.IncludeExcludedForScoring && (page.RobotsHeader.NoIndex != "" || RobotsMetaDirectives(page.RobotsMeta, page.MetaTags).NoIndex != "") {
+			excluded[page.URL] = true
+			continue
+		}
+		searchable = append(searchable, page)
+	}
+	titleGroups := duplicateGroups(searchable, func(page IssuePage) string { return comparableText(page.Title) })
+	metaDescriptionGroups := duplicateGroups(searchable, func(page IssuePage) string { return comparableText(page.MetaDescription) })
+	contentGroups := duplicateGroups(searchable, func(page IssuePage) string {
 		return page.normalizedContentDuplicateKey(e.DuplicateContentMinWordCount)
 	})
 
@@ -980,6 +995,11 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	cycles := CanonicalCycles(edges)
 	issues := make([]seo.DetectedIssue, 0)
 	for _, page := range eligible {
+		if excluded[page.URL] {
+			local := slices.DeleteFunc(e.pageLocalIssues(page), func(i seo.DetectedIssue) bool { return SearchOnly(i.Code) })
+			issues = append(issues, local...)
+			continue
+		}
 		if cycles[page.URL] {
 			issues = append(issues, e.issue(page, IssueCodeCanonicalCycle, "canonical_url="+edges[page.URL]))
 		}
@@ -1015,6 +1035,23 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	}
 
 	return filterIssuesByOptions(issues, options)
+}
+
+// SearchOnly keeps evaluation and report denominators in sync. A missing
+// document title also affects navigation. Explicit restrictions remain facts.
+func SearchOnly(code string) bool {
+	switch code {
+	case IssueCodeTitleTooLong, IssueCodeTitleTooShort, IssueCodeStaleYearInTitle,
+		IssueCodeMissingMetaDescription, IssueCodeMetaDescriptionTooShort, IssueCodeMetaDescriptionTooLong,
+		IssueCodeDuplicateTitle, IssueCodeDuplicateMetaDescription, IssueCodeDuplicateContentNormalized,
+		IssueCodeCanonicalCycle, IssueCodeCanonicalTargetBroken, IssueCodeCanonicalMissing, IssueCodeCanonicalInvalid,
+		IssueCodeCanonicalConflict, IssueCodeCanonicalDiffers, IssueCodeCanonicalHostDiffers,
+		IssueCodeInternalLinkToNoncanonical, IssueCodeInvalidHreflang, IssueCodeThinContent, IssueCodeAnswerReadinessWeak,
+		IssueCodeStructuredDataMissing, IssueCodeJSONLDInvalid, IssueCodeOGTitleMissing, IssueCodeOGDescriptionMissing,
+		IssueCodeOGImageMissing, IssueCodeTwitterCardMissing:
+		return true
+	}
+	return false
 }
 
 func filterIssuesByOptions(issues []seo.DetectedIssue, options IssueAnalysisOptions) []seo.DetectedIssue {
@@ -1163,6 +1200,9 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 		}
 		issues = append(issues, e.issue(page, code, robotsEvidence(meta.NoIndex, header.NoIndex)))
 	}
+	if e.IncludeExcludedForScoring {
+		noIndex = false
+	}
 	if noSnippet {
 		issues = append(issues, e.issue(page, IssueCodeNoSnippet, robotsEvidence(meta.NoSnippet, header.NoSnippet)))
 	}
@@ -1211,12 +1251,12 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	}
 	if threshold > 0 && (page.ContentSignals.EmptyBody && !noIndex || wordsKnown && page.hasTextSignal() && page.WordCount < threshold) {
 		issues = append(issues, e.issue(page, IssueCodeThinContent,
-			fmt.Sprintf("word_count=%d threshold=%d", page.WordCount, threshold)))
+			wordDetails(page.WordCount, threshold, wordsKnown)))
 	}
 
 	// Deterministic AI/GEO readiness controls.
 	typed, invalidCount := JSONLDStats(page.JSONLD, false)
-	typed = typed || page.SchemaOrgCount > 0
+	typed = typed || page.SchemaOrgCount > 0 || page.Markup != nil && page.Markup.SchemaOrg
 	if invalidCount > 0 {
 		issues = append(issues, e.issue(page, IssueCodeJSONLDInvalid,
 			fmt.Sprintf("invalid_jsonld_blocks=%d total=%d", invalidCount, len(page.JSONLD))))
@@ -1495,7 +1535,18 @@ func comparableContentHash(raw string) string {
 }
 
 func normalizedTextLength(raw string) int {
-	return utf8.RuneCountInString(strings.Join(strings.Fields(strings.TrimSpace(raw)), " "))
+	cells := 0
+	for _, r := range strings.Join(strings.Fields(raw), " ") {
+		if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) {
+			continue
+		}
+		cells++
+		switch width.LookupRune(r).Kind() {
+		case width.EastAsianWide, width.EastAsianFullwidth:
+			cells++
+		}
+	}
+	return cells
 }
 
 // duplicateGroups builds one map from comparable duplicate keys to pages. This
@@ -1768,4 +1819,11 @@ func detectRawMarkupPollution(mainText string, signals seo.ContentSignals) []str
 	}
 
 	return markers
+}
+
+func wordDetails(words, threshold int, known bool) string {
+	if !known {
+		return "Empty page body. Words not counted."
+	}
+	return fmt.Sprintf("word_count=%d threshold=%d", words, threshold)
 }

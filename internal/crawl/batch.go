@@ -42,7 +42,7 @@ func (o *Orchestrator) StartingConcurrency() string {
 // origin to find more work. A serial invocation would visit it first.
 func (o *Orchestrator) batchPrefix(completed int) []queueItem {
 	f, s := o.fetcher, o.scheduler
-	if !o.progress.ClosedFrontier || o.renderer != nil || o.config.CaptureValidators || o.config.RevalidateRunID != 0 ||
+	if o.config.Audit || !o.progress.ClosedFrontier || o.renderer != nil || o.config.CaptureValidators || o.config.RevalidateRunID != 0 ||
 		f.retries != 0 || !f.stopAtRedirect || f.maxSize <= 0 || f.maxSize > defaultMaxFileSize {
 		return nil
 	}
@@ -141,6 +141,9 @@ func (o *Orchestrator) runBatch(ctx context.Context, runID int64, completed int)
 		})
 	}
 	wg.Wait()
+	if context.Cause(ctx) == ErrInterrupt {
+		return true, ErrInterrupt
+	}
 	pace := false
 	for i, item := range items {
 		raw, key, depth := o.scheduler.queue.Pop()

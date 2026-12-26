@@ -14,6 +14,8 @@ site-lens --db audit.db report generate --run 2 --read-only --out review
 
 Use the first completed run's ID as the source. Keep the seed origin,
 site, user agent, extraction version, URL identity version and request language compatible.
+The origin check follows permitted redirects first. For example, the typed
+HTTP address can lead to the source HTTPS address with or without `www`.
 Revalidation also captures eligible validators for the next run. Omit both
 options for a full crawl. Use full crawls to validate extractor changes,
 inspect production rendering or establish a fresh baseline. The browser
@@ -63,3 +65,7 @@ a sample without conditional requests before acting on surprising changes.
 
 The conservative subset is based on [HTTP conditional requests](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.2)
 and [updating stored responses](https://www.rfc-editor.org/rfc/rfc9111.html#section-4.3.4).
+
+With `--revalidate`, the source supplies the default project. An explicit
+`--project` wins. After redirects, the site and origin must match the
+source. The run joins the history of that settled site.

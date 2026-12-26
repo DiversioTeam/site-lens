@@ -2,7 +2,30 @@
 
 ## Unreleased
 
+- Resume after a long wait or a write error. Check the printed time and report path. The second interrupt exits immediately.
+- Revalidation keeps the settled site history within one project. Reports separate pages, addresses and robots.txt denials.
+- Rule version 24 corrects control and image names, heading examples and canonical loops. Search exclusions no longer appear as fixes.
+
 New crawls need a fresh baseline because the rules and URL comparisons changed, and old crawls keep their findings.
+
+### Pauses and reports
+
+- Run the command again if you interrupt the first lookup. Resume can now finish the final checks without repeating page requests. Revalidation checks the address after redirects.
+- Audits show how long until the next try. Two addresses in a row that still return HTTP 429 pause the audit only if it can read more. Refusals count as failures. The new `run.read` field excludes them.
+- A paused audit with saved pages writes an unfinished report. Resume updates those files if they are unchanged and writable. Otherwise it prints a new path. A sitemap that exactly fills its allowance is complete.
+- Rule version 23 counts protected email links, uses accessible names for headings and leaves pages marked `noindex` out of search checks.
+- See short element examples in `technical.html`, `report.json` and `crawl issues`. The printable stakeholder report starts with one request and groups link previews and crawler access.
+- Reports explain which links were left out. Windows users no longer see Unix file permission advice.
+
+### First audit
+
+- Start offline with `site-lens demo`. It prints the report to open.
+- See the run number before the first request. Follow progress on standard error. Press Ctrl+C once to pause a wait or request. The printed command resumes the audit and writes its report.
+- Audits prefer nearby links and mix sections. Addresses that robots.txt keeps out come last, so they do not use up the sample. Sitemap reading stops at 1,000 entries or 20 times the page limit, whichever is greater. Use `--no-sitemaps` to skip it. Use `--user-agent` only on your own sites.
+- Reports keep up to 200 unread address examples. `coverage.unread_omitted` counts the rest. `sample_health` covers observed pages. Only strict health affects score comparisons.
+- Stakeholder reports explain each finding and show affected addresses. Technical reports keep the detailed evidence. Comparison tables sum hidden changes. Training restrictions are policy choices.
+- Rule version 22 recognizes Schema.org types in Microdata and RDFa. Wide letters count twice in titles and descriptions. Unavailable word counts and medians can be null.
+- New database files use mode 0600 and new folders use 0700. Existing files keep their permissions.
 
 ### Run an audit
 

@@ -35,16 +35,16 @@ func TestIssueRunnerRunReplacesVersionedIssues(t *testing.T) {
 	if result.SavedPagesScanned != 2 {
 		t.Fatalf("SavedPagesScanned = %d, want 2", result.SavedPagesScanned)
 	}
-	if result.IssuesFound != 6 || result.IssuesInserted != 6 {
-		t.Fatalf("issues found/inserted = %d/%d, want 6/6", result.IssuesFound, result.IssuesInserted)
+	if result.IssuesFound != 3 || result.IssuesInserted != 3 {
+		t.Fatalf("issues found/inserted = %d/%d, want 3/3", result.IssuesFound, result.IssuesInserted)
 	}
-	if result.SeverityCounts[seo.IssueWarning] != 6 {
-		t.Errorf("warning count = %d, want 6", result.SeverityCounts[seo.IssueWarning])
+	if result.SeverityCounts[seo.IssueWarning] != 3 {
+		t.Errorf("warning count = %d, want 3", result.SeverityCounts[seo.IssueWarning])
 	}
-	if result.CategoryCounts[seo.IssueCategorySEO] != 5 || result.CategoryCounts[seo.IssueCategoryContent] != 1 {
-		t.Errorf("category counts = %#v, want SEO=5 Content=1", result.CategoryCounts)
+	if result.CategoryCounts[seo.IssueCategorySEO] != 3 || result.CategoryCounts[seo.IssueCategoryContent] != 0 {
+		t.Errorf("category counts = %#v, want SEO=3 Content=0", result.CategoryCounts)
 	}
-	if result.CodeCounts[extract.IssueCodeMissingTitle] != 1 || result.CodeCounts[extract.IssueCodeThinContent] != 1 {
+	if result.CodeCounts[extract.IssueCodeMissingTitle] != 1 || result.CodeCounts[extract.IssueCodeThinContent] != 0 {
 		t.Errorf("code counts = %#v", result.CodeCounts)
 	}
 
@@ -52,23 +52,23 @@ func TestIssueRunnerRunReplacesVersionedIssues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListIssues: %v", err)
 	}
-	if len(storedIssues) != 6 {
-		t.Fatalf("stored issues = %d, want 6", len(storedIssues))
+	if len(storedIssues) != 3 {
+		t.Fatalf("stored issues = %d, want 3", len(storedIssues))
 	}
 
 	result, err = runner.Run(context.Background(), runID)
 	if err != nil {
 		t.Fatalf("second Run: %v", err)
 	}
-	if result.IssuesInserted != 6 {
-		t.Fatalf("second IssuesInserted = %d, want 6", result.IssuesInserted)
+	if result.IssuesInserted != 3 {
+		t.Fatalf("second IssuesInserted = %d, want 3", result.IssuesInserted)
 	}
 	storedIssues, err = db.ListIssues(runID)
 	if err != nil {
 		t.Fatalf("ListIssues after rerun: %v", err)
 	}
-	if len(storedIssues) != 6 {
-		t.Fatalf("stored issues after rerun = %d, want 6 (replace, not append)", len(storedIssues))
+	if len(storedIssues) != 3 {
+		t.Fatalf("stored issues after rerun = %d, want 3 (replace, not append)", len(storedIssues))
 	}
 }
 

@@ -50,6 +50,9 @@ func validateSource(db *storage.DB, current seo.RuntimeConfig, siteID int64) err
 	if err != nil || !previous.CaptureValidators || previous.ValidatorVersion != validatorVersion || current.ValidatorVersion != validatorVersion || previous.NormalizationVersion != current.NormalizationVersion || previous.AcceptLanguage != current.AcceptLanguage || previous.UserAgent != current.UserAgent || previous.Render != nil {
 		return fmt.Errorf("source requires --capture-validators and matching extraction version, URL version, user agent and language")
 	}
+	if siteID == 0 {
+		return nil
+	}
 	origin := func(raw string) string {
 		u, err := url.Parse(raw)
 		if err != nil {

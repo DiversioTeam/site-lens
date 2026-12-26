@@ -211,6 +211,11 @@ func (db *DB) TransitionRun(id int64, from, to string) (*Run, error) {
 		return nil, fmt.Errorf("run %d: cannot transition from %s to %s (state mismatch or already transitioned)", id, from, to)
 	}
 
+	if to == "completed" || to == "stopped" {
+		if _, err = tx.Exec("DELETE FROM crawl_recovery WHERE run_id=?", id); err != nil {
+			return nil, err
+		}
+	}
 	if to == "running" {
 		if err := recordOwner(tx, id); err != nil {
 			return nil, err
@@ -307,4 +312,21 @@ func (db *DB) checkOwner(r *Run) error {
 	r.State = "stopped"
 	return db.conn.QueryRow(`SELECT count(*),count(CASE WHEN error_type NOT IN ('','redirect') THEN 1 END),
  (SELECT count(*) FROM saved_pages WHERE run_id=?) FROM url_attempts WHERE run_id=?`, r.ID, r.ID).Scan(&r.Attempted, &r.FailedAttempts, &r.SavedPages)
+}
+
+// FinishSetup freezes the settled seed and the evidence that built the queue.
+func (db *DB) FinishSetup(id, siteID int64, config string, discovery *seo.Discovery) error {
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var updated int64
+	if err = tx.QueryRow("UPDATE runs SET site_id=?,config_json=? WHERE id=? AND state='queued' RETURNING id", siteID, config, id).Scan(&updated); err != nil {
+		return err
+	}
+	if err = saveRunDiscovery(tx, id, discovery); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

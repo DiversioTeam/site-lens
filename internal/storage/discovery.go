@@ -32,7 +32,7 @@ func saveRunDiscovery(tx *sql.Tx, runID int64, d *seo.Discovery) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec("INSERT INTO run_discovery(run_id,evidence_json) VALUES (?,?)", runID, string(raw))
+	_, err = tx.Exec("INSERT INTO run_discovery(run_id,evidence_json) VALUES (?,?) ON CONFLICT(run_id) DO UPDATE SET evidence_json=excluded.evidence_json", runID, string(raw))
 	return err
 }
 
@@ -53,4 +53,17 @@ func (db *DB) RunDiscovery(runID int64) (*seo.Discovery, error) {
 		return nil, err
 	}
 	return &d, nil
+}
+
+// UpdateDiscovery records the result of resuming interrupted sitemap setup.
+func (db *DB) UpdateDiscovery(id int64, d *seo.Discovery) error {
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = saveRunDiscovery(tx, id, d); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

@@ -156,6 +156,8 @@ type RunMetrics struct {
 
 // RuntimeConfig holds per-run crawl configuration.
 type RuntimeConfig struct {
+	Audit                bool              `json:"audit,omitempty"`
+	AuditOut             string            `json:"audit_out,omitempty"`
 	SiteProfile          *SiteProfile      `json:"site_profile,omitempty"`
 	ValidatorVersion     string            `json:"validator_version,omitempty"`
 	CaptureValidators    bool              `json:"capture_validators,omitempty"`
@@ -342,18 +344,21 @@ type ControlNames struct {
 // Pointer/evaluated flags preserve fail-closed semantics for older SQLite rows
 // created before these fields existed.
 type AccessibilitySignals struct {
-	Controls                 *ControlNames `json:"controls,omitempty"`
-	HasMainLandmark          *bool         `json:"has_main_landmark,omitempty"`
-	MainLandmarkCount        int           `json:"main_landmark_count,omitempty"`
-	HeadingOutlineEvaluated  bool          `json:"heading_outline_evaluated,omitempty"`
-	HeadingLevelSkips        []string      `json:"heading_level_skips,omitempty"`
-	LinkNamesEvaluated       bool          `json:"link_names_evaluated,omitempty"`
-	NamedTargets             []string      `json:"named_targets,omitempty"`
-	LinkTargetsObserved      bool          `json:"link_targets_observed,omitempty"`
-	UnnamedTargets           []string      `json:"unnamed_targets,omitempty"`
-	UnlabelledLinksEvaluated bool          `json:"unlabelled_links_evaluated,omitempty"`
-	UnlabelledLinksCount     int           `json:"unlabelled_links_count,omitempty"`
-	UnlabelledLinkExamples   []string      `json:"unlabelled_link_examples,omitempty"`
+	Elements                 map[string][]string `json:"elements,omitempty"`
+	LinkElements             map[string]string   `json:"link_elements,omitempty"`
+	EmailLinks               *int                `json:"email_links,omitempty"`
+	Controls                 *ControlNames       `json:"controls,omitempty"`
+	HasMainLandmark          *bool               `json:"has_main_landmark,omitempty"`
+	MainLandmarkCount        int                 `json:"main_landmark_count,omitempty"`
+	HeadingOutlineEvaluated  bool                `json:"heading_outline_evaluated,omitempty"`
+	HeadingLevelSkips        []string            `json:"heading_level_skips,omitempty"`
+	LinkNamesEvaluated       bool                `json:"link_names_evaluated,omitempty"`
+	NamedTargets             []string            `json:"named_targets,omitempty"`
+	LinkTargetsObserved      bool                `json:"link_targets_observed,omitempty"`
+	UnnamedTargets           []string            `json:"unnamed_targets,omitempty"`
+	UnlabelledLinksEvaluated bool                `json:"unlabelled_links_evaluated,omitempty"`
+	UnlabelledLinksCount     int                 `json:"unlabelled_links_count,omitempty"`
+	UnlabelledLinkExamples   []string            `json:"unlabelled_link_examples,omitempty"`
 }
 
 // AICrawlerRole classifies an AI crawler user-agent by its primary function.

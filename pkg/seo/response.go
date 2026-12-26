@@ -41,9 +41,9 @@ func (s AttemptStatus) IsRedirectFailure() bool {
 
 // CrawlProgress includes addresses taken off the queue before dispatch.
 type CrawlProgress struct {
-	Read, Saved, Waiting int
-	Reason               string
-	Notices              []string
+	Read, Saved, Waiting, NotAllowed int
+	Reason                           string
+	Notices                          []string
 }
 
 func SummarizeCrawl(scheduled, read, saved int, reason string, dispositions map[string]string) CrawlProgress {
@@ -52,6 +52,7 @@ func SummarizeCrawl(scheduled, read, saved int, reason string, dispositions map[
 	for _, d := range dispositions {
 		counts[d]++
 	}
+	p.NotAllowed = counts["blocked"]
 	limited := counts["budget"] > 0 || p.Waiting > 0
 	for _, limit := range []struct{ key, name, setting string }{
 		{"session_limit", "session IDs in paths", "max_session_paths"},
@@ -81,3 +82,7 @@ func SummarizeCrawl(scheduled, read, saved int, reason string, dispositions map[
 	}
 	return p
 }
+
+// ReadCount excludes refused and failed requests. A successful response
+// need not produce a new HTML page (for example, a PDF).
+func ReadCount(attempted, failed int) int { return max(0, attempted-failed) }

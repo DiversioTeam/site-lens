@@ -51,6 +51,7 @@ func cmdDemo(args []string, globals map[string]string) error {
 	fmt.Println("Verified two repairs after a second crawl. The local server has stopped.")
 	fmt.Println("  Homepage title    Missing → Workshop handbook")
 	fmt.Println("  Link to /guide/   HTTP 404 → HTTP 200")
+	fmt.Println("Open", filepath.Join(dir, "private", "stakeholder.html"))
 	fmt.Println("Technical report:", filepath.Join(dir, "private", "technical.html"))
 	fmt.Println("Aggregate summary:", filepath.Join(dir, "summary", "index.html"))
 	fmt.Println("Private database and comparison:", dir)

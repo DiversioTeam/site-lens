@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -258,5 +259,20 @@ func TestDiscoveryContinuesAfterOriginLimit(t *testing.T) {
 	s.setAuxTransport(syntheticSite(t, map[string]string{checkpointOrigin + "/robots.txt": "200 Sitemap: /first.xml\nSitemap: https://other.test/second.xml", "https://other.test/second.xml": "200 <urlset><url><loc>https://other.test/a</loc></url></urlset>"}, map[string]int{}))
 	if err := s.DiscoverSitemaps(t.Context(), checkpointOrigin); err != nil || len(s.discovery.Memberships) != 1 {
 		t.Fatal(err, s.discovery)
+	}
+}
+
+func TestExactAuditLimit(t *testing.T) {
+	s := NewScheduler(seo.RuntimeConfig{SeedURL: "https://site.test/", Audit: true, MaxURLs: 10}, nil)
+	ctx, cancel := context.WithCancelCause(t.Context())
+	s.DiscoveryStep(ctx, func() error { s.sampleEntries = 7; cancel(ErrInterrupt); return nil })
+	if s.sampleEntries != 0 {
+		t.Error("rolled back entries still counted")
+		s.sampleEntries = 0
+	}
+	s.discovery.Manifests = []seo.Manifest{{}}
+	_, err := s.readManifest(t.Context(), 0, s.config.SeedURL, strings.NewReader("<urlset>"+strings.Repeat("<url><loc>https://site.test/page</loc></url>", 1000)+"</urlset>"))
+	if err != nil || s.discovery.SampleLimit != 0 || len(s.discovery.Memberships) != 1000 {
+		t.Fatal(err, s.discovery.SampleLimit, len(s.discovery.Memberships))
 	}
 }

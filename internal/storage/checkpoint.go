@@ -15,6 +15,12 @@ import (
 
 // Keep potentially large frontier state out of ordinary run listings.
 const checkpointSchema = `
+CREATE TABLE IF NOT EXISTS crawl_recovery (
+ run_id INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+ version INTEGER, config_sha256 TEXT, payload_json TEXT, digest TEXT,
+ normalization TEXT, coverage TEXT, discovered INTEGER, scheduled INTEGER,
+ attempted INTEGER, saved INTEGER, failed INTEGER, depth INTEGER
+);
 CREATE TABLE IF NOT EXISTS crawl_checkpoints (
     run_id INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
     version INTEGER NOT NULL,
@@ -86,6 +92,9 @@ func (db *DB) PauseRun(id int64, c seo.CrawlCheckpoint, m seo.RunMetrics, covera
 		return err
 	}
 	defer tx.Rollback()
+	if _, err = tx.Exec("DELETE FROM crawl_recovery WHERE run_id=?", id); err != nil {
+		return err
+	}
 	var config string
 	err = tx.QueryRow(`UPDATE runs SET
 		state='paused', paused_at=datetime('now'), checkpoint_json=NULL,
@@ -188,6 +197,9 @@ func (db *DB) ResumeRun(id int64, expected seo.CrawlCheckpoint) error {
 		return fmt.Errorf("run %d: missing or stale checkpoint", id)
 	}
 	for _, query := range []string{
+		`INSERT OR REPLACE INTO crawl_recovery SELECT c.run_id,c.version,c.config_sha256,c.payload_json,c.digest,
+ v.normalization_version,v.dispositions_json,r.discovered,r.scheduled,r.attempted,r.saved_pages,r.failed_attempts,r.depth_reached
+ FROM crawl_checkpoints c JOIN runs r ON r.id=c.run_id JOIN crawl_coverage v ON v.run_id=r.id WHERE r.id=?`,
 		`UPDATE runs SET state='running',resumed_at=datetime('now'),checkpoint_json=NULL WHERE id=? AND state='paused'`,
 		`DELETE FROM crawl_coverage WHERE run_id=? AND completion_reason='paused'`,
 		`DELETE FROM crawl_checkpoints WHERE run_id=?`,
@@ -205,4 +217,75 @@ func (db *DB) ResumeRun(id int64, expected seo.CrawlCheckpoint) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// RecoveryPoint keeps one validated attempt boundary separate from live metrics.
+func (db *DB) RecoveryPoint(id int64, c seo.CrawlCheckpoint, m seo.RunMetrics, v seo.CrawlCoverage) error {
+	if err := validateCheckpoint(c); err != nil {
+		return err
+	}
+	data, err := json.Marshal(v.Dispositions)
+	if err != nil {
+		return err
+	}
+	if len(data) > maxCheckpointBytes {
+		return nil
+	}
+	run, err := db.GetRun(id)
+	if err != nil {
+		return err
+	}
+	digest := checkpointDigest(id, c, m, run.ConfigJSON, v.NormalizationVersion, data)
+	_, err = db.conn.Exec(`INSERT OR REPLACE INTO crawl_recovery VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, c.Version, c.ConfigHash, string(c.Payload), digest, v.NormalizationVersion, string(data), m.Discovered, m.Scheduled, m.Attempted, m.SavedPages, m.FailedAttempts, m.DepthReached)
+	return err
+}
+
+// RecoverRun discards only the unfinished tail. Verify the restored checkpoint
+// against the stored row counts and digest before making the pause visible.
+func (db *DB) RecoverRun(id int64, writer bool) (bool, error) {
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var state string
+	err = tx.QueryRow(`SELECT state FROM runs JOIN crawl_recovery ON id=run_id WHERE id=?`, id).Scan(&state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if state == "running" && !writer {
+		run, err := db.GetRun(id)
+		if err != nil {
+			return false, err
+		}
+		if run.State != "stopped" {
+			return false, nil
+		}
+	} else if state != "failed" && state != "running" {
+		return false, nil
+	}
+	for _, q := range []string{
+		`UPDATE runs SET state='paused',failed_at=NULL,paused_at=datetime('now'),
+ (discovered,scheduled,attempted,saved_pages,failed_attempts,depth_reached)=
+ (SELECT discovered,scheduled,attempted,saved,failed,depth FROM crawl_recovery WHERE run_id=?1) WHERE id=?1`,
+		`DELETE FROM url_attempts WHERE run_id=?1 AND id IN (SELECT id FROM url_attempts WHERE run_id=?1 ORDER BY id LIMIT -1 OFFSET (SELECT attempted FROM runs WHERE id=?1))`,
+		`DELETE FROM saved_pages WHERE run_id=?1 AND id IN (SELECT id FROM saved_pages WHERE run_id=?1 ORDER BY id LIMIT -1 OFFSET (SELECT saved_pages FROM runs WHERE id=?1))`,
+		`DELETE FROM links WHERE run_id=?1 AND source_url NOT IN (SELECT normalized_url FROM saved_pages WHERE run_id=?1)`,
+		`DELETE FROM render_observations WHERE run_id=?1 AND url NOT IN (SELECT normalized_url FROM saved_pages WHERE run_id=?1)`,
+		`DELETE FROM issues WHERE run_id=?`, `DELETE FROM issue_evaluations WHERE run_id=?`,
+		`INSERT OR REPLACE INTO crawl_coverage SELECT run_id,normalization,'paused',coverage FROM crawl_recovery WHERE run_id=?`,
+		`INSERT INTO crawl_checkpoints SELECT run_id,version,config_sha256,payload_json,digest FROM crawl_recovery WHERE run_id=?`,
+		`DELETE FROM crawl_recovery WHERE run_id=?`,
+	} {
+		if _, err = tx.Exec(q, id); err != nil {
+			return false, err
+		}
+	}
+	if _, err = readCheckpoint(tx, id); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }

@@ -48,6 +48,7 @@ func TestGuardMoveInputs(t *testing.T) {
 }
 
 func TestGuardAuditCleanup(t *testing.T) {
+	t.Chdir(t.TempDir())
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "<html>ok</html>") }))
 	defer srv.Close()
 	dir := t.TempDir()
@@ -62,11 +63,11 @@ func TestGuardAuditCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := run([]string{"--db", name, "audit", srv.URL, "--out", dest}); err == nil || !strings.Contains(err.Error(), "fixture failure") {
+	if err := run([]string{"--db", name, "audit", srv.URL, "--out", dest}); err == nil || !strings.Contains(err.Error(), "fixture failure") || !strings.Contains(err.Error(), "report generate") {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(dest); !os.IsNotExist(err) {
-		t.Error("failed audit left its directory", err)
+	if _, err := os.Stat(filepath.Join(dest, "stakeholder.html")); err != nil {
+		t.Error("lost completed files after database error", err)
 	}
 }
 
@@ -210,8 +211,8 @@ func TestRevalidateMovedSeed(t *testing.T) {
 			if err != nil || !strings.Contains(out, "Conditional GET source: run 1") || conditional != 1 || !strings.Contains(out, "1 saved") {
 				t.Error("original address must revalidate the saved page")
 			}
-		} else if err == nil || !strings.Contains(err.Error(), "same site") {
-			t.Error("separate site history must still be refused")
+		} else if err != nil || conditional != 2 {
+			t.Error("settled address must share history", err)
 		}
 	}
 }
@@ -283,6 +284,43 @@ func TestDeclaredSitemapMove(t *testing.T) {
 			} else if reads != 0 || !strings.Contains(out, "No score") {
 				t.Error("followed an unrelated site")
 			}
+		})
+	}
+}
+
+func TestRevalidateSettledOrigin(t *testing.T) {
+	for _, host := range []string{"example.test", "www.example.test"} {
+		t.Run(host, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			conditional := 0
+			fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/" {
+					http.NotFound(w, r)
+					return
+				}
+				if r.URL.Scheme == "http" {
+					http.Redirect(w, r, "https://"+host+"/", 301)
+					return
+				}
+				w.Header().Set("ETag", `"page"`)
+				if r.Header.Get("If-None-Match") != "" {
+					conditional++
+					w.WriteHeader(304)
+					return
+				}
+				fmt.Fprint(w, "<html>Page</html>")
+			})
+			ordinaryCLI(t, "crawl", "run", "https://"+host+"/", "--capture-validators", "--delay", "0")
+			for _, seed := range []string{"http://example.test/", "https://other.test/"} {
+				err := run([]string{"--db", "run.db", "crawl", "run", seed, "--revalidate", "1", "--delay", "0"})
+				if (err == nil) != (seed == "http://example.test/") || conditional != 1 {
+					t.Errorf("%s: %v, %d conditional", seed, err, conditional)
+				}
+			}
+			if err := run([]string{"--db", "run.db", "crawl", "run", "http://example.test/", "--project", "other", "--revalidate", "1", "--delay", "0"}); err == nil || conditional != 1 {
+				t.Error("cross-project reuse")
+			}
+			ordinaryCLI(t, "crawl", "run", "https://"+host+"/", "--revalidate", "2", "--delay", "0")
 		})
 	}
 }

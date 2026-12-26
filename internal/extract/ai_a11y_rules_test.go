@@ -70,7 +70,7 @@ func TestIssueRuleEngine_AIGEODeterministicRules(t *testing.T) {
 				p.WordCount = 650
 				p.RobotsMeta = "noindex"
 			},
-			wantCodes: []string{IssueCodeNoindexRobotsMeta, IssueCodeStructuredDataMissing},
+			wantCodes: []string{IssueCodeNoindexRobotsMeta},
 		},
 	}
 

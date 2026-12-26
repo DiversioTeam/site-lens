@@ -25,10 +25,44 @@ The accessibility score covers only the static checks that ran. It cannot prove 
 
 ---
 
-Links such as `/article.php?id=13` have no query limit by default.
-[Calendar and session limits](docs/crawl-growth.md) allow twelve pages per calendar
-and five session IDs per path. If a limit leaves addresses out, look for
-`budget` and the count beside each setting.
+<a id="quick-start"></a>
+## 10-Second Quick Start
+
+Try the tool offline. It starts its own temporary site, checks two repairs
+and stops the server. Open the printed `stakeholder.html` path.
+
+```sh
+site-lens demo
+```
+
+Replace the sample address with a site you own or one whose owner has given you permission to run automated checks.
+
+```sh
+site-lens audit example.org
+```
+
+By default, an audit tries up to 100 addresses and waits one second
+between pages. Site rules and retries can make it slower. Links come
+first, then sitemaps. Use `--no-sitemaps` to skip sitemaps.
+
+The audit saves its history in `~/.site-lens/site-lens.db`. Open the printed
+`stakeholder.html` for findings and `technical.html` for repair steps.
+A sample score uses the same checks and weights as a full score, but covers
+only the pages read. Unchecked pages could change the result.
+
+Press Ctrl+C once to pause. If a page was saved, open the unfinished report
+now. Later, run the printed `crawl resume` command from the same folder.
+It updates the same report. If you stopped during the first address lookup,
+run the original command again.
+
+To keep the demo in a new folder and compare its two runs, use
+
+```sh
+site-lens demo --out ./demo-run
+site-lens --db ./demo-run/demo.db compare --base 1 --target 2 --format markdown --read-only
+```
+
+---
 
 ## What You Get
 
@@ -36,11 +70,7 @@ A successful `site-lens audit` writes **self-contained offline HTML reports** (z
 
 ### Executive Stakeholder Report (`stakeholder.html`)
 
-Scorecards across Overall Health, SEO, Technical, Accessibility, and AI/GEO Readiness, crawl coverage and crawler policy snapshots, and inline SVG longitudinal trend charts across runs.
-
-<p align="center">
-  <img src="./docs/assets/report-stakeholder.png" alt="Real Site Lens stakeholder.html report generated from a synthetic 3-run crawl showing Overall Health 88/100, SEO 82, Technical 85, Accessibility 95, AI/GEO Readiness 97, crawl coverage, AI crawler allow/block matrix, and a 3-run inline SVG longitudinal health trend chart." width="900" />
-</p>
+See what went wrong, who may be affected and what to ask the site team. Each page finding shows up to three addresses. Trends and detailed checks are in the technical report.
 
 ### Engineering Action Plan (`technical.html`)
 
@@ -212,42 +242,6 @@ See [Release Checks](docs/release-checks.md) for the full contract schema, previ
 
 ---
 
-<a id="quick-start"></a>
-## 10-Second Quick Start
-
-If you have a local site on port 8000, run the command below. Otherwise use an address you have permission to test. Open the printed
-`stakeholder.html` file to see what to fix first.
-
-```sh
-site-lens audit http://127.0.0.1:8000/
-```
-
-The audit checks sitemaps and tries up to 100 pages. If the limit leaves
-pages waiting, the report has no score. Try the suggested `--max-urls`.
-New links can increase the number you need. The report goes in a new
-`./site-lens-report-<host>-<date>` folder.
-
-Try Site Lens completely offline — **no target website or network access required**:
-
-```sh
-site-lens demo --out ./demo-run
-```
-
-The built-in walkthrough starts a temporary loopback fixture, crawls it twice, verifies two real repairs (a restored homepage `<title>` and a `/guide/` link recovered from HTTP `404` to `200`), shuts down the server, and writes:
-
-- `./demo-run/private/stakeholder.html` — executive scorecard and inline SVG trend chart
-- `./demo-run/private/technical.html` — filterable engineering action plan
-- `./demo-run/summary/index.html` — redacted aggregate-only summary
-- `./demo-run/diff.json` — machine-readable run comparison
-
-Inspect the saved SQLite database offline right away:
-
-```sh
-site-lens --db ./demo-run/demo.db compare --base 1 --target 2 --format markdown --read-only
-```
-
----
-
 ## Install
 
 Site Lens distributes as a single static binary for macOS and Linux (`arm64` and `amd64`), or compiles from source with Go `1.26.12+`.
@@ -298,6 +292,11 @@ go build -o ./site-lens ./cmd/site-lens
 Run these examples from the checkout with a local site on port 8000. Use the run IDs printed by your commands. Choose a new folder for each export.
 
 ### 1. First site audit & offline HTML reports
+
+Links such as `/article.php?id=13` have no query limit by default.
+[Calendar and session limits](docs/crawl-growth.md) allow twelve pages per calendar
+and five session IDs per path. If a limit leaves addresses out, look for
+`budget` and the count beside each setting.
 
 ```sh
 site-lens audit http://127.0.0.1:8000/ --max-urls 50 --out ./first-report
@@ -435,10 +434,10 @@ Global flags `--db <path>` (default `~/.site-lens/site-lens.db`) and `--config <
 site-lens demo [--out <new-dir>]
 
 # Projects & Crawling
-site-lens audit <url> [--max-urls <n>] [--delay <seconds>] [--out <new-folder>]
+site-lens audit <url> [--no-sitemaps] [--user-agent <name>] [--max-urls <n>] [--delay <seconds>] [--out <new-folder>]
 site-lens project init --slug <slug> [--name <name>] [--url <url>]
 site-lens project list
-site-lens crawl run <url> [--max-urls <n>] [--depth <n>] [--delay <s>] [--workers <n>] \
+site-lens crawl run <url> [--user-agent <name>] [--max-urls <n>] [--depth <n>] [--delay <s>] [--workers <n>] \
   [--profile <profile.json>] [--discover-sitemaps] [--sitemap <url>] [--inventory <file.json>] \
   [--revision <id>] [--pause-after <n>] [--revalidate <run-id>]
 site-lens crawl resume --run <id>

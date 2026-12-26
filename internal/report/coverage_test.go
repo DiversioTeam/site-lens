@@ -127,14 +127,14 @@ func TestNoCoverageRendersAsUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []string{exec, tech, RenderMarkdown(r)} {
-		if !strings.Contains(s, "No eligible HTML pages") || strings.Contains(s, "ZgotmplZ") || strings.Contains(s, "<nil>") || strings.Contains(s, "%!") {
+		if !(strings.Contains(s, "No eligible HTML pages") || strings.Contains(s, "There were no pages to check")) || strings.Contains(s, "ZgotmplZ") || strings.Contains(s, "<nil>") || strings.Contains(s, "%!") {
 			t.Errorf("unavailable rendering: %s", s)
 		}
 	}
 	if !strings.Contains(exec, "white-space: nowrap;") || !strings.Contains(tech, "#issues-table th, #issues-table td:nth-child(1)") {
 		t.Fatal("missing nowrap guards for report badges and compact table columns")
 	}
-	if strings.Contains(exec, "44.0,18.0 940.0,18.0") || !strings.Contains(exec, "N/A") || !strings.Contains(exec, "unknown") ||
+	if strings.Contains(exec, "44.0,18.0 940.0,18.0") || strings.Contains(exec, "N/A") || !strings.Contains(exec, "unknown") ||
 		!strings.Contains(RenderMarkdown(r), "unknown on `/none`") {
 		t.Fatal("trend bridged a gap or unknown crawler misreported")
 	}
@@ -177,7 +177,7 @@ func TestGuideFallbackIsNotAConfirmedRepair(t *testing.T) {
 	}
 	check.LLMSTxtKind = "html"
 	data := Build(s, BuildOptions{})
-	html, err := RenderStakeholderHTML(data)
+	html, err := RenderTechnicalHTML(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +423,7 @@ func TestStaticAccessibilityScope(t *testing.T) {
 	if data.Health.Accessibility == nil || *data.Health.Accessibility >= 100 {
 		t.Fatal(data.Health)
 	}
-	html, err := RenderStakeholderHTML(data)
+	html, err := RenderTechnicalHTML(data)
 	if err != nil {
 		t.Fatal(err)
 	}

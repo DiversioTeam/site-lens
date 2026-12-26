@@ -213,7 +213,7 @@ func Load(path string) (*Config, error) {
 
 // Save writes the current configuration to a JSON file.
 func (c *Config) Save(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 

@@ -28,7 +28,7 @@ func validateFlags(args []string, values, switches string, wantPositional int) e
 			return fmt.Errorf("duplicate flag --%s", key)
 		}
 		seen[key] = true
-		if !inline && i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") && key != "discover-sitemaps" && key != "pause-on-interrupt" && key != "capture-validators" {
+		if !inline && i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") && key != "no-sitemaps" && key != "discover-sitemaps" && key != "pause-on-interrupt" && key != "capture-validators" {
 			i++
 			v = args[i]
 			inline = true

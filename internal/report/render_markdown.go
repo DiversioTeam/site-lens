@@ -15,8 +15,18 @@ func RenderMarkdown(data ReportData) string {
 	fmt.Fprintf(&b, "# Site Lens Audit Report — %s\n\n", data.Site.BaseDomain)
 	fmt.Fprintf(&b, "- **Project:** %s (`%s`)\n", data.Project.Name, data.Project.Slug)
 	fmt.Fprintf(&b, "- **Run:** `#%d` (%s) | Created: `%s`\n", data.Run.ID, data.Run.State, data.Run.CreatedAt)
-	fmt.Fprintf(&b, "- **Coverage:** %d HTML pages saved (%d attempted, %d broken URLs, median %d words/page)\n",
-		data.Coverage.SavedHTMLPages, data.Run.Attempted, data.Coverage.BrokenURLCount, data.Coverage.MedianWordCount)
+	words := "words not counted"
+	if n := data.Coverage.MedianWordCount; n != nil {
+		words = fmt.Sprintf("median %d words/page", *n)
+		if skipped := data.Coverage.UncountedPages; skipped > 0 {
+			words += fmt.Sprintf(", words not counted on %d pages", skipped)
+		}
+	}
+	fmt.Fprintf(&b, "- **Coverage:** %d HTML pages saved (%d attempted, %d broken URLs, %s)\n",
+		data.Coverage.SavedHTMLPages, data.Run.Attempted, data.Coverage.BrokenURLCount, words)
+	if n := data.Coverage.UnreadOmitted; n > 0 {
+		fmt.Fprintf(&b, "%d unread addresses left out of the report. See the database for the full list.\n\n", n)
+	}
 	fmt.Fprintf(&b, "- **Rule Engine:** `%s` | **Score Model:** `%s`\n\n",
 		data.Provenance.RuleVersion, data.Provenance.ScoreModel)
 
@@ -40,7 +50,11 @@ func RenderMarkdown(data ReportData) string {
 	}
 	b.WriteString("## Deterministic Health Scores (0–100)\n\n")
 	if data.Health.UnavailableReason != "" {
-		fmt.Fprintf(&b, "Scores unavailable. %s.\n\n", data.Health.UnavailableReason)
+		fmt.Fprintf(&b, "Site scores unavailable. %s.\n\n", data.Health.UnavailableReason)
+		if data.SampleHealth.Overall != nil {
+			fmt.Fprintln(&b, data.SampleScoreText())
+			b.WriteString("\n")
+		}
 	}
 	b.WriteString("| Dimension | Score |")
 	if data.Diff != nil {
@@ -76,8 +90,15 @@ func RenderMarkdown(data ReportData) string {
 		b.WriteString("| Priority | Control | Category | Affected | Share |\n")
 		b.WriteString("|---|---|---|---:|---:|\n")
 		for _, fix := range data.PriorityFixes {
-			fmt.Fprintf(&b, "| **%s** | %s (`%s`) | %s | %d | %.1f%% |\n",
-				fix.Priority, fix.Title, fix.Code, fix.Category, fix.Affected, fix.AffectedPct)
+			denominator := data.Coverage.ObservedURLs
+			for _, group := range data.IssueGroups {
+				if group.Code == fix.Code {
+					denominator = group.EligibleCount
+					break
+				}
+			}
+			fmt.Fprintf(&b, "| **%s** | %s (`%s`) | %s | %d of %d | %.1f%% |\n",
+				fix.Priority, fix.Title, fix.Code, fix.Category, fix.Affected, denominator, fix.AffectedPct)
 		}
 		b.WriteString("\n")
 	}
@@ -126,6 +147,8 @@ func RenderMarkdown(data ReportData) string {
 		}
 		if sc.LLMSTxtStatus == 0 {
 			b.WriteString("- /llms.txt status unavailable.\n")
+		} else if sc.LLMSTxtBytes == 0 {
+			fmt.Fprintf(&b, "- **/llms.txt:** HTTP %d at `%s`\n", sc.LLMSTxtStatus, sc.LLMSTxtURL)
 		} else {
 			fmt.Fprintf(&b, "- **/llms.txt:** HTTP %d (%d bytes) at `%s`\n", sc.LLMSTxtStatus, sc.LLMSTxtBytes, sc.LLMSTxtURL)
 		}
@@ -256,7 +279,7 @@ func RenderDiffMarkdown(diff RunDiff) string {
 		fmt.Fprintf(&b, "- Changes in totals · Pages %s · Issues %s\n", signedDelta(diff.SavedPagesDelta), signedDelta(diff.TotalIssuesDelta))
 	}
 	if c := diff.FindingCounts; len(c) > 0 {
-		fmt.Fprintf(&b, "- New %d · Fixed %d · Still there %d · Not looked at again %d\n", c["introduced"], c["fixed"], c["still_failing"], c["unobserved"])
+		fmt.Fprintf(&b, "- New %d · Fixed %d · Still there %d · Not looked at again %d · Excluded from search %d\n", c["introduced"], c["fixed"], c["still_failing"], c["unobserved"], c["excluded_from_search"])
 		if c["first_seen"]+c["moved"]+c["withdrawn"] > 0 {
 			fmt.Fprintf(&b, "- First seen without an earlier check %d · Moved %d · Withdrawn %d\n", c["first_seen"], c["moved"], c["withdrawn"])
 		}
@@ -285,6 +308,18 @@ func RenderDiffMarkdown(diff RunDiff) string {
 		}
 		for _, d := range diff.IssueCodeDeltas[:limit] {
 			fmt.Fprintf(&b, "| %s (`%s`) | %d | %d | %s |\n", d.Title, d.Code, d.BaseCount, d.TargetCount, signedDelta(d.Delta))
+		}
+		if rest := diff.IssueCodeDeltas[limit:]; len(rest) > 0 {
+			before, after := 0, 0
+			for _, d := range rest {
+				before += d.BaseCount
+				after += d.TargetCount
+			}
+			noun := "checks"
+			if len(rest) == 1 {
+				noun = "check"
+			}
+			fmt.Fprintf(&b, "| and %d more %s | %d | %d | %s |\n", len(rest), noun, before, after, signedDelta(after-before))
 		}
 	}
 	return b.String()
@@ -348,4 +383,13 @@ func statusLabel(code *int, errType string) string {
 		return errType
 	}
 	return "unknown"
+}
+
+// SampleScoreText labels the scope of a score outside the HTML report.
+func (data ReportData) SampleScoreText() string {
+	noun := "pages"
+	if data.Coverage.SavedHTMLPages == 1 {
+		noun = "page"
+	}
+	return fmt.Sprintf("Sample score for the %d %s read is %s/100.", data.Coverage.SavedHTMLPages, noun, FormatScore(data.SampleHealth.Overall))
 }

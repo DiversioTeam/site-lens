@@ -43,6 +43,7 @@ type Membership struct {
 // Discovery preserves inputs for offline replay. A nil snapshot indicates a
 // legacy run or one in which no discovery source was requested.
 type Discovery struct {
+	SampleLimit int           `json:"sample_limit,omitempty"`
 	Version     int           `json:"version"`
 	Inventory   []RouteIntent `json:"inventory,omitempty"`
 	Manifests   []Manifest    `json:"manifests,omitempty"`

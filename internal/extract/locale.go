@@ -99,7 +99,7 @@ func HTTPAlternates(base string, fields []string) []seo.HreflangReference {
 func NeedsSegmentation(lang string) bool {
 	base, _, _ := strings.Cut(strings.ToLower(lang), "-")
 	switch base {
-	case "ja", "zh", "yue", "cmn", "th", "lo", "km", "my", "bo", "dz":
+	case "ja", "ko", "zh", "yue", "cmn", "th", "lo", "km", "my", "bo", "dz":
 		return true
 	}
 	return false
@@ -140,9 +140,9 @@ func DetectLocale(text, declared string) seo.LocaleEvidence {
 		out.Segmentation = "unknown"
 		return out
 	}
-	if NeedsSegmentation(declared) || (han+kana+thai+other)*10 >= n {
+	if NeedsSegmentation(declared) || (han+kana+hangul+thai+other)*10 >= n {
 		out.Segmentation = "unknown"
-		if (han+kana)*10 >= n {
+		if (han+kana+hangul)*10 >= n {
 			out.Segmentation = "cjk_characters"
 		}
 	}

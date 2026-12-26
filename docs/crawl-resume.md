@@ -5,6 +5,23 @@ machine. The same SQLite run keeps its start time, original evidence, queue
 order, rule inputs and remaining limits. A pause never authorizes extra
 requests. Keep the database and all checkpoint data private.
 
+## When an audit pauses
+
+If you interrupt the first address lookup, run the original command again.
+There is no confirmed starting address to resume yet.
+
+After the first saved page, a pause writes an unfinished report. Open the
+printed path now or use the printed command in the same folder to continue.
+Keep the report folder in place. Resume updates the files if they are unchanged
+and writable. Otherwise it prints a new folder.
+A second Ctrl+C exits immediately and can leave the report incomplete.
+
+HTTP 429 means the site asked for a slower pace. The countdown shows the
+next try. If two addresses on the same host in a row still get 429 after
+retries, the audit pauses only if it can still read another address. Give the site time before resuming. The two
+refused addresses count as failed. Resume continues with the waiting list.
+Use a new audit to check those two addresses again.
+
 ## Run in chunks
 
 Choose an authorized URL. Substitute the run ID printed by the first
@@ -25,15 +42,16 @@ site-lens --db audit.db report generate --run 1 --read-only --out review
   current invocation. Failed requests and denials count. The original
   `--max-urls` is a ceiling across the entire run. Reaching it or draining
   the queue ends collection. Check `crawl status` before resuming.
-- The first Ctrl-C or SIGTERM asks the crawler to pause. Wait for discovery,
-  the current page, its browser observation or the current [batch](crawl-workers.md).
-  The command prints how to resume. A second signal cancels the run.
+- The first Ctrl-C or SIGTERM cancels waits and outstanding requests.
+  An unfinished page goes back in the queue. Interrupted sitemap setup
+  starts again with the remaining request allowance. Run the printed
+  command from the same folder. Open the report at the printed path.
   Older scripts can keep using `--pause-on-interrupt`.
 - A successful pause returns exit code zero and reports `paused` plus
   the remaining queue size. Reports mark incomplete coverage and withhold
   health scores. Final provider checks and the saved issue evaluation run
-  only after the crawl loop finishes. Pending routes have no finding
-  outcome. Run IDs remain local to their database.
+  only after the crawl loop finishes. If interrupted during final checks, resume keeps the saved site
+  and provider checks and finishes the analysis without reading pages again. Run IDs remain local to their database.
 - A paused run may span a deployment or a change in responses. The
   optional `--revision` on resume checks an expected identifier against
   the stored one. It cannot check the live deployment. Start a new run
@@ -71,7 +89,7 @@ original browser limit.
 
 ## Limits and recovery
 
-Only a deliberately **paused** run with a valid checkpoint can resume.
+Resume needs a valid pause or recovery point.
 A killed process, power failure, stopped or failed run has no guaranteed
 recovery point. Page writes occur during the run. The pause transaction
 does not rewind earlier writes. Preserve the original database and start
@@ -101,3 +119,18 @@ Tests compare the ordered HTTP requests, documents, findings and graph
 of a two-pause crawl to an uninterrupted control. They also cover competing
 resumers, changed configuration, an aborted transaction, request limits,
 robots expiry, redirected URLs, unavailable renderers and denied requests.
+
+## Recovering a write error
+
+Fix the write error, then use the printed resume command. A resumed crawl
+keeps its last checkpoint. A first crawl tries to save a recovery point
+after its first attempt and at multiples of 50 attempts between batches.
+A queue containing private addresses or too much data can prevent this.
+Only a complete checkpoint can be restored. Work since that point can be
+requested again. The report counts the retained attempts once.
+
+When all remaining hosts ask for more than a minute, an audit pauses
+and prints the earliest time to continue in UTC. Resume after that time.
+Two refusals only pause an audit with work and requests left.
+A changed, occupied or unwritable report folder sends the new report to
+a fresh folder. Open the last path printed by the command.

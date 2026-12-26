@@ -19,6 +19,20 @@ import (
 const EntityVersion = "schema-org-subset-2026-12-v1"
 
 func observeEntityMarkup(n *html.Node, m *seo.EntityMarkup) {
+	if !m.SchemaOrg {
+		for _, v := range strings.Fields(attr(n, "itemtype")) {
+			if schemaType(v) {
+				m.SchemaOrg = true
+				break
+			}
+		}
+		for _, v := range strings.Fields(attr(n, "typeof")) {
+			if schemaType(v) || schemaRDFa(n, v) {
+				m.SchemaOrg = true
+				break
+			}
+		}
+	}
 	m.Microdata = m.Microdata || hasAttr(n, "itemscope") || hasAttr(n, "itemprop") || hasAttr(n, "itemtype")
 	m.RDFa = m.RDFa || hasAttr(n, "typeof") || hasAttr(n, "vocab") || strings.HasPrefix(strings.ToLower(attr(n, "property")), "schema:")
 }
@@ -347,4 +361,39 @@ func (g *entityGraph) parse(blocks []seo.JSONLDRecord) {
 		g.page.Blocks = append(g.page.Blocks, block)
 	}
 	g.link()
+}
+
+func schemaType(value string) bool {
+	for _, base := range []string{"https://schema.org/", "http://schema.org/"} {
+		if name, ok := strings.CutPrefix(value, base); ok && name != "" && !strings.ContainsAny(name, "/?#") {
+			return true
+		}
+	}
+	return false
+}
+
+// Resolve the nearest vocabulary or prefix without fetching a context.
+func schemaRDFa(n *html.Node, value string) bool {
+	prefix, suffix, qualified := strings.Cut(value, ":")
+	if qualified && suffix == "" {
+		return false
+	}
+	for ; n != nil; n = n.Parent {
+		if !qualified {
+			if hasAttr(n, "vocab") {
+				return schemaIRI(attr(n, "vocab"))
+			}
+			continue
+		}
+		fields := strings.Fields(attr(n, "prefix"))
+		for i := 0; i+1 < len(fields); i += 2 {
+			if fields[i] == prefix+":" {
+				return schemaIRI(fields[i+1])
+			}
+		}
+		if hasAttr(n, "xmlns:"+prefix) {
+			return schemaIRI(attr(n, "xmlns:"+prefix))
+		}
+	}
+	return prefix == "schema" && qualified
 }

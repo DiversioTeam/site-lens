@@ -1,7 +1,14 @@
 package crawl
 
 import (
+	"cmp"
+	"math"
+	"net/url"
+	"slices"
+	"strings"
 	"sync"
+
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 )
 
 // queueItem is a single entry in the crawl queue.
@@ -16,10 +23,15 @@ type queueItem struct {
 
 // urlQueue is a thread-safe priority-ordered URL queue.
 type urlQueue struct {
-	mu      sync.Mutex
-	items   []queueItem
-	nonzero int             // items with explicit priority, including restored items
-	index   map[string]bool // dedup keyed by normalized URL
+	mu       sync.Mutex
+	quota    int
+	denied   func(raw string) (denied, known bool) // Asks no website.
+	refused  map[string]bool
+	segments map[string]int
+	reorder  bool
+	items    []queueItem
+	nonzero  int             // items with explicit priority, including restored items
+	index    map[string]bool // dedup keyed by normalized URL
 }
 
 func newURLQueue() *urlQueue {
@@ -46,6 +58,9 @@ func (q *urlQueue) pushItem(item queueItem) {
 	}
 	q.index[item.NormURL] = true
 	q.items = append(q.items, item)
+	if q.quota > 0 && item.Depth > 0 {
+		q.reorder = true
+	}
 }
 
 // Pop removes and returns the next URL (by priority, then FIFO).
@@ -80,6 +95,13 @@ func (q *urlQueue) popReady(deferred map[string]string) queueItem {
 
 	// All ordinary discoveries and sitemap seeds use FIFO. Avoid a
 	// linear scan and copy on every page of a large sitemap.
+	if q.quota > 0 {
+		if q.reorder {
+			slices.SortStableFunc(q.items, func(a, b queueItem) int { return cmp.Compare(a.rank(), b.rank()) })
+			q.reorder = false
+		}
+		return q.popSample(deferred)
+	}
 	if q.nonzero == 0 && len(deferred) == 0 {
 		item := q.items[0]
 		q.items[0] = queueItem{}
@@ -141,10 +163,107 @@ func (q *urlQueue) Restore(items []queueItem) {
 	copy(q.items, items)
 	q.index = make(map[string]bool, len(items))
 	q.nonzero = 0
+	q.reorder = q.quota > 0
 	for _, item := range items {
 		if item.Priority != 0 {
 			q.nonzero++
 		}
 		q.index[item.NormURL] = true
 	}
+}
+
+// Sitemap entries have no link parent. Promote a matching entry at the
+// position of the first real link so the document controls traversal order.
+func (q *urlQueue) promote(key, parent string, depth int) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !q.index[key] {
+		return false
+	}
+	for i, item := range q.items {
+		if item.NormURL != key {
+			continue
+		}
+		if item.Discovered && item.Depth == 0 {
+			item.Depth = depth
+			item.Parent, _ = normalize.Normalize(parent)
+			q.items = append(slices.Delete(q.items, i, i+1), item)
+			q.reorder = true
+		}
+		return true
+	}
+	return false
+}
+
+func (item queueItem) rank() int {
+	if item.Discovered && item.Depth == 0 {
+		return math.MaxInt
+	}
+	return item.Depth
+}
+
+func pathSegment(raw string) string {
+	u, _ := url.Parse(raw)
+	first, _, _ := strings.Cut(strings.TrimPrefix(u.EscapedPath(), "/"), "/")
+	return first
+}
+
+// Prefer breadth first. Once a section has half the allowance, let
+// other sections go first. Still fill the sample on a single-section site.
+func (q *urlQueue) popSample(blocked map[string]string) queueItem {
+	best, last := -1, -1
+	for i, item := range q.items {
+		if len(blocked) > 0 {
+			origin, _, _, _ := robotsRequestParts(item.RawURL)
+			if blocked[origin] != "" {
+				continue
+			}
+		}
+		// An address that the site keeps to itself would only use up the sample.
+		if q.refuses(item) {
+			if last < 0 {
+				last = i
+			}
+			continue
+		}
+		if best < 0 {
+			best = i
+		}
+		if q.segments[pathSegment(item.NormURL)] < q.quota {
+			best = i
+			break
+		}
+	}
+	if best < 0 {
+		best = last
+	}
+	if best < 0 {
+		return queueItem{}
+	}
+	item := q.items[best]
+	if best == 0 {
+		q.items[0] = queueItem{}
+		q.items = q.items[1:]
+	} else {
+		q.items = slices.Delete(q.items, best, best+1)
+	}
+	delete(q.index, item.NormURL)
+	return item
+}
+
+// refuses remembers its answer: robots.txt is matched once for each address.
+func (q *urlQueue) refuses(item queueItem) bool {
+	if q.denied == nil {
+		return false
+	}
+	answer, known := q.refused[item.NormURL]
+	if !known {
+		if q.refused == nil {
+			q.refused = make(map[string]bool)
+		}
+		if answer, known = q.denied(item.RawURL); known {
+			q.refused[item.NormURL] = answer
+		}
+	}
+	return answer
 }

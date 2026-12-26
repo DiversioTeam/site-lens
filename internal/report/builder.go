@@ -3,6 +3,7 @@ package report
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"math"
 	"sort"
 	"strings"
@@ -42,8 +43,16 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	}
 
 	coverage, brokenURLs := buildCoverage(currentEvidence)
+	previews := map[string]bool{}
+	for _, issue := range current.Issues {
+		if previewRule(issue.Code) {
+			previews[issue.URL] = true
+		}
+	}
+	coverage.IncompletePreviews = len(previews)
 	sevCounts, catCounts, codeCounts, groups := buildIssueGroups(currentEvidence)
-	health := computeHealthScores(coverage, groups, currentEvidence.unavailableReason())
+	scoreGroups := currentEvidence.scoreGroups(groups)
+	health := computeHealthScores(coverage, scoreGroups, currentEvidence.unavailableReason())
 	aiGEO := buildAIGEOSummary(currentEvidence, codeCounts)
 	a11y := buildAccessibilitySummary(currentEvidence, codeCounts)
 	var runtime seo.RuntimeConfig
@@ -52,6 +61,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	if u, err := normalize.Normalize(seed); err == nil {
 		seed = u
 	}
+	coverage.StartExcluded = currentEvidence.pages[seed].NoIndex || currentEvidence.pages[currentEvidence.attempts[seed].FinalURL].NoIndex
 	keyPages := map[string]bool{seed: true}
 	if dest := currentEvidence.attempts[seed].FinalURL; dest != "" {
 		keyPages[dest] = true
@@ -65,7 +75,12 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	}
 	priorityFixes := buildPriorityFixes(brokenURLs, groups, coverage.ObservedURLs, keyPages)
 
+	sample := health
+	if health.Overall == nil && len(currentEvidence.pages) > 0 && current.State == "completed" && !incompleteRules(ruleVersion) {
+		sample = computeHealthScores(coverage, scoreGroups, "")
+	}
 	data := ReportData{
+		SampleHealth:   sample,
 		Rendering:      current.Rendering,
 		Experience:     current.Experience,
 		Locale:         current.Locale,
@@ -100,10 +115,11 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			CompletedAt:      current.CompletedAt,
 			Discovered:       current.Discovered,
 			Scheduled:        current.Scheduled,
-			Attempted:        progress.Read, Waiting: progress.Waiting,
+			Read:             seo.ReadCount(current.Attempted, current.FailedAttempts), Attempted: current.Attempted, Waiting: progress.Waiting,
 			SavedPages:     progress.Saved,
 			FailedAttempts: current.FailedAttempts,
-			DepthReached:   current.DepthReached,
+			NotAllowed:     coverage.StatusBuckets["robots_denied"], Failed: max(0, current.FailedAttempts-coverage.StatusBuckets["robots_denied"]),
+			DepthReached: current.DepthReached,
 		},
 		Health:         health,
 		Coverage:       coverage,
@@ -132,6 +148,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	if len(opts.Analytics) > 0 {
 		data.Analytics = analytics.SummarizeLongitudinal(opts.Analytics)
 	}
+	limitUnread(&data, currentEvidence)
 	return data
 }
 
@@ -171,7 +188,7 @@ func (t *TrendBuilder) Add(run RunSnapshot) {
 	t.previous = RunSnapshot{SiteID: run.SiteID, BaseDomain: run.BaseDomain, RuleVersion: e.ruleVersion(), NormalizationVersion: run.NormalizationVersion, ConfigJSON: run.ConfigJSON}
 	cov, _ := buildCoverage(e)
 	_, _, codeCounts, groups := buildIssueGroups(e)
-	health := computeHealthScores(cov, groups, e.unavailableReason())
+	health := computeHealthScores(cov, e.scoreGroups(groups), e.unavailableReason())
 	aiGEO := buildAIGEOSummary(e, codeCounts)
 
 	dateLabel := run.CreatedAt
@@ -295,13 +312,16 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 	noindexCount := 0
 	noSnippetCount, headerCount := 0, 0
 	nonCanonicalCount := 0
+	uncounted := 0
 	var wordCounts []int
 	totalRespMs := 0
 	respSamples := 0
 
 	for _, p := range e.pages {
 		htmlCount++
-		if p.WordCount > 0 {
+		if extract.NeedsSegmentation(p.Lang) || e.noWordReview[p.URL] && p.WordCount == 0 {
+			uncounted++
+		} else if p.WordCount > 0 {
 			wordCounts = append(wordCounts, p.WordCount)
 		}
 		if p.NoIndex {
@@ -322,17 +342,19 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		}
 	}
 
-	medianWords := 0
+	medianWords := new(int)
 	if len(wordCounts) > 0 {
 		sort.Ints(wordCounts)
-		medianWords = wordCounts[len(wordCounts)/2]
+		medianWords = &wordCounts[len(wordCounts)/2]
+	} else if uncounted > 0 {
+		medianWords = nil
 	}
 	avgRespMs := 0
 	if respSamples > 0 {
 		avgRespMs = totalRespMs / respSamples
 	}
 
-	return CoverageSummary{
+	return CoverageSummary{noSearch: ruleNumber(e.ruleVersion()) >= 24 && htmlCount > 0 && noindexCount == htmlCount,
 		ConditionalRequests: conditional, RevalidatedPages: revalidated, ValidationRetries: fallbacks,
 		NoSnippetPages:            noSnippetCount,
 		HTMLWithHeaderEvidence:    headerCount,
@@ -348,8 +370,8 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		RedirectURLCount:          redirectCount,
 		NoindexPages:              noindexCount,
 		NonCanonicalPages:         nonCanonicalCount,
-		MedianWordCount:           medianWords,
-		AvgResponseTimeMs:         avgRespMs,
+		MedianWordCount:           medianWords, UncountedPages: uncounted,
+		AvgResponseTimeMs: avgRespMs,
 	}, broken
 }
 
@@ -413,7 +435,7 @@ func buildIssueGroups(e evidence) (
 		if len(g.Examples) < maxIssueExamplesPerGroup {
 			g.Examples = append(g.Examples, IssueExample{
 				URL:     iss.URL,
-				Details: iss.Details,
+				Details: iss.Details, Elements: e.elements(iss),
 			})
 		}
 	}
@@ -439,6 +461,20 @@ func buildIssueGroups(e evidence) (
 		return out[i].Code < out[j].Code
 	})
 	return sevCounts, catCounts, codeCounts, out
+}
+
+func (e evidence) scoreGroups(groups []IssueGroupSummary) []IssueGroupSummary {
+	if e.run.ScoreIssues == nil {
+		return groups
+	}
+	e.run.Issues = e.run.ScoreIssues
+	e.pages = maps.Clone(e.pages)
+	for url, page := range e.pages {
+		page.NoIndex = false
+		e.pages[url] = page
+	}
+	_, _, _, out := buildIssueGroups(e)
+	return out
 }
 
 // Never report missing evidence as a clean bill of health.
@@ -495,6 +531,9 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 	aiGeoScore := clampScore(100.0 - penalties["ai_geo"])
 	overall := clampScore(0.35*float64(seoScore) + 0.25*float64(techScore) + 0.20*float64(a11yScore) + 0.20*float64(aiGeoScore))
 
+	if cov.noSearch {
+		return HealthScores{Technical: &techScore, Accessibility: &a11yScore, UnavailableReason: "Every page asks to stay out of search. There are no pages for the search checks"}
+	}
 	return HealthScores{
 		Overall:       &overall,
 		SEO:           &seoScore,
@@ -542,6 +581,12 @@ func buildAccessibilitySummary(e evidence, codeCounts map[string]int) Accessibil
 	out.Scope = "The accessibility score covers only the static checks that ran. It cannot prove WCAG conformance. Test the page with a keyboard and a screen reader."
 	var buttons, fields int
 	for _, page := range e.pages {
+		if n := page.Accessible.EmailLinks; n != nil {
+			if out.EmailLinks == nil {
+				out.EmailLinks = new(int)
+			}
+			*out.EmailLinks += *n
+		}
 		if c := page.Accessible.Controls; c != nil {
 			buttons += c.UnnamedButtons
 			fields += c.UnlabelledFields
@@ -735,4 +780,71 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// Use one deterministic sample across both views. Keep the snapshot intact
+// for comparison, offline queries and the full disposition counts.
+func limitUnread(data *ReportData, e evidence) {
+	unread := map[string]bool{}
+	add := func(key string) {
+		if _, ok := e.attempts[key]; ok {
+			return
+		}
+		if _, ok := e.pages[key]; ok {
+			return
+		}
+		unread[key] = true
+	}
+	for k := range data.Coverage.Dispositions {
+		add(k)
+	}
+	if data.Discovery != nil {
+		for _, row := range data.Discovery.Rows {
+			add(row.URL)
+		}
+	}
+	const limit = 200
+	if len(unread) <= limit {
+		return
+	}
+	data.Coverage.UnreadOmitted = len(unread) - limit
+	// Discovery already puts conflicts and owner-supplied routes first.
+	left := limit
+	if d := data.Discovery; d != nil {
+		for _, row := range d.Rows {
+			if unread[row.URL] {
+				delete(unread, row.URL)
+				left--
+				if left == 0 {
+					break
+				}
+			}
+		}
+	}
+	if left > 0 {
+		keys := make([]string, 0, len(unread))
+		for k := range unread {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys[:left] {
+			delete(unread, k)
+		}
+	}
+	kept := make(map[string]string)
+	for k, v := range data.Coverage.Dispositions {
+		if !unread[k] {
+			kept[k] = v
+		}
+	}
+	data.Coverage.Dispositions = kept
+	if d := data.Discovery; d != nil {
+		rows := make([]RouteCheck, 0, limit)
+		for _, row := range d.Rows {
+			if !unread[row.URL] {
+				rows = append(rows, row)
+			}
+		}
+		d.Rows = rows
+	}
 }

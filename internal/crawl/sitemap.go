@@ -179,6 +179,7 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 		s.discovery.Partial = true
 		return nil
 	}
+	phase(ctx, "Reading sitemap addresses", 0)
 	refs, err := s.RobotsSitemaps(ctx, seed)
 	_, robotsURL, _, _ := robotsRequestParts(seed)
 	if err != nil {
@@ -190,6 +191,9 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 		return nil
 	}
 	for _, ref := range refs {
+		if s.discovery.SampleLimit > 0 {
+			break
+		}
 		if len(s.discovery.Manifests) >= maxRunManifests {
 			s.discovery.Partial = true
 			break
@@ -218,6 +222,8 @@ type manifestRef struct {
 	url, parent, lastmod string
 }
 
+var errSampleLimit = errors.New("sitemap sample complete")
+
 func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited map[string]bool, depth int, optional bool) error {
 	key := sitemapVisitKey(ref.url)
 	if visited[key] {
@@ -228,6 +234,9 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 	if len(d.Manifests) >= maxRunManifests {
 		d.Partial = true
 		return errors.New("manifest count limit reached")
+	}
+	if depth == 0 {
+		phase(ctx, fmt.Sprintf("Reading sitemaps, file %d", len(d.Manifests)+1), 0)
 	}
 	id := len(d.Manifests)
 	d.Manifests = append(d.Manifests, seo.Manifest{LocationErrors: ref.locationErrors, URL: normalize.Redact(key), Parent: normalize.Redact(ref.parent), Lastmod: ref.lastmod, InvalidLastmod: !validLastmod(ref.lastmod, "sitemapindex")})
@@ -274,9 +283,18 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 	children, err := s.readManifest(ctx, id, base, resp.Body)
 	resp.Body.Close()
 	if err != nil {
+		if errors.Is(err, errSampleLimit) {
+			d.Partial = true
+			d.Manifests[id].PartialReason = "sample_limit"
+			return nil
+		}
 		return fail("invalid_or_incomplete", err)
 	}
-	for _, child := range children {
+	for i, child := range children {
+		if d.SampleLimit > 0 {
+			break
+		}
+		phase(ctx, fmt.Sprintf("Reading sitemaps, %d of %d", i+1, len(children)), 0)
 		if err := s.loadManifest(ctx, child, visited, depth+1, optional); err != nil {
 			if !optional || ctx.Err() != nil || (errors.Is(err, ErrRequestBudget) && !errors.Is(err, ErrOriginBudget)) || len(d.Manifests) >= maxRunManifests {
 				return err
@@ -303,6 +321,14 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 	m := &d.Manifests[id]
 	var children []manifestRef
 	err := streamManifest(ctx, reader, m, func(entry xmlEntry) error {
+		if s.config.Audit && m.Kind != "sitemapindex" {
+
+			if s.sampleEntries >= max(1000, 20*min(s.config.MaxURLs, maxRunMemberships)) {
+				d.SampleLimit = s.sampleEntries
+				return errSampleLimit
+			}
+			s.sampleEntries++
+		}
 		raw := entry.address(m.Kind)
 		loc, err := absoluteSitemapURL(base, raw)
 		if err != nil || loc == "" || len(loc) > 8192 || entry.ambiguous {
@@ -357,7 +383,10 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 			member.Alternates = append(member.Alternates, ref)
 		}
 		d.Memberships = append(d.Memberships, member)
-		return s.schedule(loc, 0, false, true)
+		if err := s.schedule(loc, 0, false, true); err != nil {
+			return err
+		}
+		return nil
 	})
 	return children, err
 }
@@ -377,4 +406,24 @@ func (r *expandedBody) Read(p []byte) (int, error) {
 	}
 	r.policy.remainingBytes -= int64(n)
 	return n, err
+}
+
+// DiscoveryStep runs before page admission, with no concurrent producers.
+// On interruption replay discovery from the original seeds. Keep all network
+// charges, pacing and retry times, including those from partial downloads.
+func (s *Scheduler) DiscoveryStep(ctx context.Context, load func() error) error {
+	before := s.ResumeState()
+	original := s.discovery
+	err := load()
+	if context.Cause(ctx) == ErrInterrupt {
+		s.sampleEntries = 0
+		clear(s.manifestsSeen)
+		clear(s.skipped)
+		clear(s.discovered)
+		clear(s.seen)
+		s.discovery = original
+		s.RestoreState(before)
+		return ErrInterrupt
+	}
+	return err
 }

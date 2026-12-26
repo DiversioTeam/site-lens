@@ -229,3 +229,14 @@ Use a fresh baseline for comparisons. Existing saved keys stay as recorded.
 
 A damaged gzip stream records `decoding_error` and the HTTP status.
 The crawler skips retries for this response. Check the server’s compression settings.
+
+## Audit samples
+
+An audit starts at the supplied address. It follows links by depth before
+using sitemap entries to fill gaps. When a section has half the allowance,
+other sections go first. A section is the first part of the path.
+A single section can fill the remaining places if no others are waiting.
+The audit stops after 1,000 sitemap page entries or 20 times the page
+limit, whichever is greater. Other request and file limits still apply.
+Use `audit --no-sitemaps` to follow links alone. This still respects
+robots.txt. The order for `crawl run` has not changed.

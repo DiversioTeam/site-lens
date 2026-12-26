@@ -18,6 +18,10 @@ import (
 // run-wide page and network limits. Only the composition root supplies the
 // fingerprint of the run and external inputs (filters, policy, worker).
 type ProgressOptions struct {
+	RecoveryPoint  func(int64, seo.CrawlCheckpoint, seo.RunMetrics, seo.CrawlCoverage) error
+	ResumeCommand  string
+	SetupPending   bool
+	RetrySetup     func(context.Context) error
 	PauseAfter     int
 	PauseRequested <-chan struct{}
 	ConfigHash     string
@@ -27,6 +31,7 @@ type ProgressOptions struct {
 	ClosedFrontier bool
 }
 
+var ErrInterrupt = errors.New("crawl interrupted")
 var errPauseRequested = errors.New("pause requested at an attempt boundary")
 
 type savedBackoff struct {
@@ -36,18 +41,21 @@ type savedBackoff struct {
 }
 
 type progressState struct {
-	Frontier     json.RawMessage         `json:"frontier"`
-	Dispositions map[string]string       `json:"dispositions"`
-	Attempted    int                     `json:"attempted"`
-	Saved        int                     `json:"saved"`
-	Failed       int                     `json:"failed"`
-	Depth        int                     `json:"depth"`
-	NotBefore    time.Time               `json:"not_before"`
-	Backoff      map[string]savedBackoff `json:"backoff,omitempty"`
+	LastLimitedHost string                  `json:"last_limited_host,omitempty"`
+	Segments        map[string]int          `json:"segments,omitempty"`
+	SetupPending    bool                    `json:"setup_pending,omitempty"`
+	Finalizing      bool                    `json:"finalizing,omitempty"`
+	Frontier        json.RawMessage         `json:"frontier"`
+	Dispositions    map[string]string       `json:"dispositions"`
+	Attempted       int                     `json:"attempted"`
+	Saved           int                     `json:"saved"`
+	Failed          int                     `json:"failed"`
+	Depth           int                     `json:"depth"`
+	NotBefore       time.Time               `json:"not_before"`
+	Backoff         map[string]savedBackoff `json:"backoff,omitempty"`
 }
 
-// Never pause halfway through a fetch, link insert or browser observation.
-// An ordinary cancellation can still stop the run in flight.
+// A chunk ends between attempts. A signal also interrupts network I/O.
 func (o *Orchestrator) waitForAdmission(ctx context.Context, completed int) error {
 	if o.progress.PauseAfter > 0 && completed >= o.progress.PauseAfter {
 		return errPauseRequested
@@ -58,6 +66,7 @@ func (o *Orchestrator) waitForAdmission(ctx context.Context, completed int) erro
 	default:
 	}
 	if d := time.Until(o.notBefore); d > 0 {
+		defer announceWait(ctx, d, 0, "Waiting between pages for")()
 		timer := time.NewTimer(d)
 		defer timer.Stop()
 		select {
@@ -74,10 +83,17 @@ func (o *Orchestrator) waitForAdmission(ctx context.Context, completed int) erro
 func (o *Orchestrator) saveProgress(ctx context.Context, id int64, stats *OrchestratorStats) error {
 	frontier, err := o.scheduler.Snapshot()
 	if err != nil {
+		if stats == nil {
+			return nil
+		} // Some queues contain private addresses. Never persist them.
 		return err
 	}
 	state := progressState{
-		Frontier: frontier, Dispositions: o.dispositions, Attempted: o.attempted,
+		LastLimitedHost: o.lastLimitedHost,
+		Segments:        o.scheduler.queue.segments,
+		SetupPending:    o.progress.SetupPending,
+		Finalizing:      o.finalizing,
+		Frontier:        frontier, Dispositions: o.dispositions, Attempted: o.attempted,
 		Saved: o.savedPages, Failed: o.failedAttempts, Depth: o.maxDepth, NotBefore: o.notBefore,
 		Backoff: make(map[string]savedBackoff),
 	}
@@ -108,6 +124,9 @@ func (o *Orchestrator) saveProgress(ctx context.Context, id int64, stats *Orches
 			out[u] = v
 		}
 	}
+	if stats == nil {
+		return o.progress.RecoveryPoint(id, cp, metrics, seo.CrawlCoverage{CompletionReason: "paused", NormalizationVersion: normalize.Version, Dispositions: out})
+	}
 	stats.Notices = seo.SummarizeCrawl(m.Scheduled, o.attempted, o.savedPages, "paused", out).Notices
 	return o.store.PauseRun(ctx, id, cp, metrics, seo.CrawlCoverage{
 		CompletionReason: "paused", NormalizationVersion: normalize.Version, Dispositions: out,
@@ -122,7 +141,7 @@ func (o *Orchestrator) restoreProgress(ctx context.Context, id int64) error {
 	var state progressState
 	dec := json.NewDecoder(bytes.NewReader(cp.Payload))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&state) != nil || dec.Decode(new(any)) != io.EOF || state.Dispositions == nil || state.Attempted < 0 || state.Saved < 0 || state.Failed < 0 || state.Saved > state.Attempted || state.Failed > state.Attempted-state.Saved || state.Depth < 0 || depthExceedsLimit(o.config.MaxDepth, state.Depth) || (o.config.MaxURLs > 0 && state.Attempted >= o.config.MaxURLs) {
+	if dec.Decode(&state) != nil || dec.Decode(new(any)) != io.EOF || state.Dispositions == nil || state.Attempted < 0 || state.Saved < 0 || state.Failed < 0 || state.Saved > state.Attempted || state.Failed > state.Attempted-state.Saved || state.Depth < 0 || depthExceedsLimit(o.config.MaxDepth, state.Depth) || (o.config.MaxURLs > 0 && (state.Attempted > o.config.MaxURLs || state.Attempted == o.config.MaxURLs && !state.Finalizing)) {
 		return errors.New("inconsistent crawl progress")
 	}
 	if err := o.scheduler.Restore(state.Frontier); err != nil {
@@ -130,7 +149,18 @@ func (o *Orchestrator) restoreProgress(ctx context.Context, id int64) error {
 	}
 	m := o.scheduler.Metrics()
 	// The last waiting links may all have been left out at the pause.
-	if m.Pending == 0 {
+	if o.config.Audit && state.Segments != nil {
+		o.scheduler.queue.segments = state.Segments
+	}
+	o.finalizing = state.Finalizing
+	o.lastLimitedHost = state.LastLimitedHost
+	for _, d := range state.Dispositions {
+		if d == "blocked" {
+			o.notAllowed++
+		}
+	}
+	o.progress.SetupPending = state.SetupPending
+	if m.Pending == 0 && !state.Finalizing && !state.SetupPending {
 		omitted := false
 		for _, reason := range o.scheduler.SkippedURLs() {
 			if reason == signInSkip {

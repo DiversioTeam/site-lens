@@ -2,6 +2,7 @@ package report
 
 import (
 	"encoding/hex"
+	"strconv"
 	"strings"
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
@@ -124,8 +125,7 @@ func (e evidence) unavailableReason() string {
 		return "Discovery sources are incomplete"
 	case incompleteRules(e.ruleVersion()):
 		return "Incomplete or mixed rule evaluation"
-	case e.run.CompletionReason == "budget" || (e.run.CompletionReason == "" && e.run.Scheduled > e.run.Attempted):
-		return "Crawl ended with untested URLs"
+
 	}
 	// Multiple reasons can apply. Emit them in a stable priority order.
 	reasons := make(map[string]bool)
@@ -133,7 +133,9 @@ func (e evidence) unavailableReason() string {
 		reasons[d] = true
 	}
 	switch {
-	case reasons["budget"] || reasons["unobserved"]:
+	case reasons["rate_limited"]:
+		return "The site limited requests. Try again later"
+	case e.run.CompletionReason == "budget" || (e.run.CompletionReason == "" && e.run.Scheduled > e.run.Attempted) || reasons["budget"] || reasons["unobserved"]:
 		return "Crawl ended with untested URLs"
 	case reasons["session_limit"] || reasons["query_family_limit"] || reasons["calendar_limit"] || reasons["template_limit"]:
 		return "Crawl sampled a limited URL family"
@@ -141,8 +143,7 @@ func (e evidence) unavailableReason() string {
 		return "Page extraction failed"
 	case reasons["incomplete_body"] || reasons["file_too_large"]:
 		return "Incomplete response body"
-	case reasons["rate_limited"]:
-		return "The site limited requests. Try again later"
+
 	case reasons["robots_unavailable"]:
 		return "Robots policy unavailable"
 	}
@@ -167,6 +168,11 @@ func (e evidence) broken(a AttemptFact) bool {
 		return false
 	}
 	return a.StatusCode == nil || *a.StatusCode >= 400 || seo.AttemptStatus(a.ErrorType).IsRedirectFailure()
+}
+
+func ruleNumber(version string) int {
+	v, _ := strconv.Atoi(strings.TrimPrefix(version, "extraction-issues-v"))
+	return v
 }
 
 func incompleteRules(version string) bool {
@@ -217,6 +223,9 @@ func subjectScope(code string) string {
 // eligible checks that the rule's inputs were present. A smaller denominator
 // avoids diluting a finding with unrelated page templates or skipped checks.
 func (e evidence) eligible(p PageFact, code string) bool {
+	if p.NoIndex && extract.SearchOnly(code) && ruleNumber(e.ruleVersion()) >= 23 {
+		return false
+	}
 	switch code {
 	case extract.IssueCodeTitleTooShort, extract.IssueCodeTitleTooLong, extract.IssueCodeDuplicateTitle, extract.IssueCodeStaleYearInTitle:
 		return strings.TrimSpace(p.Title) != ""
@@ -299,4 +308,33 @@ func (e evidence) denominator(code string) int {
 		}
 	}
 	return n
+}
+
+func (e evidence) elements(issue seo.DetectedIssue) []string {
+	a := e.pages[issue.URL].Accessible
+	if samples := a.Elements[issue.Code]; len(samples) > 0 {
+		return samples
+	}
+	if len(a.LinkElements) == 0 {
+		return nil
+	}
+	switch issue.Code {
+	case extract.IssueCodeBrokenInternalLink, extract.IssueCodeInternalLinkToRedirect, extract.IssueCodeInternalLinkToNoncanonical, extract.IssueCodeEmptyAnchorText:
+		var out []string
+		seen := map[string]bool{}
+		for _, l := range e.run.Links {
+			if l.SourceURL != issue.URL || !l.IsInternal || seen[l.TargetURL] {
+				continue
+			}
+			if tag := a.LinkElements[l.TargetURL]; tag != "" && e.linkFailed(issue.Code, l.TargetURL, e.links[l.SourceURL][l.TargetURL]) {
+				seen[l.TargetURL] = true
+				out = append(out, tag)
+				if len(out) == 3 {
+					break
+				}
+			}
+		}
+		return out
+	}
+	return nil
 }

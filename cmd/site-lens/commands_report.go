@@ -38,6 +38,7 @@ func openDBMode(globalFlags map[string]string, readOnly bool) (*storage.DB, *con
 	if p, ok := globalFlags["db"]; ok {
 		dbPath = p
 	}
+	warnDatabase(dbPath)
 	db, err := storage.OpenReadOnly(dbPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open read-only database %s: %w", dbPath, err)
@@ -245,16 +246,20 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 		updateCurrent = boolFlag(flags, "update-current")
 	}
 
-	manifest, err := saveBundle(db, data, outDir, updateCurrent, readOnly)
+	manifest, err := saveBundle(db, data, outDir, updateCurrent, readOnly, "")
 	if err != nil {
 		return err
 	}
 	fmt.Printf("Report package generated for %s (run #%d)\n", data.Site.BaseDomain, data.Run.ID)
 	fmt.Printf("  Directory:        %s\n", manifest.PackageDir)
-	fmt.Printf("  Health Scores:    Overall=%s  SEO=%s  Tech=%s  A11y=%s  AI/GEO=%s\n",
-		report.FormatScore(data.Health.Overall), report.FormatScore(data.Health.SEO), report.FormatScore(data.Health.Technical), report.FormatScore(data.Health.Accessibility), report.FormatScore(data.Health.AIGEO))
+	if data.Health.Overall != nil {
+		fmt.Printf("  Health Scores:    Overall=%s  SEO=%s  Tech=%s  A11y=%s  AI/GEO=%s\n",
+			report.FormatScore(data.Health.Overall), report.FormatScore(data.Health.SEO), report.FormatScore(data.Health.Technical), report.FormatScore(data.Health.Accessibility), report.FormatScore(data.Health.AIGEO))
+	} else if data.SampleHealth.Overall != nil {
+		fmt.Println(" ", data.SampleScoreText())
+	}
 	if data.Health.UnavailableReason != "" {
-		fmt.Printf("  Scores unavailable: %s\n", data.Health.UnavailableReason)
+		fmt.Printf("  Site scores unavailable: %s\n", data.Health.UnavailableReason)
 	}
 	fmt.Printf("  Files:            %s\n", strings.Join(manifest.Files, ", "))
 	if manifest.CurrentLink != "" {
@@ -263,7 +268,7 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 	return nil
 }
 
-func saveBundle(db *storage.DB, data report.ReportData, outDir string, updateCurrent, readOnly bool) (*report.PackageManifest, error) {
+func saveBundle(db *storage.DB, data report.ReportData, outDir string, updateCurrent, readOnly bool, reportType string) (*report.PackageManifest, error) {
 	manifest, err := writePackage(db.Path(), data, outDir, updateCurrent)
 	if err != nil {
 		return nil, err
@@ -277,9 +282,18 @@ func saveBundle(db *storage.DB, data report.ReportData, outDir string, updateCur
 		if proj == nil {
 			return nil, fmt.Errorf("report project missing")
 		}
-		reportType := "full"
-		if data.Diff != nil {
-			reportType = "comparison"
+		if reportType == "" {
+			reportType = "full"
+			if data.Diff != nil {
+				reportType = "comparison"
+			}
+		}
+		configJSON := "{}"
+		if reportType == "paused_audit" {
+			configJSON = auditDigest(manifest.PackageDir)
+			if configJSON == "" {
+				return nil, fmt.Errorf("could not check the unfinished report files")
+			}
 		}
 		_, saveErr := db.SaveReportPackage(storage.ReportPackageRecord{
 			ProjectID:       proj.ID,
@@ -289,14 +303,14 @@ func saveBundle(db *storage.DB, data report.ReportData, outDir string, updateCur
 			ReportType:      reportType,
 			SchemaVersion:   data.Provenance.SchemaVersion,
 			RuleVersion:     data.Provenance.RuleVersion,
-			ConfigJSON:      "{}",
+			ConfigJSON:      configJSON,
 			PackagePath:     manifest.PackageDir,
 			StakeholderHTML: manifest.StakeholderFile,
 			TechnicalHTML:   manifest.TechnicalFile,
 			RawDataJSON:     manifest.RawDataFile,
 		})
 		if saveErr != nil {
-			return nil, fmt.Errorf("record report package: %w", saveErr)
+			return manifest, fmt.Errorf("record report package: %w", saveErr)
 		}
 	}
 

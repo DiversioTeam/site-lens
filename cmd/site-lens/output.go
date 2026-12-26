@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/DiversioTeam/site-lens/internal/config"
@@ -95,4 +96,22 @@ func writePackage(database string, data report.ReportData, dir string, current b
 		}
 	}
 	return report.WritePackage(data, dir, current)
+}
+
+// A single warning covers the database and all existing SQLite side files.
+// Never change access to files that someone may have shared intentionally.
+func warnDatabase(path string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	var exposed []string
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		name := path + suffix
+		if st, err := os.Stat(name); err == nil && st.Mode().IsRegular() && st.Mode().Perm()&0044 != 0 {
+			exposed = append(exposed, shellQuote(name))
+		}
+	}
+	if len(exposed) > 0 {
+		fmt.Fprintf(os.Stderr, "Others on this computer may be able to read these files. To make them private, run chmod 600 -- %s\n", strings.Join(exposed, " "))
+	}
 }

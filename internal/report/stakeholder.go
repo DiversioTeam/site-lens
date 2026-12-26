@@ -1,0 +1,278 @@
+package report
+
+import (
+	"fmt"
+	"net/url"
+	"slices"
+	"sort"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
+)
+
+type explanation struct{ Problem, Impact string }
+
+// Each entry describes what was actually observed and who may be affected.
+// Keep the repair request in the same vocabulary as the command line.
+var explanations = map[string]explanation{
+	"previews":                          {"Link previews are incomplete.", "People sharing a link may see the wrong picture or an unclear description."},
+	"canonical_cycle":                   {"Preferred addresses point in a circle.", "Search engines cannot tell which page to show."},
+	"canonical_target_broken":           {"The preferred address did not work.", "People coming from search may hit a dead end."},
+	"invalid_hreflang":                  {"A link gives the wrong language information.", "Visitors may land on a page they cannot read."},
+	"unnamed_button":                    {"A button has no name.", "People using a screen reader may hear only “button”."},
+	"unlabelled_form_field":             {"A form field has no label.", "People filling in the form may have to guess what to enter."},
+	"broken_urls":                       {"Some addresses did not work.", "Visitors may be unable to finish a task."},
+	"broken_key_urls":                   {"An important address did not work.", "Visitors may be unable to enter the site or reach a key page."},
+	"missing_title":                     {"The page has no title.", "Readers may struggle to find it among open tabs."},
+	"title_too_short":                   {"The title is very short.", "People searching may need more detail to choose a result."},
+	"title_too_long":                    {"The title is long.", "People searching may see only the first part."},
+	"template_variable_leak":            {"Unfinished text appears in a title or description.", "Readers may see instructions meant for the site editor."},
+	"stale_year_in_title":               {"The title mentions a past year.", "Readers may wonder whether the advice still applies."},
+	"missing_meta_description":          {"There is no short description for search results.", "People searching may see a less helpful excerpt."},
+	"meta_description_too_short":        {"The description is very short.", "People searching may miss what makes this page useful."},
+	"meta_description_too_long":         {"The description is long.", "People searching may miss the ending."},
+	"missing_h1":                        {"There is no main heading.", "Readers who scan headings may miss the topic."},
+	"multiple_h1":                       {"Several headings claim to be the main one.", "Readers may struggle to find the start of the page."},
+	"html_lang_missing":                 {"The page does not say which language it uses.", "A screen reader may pronounce words incorrectly."},
+	"viewport_missing":                  {"The page does not tell phones how to fit it on screen.", "Phone users may need to zoom in to read."},
+	"charset_missing":                   {"The page leaves the text format unclear.", "Readers may see symbols in place of letters."},
+	"og_title_missing":                  {"Shared links have no suggested title.", "People receiving the link may see an unclear preview."},
+	"og_description_missing":            {"Shared links have no suggested description.", "People receiving the link may not know what to expect."},
+	"og_image_missing":                  {"Shared links have no suggested picture.", "People receiving the link may see an unrelated picture."},
+	"twitter_card_missing":              {"Some apps lack instructions for a link preview.", "Readers may see just the address."},
+	"broken_internal_link":              {"A link leads to a page that did not open.", "Visitors following it may get stuck."},
+	"internal_link_to_redirect":         {"A link goes through another address first.", "Visitors may wait longer for the page."},
+	"internal_link_to_noncanonical_url": {"A link uses a different address from the preferred one.", "Visitors may bookmark a copy of the page."},
+	"missing_image_alt":                 {"An image lacks a text description.", "People who cannot see it may miss important information."},
+	"noindex_robots_meta":               {"The page asks to stay out of search.", "People searching may miss it. This may be intentional."},
+	"x_robots_noindex":                  {"The site asks search engines to leave this page out.", "People searching may miss it. This may be intentional."},
+	"nosnippet":                         {"The site limits previews in search results.", "People searching may see less detail. This may be intentional."},
+	"canonical_missing":                 {"The page gives no preferred address.", "Search engines may show a different copy."},
+	"canonical_invalid":                 {"The preferred address is unclear or invalid.", "Search engines may pick the wrong page."},
+	"canonical_conflict":                {"The page gives several preferred addresses.", "Search engines may show the wrong version."},
+	"canonical_points_to_different_url": {"The page names another address as the preferred one.", "People searching may see that page instead."},
+	"canonical_host_differs":            {"The preferred page uses a different site address.", "People searching may land on another site."},
+	"thin_content":                      {"The page has little readable text.", "Visitors may need more detail to make a decision."},
+	"duplicate_title":                   {"Several pages share a title.", "Readers may confuse them in search results."},
+	"duplicate_meta_description":        {"Several pages share a description.", "People searching may struggle to choose the right page."},
+	"duplicate_content_normalized":      {"Several pages have the same wording.", "Readers may be unsure which copy to trust."},
+	"structured_data_missing":           {"We found no extra details for search engines.", "Search services may have less information about the page."},
+	"jsonld_invalid":                    {"Some details for search engines are unreadable.", "People searching may miss useful details about the page."},
+	"raw_markup_pollution":              {"Code appears in the page text.", "Readers may see unfinished content."},
+	"answer_readiness_weak":             {"A long page has no subheadings or extra details for search services.", "Readers may struggle to find a specific answer."},
+	"main_landmark_missing":             {"The main content has no starting point for screen readers.", "Screen reader users may have to listen to every menu first."},
+	"multiple_main_landmarks":           {"The page marks several areas as the main one.", "Screen reader users may jump to the wrong section."},
+	"heading_level_skip":                {"The order of headings skips a level.", "Readers who navigate by heading may lose their place."},
+	"unlabelled_link_element":           {"A link has no readable name.", "Screen reader users may not know where it goes."},
+	"empty_anchor_text":                 {"A link has no visible wording.", "Visitors may not know where the link goes."},
+	"ai_search_crawler_blocked":         {"The site blocks a search service.", "People using that service may not find the page."},
+	"ai_training_crawler_blocked":       {"The site blocks a service that collects training material.", "This limits reuse of the publisher’s work. It may be intentional."},
+	"llms_txt_missing":                  {"The site has no optional guide for automated readers.", "Some services can use a guide to find key pages. It is optional."},
+}
+
+// PlainFinding is one row of the stakeholder report.
+type PlainFinding struct {
+	explanation
+	Priority, Scope, Request string
+	Examples                 []string
+	Harm, Affected           int
+}
+
+func plainFindings(data ReportData) []PlainFinding {
+	var rows []PlainFinding
+	add := func(code, priority, scope string, examples []string, count int) {
+		text, ok := explanations[code]
+		if !ok {
+			text = explanation{"An earlier check found a problem.", "Ask the site team who may be affected."}
+		}
+		action := actions[code]
+		if action == "" {
+			action = "Review the saved finding with the site team"
+		}
+		// Among findings of equal severity, put barriers to completing a task first.
+		harm := 0
+		switch code {
+		case "noindex_robots_meta", "x_robots_noindex":
+			harm = 2
+		case "broken_key_urls", "broken_urls", "broken_internal_link", "unlabelled_form_field", "unnamed_button", "unlabelled_link_element":
+			harm = 1
+		}
+		rows = append(rows, PlainFinding{text, priority, scope, action, examples[:min(len(examples), 3)], harm, count})
+	}
+	for _, f := range data.PriorityFixes {
+		if f.Code == "broken_urls" || f.Code == "broken_key_urls" {
+			add(f.Code, f.Priority, fmt.Sprintf("%d of %d addresses checked", f.Affected, data.Coverage.ObservedURLs), f.SampleURLs, f.Affected)
+		}
+	}
+	var previewURLs []string
+	previewPriority := ""
+	previewEligible := 0
+	for _, g := range data.IssueGroups {
+		scope := fmt.Sprintf("%d of %d pages", g.Count, g.EligibleCount)
+		if g.Scope == "site" {
+			scope = "Site policy"
+		} else if g.EligibleCount == 1 {
+			scope = "1 of 1 page"
+		}
+		var examples []string
+		for _, ex := range g.Examples {
+			if ex.URL != "" {
+				examples = append(examples, ex.URL)
+			}
+		}
+		priority := "P2"
+		switch g.Severity {
+		case "error":
+			priority = "P0"
+		case "warning":
+			priority = "P1"
+		}
+		if (g.Code == "noindex_robots_meta" || g.Code == "x_robots_noindex") && (data.Coverage.StartExcluded || data.Coverage.NoindexPages*2 > data.Coverage.SavedHTMLPages) {
+			priority = "P0"
+		}
+		if previewRule(g.Code) {
+			if previewPriority == "" || priority < previewPriority {
+				previewPriority = priority
+			}
+			previewEligible = max(previewEligible, g.EligibleCount)
+			for _, raw := range examples {
+				if !slices.Contains(previewURLs, raw) {
+					previewURLs = append(previewURLs, raw)
+				}
+			}
+			continue
+		}
+		add(g.Code, priority, scope, examples, g.Count)
+	}
+	if previewPriority != "" {
+		n := data.Coverage.IncompletePreviews
+		scope := "Shared links"
+		if n > 0 {
+			scope = fmt.Sprintf("%d of %d pages", n, previewEligible)
+			if previewEligible == 1 {
+				scope = "1 of 1 page"
+			}
+		}
+		add("previews", previewPriority, scope, previewURLs, n)
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if a.Priority != b.Priority {
+			return a.Priority < b.Priority
+		}
+		if a.Harm != b.Harm {
+			return a.Harm > b.Harm
+		}
+		return a.Affected > b.Affected
+	})
+	return rows
+}
+
+// FirstRequests returns the requests that head the stakeholder report and have
+// an address to look at, so that the terminal never names another order.
+func FirstRequests(data ReportData, n int) []PlainFinding {
+	rows := slices.DeleteFunc(plainFindings(data), func(f PlainFinding) bool { return len(f.Examples) == 0 })
+	return rows[:min(len(rows), n)]
+}
+
+var actions = map[string]string{
+	"previews":                          "Set the title, description and picture for shared links",
+	"ai_search_crawler_blocked":         "Confirm which search services should have access",
+	"ai_training_crawler_blocked":       "Confirm the policy for training on this material",
+	"llms_txt_missing":                  "Decide whether a guide would help people find key pages",
+	"canonical_cycle":                   "Choose one preferred address for these pages",
+	"canonical_target_broken":           "Fix the broken preferred address",
+	"invalid_hreflang":                  "Check the language listed for each translation",
+	"unnamed_button":                    "Give each button a name",
+	"unlabelled_form_field":             "Label each form field",
+	"broken_urls":                       "Restore pages that could not be reached",
+	"broken_key_urls":                   "Restore key pages that could not be reached",
+	"missing_title":                     "Add a page title",
+	"title_too_short":                   "Make the short title more specific",
+	"title_too_long":                    "Shorten the page title",
+	"template_variable_leak":            "Replace unfinished template text",
+	"stale_year_in_title":               "Check the year in the title",
+	"missing_meta_description":          "Add a short page description for search results",
+	"meta_description_too_short":        "Make the page description more specific",
+	"meta_description_too_long":         "Shorten the page description",
+	"missing_h1":                        "Add a main heading",
+	"multiple_h1":                       "Choose one main heading",
+	"html_lang_missing":                 "Set the page language",
+	"viewport_missing":                  "Set the page width for phones",
+	"charset_missing":                   "Specify how to read text characters",
+	"og_title_missing":                  "Add a title for shared links",
+	"og_description_missing":            "Add a description for shared links",
+	"og_image_missing":                  "Add an image for shared links",
+	"twitter_card_missing":              "Set how shared links should look",
+	"broken_internal_link":              "Fix links to broken pages",
+	"internal_link_to_redirect":         "Link directly to the final page",
+	"internal_link_to_noncanonical_url": "Link to the preferred page address",
+	"missing_image_alt":                 "Add text descriptions for images",
+	"noindex_robots_meta":               "Check whether this page should stay out of search",
+	"x_robots_noindex":                  "Check why the server hides this page from search",
+	"nosnippet":                         "Check whether search results should hide previews",
+	"canonical_missing":                 "Set the preferred page address",
+	"canonical_invalid":                 "Correct the preferred page address",
+	"canonical_conflict":                "Choose one preferred page address",
+	"canonical_points_to_different_url": "Check why another page is preferred",
+	"canonical_host_differs":            "Check why another site is preferred",
+	"thin_content":                      "Check whether the page needs more detail",
+	"duplicate_title":                   "Give each page a distinct title",
+	"duplicate_meta_description":        "Give each page a distinct description",
+	"duplicate_content_normalized":      "Check for repeated page content",
+	"structured_data_missing":           "Add page details that search engines can read",
+	"jsonld_invalid":                    "Fix the page details supplied to search engines",
+	"raw_markup_pollution":              "Remove stray code from the page text",
+	"answer_readiness_weak":             "Make the main answer easier to find",
+	"main_landmark_missing":             "Mark the main content",
+	"multiple_main_landmarks":           "Mark just one main content area",
+	"heading_level_skip":                "Put headings in order without skipping levels",
+	"unlabelled_link_element":           "Give unnamed links a name",
+	"empty_anchor_text":                 "Check links with no text",
+}
+
+func previewRule(code string) bool {
+	switch code {
+	case "og_title_missing", "og_description_missing", "og_image_missing", "twitter_card_missing":
+		return true
+	}
+	return false
+}
+
+func webAddress(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Hostname() != "" && u.User == nil && (u.Scheme == "http" || u.Scheme == "https")
+}
+
+type crawlerGroup struct {
+	Name, State string
+	Members     []seo.AICrawlerPolicy
+}
+
+func groupCrawlers(policies []seo.AICrawlerPolicy) []crawlerGroup {
+	groups := []crawlerGroup{{Name: "Assistants that answer questions"}, {Name: "Collectors of training text"}}
+	for _, p := range policies {
+		i := 0
+		if p.Role == seo.AICrawlerRoleTraining {
+			i = 1
+		}
+		g := &groups[i]
+		state := crawlerState(p)
+		if len(g.Members) == 0 {
+			g.State = state
+		} else if g.State != state {
+			g.State = ""
+		}
+		g.Members = append(g.Members, p)
+	}
+	return slices.DeleteFunc(groups, func(g crawlerGroup) bool { return len(g.Members) == 0 })
+}
+
+func waitingSentence(n int) string {
+	switch n {
+	case 0:
+		return "No addresses are waiting."
+	case 1:
+		return "One address is still waiting."
+	}
+	return fmt.Sprintf("%d addresses are still waiting.", n)
+}

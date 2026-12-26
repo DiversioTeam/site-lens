@@ -59,7 +59,7 @@ func nativeLabels(root *html.Node, ids map[string]*html.Node) map[*html.Node]boo
 				break
 			}
 		}
-		if target != nil && (cleanText(nameText(label, true)) != "" || hasLabel(label, ids)) {
+		if target != nil && accessibleName(label, ids) != "" {
 			named[target] = true
 		}
 	}
@@ -76,10 +76,10 @@ func observeControl(n *html.Node, ids map[string]*html.Node, native map[*html.No
 	if n.Data == "input" && kind == "hidden" {
 		return
 	}
-	named := native[n] || hasLabel(n, ids)
+	named := native[n] || accessibleName(n, ids) != ""
 	if n.Data == "button" {
 		c.Buttons++
-		if !named && !anchorHasAccessibleName(n, ids) {
+		if !named {
 			c.UnnamedButtons++
 		}
 		return

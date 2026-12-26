@@ -37,7 +37,7 @@ These boundaries are mechanically verified on every commit by [`scripts/check-co
 
 ### Crawl and Extraction
 
-1. **Discovery & Scheduling:** Seed URLs, optional route inventories, XML sitemaps, and feeds enter `crawl.Scheduler` (URL normalization, filter DSL, deduplication, and depth budget). The CLI creates `run_discovery` and the run row in one transaction in `storage.DB`.
+1. **Discovery & Scheduling:** Seed URLs, optional route inventories, XML sitemaps, and feeds enter `crawl.Scheduler` (URL normalization, filter DSL, deduplication, and depth budget). The CLI creates the run before the first request. It then saves the settled settings and discovery records together.
 2. **Fetch & Parse:** `crawl.Fetcher` applies shared request policy, backoff, retries, and HTTP fetching. `extract.HTMLExtractor` parses HTML5 into typed `seo.PageExtraction` records and outbound links.
 3. **Persistence & Optional Rendering:** `adapter.CrawlStore` persists `url_attempts`, `attempt_history`, `saved_pages`, `links`, and `crawl_coverage` into `storage.DB`. When enabled, `render.Runner` invokes an isolated browser worker and records `render_observations` via `adapter.CrawlStore`.
 4. **Finalization:** `crawl.Scheduler.CheckSiteAIReadiness` stores `site_ai_checks`, `adapter.CaptureProviderPolicy` stores `provider_policies`, and `adapter.IssueRunner` writes versioned findings into `issues` and `issue_evaluations` by rule family.

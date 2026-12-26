@@ -16,6 +16,27 @@ measurements solely to demonstrate the calculation. The
 a quarter with no observations. JSON is the default. Store private review
 files and results outside the repository.
 
+## Version 24
+
+The same codes and severities apply. A label ignores nested controls.
+An image title can supply a missing name. Canonical paths include pages
+excluded from search. Compare search scores only for the same pages.
+
+## Version 23
+
+One revision covers protected email links, accessible heading names and
+search checks on pages excluded from search. No codes or severities changed.
+Older captures lack some names and examples. Crawl again to collect them.
+
+## Version 22
+
+One revision covers the structured data and text length corrections.
+New pages record Schema.org types in Microdata and RDFa. Older observations
+of markup alone do not prove a type. The JSON-LD count still measures
+JSON-LD alone. Title and description limits use display width.
+The catalog test checks the version, codes, categories, severities and titles.
+No rule changed severity or was retired.
+
 ## Collect evidence
 
 1. Choose an owner and freeze the quarter, rule version, eligible document
@@ -105,7 +126,7 @@ publisher's intent. A deliberate training exclusion can be correct.
 
 The [source registry](../internal/ruleaudit/catalog.go) freezes 42 codes
 from `fda8690` at `extraction-issues-v11`. All 42 are still present in
-`extraction-issues-v21`. Eight additional codes are active, giving 50
+`extraction-issues-v23`. Eight additional codes are active, giving 50
 total. **No code was removed or renamed in this comparison.** The retirement
 and alias lists are empty. This comparison covers identifiers. Eligibility,
 scoring or severity can change while an identifier survives.

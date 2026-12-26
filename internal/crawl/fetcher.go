@@ -259,7 +259,19 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, prior *PriorDocument
 			result.ResponseTimeMs = int(time.Since(start).Milliseconds())
 			return result
 		}
-		if err := waitForRequest(ctx, defaultRetryBase*time.Duration(try)); err != nil {
+		delay := defaultRetryBase * time.Duration(try)
+		var err error
+		if result.StatusCode == 429 {
+			p := transport.(*policyTransport).s.policy
+			origin, _, _, _ := robotsRequestParts(result.FinalURL)
+			p.mu.Lock()
+			delay = max(delay, time.Until(p.retryAt[origin]))
+			p.mu.Unlock()
+			err = retryCountdown(ctx, time.Now().Add(delay), try+1, f.retries+1)
+		} else {
+			err = waitWithNotice(ctx, delay, 0, "Retrying in")
+		}
+		if err != nil {
 			result.setError(err)
 			result.ResponseTimeMs = int(time.Since(start).Milliseconds())
 			return result
@@ -408,6 +420,8 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 				locErr = errDowngrade
 			}
 			switch {
+			case normalize.EmailPath(location):
+				hop.Termination = "not_followed"
 			case errors.Is(locErr, errDowngrade):
 				result.Status = seo.AttemptOutOfScope
 				result.ErrorMessage = errDowngrade.Error()

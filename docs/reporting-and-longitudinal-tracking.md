@@ -85,8 +85,10 @@ A warning stays P1 even if it affects every page.
 All five scores are nullable. An empty HTML sample, interrupted crawl,
 untested budget remainder, extraction failure, inaccessible robots policy
 or partial, unknown or mixed rule evaluation can withhold scores. Read
-`health.unavailable_reason` before interpreting them. Markdown and HTML
-use N/A, and the chart leaves gaps. A measured zero is still a score.
+`health.unavailable_reason` before interpreting them. The chart leaves gaps.
+For a completed run with pages and a known full set of checks,
+`sample_health` applies the same weights to the observations even when
+coverage is incomplete. Only `health` feeds comparisons and trends. A measured zero is still a score.
 
 Error, warning and informational control weights are 35, 18 and 7. The
 penalty uses the fraction of eligible subjects affected by each check.
@@ -142,7 +144,7 @@ Start with `discovery.inventory_counts` for the routes in the owner's
 the wider set of manifest and canonical observations. A small crawl can
 verify every owner route while leaving hundreds of sitemap entries
 unobserved. The technical report filters the displayed route sample by
-status, owner inventory, family or URL. The full JSON includes all rows.
+status, owner inventory, family or URL. Reports share a limit of 200 unread address examples across routes and coverage. `coverage.unread_omitted` counts other unread addresses. Totals include them. Use the original database for the full list.
 
 `indexing` separates actual fetch outcome from known indexing and preview
 controls. Each URL has a dated generic view and named product decisions.
@@ -204,3 +206,29 @@ keep the original issue order. SQLite counts all matches before applying
 the limit. Neither view needs to load unrelated pages. Use --re-eval to
 check saved facts again. A run with no record of evaluation still needs
 that check. Reports summarize older runs one at a time.
+
+## Share the findings
+
+Open `stakeholder.html` to see what visitors may experience and what to
+ask the site team. Each finding counts only pages that the check applies to.
+The first request considers severity, barriers to completing a task and
+the number of pages affected. A single row covers all link preview problems.
+`coverage.incomplete_preview_pages` counts each affected page once.
+
+In `report.json`, `run.attempted` counts all finished attempts. Subtract
+`run.failed_attempts` to get `run.read`. A successful address can serve a file
+or lead to a page already saved. `run.saved_pages` counts saved HTML pages.
+`run.waiting` counts scheduled addresses without a finished attempt.
+For a breakdown of `run.failed_attempts`, use `run.not_allowed` for addresses
+blocked by robots.txt and `run.failed` for the rest. A temporary refusal
+can count as a failure without proving the link is broken.
+
+Open an affected address in the technical report to see up to three
+short examples under each finding. These also appear in
+`issue_groups[].examples[].elements` and `crawl issues`. Older captures
+may have counts alone. Examples omit input values and mask known secret
+address fields. Review nearby text before sharing. Site policies and failed requests are separate.
+Navigation counts require a followed link and an observed path.
+Open `technical.html` for the check names, steps to reproduce, counts
+of eligible pages, access rules and trends. Both files contain private
+addresses. Review them before sharing.

@@ -42,7 +42,7 @@ func TestOrdinaryQueries(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	if out := ordinaryCLI(t, "crawl", "run", srv.URL+"/", "--delay", "0"); !strings.Contains(out, "32 of 5000 read, 31 saved") {
+	if out := ordinaryCLI(t, "crawl", "run", srv.URL+"/", "--delay", "0"); !strings.Contains(out, "31 of 5000 read, 31 saved, 1 failed") {
 		t.Error("missing ordinary pages")
 	}
 	if out := ordinaryCLI(t, "query", "--run", "1", "--status", "broken"); !strings.Contains(out, "article.php?id=13") {
@@ -60,7 +60,11 @@ func TestOrdinaryQueries(t *testing.T) {
 	}
 	for _, name := range []string{"summary.md", "technical.html", "stakeholder.html", "report.json"} {
 		b, err := os.ReadFile("review/" + name)
-		if err != nil || !strings.Contains(string(b), notice) {
+		want := notice
+		if name == "stakeholder.html" {
+			want = "too many similar pages"
+		}
+		if err != nil || !strings.Contains(string(b), want) {
 			t.Errorf("%s: missing warning (%v)", name, err)
 		}
 	}

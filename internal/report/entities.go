@@ -102,7 +102,7 @@ func EntitiesMarkdown(audit *seo.EntityAudit) string {
 	c := audit.Coverage
 	fmt.Fprintf(&b, "## Structured entities and visible facts\n\n%d of %d pages have typed JSON-LD · %d contain malformed scripts · %d need review · %d truncated\n\n", c.Typed, c.Pages, c.Invalid, c.Review, c.Truncated)
 	fmt.Fprintf(&b, "Of the pages for review, %d have a conflicting passage and %d have only unverified fields. Missing corroboration alone cannot establish an error.\n\n", c.VisibleConflicts, c.UnverifiedOnly)
-	fmt.Fprintf(&b, "Alternate markup observed on %d pages · %d with Microdata · %d with RDFa. Passage evidence available on %d pages. Review results do not affect scores or predict search display.\n\n", c.MarkupObserved, c.Microdata, c.RDFa, c.Visible)
+	fmt.Fprintf(&b, "Alternate markup checked on %d pages. Microdata found on %d. RDFa found on %d. Passage evidence available on %d pages. Review results do not affect scores or predict search display.\n\n", c.MarkupObserved, c.Microdata, c.RDFa, c.Visible)
 	view := entityReview(audit, 20, 20, 20)
 	for _, f := range view.Examples {
 		fmt.Fprintf(&b, "- %s · %s · %s · %s · %s", indexCell(f.URL), indexCell(f.Layer), indexCell(f.Source), indexCell(f.Code), indexCell(f.Reason))
@@ -131,7 +131,7 @@ var entityTemplate = template.Must(template.New("entities").Funcs(template.FuncM
 <h2>Structured entities and visible facts</h2>
 <p>{{.Coverage.Typed}} of {{.Coverage.Pages}} pages have typed JSON-LD · {{.Coverage.Invalid}} contain malformed scripts · {{.Coverage.Review}} need review · {{.Coverage.Truncated}} truncated.</p>
 <p>Of the pages for review, {{.Coverage.VisibleConflicts}} have a conflicting passage and {{.Coverage.UnverifiedOnly}} have only unverified fields. Missing corroboration alone cannot establish an error.</p>
-<p class="muted">Alternate markup scanned on {{.Coverage.MarkupObserved}} pages · {{.Coverage.Microdata}} with Microdata · {{.Coverage.RDFa}} with RDFa. Inspect the full JSON for all sources. This review does not change health scores or guarantee search display.</p>
+<p class="muted">Alternate markup checked on {{.Coverage.MarkupObserved}} pages. Microdata found on {{.Coverage.Microdata}}. RDFa found on {{.Coverage.RDFa}}. Inspect the full JSON for all sources. This review does not change health scores or guarantee search display.</p>
 {{if .Examples}}<table style="overflow-wrap:anywhere"><thead><tr><th>Document</th><th>Review</th><th>Evidence</th></tr></thead><tbody>
 {{range .Examples}}<tr><td><bdi>{{.URL}}</bdi></td><td>{{.Layer}} · <strong>{{.Code}}</strong> · {{.State}}</td>
 <td><code>{{.Source}} {{.Field}} {{.Value}}</code>

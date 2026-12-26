@@ -9,10 +9,11 @@ var commandHelpText = map[string]string{
 	"audit": `site-lens audit — Crawl a site and write an offline report
 
 Usage:
-  site-lens audit <url> [--max-urls <n>] [--delay <s>] [--out <new-folder>]
+  site-lens audit <url> [--no-sitemaps] [--user-agent <name>] [--max-urls <n>] [--delay <s>] [--out <new-folder>]
 
-Checks sitemaps and tries up to 100 pages by default. If pages are still
-waiting at the limit, there is no score. Raise --max-urls and try again.
+Tries up to 100 pages by default. Links come first. Use --no-sitemaps to
+skip sitemap discovery. A sample score covers only the pages read.
+Use --user-agent only on your own sites.
 Open stakeholder.html in ./site-lens-report-<host>-<date> or your new folder.
 `,
 	"demo": `site-lens demo — Run an offline two-crawl verification demo
@@ -33,7 +34,7 @@ Usage:
 	"crawl": `site-lens crawl — Crawl sites, inspect AI readiness, and list deterministic rules
 
 Usage:
-  site-lens crawl run <url> [--project <slug>] [--max-urls <n>] [--depth <n>] [--delay <s>]
+  site-lens crawl run <url> [--user-agent <name>] [--project <slug>] [--max-urls <n>] [--depth <n>] [--delay <s>]
                       [--workers <n>] [--profile <profile.json>] [--sitemap <url>[,<url>...]]
                       [--discover-sitemaps] [--inventory <file.json>] [--revision <id>]
                       [--locale-profile <name>] [--capture-validators] [--revalidate <run-id>]
@@ -46,6 +47,8 @@ Usage:
   site-lens crawl rules [--rule <code>]
   site-lens crawl status --run <id>
   site-lens crawl list --project <slug>
+
+Use --user-agent only on your own sites.
 `,
 	"schedule": `site-lens schedule — Run or preview a bounded local crawl schedule
 

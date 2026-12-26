@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/DiversioTeam/site-lens/internal/config"
@@ -32,27 +33,16 @@ func pauseAfter(flags map[string]string) (int, error) {
 	return n, nil
 }
 
-// Either signal requests a pause. A second signal cancels the run.
-func crawlContext(flags map[string]string) (context.Context, func(), <-chan struct{}) {
-	ctx, cancel := context.WithCancel(context.Background())
+// Cancel outstanding requests. The coordinator saves progress with a fresh context.
+var crawlContext = normalContext
+
+func normalContext(flags map[string]string) (context.Context, func(), <-chan struct{}) {
+	ctx, cancel := context.WithCancelCause(context.Background())
 	pause := make(chan struct{})
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		select {
-		case <-ctx.Done():
-			return
-		case <-signals:
-			close(pause)
-			fmt.Fprintln(os.Stderr, "Pause requested. Finishing the current operation. Interrupt again to stop.")
-		}
-		select {
-		case <-ctx.Done():
-		case <-signals:
-			cancel()
-		}
-	}()
-	return ctx, func() { signal.Stop(signals); cancel() }, pause
+	go handleInterrupt(ctx, signals, pause, cancel, os.Exit)
+	return ctx, func() { signal.Stop(signals); cancel(nil) }, pause
 }
 
 // Bind both the effective snapshot (including CLI overrides) and the
@@ -105,6 +95,13 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	run, err := db.GetRun(id)
 	if err != nil {
 		return err
+	}
+	if run != nil && (run.State == "failed" || run.State == "stopped") {
+		if ok, err := db.RecoverRun(id, false); err != nil {
+			return err
+		} else if ok {
+			run.State = "paused"
+		}
 	}
 	if run == nil || run.State != string(seo.RunPaused) {
 		return fmt.Errorf("crawl resume: run %d must be paused", id)
@@ -189,9 +186,27 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	}
 	ctx, stop, pause := crawlContext(flags)
 	defer stop()
+	ctx, finish := watchCrawl(ctx)
+	defer finish()
 	progress := crawl.ProgressOptions{PauseAfter: chunk, PauseRequested: pause, ConfigHash: hash, Resume: cp, ClosedFrontier: true}
-	fmt.Printf("Resuming run %d after %d attempts\n", id, run.Attempted)
-	return executeCrawl(ctx, db, cfg, run, *settings, scheduler, renderer, priorities, progress, nil)
+	var audit *auditOptions
+	if settings.Audit {
+		_, u, _ := ensureHTTPURL(raw)
+		audit = &auditOptions{out: settings.AuditOut, host: strings.ReplaceAll(u.Hostname(), ":", "-")}
+	}
+	fmt.Printf("Resuming run %d for %s\n", id, normalize.Redact(raw))
+	progress.ResumeCommand = resumeCommand(id, globalFlags, flags)
+	progress.RetrySetup = func(ctx context.Context) error {
+		if err := readSitemaps(ctx, scheduler, settings.SitemapURLs, *settings, raw); err != nil {
+			return err
+		}
+		discovery := scheduler.Discovery()
+		if discovery != nil && discovery.SampleLimit > 0 {
+			fmt.Fprintf(os.Stderr, "Stopped after %d sitemap entries. The site may have more.\n", discovery.SampleLimit)
+		}
+		return db.UpdateDiscovery(id, discovery)
+	}
+	return executeCrawl(ctx, db, cfg, run, *settings, scheduler, renderer, priorities, progress, audit)
 }
 
 func matchesSavedSeed(domain string, cfg seo.RuntimeConfig) bool {
@@ -203,5 +218,50 @@ func matchesSavedSeed(domain string, cfg seo.RuntimeConfig) bool {
 		return u.Host == domain
 	}
 	_, original, err := ensureHTTPURL(cfg.OriginalSeedURL)
-	return err == nil && original.Host == domain && crawl.SeedPartner(original, u)
+	return err == nil && (original.Host == domain || u.Host == domain) && crawl.SeedPartner(original, u)
+}
+
+func shellQuote(s string) string {
+	if strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-") == "" {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
+}
+func pathFlag(name, v string) string {
+	sep := " "
+	if _, command := commandHelpText[v]; command || strings.HasPrefix(v, "-") {
+		sep = "="
+	}
+	return " --" + name + sep + shellQuote(v)
+}
+func resumeCommand(id int64, global, flags map[string]string) string {
+	command := "site-lens"
+	for _, name := range []string{"db", "config"} {
+		if v := global[name]; v != "" {
+			command += pathFlag(name, v)
+		}
+	}
+	command += fmt.Sprintf(" crawl resume --run %d", id)
+	if worker := flags["render-worker"]; worker != "" {
+		command += pathFlag("render-worker", worker)
+	}
+	return command
+}
+
+func handleInterrupt(ctx context.Context, signals chan os.Signal, pause chan struct{}, cancel context.CancelCauseFunc, exit func(int)) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-signals:
+		// Restore normal signal handling before starting the pause report.
+		signal.Stop(signals)
+		select {
+		case <-signals:
+			exit(130)
+			return
+		default:
+		}
+		close(pause)
+		cancel(crawl.ErrInterrupt)
+	}
 }

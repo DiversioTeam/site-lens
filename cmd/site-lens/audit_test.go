@@ -34,7 +34,7 @@ func TestFirstAudit(t *testing.T) {
 	if strings.Count(out, "\n") != 5 {
 		t.Errorf("expected five lines")
 	}
-	for _, want := range []string{"1 page saved", "1 waiting", "No score", "--max-urls 2", "1 page (", srv.URL, "first/stakeholder.html"} {
+	for _, want := range []string{"1 page saved", "1 waiting", "No score", "--max-urls 2", "1 of 1 page (", srv.URL, "first/stakeholder.html"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s", want)
 		}
@@ -44,8 +44,9 @@ func TestFirstAudit(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if err := run(args); err == nil {
-		t.Fatal("reused folder")
+	// Known before the first request, so it is said before the first request.
+	if err := run(args); err == nil || !strings.Contains(err.Error(), "already exists. Choose a new folder with --out") {
+		t.Fatal(err)
 	}
 	out, err = captureStdout(t, func() error { return run(args[:4]) })
 	if err != nil || !strings.Contains(out, "2 pages saved") || !strings.Contains(out, "site-lens-report-127.0.0.1-") {

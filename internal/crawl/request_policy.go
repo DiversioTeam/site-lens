@@ -319,6 +319,9 @@ func (s *Scheduler) PageTransport(base http.RoundTripper) http.RoundTripper {
 }
 
 func (p *requestPolicy) budgetLocked(origin string) error {
+	if !time.Now().Before(p.retryAt[origin]) {
+		delete(p.deferred, origin)
+	}
 	switch {
 	case !time.Now().Before(p.deadline):
 		return fmt.Errorf("%w: duration", ErrRequestBudget)
@@ -350,8 +353,11 @@ func (p *requestPolicy) reserve(ctx context.Context, origin string, robots *robo
 			p.mu.Unlock()
 			return err
 		}
-		wait := time.Until(p.retryAt[origin])
+		until := p.retryAt[origin]
+		wait := time.Until(until)
+		spacing := time.Duration(0)
 		if wait <= 0 && delay > 0 {
+			spacing = delay
 			wait = robots.pace(origin, delay, false)
 		}
 		if wait <= 0 {
@@ -361,7 +367,15 @@ func (p *requestPolicy) reserve(ctx context.Context, origin string, robots *robo
 			return nil
 		}
 		p.mu.Unlock()
-		if err := waitForRequest(ctx, wait); err != nil {
+		// A previous address on this host can still be under Retry-After.
+		// This is a new request, not another retry of the previous address.
+		if spacing == 0 {
+			if err := retryCountdown(ctx, until, 0, 0); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := waitWithNotice(ctx, wait, spacing, "Waiting"); err != nil {
 			return err
 		}
 	}
@@ -395,6 +409,9 @@ func retryAfter(header string, now time.Time) time.Duration {
 
 func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	p := t.s.policy
+	if normalize.EmailPath(req.URL) {
+		return nil, ErrOutOfScope
+	}
 	if (t.renderAsset || t.lookup) && (req.Method != http.MethodGet || !t.s.filterMatch(req.URL.String(), req.URL.String())) {
 		return nil, ErrOutOfScope
 	}
@@ -421,12 +438,12 @@ func (t *policyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	if !t.lookup && !t.robotsFile {
-		if err := waitForRequest(ctx, time.Until(p.lookupUntil)); err != nil {
+		if err := waitWithNotice(ctx, time.Until(p.lookupUntil), 0, "Waiting between requests for"); err != nil {
 			return fail(err)
 		}
 	}
 	if (t.renderAsset || t.lookup) && t.s.config.Delay > 0 {
-		if err := waitForRequest(ctx, time.Duration(t.s.config.Delay*float64(time.Second))); err != nil {
+		if err := waitWithNotice(ctx, time.Duration(t.s.config.Delay*float64(time.Second)), 0, "Waiting between requests for"); err != nil {
 			return fail(err)
 		}
 	}
@@ -552,5 +569,48 @@ func (b *budgetBody) Close() error {
 func (s *Scheduler) DeferredOrigins() map[string]string {
 	s.policy.mu.Lock()
 	defer s.policy.mu.Unlock()
+	for origin := range s.policy.deferred {
+		if !time.Now().Before(s.policy.retryAt[origin]) {
+			delete(s.policy.deferred, origin)
+		}
+	}
 	return maps.Clone(s.policy.deferred)
+}
+
+// RemainingPageRequests accounts for the requests already spent on redirects,
+// retries, robots and discovery. It is an upper bound for the starting site.
+func (s *Scheduler) RemainingPageRequests() int {
+	p := s.policy
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return min(p.remaining, p.perOrigin-p.requests[p.origin])
+}
+
+func (s *Scheduler) canResume() bool {
+	for _, item := range s.queue.Snapshot() {
+		if unsafeCheckpointValue(item.RawURL) {
+			continue
+		}
+		origin, _, _, _ := robotsRequestParts(item.RawURL)
+		if err := s.policy.available(origin); err == nil || err == errDeferred {
+			return true
+		}
+	}
+	return false
+}
+
+// ResumeAfter returns the first deadline for a pending host with requests left.
+func (s *Scheduler) ResumeAfter() time.Time {
+	pending := s.PendingURLs()
+	p := s.policy
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var first time.Time
+	for _, raw := range pending {
+		origin, _, _, _ := robotsRequestParts(raw)
+		if p.budgetLocked(origin) == errDeferred && (first.IsZero() || p.retryAt[origin].Before(first)) {
+			first = p.retryAt[origin]
+		}
+	}
+	return first
 }
