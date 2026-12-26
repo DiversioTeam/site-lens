@@ -3,7 +3,6 @@ package extract
 import (
 	"cmp"
 	"fmt"
-	"github.com/DiversioTeam/site-lens/pkg/seo"
 	"os"
 	"slices"
 	"strings"
