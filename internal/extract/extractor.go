@@ -160,7 +160,7 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 	extractDocumentMetadata(root, baseURL, body, &out)
 	out.Charset = declared
 	extractDocumentLinks(root, pageURL, baseURL, &out)
-	extractDocumentAccessibility(root, &out)
+	extractDocumentAccessibility(root, baseURL, &out)
 	extractDocumentText(root, limit, &out)
 	out.Passages = extractPassages(root, baseURL, out.Lang, out.MetaTags, limit)
 	return out, nil
@@ -592,7 +592,7 @@ func nameText(n *html.Node, accessible bool) string {
 //   - heading-level skips (e.g. h1 -> h3) across non-empty headings
 //   - links (<a href=...>) that lack any accessible name (visible text, img alt,
 //     aria-label, aria-labelledby, title, or nested svg title/aria-label)
-func extractDocumentAccessibility(root *html.Node, out *seo.PageExtraction) {
+func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.PageExtraction) {
 	mainCount := 0
 	prevHeadingLevel := 0
 	headingSkips := make([]string, 0)
@@ -616,7 +616,7 @@ func extractDocumentAccessibility(root *html.Node, out *seo.PageExtraction) {
 	collect(root)
 	native := nativeLabels(root, labels)
 	controls := new(seo.ControlNames)
-	var targets []string
+	var targets, named []string
 	unlabelledCount := 0
 	unlabelledExamples := make([]string, 0, maxStoredUnlabelledLinks)
 
@@ -645,11 +645,21 @@ func extractDocumentAccessibility(root *html.Node, out *seo.PageExtraction) {
 			}
 			if (tag == "a" || tag == "area") && hasAttr(n, "href") {
 				rawHref := strings.TrimSpace(attr(n, "href"))
-				if rawHref != "" && !anchorHasAccessibleName(n, labels) {
-					unlabelledCount++
-					targets = append(targets, normalize.Redact(rawHref))
-					if len(unlabelledExamples) < maxStoredUnlabelledLinks {
-						unlabelledExamples = append(unlabelledExamples, rawHref)
+				if rawHref != "" {
+					target := normalize.Redact(rawHref)
+					if resolved, _, ok := resolveHTTPLinkMustParse(baseURL, rawHref); ok {
+						if key, err := normalize.Normalize(resolved); err == nil {
+							target = key
+						}
+					}
+					if anchorHasAccessibleName(n, labels) {
+						named = append(named, target)
+					} else {
+						unlabelledCount++
+						targets = append(targets, target)
+						if len(unlabelledExamples) < maxStoredUnlabelledLinks {
+							unlabelledExamples = append(unlabelledExamples, normalize.Redact(rawHref))
+						}
 					}
 				}
 			}
@@ -667,7 +677,7 @@ func extractDocumentAccessibility(root *html.Node, out *seo.PageExtraction) {
 		MainLandmarkCount:       mainCount,
 		HeadingOutlineEvaluated: true,
 		HeadingLevelSkips:       headingSkips,
-		LinkNamesEvaluated:      true, UnnamedTargets: targets, UnlabelledLinksEvaluated: true,
+		LinkNamesEvaluated:      true, UnnamedTargets: targets, NamedTargets: named, LinkTargetsObserved: true, UnlabelledLinksEvaluated: true,
 		UnlabelledLinksCount:   unlabelledCount,
 		UnlabelledLinkExamples: unlabelledExamples,
 	}

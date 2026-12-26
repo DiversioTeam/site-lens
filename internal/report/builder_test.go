@@ -28,3 +28,13 @@ func TestComparisonHeader(t *testing.T) {
 		t.Error("empty counts")
 	}
 }
+
+func TestLinkRemovalIsNotARepair(t *testing.T) {
+	snap := releaseEvidenceRun(t, 1)
+	p := &snap.Pages[0]
+	p.Accessible.LinkNamesEvaluated = true
+	p.Accessible.UnlabelledLinksEvaluated = true
+	if got := indexRun(snap).missingFinding(FindingChange{URL: p.URL, Code: "unlabelled_link_element", Target: "/a"}, true); got == "fixed" {
+		t.Error(got)
+	}
+}

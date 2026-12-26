@@ -427,3 +427,12 @@ func TestDocumentEncoding(t *testing.T) {
 		}
 	}
 }
+
+func TestAccessibleDestination(t *testing.T) {
+	for _, href := range []string{"/a", "./a"} {
+		p, err := NewHTMLExtractor().Extract(t.Context(), "https://a.test/", []byte(`<a href="`+href+`"></a><a href="https://user:pass@a.test/?token=secret"></a>`))
+		if err != nil || p.Accessibility.UnnamedTargets[0] != "https://a.test/a" || strings.Contains(strings.Join(p.Accessibility.UnlabelledLinkExamples, " "), "secret") {
+			t.Error(p.Accessibility, err)
+		}
+	}
+}

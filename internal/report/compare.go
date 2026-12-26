@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -353,8 +354,11 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 			return "still_failing"
 		}
 	case extract.IssueCodeUnlabelledLink:
-		if !page.Accessible.LinkNamesEvaluated || k.Target == "" {
+		if !page.Accessible.LinkNamesEvaluated || k.Target == "" || !page.Accessible.LinkTargetsObserved {
 			return "unobserved"
+		}
+		if !slices.Contains(page.Accessible.NamedTargets, k.Target) {
+			return "withdrawn"
 		}
 	case extract.IssueCodeMissingImageAlt:
 		if e.imageAlt[k.URL][k.Target] {
