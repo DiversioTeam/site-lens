@@ -14,7 +14,7 @@ symlink pointing to the latest dated directory:
 projects/<slug>/reports/
 ├── current -> 2026-06-01
 └── 2026-06-01/
-    ├── manifest.json      # Provenance metadata (run ID, rule version, schema, files)
+    ├── manifest.json      # Provenance metadata (run ID, rule version, schema, files, checksums)
     ├── report.json        # Full machine-readable JSON payload
     ├── summary.md         # Concise chat / issue-tracker / agent Markdown digest
     ├── stakeholder.html   # Self-contained executive HTML report (zero external CDN deps)

@@ -22,6 +22,10 @@ throughout the year.
   You.com, Phind, Kagi, plus custom host mappings in `config.json`).
 - `combined`: Joined window merging GSC + GA4 + AI/LLM referrals.
 
+A snapshot may leave out any number. The summary lists the numbers it has in
+`measured`. A trend appears only when both periods have the number and are of
+similar length.
+
 ### Provider Interfaces & Offline Ingestion
 
 Live API connectors implement `analytics.GSCProvider` and `analytics.GA4Provider`
