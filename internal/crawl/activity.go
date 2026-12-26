@@ -109,7 +109,7 @@ func announceWait(ctx context.Context, d, spacing time.Duration, reason string) 
 			if seconds >= 90 {
 				left = fmt.Sprintf("%.0f minutes", math.Round(seconds/60))
 			}
-			line += ", about " + left + " left"
+			line += ", up to " + left + " left"
 		}
 	} else if spacing > 0 {
 		line = "This site asks for " + duration(spacing.Seconds()) + " between pages"

@@ -21,7 +21,7 @@ func TestActivityWhileWaiting(t *testing.T) {
 		done()
 		phase(ctx, "1 of 15 pages read", 14)
 		defer announceWait(ctx, 30*time.Second, 30*time.Second, "")()
-		if len(lines) != 5 || lines[1] != "Reading sitemaps, 12 of 78" || lines[2] != "The site asked us to wait 60 seconds" || lines[3] != lines[2] || lines[4] != "1 of 15 pages read, 30 seconds between pages, about 7 minutes left" {
+		if len(lines) != 5 || lines[1] != "Reading sitemaps, 12 of 78" || lines[2] != "The site asked us to wait 60 seconds" || lines[3] != lines[2] || lines[4] != "1 of 15 pages read, 30 seconds between pages, up to 7 minutes left" {
 			t.Fatal(lines)
 		}
 	})
@@ -117,7 +117,7 @@ func TestLiveDelayKeepsProgress(t *testing.T) {
 		defer stop()
 		phase(ctx, FormatProgress(4, 15, 4, 3, 0, 0), 11)
 		announceWait(ctx, 10*time.Second, 10*time.Second, "")()
-		if got != "4 of 15 read, 10 seconds between pages, about 2 minutes left" {
+		if got != "4 of 15 read, 10 seconds between pages, up to 2 minutes left" {
 			t.Error(got)
 		}
 		phase(ctx, "Reading sitemaps, file 2", 0)
