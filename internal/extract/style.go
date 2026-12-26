@@ -54,14 +54,22 @@ type compound struct {
 
 type attrTest struct{ key, op, value string }
 
+// styleLayer names a layer inside another one. Zero means outside all layers.
+type styleLayer struct {
+	outer int
+	name  string
+}
+
 type pageStyles struct {
 	rules  [3]map[string][]styleRule // by property, then by the key of the last part
 	shown  map[*html.Node]bool       // a main area that no rule hides, and what is around it
 	hidden map[*html.Node]bool
 	unseen map[*html.Node][2]bool // visibility: hides, set
 	names  map[*html.Node]map[string]bool
-	layers map[string]int
-	order  int // Counts the stored rules too.
+	layers map[styleLayer]int
+	tops   []int // the outermost layer of each one
+	depths []int // how many layers each one stands in, with itself
+	order  int   // Counts the stored rules too.
 	steps  int
 	text   int // Selector bytes read, with repeats.
 }
@@ -74,36 +82,52 @@ func readStyles(root *html.Node) *pageStyles {
 		}
 		always, never := mediaCondition(attr(n, "media"))
 		if !never {
-			s.parse(stripComments(rawTextContent(n)), !always, "", 0)
+			s.parse(stripComments(rawTextContent(n)), !always, 0, 0)
 		}
 	}
 	return s
 }
 
 func newPageStyles() *pageStyles {
-	return &pageStyles{rules: [3]map[string][]styleRule{{}, {}, {}}, hidden: map[*html.Node]bool{}, unseen: map[*html.Node][2]bool{}, names: map[*html.Node]map[string]bool{}, layers: map[string]int{}}
+	return &pageStyles{rules: [3]map[string][]styleRule{{}, {}, {}}, hidden: map[*html.Node]bool{}, unseen: map[*html.Node][2]bool{}, names: map[*html.Node]map[string]bool{}, layers: map[styleLayer]int{}, tops: []int{0}, depths: []int{0}}
 }
 
 // layer ranks a layer by its first mention. A layer in another one comes before
 // the rules that stand directly in the outer one.
-func (s *pageStyles) layer(outer, name string) (string, int) {
-	if name = strings.TrimSpace(name); name == "" {
-		name = fmt.Sprint("#", len(s.layers)) // Without a name, each block is a layer of its own.
+func (s *pageStyles) layer(outer int, names string) int {
+	if names = strings.TrimSpace(names); names == "" {
+		names = fmt.Sprint("#", len(s.layers)) // Without a name, each block is a layer of its own.
 	}
-	if outer != "" {
-		name = outer + "." + name
-	}
-	top, inner, nested := strings.Cut(name, ".")
-	for _, known := range []string{top, name} {
-		if s.layers[known] == 0 {
-			s.layers[known] = len(s.layers) + 1
+	for name := range strings.SplitSeq(names, ".") {
+		key := styleLayer{outer, name}
+		id := s.layers[key]
+		if id == 0 {
+			if s.text += 64 + len(name); s.spent() {
+				return outer
+			}
+			id = len(s.tops)
+			s.layers[key] = id
+			top := id
+			if outer != 0 {
+				top = s.tops[outer]
+			}
+			s.tops = append(s.tops, top)
+			s.depths = append(s.depths, s.depths[outer]+1)
 		}
+		outer = id
 	}
-	rank := min(s.layers[top], 9_000) * maxStyleRules
-	if nested && inner != "" {
-		return name, rank + min(s.layers[name], maxStyleRules-2)
+	return outer
+}
+
+func (s *pageStyles) layerRank(id int) int {
+	if id == 0 {
+		return unlayered
 	}
-	return name, rank + maxStyleRules - 1
+	rank := min(s.tops[id], 9_000) * maxStyleRules
+	if s.tops[id] != id {
+		return rank + min(id, maxStyleRules-2)
+	}
+	return rank + maxStyleRules - 1
 }
 
 func insideInactive(n *html.Node) bool {
@@ -165,11 +189,10 @@ func cssEnd(s, stops string) int {
 	return len(s)
 }
 
-func (s *pageStyles) parse(css string, conditional bool, within string, depth int) {
-	layer := unlayered
-	if within != "" {
-		_, layer = s.layer("", within)
-	}
+func (s *pageStyles) parse(css string, conditional bool, within, depth int) {
+	layer := s.layerRank(within)
+	// The rank knows two levels. Below them, a rule only shows and never hides.
+	conditional = conditional || s.depths[within] > 2
 	for depth < 8 && !s.spent() {
 		css = strings.TrimLeftFunc(css, func(r rune) bool { return unicode.IsSpace(r) || r == '}' || r == ';' })
 		if css == "" {
@@ -209,8 +232,7 @@ func (s *pageStyles) parse(css string, conditional bool, within string, depth in
 				s.parse(body, conditional || !always, within, depth+1)
 			}
 		case "layer":
-			name, _ := s.layer(within, query)
-			s.parse(body, conditional, name, depth+1)
+			s.parse(body, conditional, s.layer(within, query), depth+1)
 		case "supports", "container", "scope", "starting-style":
 			s.parse(body, true, within, depth+1)
 		}
@@ -253,7 +275,9 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 			continue
 		}
 		key = strings.ToLower(strings.TrimSpace(key))
-		moves = moves || strings.HasPrefix(key, "animation") && v != "none"
+		// A delay alone moves nothing. The name says which animation runs.
+		short := strings.TrimPrefix(key, "-webkit-")
+		moves = moves || (short == "animation" || short == "animation-name") && v != "none"
 		for property, name := range styleProperties {
 			// The property "all" resets both.
 			if key != name && key != "all" || values[property].important && !important {
@@ -589,10 +613,11 @@ func (s *pageStyles) showOverridden(root *html.Node) {
 		}
 		for property, name := range styleProperties {
 			value, important := styleValue(n, name)
-			if important || value != "none" && value != "hidden" && value != "collapse" {
+			if value != "none" && value != "hidden" && value != "collapse" {
 				continue
 			}
-			if best, hides, _ := s.strongest(n, property); hides || best[0] == 0 || s.spent() {
+			// An animation cannot change display, only visibility.
+			if best, hides, _ := s.strongest(n, property); important || (hides || best[0] == 0) && (property != visibilityRule || !s.animated(n)) || s.spent() {
 				continue
 			}
 			for i, a := range n.Attr {
@@ -618,7 +643,7 @@ func isConcealed(n *html.Node) bool { return hasAttr(n, concealed) }
 // markConcealed lets every later step see what the style rules hide.
 func markConcealed(root *html.Node) {
 	s := readStyles(root)
-	if len(s.rules[displayRule]) == 0 && len(s.rules[visibilityRule]) == 0 {
+	if len(s.rules[displayRule]) == 0 && len(s.rules[visibilityRule]) == 0 && len(s.rules[animationRule]) == 0 {
 		return
 	}
 	s.showOverridden(root)
@@ -660,16 +685,6 @@ func (s *pageStyles) findShown(root *html.Node) {
 	}
 }
 
-// concealedWords reports a control whose words are there, but hidden.
-func concealedWords(n *html.Node) bool {
-	for d := range n.Descendants() {
-		if d.Type == html.ElementNode && isConcealed(d) && (cleanText(rawTextContent(d)) != "" || accessibleName(d, nil) != "") {
-			return true
-		}
-	}
-	return false
-}
-
 // winner finds what the rules and the style attribute decide together.
 func (s *pageStyles) winner(n *html.Node, property int) (hides, set bool) {
 	if len(s.rules[property]) == 0 {
@@ -683,12 +698,19 @@ func (s *pageStyles) winner(n *html.Node, property int) (hides, set bool) {
 			return false, true
 		}
 	}
-	if hides && len(s.rules[animationRule]) > 0 {
-		if _, _, moves := s.strongest(n, animationRule); moves {
-			return false, set
-		}
+	return hides && !s.animated(n), set
+}
+
+// animated reports an animation from either place. It may show the element.
+func (s *pageStyles) animated(n *html.Node) bool {
+	if inlineAnimation(n) {
+		return true
 	}
-	return hides, set
+	if len(s.rules[animationRule]) == 0 {
+		return false
+	}
+	_, _, moves := s.strongest(n, animationRule)
+	return moves
 }
 
 // strongest finds the rule that wins for one property of one element.

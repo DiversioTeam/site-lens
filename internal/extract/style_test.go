@@ -203,7 +203,7 @@ func FuzzPageStyles(f *testing.F) {
 			t.Skip()
 		}
 		s := newPageStyles()
-		s.parse(stripComments(css), false, "", 0)
+		s.parse(stripComments(css), false, 0, 0)
 	})
 }
 
@@ -212,7 +212,7 @@ func FuzzPageStyles(f *testing.F) {
 func TestNameHiddenByARule(t *testing.T) {
 	const css = "<style>.off{display:none}</style>"
 	for page, want := range map[string]seo.IssueSeverity{
-		"<button>Buy</button>": "", "<button><span class=off>Buy</span></button>": seo.IssueInfo, "<button class=off></button>": seo.IssueInfo, "<button></button>": seo.IssueWarning,
+		"<button>Buy</button>": "", "<button><span class=off>Buy</span></button>": seo.IssueWarning, "<button class=off></button>": seo.IssueInfo, "<button></button>": seo.IssueWarning,
 	} {
 		if got, details := severity(t, IssueCodeUnnamedButton, css+"<main><h1>Shop</h1>"+page+"</main>"); got != want {
 			t.Error(page, got, details)
@@ -231,5 +231,32 @@ func TestSplitRules(t *testing.T) {
 	}
 	if got, _ := severity(t, IssueCodeUnnamedButton, page+"</style>"); got != seo.IssueInfo {
 		t.Error(got)
+	}
+}
+
+// Later layers win. The order of a layer inside another counts there only.
+func TestLayersKeepTheirPlace(t *testing.T) {
+	for css, want := range map[string]seo.IssueSeverity{
+		"@layer a{.x{display:none}} @layer b{.x{display:block}}":                         seo.IssueWarning,
+		"@layer b,a; @layer a{.x{display:none}} @layer b{.x{display:block}}":             seo.IssueInfo,
+		"@layer a{@layer b{.x{display:block} @layer c{.x{display:none}}}}":               seo.IssueWarning,
+		"@layer a{@layer b{.x{display:block}} @layer c{.x{display:none}}}":               seo.IssueInfo,
+		"@layer a{@layer one{.x{display:none}}} @layer b{@layer one{.x{display:block}}}": seo.IssueWarning,
+		".x{visibility:hidden} .x{animation-delay:1s}":                                   seo.IssueInfo,
+		".x{visibility:hidden} .x{animation:in 1s forwards;animation:none}":              seo.IssueWarning,
+		".x{visibility:hidden;-webkit-animation:in 1s forwards}":                         seo.IssueWarning,
+	} {
+		if got, _ := severity(t, IssueCodeUnnamedButton, "<style>"+css+"</style><main><h1>Shop</h1><button class=x></button></main>"); got != want {
+			t.Error(css, got)
+		}
+	}
+	// The rule moves it and the attribute hides it. No other rule is there.
+	if got, _ := severity(t, IssueCodeUnnamedButton, `<style>.x{animation:in 1s forwards}</style><main><h1>Shop</h1><button class=x style="visibility:hidden"></button></main>`); got != seo.IssueWarning {
+		t.Error(got)
+	}
+	for style, want := range map[string]seo.IssueSeverity{"visibility:hidden;animation:in 1s": seo.IssueWarning, "visibility:hidden": ""} {
+		if got, _ := severity(t, IssueCodeUnnamedButton, `<main><h1>Shop</h1><button style="`+style+`"></button></main>`); got != want {
+			t.Error(style, got)
+		}
 	}
 }

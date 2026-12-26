@@ -85,7 +85,8 @@ func (w *passageWriter) flush() {
 }
 
 // runsOn reports text without a space in front of the next one, as in 8<b>9</b>.
-// Two elements side by side can still be apart on the screen.
+// Two elements side by side can still be apart on the screen. Digits that meet
+// say nothing: the cents in 8<b>99</b> often stand higher.
 func runsOn(a, b *html.Node) bool {
 	inline := func(n *html.Node) bool {
 		switch n.Data {
@@ -97,6 +98,9 @@ func runsOn(a, b *html.Node) bool {
 	if a == nil || strings.TrimRight(a.Data, " \t\r\n\f") != a.Data || strings.TrimLeft(b.Data, " \t\r\n\f") != b.Data {
 		return false
 	}
+	if digit(a.Data[len(a.Data)-1]) && digit(b.Data[0]) {
+		return false
+	}
 	for a.NextSibling == nil && a.Parent != nil && inline(a.Parent) {
 		a = a.Parent
 	}
@@ -105,6 +109,8 @@ func runsOn(a, b *html.Node) bool {
 	}
 	return a.NextSibling == b && (a.Type == html.TextNode || b.Type == html.TextNode)
 }
+
+func digit(c byte) bool { return '0' <= c && c <= '9' }
 
 func (w *passageWriter) walk(n *html.Node) {
 	if n.Type == html.TextNode {
@@ -146,7 +152,7 @@ func (w *passageWriter) walk(n *html.Node) {
 			w.current.Kind = "table_header"
 		}
 	}
-	previousHeader := w.current.TableHeader
+	previousHeader, section := w.current.TableHeader, w.current.Section
 	if name == "table" {
 		w.current.TableHeader = ""
 	}
@@ -168,6 +174,9 @@ func (w *passageWriter) walk(n *html.Node) {
 	}
 	if name == "table" {
 		w.current.TableHeader = previousHeader
+	}
+	if hidden && !wasHidden { // Nobody sees this heading above the next text.
+		w.current.TableHeader, w.current.Section = previousHeader, section
 	}
 	w.current.Kind, w.current.Locale, w.current.Excluded, w.current.Hidden = kind, locale, excluded, wasHidden
 }

@@ -54,6 +54,8 @@ func TestOnlyAUsableReplacementIsAFix(t *testing.T) {
 	}{
 		{"new title", "missing_title", "", func(p *PageFact) { p.Title = "Chairs" }, "fixed"},
 		{"empty title before another", "missing_title", "multiple_titles", func(p *PageFact) { p.Title = "" }, "still_failing"},
+		{"title that shows nothing", "missing_title", "", func(p *PageFact) { p.Title = "\u200b" }, "still_failing"},
+		{"short title gone", "title_too_short", "missing_title", func(p *PageFact) { p.Title = "\u200b" }, "unobserved"},
 		{"new address", "canonical_missing", "", func(p *PageFact) { p.CanonicalURL, p.CanonicalCount = page, 1 }, "fixed"},
 		{"two addresses", "canonical_missing", "canonical_conflict", func(p *PageFact) { p.CanonicalCount = 2 }, "still_failing"},
 		{"other address not read", "canonical_points_to_different_url", "", func(p *PageFact) { p.CanonicalURL, p.CanonicalCount = "https://site.test/b", 1 }, "unobserved"},

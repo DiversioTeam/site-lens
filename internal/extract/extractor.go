@@ -2,6 +2,7 @@ package extract
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -168,19 +169,20 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 
 	indexing.Locale = &seo.LocaleEvidence{}
 	out := seo.PageExtraction{Indexing: indexing}
-	out.Accessibility.ClientTemplate = boolPtr(false)
+	filled := filledByScripts(root)
+	out.ContentSignals.Unfilled = &seo.UnfilledText{}
 	out.Accessibility.Elements = make(map[string][]string)
 	out.Accessibility.LinkElements = make(map[string]string)
 	out.Accessibility.LinkLocators = make(map[string]string)
-	extractDocumentMetadata(root, baseURL, body, &out)
+	extractDocumentMetadata(root, baseURL, body, &out, filled)
 	out.Charset = declared
 	labels := documentIDs(root)
 	extractDocumentLinks(root, pageURL, baseURL, &out, labels)
-	extractDocumentAccessibility(root, baseURL, &out, labels)
+	extractDocumentAccessibility(root, baseURL, &out, labels, filled)
 	extractDocumentText(root, limit, &out)
 	out.ContentSignals.ScriptOnly = scriptOnly(root, &out)
 	out.ContentSignals.Titles = headTitles(root)
-	out.ContentSignals.Media = mediaHash(root, baseURL)
+	out.ContentSignals.Media = mediaHash(root, pageURL, baseURL)
 	out.ContentSignals.RefreshURL = refreshTarget(root, pageURL, baseURL)
 	out.Passages = extractPassages(root, baseURL, out.Lang, out.MetaTags, limit)
 	return out, nil
@@ -215,7 +217,7 @@ func effectiveBaseURL(root *html.Node, pageURL string) string {
 // extractDocumentMetadata walks the full document for head/body facts that are
 // useful later in reports. It keeps rich values typed in seo.PageExtraction;
 // the adapter serializes typed slices/maps only at the storage boundary.
-func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *seo.PageExtraction) {
+func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *seo.PageExtraction, filled func(*html.Node) bool) {
 	out.Indexing.Markup = &seo.EntityMarkup{}
 	metaTags := make([]seo.MetaTag, 0)
 	ogTags := make(map[string][]string)
@@ -229,9 +231,6 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 	walk = func(n *html.Node) {
 		if n.Type == html.ElementNode {
 			observeEntityMarkup(n, out.Indexing.Markup)
-			if clientBinding(n) || scriptTemplate(n) {
-				out.Accessibility.ClientTemplate = boolPtr(true)
-			}
 			switch strings.ToLower(n.Data) {
 			case "html":
 				if out.Indexing.Locale == nil {
@@ -285,6 +284,9 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 					// We store this at extraction time because later rule reruns work
 					// from saved facts only and should not need the raw HTML again.
 					hasAlt := hasAttr(n, "alt")
+					if alts := &out.ContentSignals.Unfilled.ImageAlts; len(*alts) < maxTemplateLeakExamples && AltPlaceholder(attr(n, "alt")) && !filled(n) {
+						*alts = append(*alts, cleanText(attr(n, "alt")))
+					}
 					if !hasAlt {
 						rememberElement(out, IssueCodeMissingImageAlt, n, nil)
 					}
@@ -315,6 +317,8 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 	out.Analytics = detectAnalytics(body)
 }
 
+var addressTag = regexp.MustCompile(`^((og|twitter):)?(url|image|video|audio|player)(:(url|secure_url|src|stream))?$`)
+
 func metaTagFromNode(n *html.Node) (seo.MetaTag, bool) {
 	tag := seo.MetaTag{
 		Name:      strings.ToLower(strings.TrimSpace(attr(n, "name"))),
@@ -322,6 +326,11 @@ func metaTagFromNode(n *html.Node) (seo.MetaTag, bool) {
 		HTTPEquiv: strings.ToLower(strings.TrimSpace(attr(n, "http-equiv"))),
 		Charset:   strings.ToLower(strings.TrimSpace(attr(n, "charset"))),
 		Content:   normalize.Redact(strings.TrimSpace(attr(n, "content"))),
+	}
+	// A shared picture is one address, so a space does not end its key. A
+	// description is prose, also when it starts with an address.
+	if addressTag.MatchString(cmp.Or(tag.Property, tag.Name)) {
+		tag.Content = normalize.RedactURL(strings.TrimSpace(attr(n, "content")))
 	}
 	ok := tag.Name != "" || tag.Property != "" || tag.HTTPEquiv != "" || tag.Charset != "" || tag.Content != ""
 	return tag, ok
@@ -556,12 +565,17 @@ func visuallyHidden(n *html.Node) bool {
 		return true
 	}
 	visibility := styleAttr(n, "visibility")
-	for _, name := range []string{"animation", "animation-name"} {
+	// An animation may show the element at the end.
+	return (visibility == "hidden" || visibility == "collapse") && !inlineAnimation(n) && !visibleInside(n)
+}
+
+func inlineAnimation(n *html.Node) bool {
+	for _, name := range []string{"animation", "animation-name", "-webkit-animation", "-webkit-animation-name"} {
 		if v := styleAttr(n, name); v != "" && v != "none" {
-			return false // It may show the element at the end.
+			return true
 		}
 	}
-	return (visibility == "hidden" || visibility == "collapse") && !visibleInside(n)
+	return false
 }
 
 // visibleInside finds a part that takes back the hidden visibility around it.
@@ -673,7 +687,7 @@ func documentIDs(root *html.Node) map[string]*html.Node {
 //   - heading-level skips (e.g. h1 -> h3) across non-empty headings
 //   - links (<a href=...>) that lack any accessible name (visible text, img alt,
 //     aria-label, aria-labelledby, title, or nested svg title/aria-label)
-func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.PageExtraction, labels map[string]*html.Node) {
+func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.PageExtraction, labels map[string]*html.Node, filled func(*html.Node) bool) {
 	mainCount := 0
 	navigation, content, skip := false, false, false
 	linksSeen, linksBefore := 0, 0
@@ -688,11 +702,10 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	unlabelledCount, low := 0, false
 	var unnamed []unnamedLink
 	unlabelledExamples := make([]string, 0, maxStoredUnlabelledLinks)
-	hiddenLinks := 0
-	hiddenH1 := ""
+	var hiddenTargets []string
 	later := map[string][]*html.Node{} // hidden causes, used only without a visible one
 	remember := func(code string, n *html.Node) bool {
-		if isConcealed(n) || concealedWords(n) {
+		if isConcealed(n) {
 			later[code] = append(later[code], n)
 			return true
 		}
@@ -771,16 +784,16 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 				}
 			}
 			if level := headingLevel(n); level > 0 {
-				if name := accessibleName(n, labels); isConcealed(n) || name == "" {
-					// A heading in a closed popup counts only when it is alone.
-					if level == 1 && hiddenH1 == "" {
-						hiddenH1 = name
-						if name == "" && concealedWords(n) {
-							hiddenH1 = cleanText(rawTextContent(n))
-						}
-					}
-				} else {
+				// A heading in a closed popup is not part of the page yet.
+				if name := accessibleName(n, labels); name != "" && !isConcealed(n) {
 					low = low || level >= 4
+					unfilled := &out.ContentSignals.Unfilled.Headings
+					if level == 1 {
+						unfilled = &out.ContentSignals.Unfilled.H1
+					}
+					if len(*unfilled) < maxTemplateLeakExamples {
+						*unfilled = append(*unfilled, headingPlaceholders(name, level == 1, filled(n))...)
+					}
 					switch level {
 					case 1:
 						out.H1Count++
@@ -831,7 +844,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 					} else if !nameUnsure(n) {
 						unlabelledCount++
 						if remember(IssueCodeUnlabelledLink, n) {
-							hiddenLinks++
+							hiddenTargets = append(hiddenTargets, target)
 						} else {
 							if len(unnamed) < 200 {
 								unnamed = append(unnamed, unnamedLink{n, target})
@@ -870,9 +883,6 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 			}
 		}
 	}
-	if out.H1Count == 0 && hiddenH1 != "" {
-		out.H1, out.H1Count = hiddenH1, 1
-	}
 	if out.H1Count < 2 {
 		// Keep the locator. A heading that is also on pages with only one is
 		// not the surplus one.
@@ -881,15 +891,16 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	hasMain := mainCount > 0
 	out.Accessibility = seo.AccessibilitySignals{
 		LinkLocators: out.Accessibility.LinkLocators, Locators: out.Accessibility.Locators, Elements: out.Accessibility.Elements, LinkElements: out.Accessibility.LinkElements,
-		EmailLinks:     out.Accessibility.EmailLinks,
-		Controls:       controls,
-		ClientTemplate: out.Accessibility.ClientTemplate, HasNavigation: boolPtr(navigation), SkipLink: skip, HasMainLandmark: boolPtr(hasMain),
+		EmailLinks:    out.Accessibility.EmailLinks,
+		Controls:      controls,
+		HasNavigation: boolPtr(navigation), SkipLink: skip, HasMainLandmark: boolPtr(hasMain),
 		MainLandmarkCount:       mainCount,
 		HeadingOutlineEvaluated: true, LowHeadings: low,
 		HeadingLevelSkips:  headingSkips,
 		LinkNamesEvaluated: true, UnnamedTargets: targets, NamedTargets: named, LinkTargetsObserved: true, UnlabelledLinksEvaluated: true,
 		UnlabelledLinksCount:   unlabelledCount,
-		HiddenLinksCount:       hiddenLinks,
+		HiddenLinksCount:       len(hiddenTargets),
+		HiddenTargets:          hiddenTargets,
 		UnlabelledLinkExamples: unlabelledExamples,
 	}
 }
@@ -1068,7 +1079,9 @@ func extractDocumentText(root *html.Node, limit int, out *seo.PageExtraction) {
 	locale.Tokens = len(tokens)
 	sum := sha256.Sum256([]byte(mainText))
 	out.TextHash = hex.EncodeToString(sum[:])
+	unfilled := out.ContentSignals.Unfilled
 	out.ContentSignals = contentSignalsFromTokens(tokens, DefaultContentSignalLimit)
+	out.ContentSignals.Unfilled = unfilled
 	if locale.Segmentation == "whitespace" {
 		out.ContentSignals.ContentWords = new(contentWords(mainArea(body)))
 	}
@@ -1502,52 +1515,6 @@ func scriptTemplate(n *html.Node) bool {
 	}
 	kind := strings.ToLower(attr(n, "type"))
 	return slices.ContainsFunc([]string{"template", "mustache", "handlebars"}, func(s string) bool { return strings.Contains(kind, s) })
-}
-
-// clientBinding finds frameworks that fill in {{ name }} inside the page. React,
-// Alpine and pages built on a server never do.
-func clientBinding(n *html.Node) bool {
-	var root *html.Node
-	for _, a := range n.Attr {
-		switch a.Key {
-		case "id":
-			switch strings.ToLower(a.Val) {
-			case "app": // The usual place for Vue. It needs a script, and React leaves a mark.
-				for root = n; root.Parent != nil; root = root.Parent {
-				}
-				scripts := false
-				for d := range root.Descendants() {
-					if d.Type != html.ElementNode {
-						continue
-					}
-					if hasAttr(d, "data-reactroot") {
-						return false
-					}
-					scripts = scripts || executable(d)
-					// The framework never fills in text outside its own element.
-					if text := attr(d, "alt"); headingLevel(d) > 0 && strings.Contains(rawTextContent(d), "{{") || strings.Contains(text, "{{") {
-						p := d
-						for p != nil && p != n {
-							p = p.Parent
-						}
-						if p == nil {
-							return false
-						}
-					}
-				}
-				return scripts
-			}
-		case "data-bind":
-			return true
-		default:
-			for _, prefix := range []string{"v-", ":", "@", "ng-", "data-ng-"} {
-				if len(a.Key) > len(prefix) && strings.HasPrefix(a.Key, prefix) {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 // The first valid refresh wins, including a slow refresh or a reload.

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -118,15 +119,31 @@ func checkReportFolder(dir string, data report.ReportData) error {
 	if st, err := os.Lstat(file); err == nil && st.Mode().IsRegular() && st.Size() <= 1<<20 {
 		var m report.PackageManifest
 		if b, err := os.ReadFile(file); err == nil && json.Unmarshal(b, &m) == nil && m.RunID == data.Run.ID && m.RunKey != "" && m.RunKey == data.RunKey {
-			for name, sum := range m.Checksums {
-				if b, err := os.ReadFile(filepath.Join(dir, filepath.Base(name))); err == nil && fmt.Sprintf("%x", sha256.Sum256(b)) != sum {
-					return fmt.Errorf("%s was changed after this report was written. Choose a new folder with --out", filepath.Join(dir, name))
-				}
+			// A report that never finished leaves only its claim behind.
+			if claim, err := json.Marshal(report.PackageManifest{RunKey: m.RunKey, RunID: m.RunID}); err == nil && bytes.Equal(b, claim) && !holdsReport(entries) {
+				return nil
 			}
-			return nil
+			edited, ok := m.Edited(b, func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, name)) })
+			if edited != "" {
+				return fmt.Errorf("%s was changed after this report was written. Choose a new folder with --out", filepath.Join(dir, edited))
+			}
+			if ok {
+				return nil
+			}
+			return fmt.Errorf("cannot confirm that nobody changed the report in %s. Choose a new or empty folder with --out", dir)
 		}
 	}
 	return fmt.Errorf("cannot confirm that %s belongs to run %d in this database. Choose a new or empty folder with --out", dir, data.Run.ID)
+}
+
+func holdsReport(entries []os.DirEntry) bool {
+	return slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+		switch e.Name() {
+		case report.FileReportJSON, report.FileSummaryMarkdown, report.FileStakeholderHTML, report.FileTechnicalHTML:
+			return true
+		}
+		return false
+	})
 }
 
 // Claim a folder for one run. Creating the manifest is a single step, so of two

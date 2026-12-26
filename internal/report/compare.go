@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -376,7 +377,8 @@ func (e evidence) findingKeys() map[FindingChange]bool {
 				}
 			}
 		case extract.IssueCodeUnlabelledLink:
-			for _, target := range e.pages[k.URL].Accessible.UnnamedTargets {
+			a := e.pages[k.URL].Accessible
+			for _, target := range slices.Concat(a.UnnamedTargets, a.HiddenTargets) {
 				record(target)
 			}
 		case extract.IssueCodeMissingImageAlt:
@@ -387,6 +389,19 @@ func (e evidence) findingKeys() map[FindingChange]bool {
 			}
 		case extract.IssueCodeCanonicalDiffers, extract.IssueCodeCanonicalHostDiffers:
 			record(e.pages[k.URL].CanonicalURL)
+		case extract.IssueCodeTemplateVariableLeak:
+			// A known placeholder in one place must not cover a new one elsewhere.
+			fields, _, _ := strings.Cut(strings.TrimPrefix(issue.Details, "fields="), " ")
+			for field := range strings.SplitSeq(fields, ",") {
+				record(field)
+			}
+		case extract.IssueCodeMultipleTitles:
+			// A report asks to remove the extra title first. A comparison still
+			// needs the state of the one that search engines read.
+			page := e.pages[k.URL]
+			if code, _ := extract.TitleProblem(page.Title); code != "" && !(page.NoIndex && extract.SearchOnly(code)) {
+				keys[FindingChange{Scope: k.Scope, URL: k.URL, Code: code}] = true
+			}
 		case extract.IssueCodeBrokenInternalLink, extract.IssueCodeInternalLinkToRedirect, extract.IssueCodeInternalLinkToNoncanonical, extract.IssueCodeEmptyAnchorText:
 			for url, link := range e.links[k.URL] {
 				if e.linkFailed(k.Code, url, link) {
@@ -494,8 +509,12 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 			break
 		}
 		// The rule stays silent when the other address was not read this time.
-		if page.CanonicalURL != "" && page.CanonicalURL != page.URL {
+		if _, read := e.pages[page.CanonicalURL]; page.CanonicalURL != "" && page.CanonicalURL != page.URL && !read {
 			return "unobserved"
+		}
+	case "canonical_target_chain", "canonical_target_redirect", "canonical_target_return", extract.IssueCodeCanonicalTargetBroken:
+		if page.CanonicalURL == "" || page.CanonicalURL == page.URL {
+			return "fixed" // The page points nowhere else.
 		}
 	case extract.IssueCodeNoSnippet, extract.IssueCodeNoindexRobotsMeta, extract.IssueCodeXRobotsNoindex:
 		if !page.DirectivesObserved {
@@ -544,16 +563,43 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 	return "fixed"
 }
 
-// unusable reports a replacement that does not do its job, such as an empty
-// title in front of another one. Then a different rule names the problem.
-func (e evidence) unusable(k FindingChange) bool {
+// replacement judges what stands in the place of a missing part. A placeholder
+// or a dead address does not do the job, and a different rule names it.
+func (e evidence) replacement(k FindingChange) string {
+	page := e.pages[k.URL]
 	switch k.Code {
 	case extract.IssueCodeMissingTitle:
-		return strings.TrimSpace(e.pages[k.URL].Title) == ""
+		if extract.EmptyTitle(page.Title) || len(extract.TemplateFields(page.Title, "")) > 0 {
+			return "still_failing"
+		}
+	case extract.IssueCodeMissingImageAlt:
+		for _, img := range page.Images {
+			if extract.AltPlaceholder(img.Alt) && normalize.RedactURL(img.URL) == k.Target {
+				return "still_failing"
+			}
+		}
 	case extract.IssueCodeCanonicalMissing:
-		return e.pages[k.URL].CanonicalURL == ""
+		a, asked := e.attempts[page.CanonicalURL]
+		switch {
+		case page.CanonicalURL == page.URL:
+		case page.CanonicalURL == "" || asked && e.broken(a):
+			return "still_failing"
+		case !redirected(a) && !e.observedSuccess(page.CanonicalURL):
+			return "unobserved"
+		}
+	case "page_alias":
+		// The addresses can all remain, with only one left open to search.
+		same := 0
+		for u := range e.pages {
+			if e.subject(u) == e.subject(k.URL) {
+				same++
+			}
+		}
+		if same > 1 && len(e.addresses[e.subject(k.URL)]) < 2 {
+			return "excluded_from_search"
+		}
 	}
-	return false
+	return "fixed"
 }
 
 func (d *RunDiff) compareFindings(base, target evidence) {
@@ -565,16 +611,25 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 		d.FindingChanges = append(d.FindingChanges, k)
 	}
 	for k, u := range before.chosen {
+		page := k
 		if still, ok := before.remains(k, after); ok {
 			k.URL = still
 			add(k, "still_failing")
 		} else {
 			k.URL = u
 			change := target.missingFinding(k, target.knows(base.pages))
-			if change == "fixed" && target.unusable(k) {
-				change = "still_failing"
+			if change == "fixed" {
+				change = target.replacement(k)
 			}
 			add(k, change)
+			// A repair at one address says nothing about a copy that nobody read.
+			for _, other := range before.pages[page] {
+				copied := k
+				copied.URL = other
+				if change == "fixed" && k.Code != "page_alias" && other != u && target.missingFinding(copied, false) == "unobserved" {
+					add(copied, "unobserved")
+				}
+			}
 		}
 	}
 	for k, u := range after.chosen {
@@ -610,7 +665,7 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 // CountsTargets reports whether the comparison includes individual destinations.
 func (d RunDiff) CountsTargets() bool {
 	for _, f := range d.FindingChanges {
-		if f.Target != "" && f.Code != extract.IssueCodeCanonicalDiffers && f.Code != extract.IssueCodeCanonicalHostDiffers {
+		if f.Target != "" && f.Code != extract.IssueCodeTemplateVariableLeak && f.Code != extract.IssueCodeCanonicalDiffers && f.Code != extract.IssueCodeCanonicalHostDiffers {
 			return true
 		}
 	}

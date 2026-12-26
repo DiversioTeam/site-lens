@@ -60,7 +60,7 @@ type CrawlProgress struct {
 type NotFailed struct {
 	Denied    int // robots.txt asks to stay away
 	Elsewhere int // forwards to another site, which the crawl did not open
-	Limited   int // cut short by a limit of the crawl itself
+	Limited   int // cut short by a limit or setting of the crawl itself
 	Later     int // the site asked for the request to come later
 }
 
@@ -71,7 +71,7 @@ func (n *NotFailed) Add(status AttemptStatus, code int, address string, hops []R
 		n.Later++
 	case status == AttemptRobotsDenied:
 		n.Denied++
-	case status == AttemptBudgetExceeded, status == AttemptFileTooLarge:
+	case status == AttemptBudgetExceeded, status == AttemptFileTooLarge, status == AttemptFilteredOut:
 		n.Limited++
 	case LeavesSite(status, address, hops):
 		n.Elsewhere++
@@ -84,8 +84,16 @@ func (n NotFailed) Failed(all int) int { return max(0, all-n.Sum()) }
 // Sum returns all attempts that count here.
 func (n NotFailed) Sum() int { return n.Denied + n.Elsewhere + n.Limited + n.Later }
 
-// LeavesSite reports a redirect to another host that the crawl did not open.
-// A move from HTTPS to HTTP has the same error, but stays on its host.
+// Fails reports an attempt without a page that every list counts as failed.
+func Fails(status AttemptStatus, code int, address string, hops []ResponseHop) bool {
+	var not NotFailed
+	not.Add(status, code, address, hops)
+	return status != "" && status != AttemptSuccess && not.Sum() == 0
+}
+
+// LeavesSite reports a redirect to another host or port that the crawl did not
+// open. A move from HTTPS to HTTP has the same error, but stays on its host.
+// An old run may not say where the redirect went. The crawl left the site then.
 func LeavesSite(status AttemptStatus, address string, hops []ResponseHop) bool {
 	if status != AttemptOutOfScope {
 		return false
@@ -100,10 +108,17 @@ func LeavesSite(status AttemptStatus, address string, hops []ResponseHop) bool {
 				start = from
 			}
 			next, err := url.Parse(h.ResolvedURL)
-			return err == nil && next.Hostname() != "" && !strings.EqualFold(next.Hostname(), start.Hostname())
+			return err == nil && next.Hostname() != "" && (!strings.EqualFold(next.Hostname(), start.Hostname()) || port(next) != port(start) && next.Scheme == start.Scheme)
 		}
 	}
-	return false
+	return true
+}
+
+func port(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	return map[string]string{"http": "80", "https": "443"}[u.Scheme]
 }
 
 func SummarizeCrawl(scheduled, read, saved int, reason string, dispositions map[string]string) CrawlProgress {

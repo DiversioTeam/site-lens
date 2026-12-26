@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -77,6 +78,7 @@ func TestParseSnapshotJSONAndLongitudinalSummary(t *testing.T) {
 		t.Fatalf("ParseSnapshotJSON 1: %v", err)
 	}
 	snap2, err := ParseSnapshotJSON([]byte(`{
+		"property_id": "sc-domain:example.com",
 		"period_start": "2026-02-01",
 		"period_end": "2026-02-28",
 		"metrics": {
@@ -119,7 +121,7 @@ func TestRejectInvalidSnapshotValues(t *testing.T) {
 func TestImpossibleNumbers(t *testing.T) {
 	for metrics, ok := range map[string]bool{
 		`"clicks":5,"impressions":5`: true, `"clicks":5`: true, `"average_ctr":0.03,"average_position":4.5`: true, `"key_events":9,"sessions":2`: true,
-		`"clicks":6,"impressions":5`: false, `"clicks":6,"impressions":0`: false, `"average_ctr":3`: false, `"average_ctr":-0.1`: false, `"average_position":-1`: false, `"average_position":0.5`: false, `"average_position":1`: true, `"organic_conversion_rate":-1`: false,
+		`"clicks":6,"impressions":5`: false, `"clicks":6,"impressions":0`: false, `"average_ctr":3`: false, `"average_ctr":-0.1`: false, `"average_position":-1`: false, `"average_position":0.5`: false, `"average_position":1`: true, `"organic_conversion_rate":-1`: false, `"sessions":9,"organic_sessions":10`: false, `"sessions":9,"ai_referral_sessions":9`: true,
 	} {
 		if _, err := ParseSnapshotJSON([]byte(`{"source":"gsc","period_start":"2026-08-01","period_end":"2026-08-31","metrics":{`+metrics+`}}`), ""); (err == nil) != ok {
 			t.Error(metrics, err)
@@ -156,5 +158,25 @@ func TestMeasuredZeroIsWritten(t *testing.T) {
 	}
 	if again, err := ParseSnapshotJSON(raw, ""); err != nil || !again.Metrics.Has("clicks") || again.Metrics.Has("views") {
 		t.Fatal(again, err)
+	}
+}
+
+// Two properties can count different sites. An unnamed one proves nothing.
+func TestTrendNeedsOneProperty(t *testing.T) {
+	for _, tc := range []struct {
+		first, second string
+		trend         bool
+	}{{"sc-domain:a.test", "sc-domain:a.test", true}, {"", "", true}, {"sc-domain:a.test", "", false}, {"sc-domain:a.test", "sc-domain:b.test", false}} {
+		var snaps []seo.AnalyticsSnapshot
+		for month, property := range []string{tc.first, tc.second} {
+			s, err := ParseSnapshotJSON(fmt.Appendf(nil, `{"source":"gsc","property_id":%q,"period_start":"2026-0%d-01","period_end":"2026-0%d-28","metrics":{"clicks":9,"impressions":90}}`, property, month+1, month+1), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			snaps = append([]seo.AnalyticsSnapshot{s}, snaps...)
+		}
+		if got := SummarizeLongitudinal(snaps); (got.Deltas != nil) != tc.trend {
+			t.Error(tc, got.Deltas)
+		}
 	}
 }

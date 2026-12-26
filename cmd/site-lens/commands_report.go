@@ -424,10 +424,10 @@ func cmdQuery(args []string, globalFlags map[string]string) error {
 	if raw, ok := flags["status"]; ok {
 		status := strings.ToLower(strings.TrimSpace(raw))
 		switch status {
-		case "all", "2xx", "3xx", "4xx", "5xx", "broken", "error", "blocked", "network", "0", "robots_denied", "robots_unavailable", "budget_exceeded", "filtered_out", "out_of_scope", "rate_limited":
+		case "all", "2xx", "3xx", "4xx", "5xx", "broken", "error", "blocked", "network", "0", "robots_denied", "robots_unavailable", "budget_exceeded", "filtered_out", "out_of_scope", "rate_limited", "file_too_large":
 		default:
 			if code, err := strconv.Atoi(status); err != nil || len(status) != 3 || code < 100 || code > 599 {
-				return fmt.Errorf("invalid --status. Use all, 100–599, 2xx, 3xx, 4xx, 5xx, broken, error, blocked, network, 0, robots_denied, robots_unavailable, budget_exceeded, filtered_out, out_of_scope or rate_limited")
+				return fmt.Errorf("invalid --status. Use all, 100–599, 2xx, 3xx, 4xx, 5xx, broken, error, blocked, network, 0, robots_denied, robots_unavailable, budget_exceeded, filtered_out, out_of_scope, file_too_large or rate_limited")
 			}
 		}
 	}
@@ -792,8 +792,8 @@ func cmdAnalyticsSummary(flags map[string]string, globalFlags map[string]string)
 	if format == "" {
 		format = "text"
 	}
-	if format != "text" && format != "json" {
-		return fmt.Errorf("analytics summary: unsupported --format %q (use text or json)", format)
+	if format != "text" && format != "json" && format != "markdown" && format != "md" { // The text is a Markdown list too.
+		return fmt.Errorf("analytics summary: unsupported --format %q (use text, markdown or json)", format)
 	}
 
 	db, _, err := openDBMode(globalFlags, readOnly)

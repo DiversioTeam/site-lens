@@ -2,6 +2,8 @@ package extract
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -31,7 +33,8 @@ func imageSource(base string, n *html.Node) string {
 	}
 	// An embedded picture has no address. A one-pixel GIF is a placeholder.
 	if src := strings.TrimSpace(attr(n, "src")); strings.HasPrefix(strings.ToLower(src), "data:image/") && !strings.Contains(src, "R0lGODlhAQAB") {
-		return "data:image"
+		sum := sha256.Sum256([]byte(src))
+		return "data:image#" + hex.EncodeToString(sum[:6])
 	}
 	return ""
 }
@@ -84,6 +87,7 @@ func nativeLabels(root *html.Node, ids map[string]*html.Node) map[*html.Node]boo
 				break
 			}
 		}
+		// The standard for names reads a hidden label too, however it is hidden.
 		if target != nil && accessibleName(label, ids) != "" {
 			named[target] = true
 		}

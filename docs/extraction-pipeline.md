@@ -359,7 +359,7 @@ Useful verification commands:
 ```bash
 site-lens crawl issues --run 1
 
-sqlite3 /tmp/site-lens.db \
+sqlite3 ~/.site-lens/site-lens.db \
   "select rule_version, count(*) from issues where run_id = 1 group by rule_version order by rule_version;"
 ```
 

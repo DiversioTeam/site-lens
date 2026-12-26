@@ -23,6 +23,8 @@ projects/<slug>/reports/
 
 Use a new or empty folder for `report generate --out`. To refresh an
 existing package, use the same run and database file. The private
+manifest has a checksum of each file and, in `manifest_sha256`, of itself. The tool
+replaces a report only if every checksum still matches. The
 manifest carries a `run_key` derived from the file identity and run
 details. If the key is missing or the database was copied, choose a
 new folder. Resuming an audit still checks the saved files for edits.
@@ -267,8 +269,7 @@ or lead to a page already saved. `run.saved_pages` counts saved HTML pages.
 `run.waiting` counts addresses still queued. `run.left_out` counts
 addresses dropped because a request limit was reached.
 For a breakdown of `run.failed_attempts`, use `run.not_allowed` for addresses
-blocked by robots.txt and `run.failed` for the rest. A temporary refusal
-can count as a failure without proving the link is broken. `run.refused_attempts` counts
+blocked by robots.txt and `run.failed` for the failures. `run.refused_attempts` counts
 attempts that the site asked to repeat later, and `run.read_later` the addresses
 still waiting for that. The owner report lists them apart from failures. `run.elsewhere` counts addresses that forward to another site. The
 crawl did not open them, so `run.failed` leaves them out. `run.limited` does the

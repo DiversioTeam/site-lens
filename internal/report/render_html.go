@@ -191,24 +191,25 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   <h2>Score of the {{.Coverage.PageCount}} {{if eq .Coverage.PageCount 1}}page{{else}}pages{{end}} read. {{if or .Run.Waiting (eq .Run.CompletionReason "budget")}}The site has more.{{else}}We could not check the whole site.{{end}}</h2>
   {{if index .Coverage.DispositionCounts "rate_limited"}}<p>The site limited requests. Try again later.</p>{{end}}
   {{end}}
-  {{if $scores.Overall}}
+  {{if or $scores.Overall $scores.Accessibility}}
+  {{if not $scores.Overall}}<p>No overall score. {{or .SampleHealth.UnavailableReason .Health.UnavailableReason}}. The other scores are out of 100.</p>{{end}}
   <section class="grid grid-5">
-    <div class="card">
+    {{if $scores.Overall}}<div class="card">
       <div class="mono muted">OVERALL HEALTH</div>
       <div class="score-val" style="color:var(--{{scoreTone $scores.Overall}})">{{score $scores.Overall}}{{if $scores.Overall}}<span class="muted" style="font-size:14px">/100</span>{{end}}</div>
       {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Since the earlier review: {{scoreDelta .Diff.OverallScoreDelta}}</div>{{end}}
       <p>Each score is out of 100. It depends on how serious each finding is and on the share of pages it affects.</p>
       {{range index $scores.Causes "overall"}}<div>{{.}}</div>{{end}}
       {{if $scores.Overall}}<div class="bar"><span style="width:{{$scores.Overall}}%;background:var(--{{scoreTone $scores.Overall}})"></span></div>{{end}}
-    </div>
-    <div class="card">
+    </div>{{end}}
+    {{if $scores.SEO}}<div class="card">
       <div class="mono muted">SEARCH</div>
       <div class="score-val" style="color:var(--{{scoreTone $scores.SEO}})">{{score $scores.SEO}}</div>
       {{if and .Diff .Diff.SEOScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.SEOScoreDelta}}</div>{{end}}
       <p>We checked what search engines can read about each page.</p>
       {{range index $scores.Causes "seo"}}<div>{{.}}</div>{{end}}
       {{if $scores.SEO}}<div class="bar"><span style="width:{{$scores.SEO}}%;background:var(--{{scoreTone $scores.SEO}})"></span></div>{{end}}
-    </div>
+    </div>{{end}}
     <div class="card">
       <div class="mono muted">SITE RELIABILITY</div>
       <div class="score-val" style="color:var(--{{scoreTone $scores.Technical}})">{{score $scores.Technical}}</div>
@@ -226,14 +227,14 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       {{range index $scores.Causes "accessibility"}}<div>{{.}}</div>{{end}}
       {{if $scores.Accessibility}}<div class="bar"><span style="width:{{$scores.Accessibility}}%;background:var(--{{scoreTone $scores.Accessibility}})"></span></div>{{end}}
     </div>
-    <div class="card">
+    {{if $scores.AIGEO}}<div class="card">
       <div class="mono muted">AI SEARCH</div>
       <div class="score-val" style="color:var(--{{scoreTone $scores.AIGEO}})">{{score $scores.AIGEO}}</div>
       {{if and .Diff .Diff.AIGEOScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.AIGEOScoreDelta}}</div>{{end}}
       <p>We checked which assistants the site lets in and how it labels key details.</p>
       {{range index $scores.Causes "ai_geo"}}<div>{{.}}</div>{{end}}
       {{if $scores.AIGEO}}<div class="bar"><span style="width:{{$scores.AIGEO}}%;background:var(--{{scoreTone $scores.AIGEO}})"></span></div>{{end}}
-    </div>
+    </div>{{end}}
   </section>
   {{else}}<div class="card">No score. {{if eq .Run.State "paused"}}The review is paused. Resume it to finish the checks.{{else if not .Coverage.SavedHTMLPages}}There were no pages to check.{{else}}{{or .SampleHealth.UnavailableReason .Health.UnavailableReason}}.{{end}}</div>{{end}}
 
@@ -241,7 +242,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   {{with .Diff}}{{with changeLines .}}
   <section class="card"><h2>What changed</h2>
   {{range .}}<p>{{.}}</p>{{end}}
-  </section>{{end}}{{if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews differ in their pages, settings or checks, or one is unfinished.</p>{{end}}{{end}}
+  </section>{{end}}{{if and .ScoreUnavailableReason .A11yScoreDelta}}<p>We cannot compare the overall and search scores with the ones before. The pages open to search changed.</p>{{else if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews differ in their pages, settings or checks, or one is unfinished.</p>{{end}}{{end}}
  <h2>What we checked</h2>
   <p>We read each page as the server sent it, before any scripts ran. We did not test speed, forms, payments or how the pages look.</p>
   <section class="grid grid-3">
@@ -407,7 +408,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
     {{with .Diff.DiscoveryNote}}<p>{{.}}</p>{{end}}
     {{with .Diff.Totals}}<p>Pages {{.BasePages}} → {{.TargetPages}} · Issues {{.BaseIssues}} → {{.TargetIssues}}</p>{{end}}
     Changes in totals · Pages {{signedDelta .Diff.SavedPagesDelta}} &middot; Broken: {{signedDelta .Diff.BrokenURLsDelta}} &middot; Issues: {{signedDelta .Diff.TotalIssuesDelta}} &middot; Overall: {{scoreDelta .Diff.OverallScoreDelta}} &middot; SEO: {{scoreDelta .Diff.SEOScoreDelta}} · Technical: {{scoreDelta .Diff.TechnicalScoreDelta}} &middot; A11y: {{scoreDelta .Diff.A11yScoreDelta}} &middot; AI/GEO: {{scoreDelta .Diff.AIGEOScoreDelta}}
-    {{if .Diff.ScoreUnavailableReason}}<p>Score changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
+    {{if .Diff.ScoreUnavailableReason}}<p>{{if .Diff.A11yScoreDelta}}Some score{{else}}Score{{end}} changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
     <p>{{.Diff.ComparablePages}} shared HTML addresses · {{.Diff.URLCounts.FixedBroken}} broken URLs fixed · {{.Diff.URLCounts.StillBroken}} still broken · {{.Diff.URLCounts.UnobservedBroken}} broken URLs unobserved · {{.Diff.URLCounts.Moved}} moved URLs</p>
     {{if .Diff.CountsTargets}}<p>Issue totals group findings. Changes count individual links and other affected items separately.</p>{{end}}
     {{with .Diff.FindingCounts}}<p>New {{index . "introduced"}} · Fixed {{index . "fixed"}} · Still there {{index . "still_failing"}} · Not looked at again {{index . "unobserved"}} · Excluded from search {{index . "excluded_from_search"}} · First seen {{index . "first_seen"}} · Moved {{index . "moved"}} · Withdrawn {{index . "withdrawn"}}</p>{{end}}
@@ -494,7 +495,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
     </div>
     <div class="card">
       <div class="mono muted" style="margin-bottom:8px">AI / GEO SIGNALS</div>
-      <div class="kv"><span>Typed JSON-LD Coverage</span><strong>{{if .Coverage.SavedHTMLPages}}{{pct .AIGEO.StructuredDataCoverage}}{{else}}No pages read{{end}}</strong></div>
+      <div class="kv"><span>Typed JSON-LD Coverage</span><strong>{{if .Coverage.Content}}{{pct .AIGEO.StructuredDataCoverage}}{{else}}No pages read{{end}}</strong></div>
       <div class="kv"><span>Invalid JSON-LD Pages</span><strong>{{.AIGEO.InvalidJSONLDPages}}</strong></div>
       <div class="kv"><span>Raw Shortcode / Markup Pollution</span><strong>{{.AIGEO.RawMarkupPollutionPages}}</strong></div>
       <div class="kv"><span>Weak Answer Structure</span><strong>{{.AIGEO.WeakAnswerReadiness}}</strong></div>
@@ -556,7 +557,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
       {{if .Analytics.Latest.Metrics.Has "impressions"}}<div><div class="mono muted">GSC IMPRESSIONS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Impressions}}</div></div>{{end}}
       {{if .Analytics.Latest.Metrics.Has "external_backlinks"}}<div><div class="mono muted">EXT. BACKLINKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.ExternalBacklinks}}</div></div>{{end}}
       {{if .Analytics.Latest.Metrics.Has "views"}}<div><div class="mono muted">WEB VIEWS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Views}}</div></div>{{end}}
-      {{if .Analytics.Latest.Metrics.Has "ai_referral_sessions"}}<div><div class="mono muted">AI REFERRAL SESSIONS</div><div class="score-val" style="font-size:24px;color:#d8b4fe">{{.Analytics.Latest.Metrics.AIReferralSessions}}</div>{{if .Analytics.Latest.Metrics.Has "ai_referral_key_events"}}<div class="mono muted">Key Events: {{.Analytics.Latest.Metrics.AIReferralKeyEvents}} ({{pct2 .Analytics.Latest.Metrics.AIReferralConvRate}})</div>{{end}}</div>{{end}}
+      {{if .Analytics.Latest.Metrics.Has "ai_referral_sessions"}}<div><div class="mono muted">AI REFERRAL SESSIONS</div><div class="score-val" style="font-size:24px;color:#d8b4fe">{{.Analytics.Latest.Metrics.AIReferralSessions}}</div>{{if .Analytics.Latest.Metrics.Has "ai_referral_key_events"}}<div class="mono muted">Key Events: {{.Analytics.Latest.Metrics.AIReferralKeyEvents}}{{if .Analytics.Latest.Metrics.AIReferralSessions}} ({{pct2 .Analytics.Latest.Metrics.AIReferralConvRate}}){{end}}</div>{{end}}</div>{{end}}
     </div>
   </div>
   {{end}}

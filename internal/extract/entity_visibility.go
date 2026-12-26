@@ -70,9 +70,15 @@ func period(words string) string {
 	return found
 }
 
+var sentenceEnd = regexp.MustCompile(`[.!?;]\s+`)
+
 // stock returns "" for a sentence that denies a state, sets a condition for it
 // or names two of them.
-func stock(words string) string {
+func stock(text string) string {
+	words := ""
+	for _, sentence := range sentenceEnd.Split(text, -1) {
+		words += entityWords(sentence) + "|" // No word reaches into the next sentence.
+	}
 	found := ""
 	for _, v := range []string{"in stock", "out of stock", "sold out", "pre order", "discontinued", "limited availability", "back order"} {
 		for _, form := range []string{v, strings.ReplaceAll(v, " ", "")} {
@@ -82,7 +88,7 @@ func stock(words string) string {
 					break
 				}
 				rest = " " + after
-				near := strings.Fields(before)
+				near := strings.Fields(before[strings.LastIndex(before, "|")+1:])
 				near = near[max(0, len(near)-4):]
 				for i, word := range near {
 					switch word {
@@ -104,7 +110,28 @@ func stock(words string) string {
 	return found
 }
 
-var digitBeside = regexp.MustCompile(`^\s*[.,]?\s*[0-9]`)
+// Part of a number can stand in an element of its own, as in 8 .99. An amount
+// with two decimals is complete, so "USD 12.00 2 left" keeps its price.
+var (
+	digitAfter  = regexp.MustCompile(`^\s*[.,]?\s*[0-9]`)
+	cutDecimal  = regexp.MustCompile(`^[A-Z]{3}[\s$]*[0-9,]+\.[0-9]\s+[0-9]`)
+	digitBefore = regexp.MustCompile(`[0-9]\s*[.,]?$|[0-9]\s+$`)
+)
+
+// splitByHidden reports that a hidden part stands in the middle of a number.
+func splitByHidden(next []seo.Passage) bool {
+	hidden := false
+	for _, p := range next {
+		if digitAfter.MatchString(p.Text) {
+			return p.Hidden || hidden
+		}
+		if !p.Hidden {
+			return false
+		}
+		hidden = true
+	}
+	return false
+}
 
 func amount(raw string) string {
 	whole, fraction, _ := strings.Cut(raw, ".")
@@ -120,7 +147,7 @@ func amount(raw string) string {
 
 func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 	var out []visibleBlock
-	for _, p := range passages.Items {
+	for i, p := range passages.Items {
 		if p.Excluded || p.Hidden || p.Text == "" {
 			continue
 		}
@@ -128,7 +155,7 @@ func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 		b.context = entityWords(p.Section+" "+p.TableHeader) + b.words
 		b.period = period(b.context)
 		b.basis = billingBasis(b.context)
-		b.availability = stock(b.words)
+		b.availability = stock(p.Text)
 		b.date = entityVisibleDate.FindString(p.Text)
 		if values := entityPrice.FindAllStringIndex(p.Text, 2); len(values) == 1 {
 			start, end := values[0][0], values[0][1]
@@ -143,9 +170,8 @@ func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 				(start >= 2 && p.Text[start-1] == ',' && p.Text[start-2] >= '0' && p.Text[start-2] <= '9') {
 				b.currency, b.price = "", ""
 			}
-			// Part of a number can stand in an element of its own, as in 8 .99.
-			before := strings.TrimRight(p.Text[:start], " ")
-			if v[1] != "" && digitBeside.MatchString(p.Text[end:]) || v[3] != "" && before != "" && before[len(before)-1] >= '0' && before[len(before)-1] <= '9' {
+			if v[1] != "" && !strings.Contains(v[2], ".") && digitAfter.MatchString(p.Text[end:]) || v[1] != "" && cutDecimal.MatchString(p.Text[start:]) || v[3] != "" && digitBefore.MatchString(p.Text[:start]) ||
+				end == len(p.Text) && splitByHidden(passages.Items[i+1:]) {
 				b.currency, b.price = "", ""
 			}
 			b.qualified = strings.Contains(b.words, " from ") || strings.Contains(b.words, " starting at ") || strings.Contains(b.words, " starts at ") || strings.Contains(b.words, " as low as ")
@@ -269,7 +295,7 @@ func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, block
 			matched = (anchored || comparable) && sameUnit && (strings.Contains(b.context, expected) || expectedPeriod != "" && expectedPeriod == b.period)
 			mismatch = anchored && comparable && !matched && (expectedPeriod != "" && b.period != "" && expectedPeriod != b.period || expectedBasis != "" && b.basis != "" && expectedBasis != b.basis)
 		case "availability":
-			s := stock(expected)
+			s := stock(v.value)
 			if b.availability == "" || s == "" {
 				continue
 			}

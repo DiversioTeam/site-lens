@@ -366,7 +366,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	// An earlier version may have saved a key that is hidden today.
 	dispositions := make(map[string]string, len(coverage.Dispositions))
 	for address, d := range coverage.Dispositions {
-		dispositions[normalize.Redact(address)] = d
+		dispositions[normalize.RedactURL(address)] = d
 	}
 	if coverage.Dispositions == nil {
 		dispositions = nil

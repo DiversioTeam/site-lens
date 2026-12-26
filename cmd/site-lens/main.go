@@ -550,6 +550,24 @@ func resolveProject(db *storage.DB, flags map[string]string, domain string) (*st
 				return proj, err
 			}
 		}
+		// The owner may have given the project a name of its own.
+		projects, err := db.ListProjects()
+		if err != nil {
+			return nil, err
+		}
+		var owners []*storage.Project
+		for _, p := range projects {
+			known, err := hasSite(db, p.ID, domain, other)
+			if err != nil {
+				return nil, err
+			}
+			if known {
+				owners = append(owners, p)
+			}
+		}
+		if len(owners) == 1 {
+			return owners[0], nil
+		}
 	}
 
 	name := flags["name"]
@@ -1644,7 +1662,11 @@ func issueScopeLabel(options adapter.IssueRunOptions) string {
 		parts = append(parts, "rule="+strings.Join(options.RuleCodes, ","))
 	}
 	if len(options.PageURLs) > 0 {
-		parts = append(parts, "url="+normalize.Redact(strings.Join(options.PageURLs, ",")))
+		var urls []string
+		for _, u := range options.PageURLs {
+			urls = append(urls, normalize.RedactURL(u))
+		}
+		parts = append(parts, "url="+strings.Join(urls, ","))
 	}
 	return strings.Join(parts, " ")
 }
@@ -1783,7 +1805,10 @@ const noRuns = "No runs found.\nStart one with: site-lens audit <url>"
 
 func cmdCrawlList(flags map[string]string, globalFlags map[string]string) error {
 	db, _, err := openDBMode(globalFlags, true)
-	if errors.Is(err, fs.ErrNotExist) && flags["project"] == "" {
+	if errors.Is(err, fs.ErrNotExist) && flags["project"] != "" {
+		return fmt.Errorf("project %q not found. Nothing was saved in this database yet", flags["project"])
+	}
+	if errors.Is(err, fs.ErrNotExist) {
 		println(noRuns)
 		return nil
 	}

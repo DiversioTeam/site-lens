@@ -136,11 +136,11 @@ func RenderMarkdown(data ReportData) string {
 	}
 
 	b.WriteString("## AI / GEO Readiness Snapshot\n\n")
-	if data.Coverage.SavedHTMLPages == 0 {
+	if data.Coverage.Content() == 0 {
 		b.WriteString("- Typed JSON-LD coverage unavailable. No eligible HTML pages.\n")
 	} else {
 		fmt.Fprintf(&b, "- Typed JSON-LD coverage · %d / %d HTML pages (%.1f%%)\n",
-			data.AIGEO.PagesWithValidJSONLD, data.Coverage.PageCount(), data.AIGEO.StructuredDataCoverage)
+			data.AIGEO.PagesWithValidJSONLD, data.Coverage.Content(), data.AIGEO.StructuredDataCoverage)
 	}
 	fmt.Fprintf(&b, "- **Invalid JSON-LD Pages:** %d\n", data.AIGEO.InvalidJSONLDPages)
 	fmt.Fprintf(&b, "- **Unrendered Shortcode / Encoded Markup Pollution:** %d pages\n", data.AIGEO.RawMarkupPollutionPages)

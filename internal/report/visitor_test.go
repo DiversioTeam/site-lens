@@ -14,6 +14,9 @@ func TestForwardingOnly(t *testing.T) {
 	r.Issues = []seo.DetectedIssue{finding("/old", "meta_refresh_redirect")}
 	d := Build(r, BuildOptions{})
 	html, _ := RenderStakeholderHTML(d)
+	if technical, err := RenderTechnicalHTML(d); err != nil || !strings.Contains(technical, "<span>Typed JSON-LD Coverage</span><strong>No pages read</strong>") || !strings.Contains(RenderMarkdown(d), "Typed JSON-LD coverage unavailable") {
+		t.Error("a share of no pages", err)
+	}
 	if strings.Contains(html, "destinations..") {
 		t.Error("duplicate punctuation in score explanation")
 	}

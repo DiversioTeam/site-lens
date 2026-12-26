@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 	"os"
 	"regexp"
@@ -113,13 +114,16 @@ func TestSavedKeysOfAnOlderVersionStayHidden(t *testing.T) {
 		switch r.URL.Path {
 		case "/":
 			html(w, 200, `<a href="/a?page=KEYPLACE">A</a><a href="/b?page=KEYPLACE">B</a>`)
+		case "/map.xml":
+			w.Header().Set("Content-Type", "application/xml")
+			fmt.Fprint(w, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml"><url><loc>https://harbour.example/a?page=KEYPLACE</loc><xhtml:link rel="alternate" hreflang="de" href="https://harbour.example/c?page=KEYPLACE"/></url></urlset>`)
 		case "/b":
 			http.Redirect(w, r, "/c?page=KEYPLACE", 301)
 		default:
 			html(w, 200, "")
 		}
 	})
-	if out, err := command(t, "crawl", "run", "https://harbour.example/", "--delay", "0"); err != nil {
+	if out, err := command(t, "crawl", "run", "https://harbour.example/", "--sitemap", "https://harbour.example/map.xml", "--delay", "0"); err != nil {
 		t.Fatal(out, err)
 	}
 	db, err := sql.Open("sqlite", "run.db")
@@ -129,7 +133,7 @@ func TestSavedKeysOfAnOlderVersionStayHidden(t *testing.T) {
 	const saved = "page%26token%3Dprivate-value"
 	for table, columns := range map[string][]string{
 		"saved_pages": {"raw_url", "normalized_url"}, "url_attempts": {"raw_url", "normalized_url", "redirect_chain_json"},
-		"attempt_history": {"final_url", "hops_json"}, "crawl_coverage": {"dispositions_json"}, "issues": {"url"},
+		"attempt_history": {"final_url", "hops_json"}, "crawl_coverage": {"dispositions_json"}, "issues": {"url"}, "run_discovery": {"evidence_json"},
 	} {
 		for _, column := range columns {
 			if _, err := db.Exec("UPDATE "+table+" SET "+column+"=replace("+column+",'page=KEYPLACE',?)", saved); err != nil {
@@ -143,7 +147,7 @@ func TestSavedKeysOfAnOlderVersionStayHidden(t *testing.T) {
 	db.Close()
 	var all strings.Builder
 	for _, args := range [][]string{
-		{"query", "--run", "1", "--status", "all", "--format", "json"}, {"query", "--run", "1", "--format", "json"}, {"crawl", "issues", "--run", "1"},
+		{"query", "--run", "1", "--status", "all", "--format", "json"}, {"query", "--run", "1", "--format", "json"}, {"query", "--run", "1", "--inventory", "--format", "json"}, {"crawl", "issues", "--run", "1"},
 		{"report", "generate", "--run", "1", "--out", "review"}, {"report", "export", "--run", "1", "--out", "export"},
 	} {
 		out, err := command(t, args...)

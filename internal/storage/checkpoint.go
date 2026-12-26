@@ -260,7 +260,7 @@ func (db *DB) Recoverable(id int64) (ok bool, err error) {
 // Recovery describes the work after the last recovery point.
 type Recovery struct {
 	Pages    int      // saved pages that will be read again
-	Errors   int      // recorded error answers that will be asked for again
+	Errors   int      // recorded failures that will be asked for again
 	Requests []string // each address the crawl had already asked for
 }
 
@@ -295,7 +295,7 @@ func (r *Recovery) readRequests(tx *sql.Tx, id int64) error {
 				r.Requests = append(r.Requests, h.RequestURL)
 			}
 		}
-		if hops[len(hops)-1].StatusCode >= 400 {
+		if hops[len(hops)-1].StatusCode >= 400 || outcome != "" && outcome != string(seo.AttemptSuccess) && !withoutRequest(outcome) {
 			r.Errors++
 		}
 	}

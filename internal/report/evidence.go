@@ -200,7 +200,7 @@ func (e evidence) broken(a AttemptFact) bool {
 	if e.excluded(a) || e.incompleteBody(a.URL) {
 		return false
 	}
-	return a.StatusCode == nil || *a.StatusCode >= 400 || seo.AttemptStatus(a.ErrorType).IsRedirectFailure()
+	return a.StatusCode == nil || *a.StatusCode >= 400 || seo.AttemptStatus(a.ErrorType).IsRedirectFailure() || a.ErrorType == string(seo.AttemptOutOfScope)
 }
 
 func ruleNumber(version string) int {
@@ -235,12 +235,15 @@ func (e evidence) excluded(a AttemptFact) bool {
 	if a.refused() {
 		return true
 	}
+	if a.ErrorType == string(seo.AttemptOutOfScope) {
+		return !seo.Fails(seo.AttemptOutOfScope, a.status(), a.URL, a.Hops)
+	}
 	switch e.run.Dispositions[a.URL] {
 	case "scope", "blocked", "budget", "request_limit", "filter", "depth", "withdrawn", "robots_unavailable", "unobserved", "stopped", "paused", "sign_in", "session_limit", "query_family_limit", "calendar_limit", "template_limit":
 		return true
 	}
 	switch seo.AttemptStatus(a.ErrorType) {
-	case seo.AttemptRobotsDenied, seo.AttemptFilteredOut, seo.AttemptRobotsUnavailable, seo.AttemptOutOfScope, seo.AttemptBudgetExceeded:
+	case seo.AttemptRobotsDenied, seo.AttemptFilteredOut, seo.AttemptRobotsUnavailable, seo.AttemptBudgetExceeded:
 		return true
 	}
 	return false
@@ -292,7 +295,7 @@ func (e evidence) eligible(p PageFact, code string) bool {
 	}
 	switch code {
 	case extract.IssueCodeTitleTooShort, extract.IssueCodeTitleTooLong, extract.IssueCodeDuplicateTitle, extract.IssueCodeStaleYearInTitle:
-		return strings.TrimSpace(p.Title) != ""
+		return !extract.EmptyTitle(p.Title)
 	case extract.IssueCodeMetaDescriptionTooShort, extract.IssueCodeMetaDescriptionTooLong, extract.IssueCodeDuplicateMetaDescription:
 		return strings.TrimSpace(p.MetaDescription) != ""
 	case extract.IssueCodeMultipleH1:

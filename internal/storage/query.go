@@ -2,6 +2,8 @@ package storage
 
 import (
 	"database/sql/driver"
+	"encoding/json"
+	"fmt"
 	"strings"
 
 	"modernc.org/sqlite"
@@ -25,6 +27,23 @@ func init() {
 	sqlite.MustRegisterDeterministicScalarFunction("lens_lower", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		raw, _ := args[0].(string)
 		return strings.ToLower(raw), nil
+	})
+}
+
+// failsColumn tells for one attempt whether it counts as failed.
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("lens_fails", 4, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		status, _ := args[0].(string)
+		code, _ := args[1].(int64)
+		address, _ := args[2].(string)
+		raw, _ := args[3].(string)
+		var hops []seo.ResponseHop
+		if raw != "" {
+			if err := json.Unmarshal([]byte(raw), &hops); err != nil {
+				return nil, fmt.Errorf("decode redirects: %w", err)
+			}
+		}
+		return seo.Fails(seo.AttemptStatus(status), int(code), address, hops), nil
 	})
 }
 
@@ -55,7 +74,7 @@ func (db *DB) QueryAttempts(id int64, status, contains string, limit int) ([]URL
 	}
 	hops := "'[]'"
 	historyJoin := ""
-	if join != "" && (status == "3xx" || len(status) == 3 && status[0] == '3') {
+	if join != "" && (status == "3xx" || len(status) == 3 && status[0] == '3' || status == "broken" || status == "error" || status == "blocked") {
 		hops = "h.hops_json"
 		historyJoin = join
 	}
@@ -91,12 +110,16 @@ func (db *DB) QueryAttempts(id int64, status, contains string, limit int) ([]URL
  FROM observed JOIN url_attempts ON latest_id=id ` + historyJoin + `
  WHERE (?='' OR instr(lens_lower(address),?)>0) AND CASE
  WHEN ?4='all' THEN 1
+ WHEN ?4='rate_limited' AND status_code=429 THEN 1
+ WHEN ?4='file_too_large' THEN ifnull(error_type,'')='file_too_large'
  WHEN ?4='3xx' AND (json_array_length(NULLIF(redirect_chain_json,''))>0 OR (status_code BETWEEN 300 AND 399 AND status_code!=304)) THEN 1
  WHEN ?4 LIKE '3__' AND EXISTS(
  SELECT 1 FROM json_each(` + hops + `) j
  WHERE j.value->>'status_code' BETWEEN 300 AND 399 AND
  (CAST(j.value->>'status_code' AS TEXT)=?4 OR
  (?4='3xx' AND j.value->>'status_code'!=304 AND j.value->>'try'= ` + hops + `->>'$[#-1].try'))) THEN 1
+ WHEN error_type='robots_unavailable' AND ?4 IN ('broken','error') THEN 1
+ WHEN error_type='out_of_scope' AND ?4 IN ('broken','error','blocked') THEN lens_fails(error_type,status_code,raw_url,` + hops + `)=(?4!='blocked')
  WHEN error_type IN ('budget_exceeded','robots_unavailable','robots_denied','filtered_out','out_of_scope','rate_limited')
  THEN ?4 IN ('blocked',error_type) OR status_code/100 BETWEEN 4 AND 5 AND ?4 IN (CAST(status_code AS TEXT),(status_code/100)||'xx')
  WHEN ?4='broken' AND status_code=429 THEN 0

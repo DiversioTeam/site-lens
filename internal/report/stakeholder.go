@@ -37,7 +37,7 @@ var explanations = map[string]explanation{
 	"missing_title":                     {"The page has no title.", "Readers may struggle to find it among open tabs."},
 	"title_too_short":                   {"The title is very short.", "People searching may need more detail to choose a result."},
 	"title_too_long":                    {"The title is long.", "The title may be cut in search results."},
-	"template_variable_leak":            {"The page still has unfinished template text.", "Readers may see instructions meant for the site editor."},
+	"template_variable_leak":            {"The page has unfinished template text.", "Readers may see instructions meant for the site editor."},
 	"stale_year_in_title":               {"The title mentions a past year.", "Readers may wonder whether the advice still applies."},
 	"missing_meta_description":          {"There is no short description for search results.", "People searching may see a less helpful excerpt."},
 	"meta_description_too_short":        {"The description is very short.", "People searching may miss what makes this page useful."},
@@ -459,8 +459,17 @@ func changeLines(d RunDiff) (lines []string) {
 	}
 	pages := map[string]map[string]bool{}
 	var order []string
+	open := map[string]bool{}
+	for _, f := range d.FindingChanges {
+		if f.Change == "still_failing" || f.Change == "introduced" {
+			open[f.Code+" "+f.URL] = true
+		}
+	}
 	for _, f := range d.FindingChanges {
 		text := changeText(f)
+		if strings.HasPrefix(text, "Resolved") && open[f.Code+" "+f.URL] {
+			continue // Another part of the page still has the problem.
+		}
 		if text == "" {
 			continue
 		}

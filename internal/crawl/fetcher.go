@@ -347,6 +347,10 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 		}
 		policy.yieldRobots = policy.yieldRobots && len(result.Hops) == 0 && policy.s.queue.Len() > 0
 		resp, err := transport.RoundTrip(req)
+		if policy.s != nil {
+			// Decide with the full address. The saved one hides private values.
+			policy.s.rememberPrivateAccess(requestURL)
+		}
 		if err != nil {
 			result.setError(err)
 			hop.Termination = string(result.Status)

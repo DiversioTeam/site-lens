@@ -1,6 +1,7 @@
 package report
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
@@ -22,7 +23,8 @@ const (
 // PackageManifest describes one dated, reproducible report package on disk.
 type PackageManifest struct {
 	RunKey          string            `json:"run_key,omitempty"`
-	Checksums       map[string]string `json:"sha256,omitempty"` // finds files that somebody edited
+	Checksums       map[string]string `json:"sha256,omitempty"`          // finds files that somebody edited
+	OwnChecksum     string            `json:"manifest_sha256,omitempty"` // of this file, with zeros in this place
 	ProjectSlug     string            `json:"project_slug"`
 	SiteDomain      string            `json:"site_domain"`
 	RunID           int64             `json:"run_id"`
@@ -36,6 +38,32 @@ type PackageManifest struct {
 	TechnicalFile   string            `json:"technical_file"`
 	SummaryFile     string            `json:"summary_file"`
 	RawDataFile     string            `json:"raw_data_file"`
+}
+
+const noChecksum = "0000000000000000000000000000000000000000000000000000000000000000"
+
+func checksum(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
+
+// Edited names the first file of a finished package that no longer matches its
+// manifest. A missing file is no edit. ok is false when the manifest cannot vouch
+// for every file.
+func (m PackageManifest) Edited(raw []byte, read func(name string) ([]byte, error)) (name string, ok bool) {
+	if len(m.OwnChecksum) != len(noChecksum) {
+		return "", false
+	}
+	for _, name := range []string{FileReportJSON, FileSummaryMarkdown, FileStakeholderHTML, FileTechnicalHTML} {
+		sum := m.Checksums[name]
+		if sum == "" {
+			return "", false
+		}
+		if b, err := read(name); err == nil && checksum(b) != sum || err != nil && !errors.Is(err, os.ErrNotExist) {
+			return name, true
+		}
+	}
+	if checksum(bytes.Replace(raw, []byte(m.OwnChecksum), []byte(noChecksum), 1)) != m.OwnChecksum {
+		return FileManifestJSON, true
+	}
+	return "", true
 }
 
 // WritePackage writes report.json, summary.md, stakeholder.html,
@@ -138,13 +166,17 @@ func WritePackage(data ReportData, packageDir string, updateCurrentPointer bool)
 	}
 	manifest.Checksums = make(map[string]string, len(files))
 	for _, f := range files {
-		manifest.Checksums[f.name] = fmt.Sprintf("%x", sha256.Sum256(f.data))
+		manifest.Checksums[f.name] = checksum(f.data)
 	}
+	manifest.OwnChecksum = noChecksum
 	manifestBytes, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("marshal manifest: %w", err)
 	}
-	files = append(files, file{FileManifestJSON, append(manifestBytes, '\n')})
+	manifestBytes = append(manifestBytes, '\n')
+	manifest.OwnChecksum = checksum(manifestBytes)
+	manifestBytes = bytes.Replace(manifestBytes, []byte(noChecksum), []byte(manifest.OwnChecksum), 1)
+	files = append(files, file{FileManifestJSON, manifestBytes})
 	// Fresh owner-only files also protect a hard-linked destination and drop the
 	// broader permissions of a previous report. Write all of them first. A full disk then leaves the
 	// earlier package whole.
