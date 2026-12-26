@@ -358,6 +358,15 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 			held++
 		}
 	}
+	limited := false
+	if o.savedPages == 0 {
+		for _, v := range terminal {
+			if v == "rate_limited" {
+				limited = true
+				break
+			}
+		}
+	}
 	reason := "exhausted"
 	switch {
 	case errors.Is(err, errUnsafeFrontier):
@@ -371,7 +380,7 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 		err = nil
 	case err != nil:
 		reason = "failed"
-	case held > 0 && held == stats.QueueLen:
+	case held > 0 && held == stats.QueueLen || limited:
 		reason = "rate_limited"
 
 	}
@@ -607,8 +616,11 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 		}
 		if o.config.Audit {
 			host := ""
-			if result.StatusCode == 429 {
+			if result.StatusCode == 429 || result.rateLimited {
 				host = extractDomain(result.FinalURL)
+				if host == "" {
+					host = extractDomain(raw)
+				}
 			}
 			if host != "" && host == o.lastLimitedHost && (o.config.MaxURLs == 0 || o.attempted < o.config.MaxURLs) && o.scheduler.canResume() {
 				o.lastLimitedHost = ""
@@ -880,6 +892,16 @@ func (o *Orchestrator) recordAttempt(ctx context.Context, runID int64, key strin
 	}
 	if r.Status != seo.AttemptBudgetExceeded && (r.StatusCode == 206 || r.BodyTruncated) {
 		disposition = "incomplete_body"
+	}
+	if r.Status == seo.AttemptRobotsUnavailable && r.rateLimited && o.scheduler.queue.Len() > 0 {
+		// A new address can retry the policy once the transport permits it.
+		origin, _, _, _ := robotsRequestParts(r.RawURL)
+		cache := o.scheduler.robots
+		cache.mu.Lock()
+		if rules := cache.rules[origin]; rules != nil && rules.failure == "rate_limited" {
+			delete(cache.rules, origin)
+		}
+		cache.mu.Unlock()
 	}
 	if r.StatusCode == 429 || r.rateLimited {
 		disposition = "rate_limited"

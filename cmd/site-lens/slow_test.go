@@ -186,3 +186,30 @@ func TestLastRefusals(t *testing.T) {
 		})
 	}
 }
+func TestShortRobotsRefusal(t *testing.T) {
+	for _, flag := range []bool{true, false} {
+		t.Run(fmt.Sprint(flag), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				t.Chdir(t.TempDir())
+				interruptRun(t)
+				hits := 0
+				fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path != "/robots.txt" {
+						t.Fatal(r.URL)
+					}
+					hits++
+					w.WriteHeader(429)
+				})
+				args := []string{"--db", "run.db", "audit", "http://127.0.0.1:9876", "--delay", "0"}
+				if flag {
+					args = append(args, "--no-sitemaps")
+				}
+				err := run(args)
+				out := ordinaryCLI(t, "crawl", "status", "--run", "1")
+				if hits != 2 || err == nil || !strings.Contains(err.Error(), "Try again later") || !strings.Contains(out, "1 failed, 0 waiting") {
+					t.Error(hits, err, out)
+				}
+			})
+		})
+	}
+}

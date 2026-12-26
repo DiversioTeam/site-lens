@@ -308,14 +308,7 @@ func (c *robotsCache) rulesForRequest(ctx context.Context, rawURL string, yield 
 	}
 	if rules.failure == "rate_limited" {
 		rules.cause = errors.Join(ErrRobotsUnavailable, errDeferred)
-		if c.policy != nil {
-			c.policy.mu.Lock()
-			c.policy.deferred[origin] = rules.maxAge.String()
-			if until := c.currentTime().Add(rules.maxAge); until.After(c.policy.retryAt[origin]) {
-				c.policy.retryAt[origin] = until
-			}
-			c.policy.mu.Unlock()
-		}
+		// The transport owns retry timing and records only real header values.
 	}
 	if ctx.Err() == nil {
 		if rules.selectRules(c.userAgent).crawlDelay > 30*time.Second {

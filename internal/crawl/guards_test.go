@@ -123,7 +123,7 @@ func TestGuardGrowthRelease(t *testing.T) {
 	}
 }
 
-func TestRepeatedRobotsRateLimitKeepsPending(t *testing.T) {
+func TestRepeatedRobotsRateLimitRetriesRemaining(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		cfg := seo.RuntimeConfig{SeedURL: checkpointOrigin + "/", RespectRobots: true, CrawlExternal: true}
 		s := NewScheduler(cfg, nil)
@@ -170,7 +170,7 @@ func TestRepeatedRobotsRateLimitKeepsPending(t *testing.T) {
 				t.Errorf("busy robots file must leave permission unknown: %+v", a)
 			}
 		}
-		if err != nil || hits != 2 || stats.SavedPages != 1 || len(s.PendingURLs()) != 2 || store.coverage.Dispositions[checkpointOrigin+"/two"] != "rate_limited" {
+		if err != nil || hits != 6 || stats.SavedPages != 1 || len(s.PendingURLs()) != 0 || store.coverage.Dispositions[checkpointOrigin+"/two"] != "rate_limited" {
 			t.Error(err, stats, hits, s.PendingURLs(), store.coverage)
 		}
 	})
