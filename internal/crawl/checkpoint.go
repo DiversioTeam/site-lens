@@ -337,7 +337,7 @@ func (entry checkpointPolicy) restore(now time.Time) (*robotsRules, error) {
 	}
 	switch r.failure {
 	case "":
-		r.allowAll = r.status == 404 || r.status == 410
+		r.allowAll = r.status >= 400 && r.status < 500 && r.status != 429
 		if !r.allowAll && (r.status < 200 || r.status >= 300) {
 			return nil, errInvalidFrontier
 		}

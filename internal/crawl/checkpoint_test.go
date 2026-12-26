@@ -458,3 +458,16 @@ func TestResumeRobotsDiscoveryBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestUnavailablePolicyRoundTrip(t *testing.T) {
+	for _, code := range []int{401, 403, 451} {
+		cfg := seo.RuntimeConfig{SeedURL: checkpointOrigin, RespectRobots: true}
+		s := NewScheduler(cfg, nil)
+		s.setAuxTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) { return batchResponse(r, code), nil }))
+		s.robots.rulesFor(t.Context(), checkpointOrigin)
+		next := NewScheduler(cfg, nil)
+		if err := next.Restore(frontierSnapshot(t, s)); err != nil {
+			t.Error(code, err)
+		}
+	}
+}
