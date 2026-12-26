@@ -19,6 +19,7 @@
 - A site that asks for a wait of more than an hour gets it, up to seven days. `query --status 503` finds pages that the site asked to read later.
 - Clearer messages for a private network, a robots.txt that forwards in circles and a damaged database. A crawl killed during its preparation shows as stopped. A space in the query of a starting address works.
 - The history of a report leaves out runs that a newer version saved, and says so.
+- Reports hide more keys in addresses, such as `reset_code`, `client_key`, `auth[token]` and `AWSAccessKeyId`, also inside an encoded address like `next=%2Fcb%3Ftoken%3D…`. An email address after a link no longer makes the link disappear from a title or a `Link` header.
 - A resume checks everything before it goes back to a recovery point, so a rejected resume keeps every saved page. It says how many pages it reads again, and those requests count towards the limits.
 - A crawl with a very long waiting list can pause. If the list is too long even then, the crawl keeps its pages and says so. A key in a sitemap address no longer prevents a pause.
 - Reports without `--out` never replace files of another run or your own files. Two reports cannot share one folder, and a full disk leaves the earlier report whole. `audit --out` finds out before the crawl whether it can create the folder.
@@ -32,7 +33,6 @@
 - Search and web numbers from different sources are no longer compared with each other.
 - Portuguese, Italian and Dutch text is no longer taken for Spanish.
 - Switches such as `--read-only` can stand before the subcommand.
-- Reports hide more keys in addresses, such as `reset_code`, `client_key`, `auth[token]` and `AWSAccessKeyId`, also inside an encoded address like `next=%2Fcb%3Ftoken%3D…`. An email address after a link no longer makes the link disappear from a title or a `Link` header.
 - Images that load late count when they lack a description. A description that is only template text, such as `{{ title }}`, is a finding.
 - A block in robots.txt that names each AI search service is a choice. It becomes a note, names the services and costs no points. A block for every robot is still a warning.
 - An address that forwards to another site no longer counts as failed. The report has a line for it.
