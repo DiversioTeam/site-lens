@@ -143,7 +143,7 @@ func (s *Scheduler) snapshotPolicies() map[string]checkpointPolicy {
 		}
 		entry.FetchedAt, entry.MaxAge, entry.Status, entry.Failure = r.fetchedAt, min(r.maxAge, s.robots.ttl), r.status, r.failure
 		entry.Sitemaps = slices.Clone(r.sitemaps)
-		refresh := slices.ContainsFunc(r.sitemaps, unsafeCheckpointValue)
+		refresh := r.hasHTML || slices.ContainsFunc(r.sitemaps, unsafeCheckpointValue)
 		for _, g := range r.groups {
 			group := checkpointGroup{Agents: slices.Clone(g.agents)}
 			refresh = refresh || slices.ContainsFunc(g.agents, unsafeCheckpointValue)

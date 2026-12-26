@@ -135,3 +135,33 @@ func TestPauseWithSignInLinks(t *testing.T) {
 		})
 	}
 }
+
+func TestRobotsHTMLAfterPause(t *testing.T) {
+	t.Chdir(t.TempDir())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, "<!doctype html><html><title>App</title>")
+		if r.URL.Path == "/" {
+			fmt.Fprint(w, `<a href="/a">A</a><a href="/b">B</a><a href="/c">C</a>`)
+		}
+	}))
+	defer srv.Close()
+	ordinaryCLI(t, "crawl", "run", srv.URL, "--delay", "0")
+	ordinaryCLI(t, "crawl", "run", srv.URL, "--delay", "0", "--pause-after", "3")
+	ordinaryCLI(t, "crawl", "resume", "--run", "2")
+	for _, id := range []string{"1", "2"} {
+		ordinaryCLI(t, "report", "generate", "--run", id, "--out", "review"+id)
+		b, err := os.ReadFile("review" + id + "/summary.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if strings.Contains(line, "OAI-SearchBot") || strings.Contains(line, "HTML document markup") {
+				t.Log(line)
+			}
+		}
+		if !strings.Contains(string(b), "HTML document markup in /robots.txt") || !strings.Contains(string(b), "**OAI-SearchBot** (search) unknown") {
+			t.Errorf("run %s lost the HTML warning or claimed access", id)
+		}
+	}
+}
