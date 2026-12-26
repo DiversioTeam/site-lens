@@ -142,7 +142,7 @@ func (e evidence) unavailableReason() string {
 	case reasons["incomplete_body"] || reasons["file_too_large"]:
 		return "Incomplete response body"
 	case reasons["rate_limited"]:
-		return "The site limited requests. Try again later."
+		return "The site limited requests. Try again later"
 	case reasons["robots_unavailable"]:
 		return "Robots policy unavailable"
 	}

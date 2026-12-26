@@ -79,11 +79,16 @@ func RenderMarkdown(data ReportData) string {
 		b.WriteString("\n")
 	}
 
+	counts := data.Coverage.DispositionCounts
+	deferred, incomplete := counts["rate_limited"]+counts["robots_unavailable"], counts["incomplete_body"]+counts["file_too_large"]
+	if deferred+incomplete > 0 {
+		fmt.Fprintf(&b, "%d deferred, %d incomplete. Inspect responses with `site-lens query --run %d --status all`.\n\n", deferred, incomplete, data.Run.ID)
+	}
 	b.WriteString("## Broken URLs & Fetch Failures\n\n")
 	if len(data.BrokenURLs) == 0 && data.Coverage.SavedHTMLPages == 0 {
 		b.WriteString("No pages to check. Review the saved attempts.\n\n")
 	} else if len(data.BrokenURLs) == 0 {
-		b.WriteString("No HTTP, redirect or network failures recorded.\n\n")
+		b.WriteString("No confirmed broken URLs.\n\n")
 	} else {
 		b.WriteString("| URL | Status / Error | Referring Internal Pages |\n")
 		b.WriteString("|---|---|---:|\n")
