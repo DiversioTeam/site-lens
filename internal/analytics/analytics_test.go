@@ -222,3 +222,19 @@ func TestTrendSkipsOverlappingPeriods(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// Some exports end a period on the day the next one begins.
+func TestTrendAcceptsASharedDay(t *testing.T) {
+	var snaps []seo.AnalyticsSnapshot
+	for i, in := range [][2]string{{"2026-07-01", "2026-08-01"}, {"2026-08-01", "2026-09-01"}} {
+		s, err := ParseSnapshotJSON(fmt.Appendf(nil, `{"source":"gsc","period_start":%q,"period_end":%q,"metrics":{"clicks":%d,"impressions":2000}}`, in[0], in[1], 500+i), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.ID = int64(i + 1)
+		snaps = append(snaps, s)
+	}
+	if got := SummarizeLongitudinal(snaps); got.Previous == nil || *got.Deltas.Clicks != 1 {
+		t.Errorf("%+v", got)
+	}
+}
