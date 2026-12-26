@@ -535,6 +535,9 @@ var issueRuleDefinitions = []seo.IssueRuleDefinition{
 		Code: "meta_refresh_redirect", Title: "The page forwards with an old method", Severity: seo.IssueWarning, Category: seo.IssueCategoryTechnical,
 		Summary: "The page forwards with an old method.", WhyItMatters: "Visitors wait and search engines may keep the wrong address.", HowToFix: []string{"Redirect on the server with status 301 or 308."}, EvidenceFields: []string{"saved_pages.content_signals_json"},
 	}, {
+		Code: "meta_refresh_loop", Title: "The page forwards in a circle", Severity: seo.IssueError, Category: seo.IssueCategoryTechnical,
+		Summary: "The pages forward to each other and never open.", WhyItMatters: "Visitors never reach a page.", HowToFix: []string{"Point the address at a page that opens."}, EvidenceFields: []string{"saved_pages.content_signals_json"},
+	}, {
 		Code: "page_alias", Title: "The same page has several addresses", Severity: seo.IssueWarning, Category: seo.IssueCategorySEO,
 		Summary: "The same page opens at more than one address.", WhyItMatters: "Search engines may choose the wrong address.", HowToFix: []string{"Redirect the extra address or set a preferred address."}, EvidenceFields: []string{"saved_pages.text_hash", "saved_pages.canonical_url"},
 	}, {
@@ -975,12 +978,11 @@ func (e IssueRuleEngine) AnalyzePagesWithOptions(pages []IssuePage, options Issu
 	for _, page := range pages {
 		if page.eligibleForHTMLRules() {
 			if dest := page.ContentSignals.RefreshURL; dest != "" {
-				i := e.issue(page, "meta_refresh_redirect", normalize.Redact(dest))
+				code := "meta_refresh_redirect"
 				if forward[normalize.Destination(page.URL, forward)] != "" {
-					i.Severity = seo.IssueError
-					i.Details = ForwardingLoop + " " + i.Details
+					code = "meta_refresh_loop"
 				}
-				issues = append(issues, i)
+				issues = append(issues, e.issue(page, code, normalize.Redact(dest)))
 				continue
 			}
 			eligible = append(eligible, page)
@@ -1166,9 +1168,6 @@ func SearchOnly(code string) bool {
 	}
 	return false
 }
-
-// ForwardingLoop starts the details of a page that never leads anywhere.
-const ForwardingLoop = "forwards in a circle to"
 
 // NeedsContent names the findings that scripts can settle after the page has
 // loaded. They say nothing about a page that arrives without content.
@@ -1420,7 +1419,7 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 	}
 	if wordsKnown && page.hasTextSignal() && !noIndex && !noSnippet && page.WordCount >= e.ThinContentWordThreshold &&
 		len(page.H2) == 0 && len(page.H3) == 0 && !typed &&
-		!slices.ContainsFunc(page.Accessibility.HeadingLevelSkips, func(s string) bool { return s[len(s)-1] >= '4' }) {
+		!page.Accessibility.LowHeadings {
 		issues = append(issues, e.issue(page, IssueCodeAnswerReadinessWeak,
 			fmt.Sprintf("word_count=%d h2=0 h3=0 valid_structured_data=false", page.WordCount)))
 	}

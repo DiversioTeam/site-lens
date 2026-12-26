@@ -634,7 +634,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	native := nativeLabels(root, labels)
 	controls := new(seo.ControlNames)
 	var targets, named []string
-	unlabelledCount := 0
+	unlabelledCount, low := 0, false
 	unlabelledExamples := make([]string, 0, maxStoredUnlabelledLinks)
 
 	var walk func(*html.Node, bool)
@@ -696,6 +696,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 			}
 			if level := headingLevel(n); level > 0 {
 				if name := accessibleName(n, labels); name != "" {
+					low = low || level >= 4
 					switch level {
 					case 1:
 						out.H1Count++
@@ -775,9 +776,9 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 		Controls:       controls,
 		ClientTemplate: out.Accessibility.ClientTemplate, HasNavigation: boolPtr(navigation), SkipLink: skip, HasMainLandmark: boolPtr(hasMain),
 		MainLandmarkCount:       mainCount,
-		HeadingOutlineEvaluated: true,
-		HeadingLevelSkips:       headingSkips,
-		LinkNamesEvaluated:      true, UnnamedTargets: targets, NamedTargets: named, LinkTargetsObserved: true, UnlabelledLinksEvaluated: true,
+		HeadingOutlineEvaluated: true, LowHeadings: low,
+		HeadingLevelSkips:  headingSkips,
+		LinkNamesEvaluated: true, UnnamedTargets: targets, NamedTargets: named, LinkTargetsObserved: true, UnlabelledLinksEvaluated: true,
 		UnlabelledLinksCount:   unlabelledCount,
 		UnlabelledLinkExamples: unlabelledExamples,
 	}

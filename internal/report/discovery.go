@@ -25,6 +25,18 @@ type DiscoveryAudit struct {
 	Rows            []RouteCheck   `json:"routes"`
 }
 
+// SampleOnly reports discovery that stopped by choice and met no fault.
+func (d DiscoveryAudit) SampleOnly() bool {
+	stopped := false
+	for _, m := range d.Manifests {
+		stopped = stopped || m.PartialReason == "sample_limit"
+		if m.PartialReason != "" && m.PartialReason != "sample_limit" {
+			return false
+		}
+	}
+	return stopped
+}
+
 type RouteCheck struct {
 	TargetState         string           `json:"canonical_target_state,omitempty"`
 	RestrictedProducts  []string         `json:"restricted_products,omitempty"`

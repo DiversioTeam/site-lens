@@ -7,7 +7,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -147,7 +146,7 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 	reason := data.Health.UnavailableReason
 	partial := data.Discovery != nil && data.Discovery.Partial
 	// Stopping at the size of the sample is a choice of this program.
-	if partial && len(data.Discovery.Manifests) > 0 && !slices.ContainsFunc(data.Discovery.Manifests, func(m seo.Manifest) bool { return m.PartialReason != "" && m.PartialReason != "sample_limit" }) && slices.ContainsFunc(data.Discovery.Manifests, func(m seo.Manifest) bool { return m.PartialReason == "sample_limit" }) {
+	if partial && data.Discovery.SampleOnly() {
 		partial = false
 		if data.Run.Waiting > 0 && reason == "Discovery sources are incomplete" {
 			reason = "Crawl ended with untested URLs"

@@ -179,7 +179,7 @@ publisher's intent. A deliberate training exclusion can be correct.
 
 The [source registry](../internal/ruleaudit/catalog.go) freezes 42 codes
 from `fda8690` at `extraction-issues-v11`. All 42 are still present in
-`extraction-issues-v26`. Fifteen additional codes are active, giving 57
+`extraction-issues-v26`. Seventeen additional codes are active, giving 59
 total. **No code was removed or renamed in this comparison.** The retirement
 and alias lists are empty. This comparison covers identifiers. Eligibility,
 scoring or severity can change while an identifier survives.
@@ -196,6 +196,7 @@ scoring or severity can change while an identifier survives.
 | `page_alias` | The same text, title, description and images at unrelated addresses |
 | `placeholder_only_field` | A text field named only by its hint (information) |
 | `script_only_content` | A page that arrives with scripts and no content |
+| `meta_refresh_loop` | Pages that forward to each other and never open |
 | `meta_refresh_redirect` | A page that forwards within ten seconds |
 | `nosnippet` | Observed preview restrictions |
 | `search_crawler_blocked` | Access to the pages read under robots.txt |

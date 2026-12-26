@@ -282,25 +282,25 @@ type IssueExample struct {
 
 // IssueGroupSummary aggregates findings for one deterministic control code.
 type IssueGroupSummary struct {
-	otherReason, loops bool              // whether all canonical tags share one cause, and any page forwards in a circle
-	templateOnly       bool              // whether the template element is the whole cause on every page
-	PageLabel          string            `json:"page_label,omitempty"`
-	TemplateElement    string            `json:"template_element,omitempty"`
-	TemplatePages      int               `json:"template_pages,omitempty"`
-	InfoPages          int               `json:"info_pages,omitempty"`
-	Scope              string            `json:"scope"`
-	EligibleCount      int               `json:"eligible_count"`
-	Code               string            `json:"code"`
-	Title              string            `json:"title"`
-	Severity           seo.IssueSeverity `json:"severity"`
-	Category           seo.IssueCategory `json:"category"`
-	Count              int               `json:"count"`
-	AffectedPct        float64           `json:"affected_pct"`
-	Summary            string            `json:"summary,omitempty"`
-	WhyItMatters       string            `json:"why_it_matters,omitempty"`
-	HowToFix           []string          `json:"how_to_fix,omitempty"`
-	EvidenceFields     []string          `json:"evidence_fields,omitempty"`
-	Examples           []IssueExample    `json:"examples,omitempty"`
+	otherReason     bool              // whether canonical tags have more than one cause
+	templateOnly    bool              // whether the template element is the whole cause on every page
+	PageLabel       string            `json:"page_label,omitempty"`
+	TemplateElement string            `json:"template_element,omitempty"`
+	TemplatePages   int               `json:"template_pages,omitempty"`
+	InfoPages       int               `json:"info_pages,omitempty"`
+	Scope           string            `json:"scope"`
+	EligibleCount   int               `json:"eligible_count"`
+	Code            string            `json:"code"`
+	Title           string            `json:"title"`
+	Severity        seo.IssueSeverity `json:"severity"`
+	Category        seo.IssueCategory `json:"category"`
+	Count           int               `json:"count"`
+	AffectedPct     float64           `json:"affected_pct"`
+	Summary         string            `json:"summary,omitempty"`
+	WhyItMatters    string            `json:"why_it_matters,omitempty"`
+	HowToFix        []string          `json:"how_to_fix,omitempty"`
+	EvidenceFields  []string          `json:"evidence_fields,omitempty"`
+	Examples        []IssueExample    `json:"examples,omitempty"`
 }
 
 // PriorityFix is a ranked remediation recommendation derived strictly from

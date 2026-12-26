@@ -265,7 +265,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       {{if index . "sign_in"}}<p>We left out links that may contain private sign-in details.</p>{{end}}
       {{end}}
       {{with .Discovery}}{{if .InventoryCount}}<p>Inventory supplied by the site team. {{.InventoryCount}} addresses.</p>{{end}}
-      {{if .SampleLimit}}<p>We read only part of the site’s list of pages. That is enough for a sample.</p>{{else if .Partial}}<p>We could not check the full list of pages.</p>{{end}}{{end}}
+      {{if .SampleOnly}}<p>We read only part of the site’s list of pages. That is enough for a sample.</p>{{else if .Partial}}<p>We could not check the full list of pages.</p>{{end}}{{end}}
     </div>
     <div class="card">
       <div class="mono muted">READING AND NAVIGATION</div>

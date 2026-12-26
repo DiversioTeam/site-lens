@@ -305,3 +305,11 @@ func TestImageMembership(t *testing.T) {
 		t.Error(err, string(raw))
 	}
 }
+
+func TestSampleLimitKeepsAnEarlierFault(t *testing.T) {
+	m := seo.Manifest{PartialReason: "http_error"}
+	endSample(&m)
+	if m.PartialReason != "http_error" {
+		t.Error(m.PartialReason)
+	}
+}

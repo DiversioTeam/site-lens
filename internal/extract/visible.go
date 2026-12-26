@@ -20,13 +20,18 @@ func scriptOnly(root *html.Node, out *seo.PageExtraction) bool {
 	var content func(*html.Node) bool
 	content = func(n *html.Node) bool {
 		if n.Type == html.ElementNode {
-			if n.Data == "script" {
-				kind := strings.ToLower(cleanContentType(attr(n, "type")))
-				scripts = scripts || kind == "" || kind == "module" || strings.HasSuffix(kind, "javascript")
+			if executable(n) {
+				scripts = true
+			}
+			if n.Data != "head" && skippedTextElements[n.Data] && n.Data != "svg" {
 				return false
 			}
-			if n.Data != "head" && skippedTextElements[n.Data] && n.Data != "svg" || hiddenUpTo(n, n.Parent, true) || trackingPixel(n) {
-				return hasScript(n, &scripts)
+			// A hidden part is no content, but its scripts still run.
+			if hiddenUpTo(n, n.Parent, true) {
+				for d := range n.Descendants() {
+					scripts = scripts || executable(d)
+				}
+				return false
 			}
 			switch n.Data {
 			case "iframe", "frame", "video", "audio", "object", "embed", "select", "textarea", "button":
@@ -57,12 +62,14 @@ func scriptOnly(root *html.Node, out *seo.PageExtraction) bool {
 	return out.ContentSignals.EmptyBody || mount && loadingText(out.MainText)
 }
 
-// hasScript finds scripts inside a hidden part. The part itself is no content.
-func hasScript(n *html.Node, found *bool) bool {
-	for d := range n.Descendants() {
-		*found = *found || d.Data == "script" && (attr(d, "type") == "" || attr(d, "type") == "module")
+// executable reports a script that browsers run. Parsed noscript content has
+// no script elements, because the parser keeps it as text.
+func executable(n *html.Node) bool {
+	if n.Type != html.ElementNode || n.Data != "script" {
+		return false
 	}
-	return false
+	kind := strings.ToLower(cleanContentType(attr(n, "type")))
+	return kind == "" || kind == "module" || strings.HasSuffix(kind, "javascript")
 }
 
 // loadingText accepts only words that ask to wait. "Closed today" is content.

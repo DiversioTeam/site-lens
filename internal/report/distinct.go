@@ -120,7 +120,7 @@ func (e evidence) describeGroup(g *IssueGroupSummary) {
 }
 
 func (g IssueGroupSummary) pageScope(scope string) string {
-	if g.Code == "meta_refresh_redirect" {
+	if g.Code == "meta_refresh_redirect" || g.Code == "meta_refresh_loop" {
 		if g.Count == 1 {
 			return "1 forwarding address"
 		}
@@ -152,11 +152,6 @@ func (g IssueGroupSummary) describeExamples(row *PlainFinding, examples []string
 		row.Problem = "The preferred address is in the wrong part of the page."
 		row.Impact = "Search engines ignore it there and may pick another address."
 		row.Request = "Move the tag into the head. Look for an element before it that ends the head early"
-	}
-	if g.loops {
-		row.Problem = "The page forwards in a circle."
-		row.Impact = "Visitors never reach a page."
-		row.Request = "Point the address at a page that opens"
 	}
 	if g.Code == extract.IssueCodeMainLandmarkMissing && g.Severity == seo.IssueInfo {
 		row.Impact = "Screen readers can jump straight to a marked area. We saw no long menu that people must listen to first."

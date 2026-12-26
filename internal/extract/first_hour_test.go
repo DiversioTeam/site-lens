@@ -615,7 +615,12 @@ func TestScriptOnlyPages(t *testing.T) {
 		`<svg style="display:none"><symbol id="x"><path d="M0 0"/></symbol></svg><form hidden><input type="hidden"></form><script src="/app.js"></script>`: true,
 		`<svg><symbol id="x"><path d="M0 0"/></symbol></svg><script src="/app.js"></script>`:                                                               true,
 		`<svg><path d="M0 0"/></svg><script src="/app.js"></script>`:                                                                                       false,
-		`<input type="search"><script src="/app.js"></script>`:                                                                                             false,
+		`<noscript>script</noscript>`: false,
+		`<div hidden>script</div>`:    false,
+		`<div hidden><script type="text/javascript" src="/app.js"></script></div>`:                     true,
+		`<div id="app" style="position:fixed;opacity:0">Loading…</div><script src="/app.js"></script>`: true,
+		`<iframe width="1" height="1" src="/form"></iframe><script src="/app.js"></script>`:            false,
+		`<input type="search"><script src="/app.js"></script>`:                                         false,
 		`<div id="root"></div>`: false,
 		`<div id="root"></div><script type="application/ld+json">{}</script>`:          false,
 		`<div id="root"><a href="/shop">Shop</a></div><script src="/app.js"></script>`: false,
@@ -730,9 +735,9 @@ func TestForwardingLoops(t *testing.T) {
 		return p
 	}
 	const a, b, c, end = "https://site.test/a", "https://site.test/b", "https://site.test/c", "https://site.test/end"
-	want := map[string]seo.IssueSeverity{a: seo.IssueError, b: seo.IssueError, c: seo.IssueWarning}
+	want := map[string]string{a: "meta_refresh_loop", b: "meta_refresh_loop", c: "meta_refresh_redirect"}
 	for _, i := range NewIssueRuleEngine().AnalyzePages([]IssuePage{page(1, a, b), page(2, b, a), page(3, c, end), contentSignalIssuePage(4, end, "End", "", strings.Repeat("a", 64), 50, "")}) {
-		if i.Code == "meta_refresh_redirect" && i.Severity != want[i.URL] {
+		if strings.HasPrefix(i.Code, "meta_refresh") && i.Code != want[i.URL] {
 			t.Error(i.URL, i.Severity, i.Details)
 		}
 	}
@@ -767,7 +772,7 @@ func TestUnsureNamesAreNoFindings(t *testing.T) {
 
 func TestLowSubheadingsCount(t *testing.T) {
 	long := strings.Repeat("word ", 400)
-	for body, want := range map[string]bool{"<h1>Title</h1><p>" + long: true, "<h1>Title</h1><h4>Our vision</h4><p>" + long: false} {
+	for body, want := range map[string]bool{"<h1>Title</h1><p>" + long: true, "<h1>Title</h1><h4>Our vision</h4><p>" + long: false, "<h4>Our vision</h4><p>" + long: false} {
 		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(body))
 		if err != nil {
 			t.Fatal(err)

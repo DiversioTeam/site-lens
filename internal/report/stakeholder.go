@@ -17,6 +17,7 @@ type explanation struct{ Problem, Impact string }
 // Each entry describes what was actually observed and who may be affected.
 // Keep the repair request in the same vocabulary as the command line.
 var explanations = map[string]explanation{
+	"meta_refresh_loop":                 {"The page forwards in a circle.", "Visitors never reach a page."},
 	"meta_refresh_redirect":             {"The page forwards with an old method.", "Visitors wait and search engines may keep the wrong address."},
 	"search_crawler_blocked":            {"The site blocks a search crawler.", "People may miss these pages in search results."},
 	"previews":                          {"Link previews are incomplete.", "People who receive a link may see a preview that leaves out key details."},
@@ -347,6 +348,7 @@ var terms = map[string]string{
 }
 
 var actions = map[string]string{
+	"meta_refresh_loop":                 "Point the address at a page that opens",
 	"meta_refresh_redirect":             "Redirect on the server with status 301 or 308",
 	"search_crawler_blocked":            "Allow search crawlers to read public pages in robots.txt",
 	"ai_search_crawler_blocked":         "Confirm which search services should have access",
@@ -554,8 +556,10 @@ func eligiblePages(code string) string {
 // only the owner can tell a basket from a page that customers look for.
 func closedPages(d ReportData) []string {
 	var out []string
+	total := 0 // A page belongs to one of the two groups. Examples are capped.
 	for _, g := range d.IssueGroups {
 		if g.closed() {
+			total += g.Count
 			for _, ex := range g.Examples {
 				if !ex.SamePage && !slices.Contains(out, ex.URL) {
 					out = append(out, ex.URL)
@@ -563,12 +567,7 @@ func closedPages(d ReportData) []string {
 			}
 		}
 	}
-	total := max(len(out), d.Coverage.NoindexPages)
-	for _, g := range d.IssueGroups {
-		if (g.Code == extract.IssueCodeNoindexRobotsMeta || g.Code == extract.IssueCodeXRobotsNoindex) && !g.closed() {
-			total = len(out) // Other closed pages have a row of their own.
-		}
-	}
+	total = max(total, len(out))
 	out = out[:min(len(out), 5)]
 	if n := total - len(out); n > 0 && len(out) > 0 {
 		out = append(out, fmt.Sprintf("and %d more", n))

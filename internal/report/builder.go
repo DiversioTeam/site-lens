@@ -501,7 +501,6 @@ func buildIssueGroups(e evidence) (
 		if !strings.Contains(iss.Details, "reason=outside_head") {
 			g.otherReason = true
 		}
-		g.loops = g.loops || strings.HasPrefix(iss.Details, extract.ForwardingLoop)
 		if locators[iss.Code] == nil {
 			locators[iss.Code] = map[string][]string{}
 		}
@@ -510,8 +509,9 @@ func buildIssueGroups(e evidence) (
 		switch iss.Code {
 		case extract.IssueCodeBrokenInternalLink, extract.IssueCodeInternalLinkToRedirect, extract.IssueCodeInternalLinkToNoncanonical, extract.IssueCodeEmptyAnchorText:
 			for url, link := range e.links[iss.URL] {
-				if key := a.LinkLocators[url]; key != "" && e.linkFailed(iss.Code, url, link) {
-					keys = append(keys, key)
+				// An empty locator is an unknown cause.
+				if e.linkFailed(iss.Code, url, link) {
+					keys = append(keys, a.LinkLocators[url])
 				}
 			}
 		}
@@ -535,7 +535,7 @@ func buildIssueGroups(e evidence) (
 		g.templateOnly = extract.OnlyElement(locators[g.Code], g.TemplateElement)
 		// Stored findings can outlive the optional input fields used today.
 		// A positive result itself establishes that its subject was evaluated.
-		if g.Code == "meta_refresh_redirect" {
+		if g.Code == "meta_refresh_redirect" || g.Code == "meta_refresh_loop" {
 			out = append(out, *g)
 			continue
 		}

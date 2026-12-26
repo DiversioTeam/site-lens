@@ -360,6 +360,7 @@ type AccessibilitySignals struct {
 	HasMainLandmark          *bool               `json:"has_main_landmark,omitempty"`
 	MainLandmarkCount        int                 `json:"main_landmark_count,omitempty"`
 	HeadingOutlineEvaluated  bool                `json:"heading_outline_evaluated,omitempty"`
+	LowHeadings              bool                `json:"low_headings,omitempty"` // any named h4 or lower
 	HeadingLevelSkips        []string            `json:"heading_level_skips,omitempty"`
 	LinkNamesEvaluated       bool                `json:"link_names_evaluated,omitempty"`
 	NamedTargets             []string            `json:"named_targets,omitempty"`

@@ -442,11 +442,20 @@ func TestHintsAndCausesStayApart(t *testing.T) {
 	}
 
 	r = sampledRun(1, home)
-	loop := finding(home, "meta_refresh_redirect")
-	loop.Severity, loop.Details = seo.IssueError, "forwards in a circle to "+a
-	r.Issues = []seo.DetectedIssue{loop}
-	if row := plainFindings(Build(r, BuildOptions{}))[0]; strings.Contains(row.Request, "301") || row.Priority != "P0" {
-		t.Error("a permanent loop was recommended", row)
+	// A loop beside a page that forwards well keeps its own row and weight.
+	r = sampledRun(1, home, a)
+	loop := finding(home, "meta_refresh_loop")
+	loop.Severity = seo.IssueError
+	r.Issues = []seo.DetectedIssue{finding(a, "meta_refresh_redirect"), loop}
+	d = Build(r, BuildOptions{})
+	rows := plainFindings(d)
+	if len(rows) != 2 || rows[0].Priority != "P0" || rows[0].Examples[0] != home || strings.Contains(rows[0].Request, "301") || !strings.Contains(rows[1].Request, "301") || rows[1].Examples[0] != a {
+		t.Error("a permanent loop was recommended", rows)
+	}
+	for _, m := range shareView(d).Findings {
+		if want := map[string]int{"error": 1, "warning": 1}[m.Key]; m.Count != want {
+			t.Error(m, want)
+		}
 	}
 
 	r = sampledRun(1, home)
@@ -454,5 +463,33 @@ func TestHintsAndCausesStayApart(t *testing.T) {
 	r.Pages[0].Accessible.Elements = map[string][]string{"unlabelled_form_field": {`<input id="all" type="CHECKBOX"> no name. An earlier element has the same ID, so a label for this ID does not reach this field`}}
 	if row := plainFindings(Build(r, BuildOptions{}))[0]; !strings.Contains(row.Impact, "what it switches") || !strings.Contains(row.Impact, "same ID") {
 		t.Error(row.Impact)
+	}
+}
+
+func TestClosedPageTotals(t *testing.T) {
+	group := func(code string, severity seo.IssueSeverity, n int) IssueGroupSummary {
+		g := IssueGroupSummary{Code: code, Severity: severity, Count: n}
+		for i := range min(n, maxIssueExamplesPerGroup) {
+			g.Examples = append(g.Examples, IssueExample{URL: fmt.Sprintf("https://site.test/%s/%d", code, i)})
+		}
+		return g
+	}
+	d := ReportData{IssueGroups: []IssueGroupSummary{group("noindex_robots_meta", seo.IssueWarning, 1), group("x_robots_noindex", seo.IssueInfo, 12)}}
+	if got := closedPages(d); len(got) != 6 || got[5] != "and 7 more" {
+		t.Error(got)
+	}
+	// Six addresses of three pages stay three pages.
+	d = ReportData{Coverage: CoverageSummary{NoindexPages: 6}, IssueGroups: []IssueGroupSummary{group("noindex_robots_meta", seo.IssueInfo, 3)}}
+	if got := closedPages(d); len(got) != 3 {
+		t.Error(got)
+	}
+}
+
+func TestSampleLimitHidesNoFault(t *testing.T) {
+	for reason, want := range map[string]bool{"": true, "http_error": false} {
+		d := DiscoveryAudit{Partial: true, SampleLimit: 20, Manifests: []seo.Manifest{{PartialReason: reason}, {PartialReason: "sample_limit"}}}
+		if d.SampleOnly() != want {
+			t.Error(reason)
+		}
 	}
 }

@@ -1692,7 +1692,9 @@ func cmdCrawlList(flags map[string]string, globalFlags map[string]string) error 
 		fmt.Println()
 	}
 
-	if !found {
+	if !found && projectSlug == "" {
+		fmt.Println("No runs found.\nStart one with: site-lens audit <url>")
+	} else if !found {
 		fmt.Printf("No runs found for project %q.\n", projectSlug)
 		fmt.Printf("Start one with: site-lens crawl run --project %s <url>\n", projectSlug)
 	}

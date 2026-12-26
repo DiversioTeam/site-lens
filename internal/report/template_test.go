@@ -54,3 +54,27 @@ func TestSharedLayoutPromise(t *testing.T) {
 		t.Error(row.Scope, row.Element)
 	}
 }
+
+// A broken link without a class is an unknown cause beside the shared one.
+func TestSharedLinkPromise(t *testing.T) {
+	run := sampledRun(1, "https://site.test/a", "https://site.test/b", "https://site.test/c")
+	for _, bad := range []string{"https://site.test/gone", "https://site.test/also-gone"} {
+		run.Attempts = append(run.Attempts, AttemptFact{URL: bad, StatusCode: new(404)})
+	}
+	for i, p := range run.Pages {
+		doc, err := extract.NewHTMLExtractor().Extract(t.Context(), p.URL, []byte(`<a class="footer" href="/gone">Old</a><a href="/also-gone">Older</a>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		run.Pages[i].Accessible = doc.Accessibility
+		for _, bad := range []string{"https://site.test/gone", "https://site.test/also-gone"} {
+			run.Links = append(run.Links, LinkFact{SourceURL: p.URL, TargetURL: bad, IsInternal: true})
+		}
+		run.Issues = append(run.Issues, finding(p.URL, "broken_internal_link"))
+	}
+	for _, row := range plainFindings(Build(run, BuildOptions{})) {
+		if strings.Contains(row.Scope, "fix them all") {
+			t.Error(row.Scope)
+		}
+	}
+}

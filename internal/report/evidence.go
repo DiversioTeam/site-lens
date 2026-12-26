@@ -360,7 +360,7 @@ func (e evidence) linkObserved(code, url string, l linkTarget) bool {
 }
 
 func (e evidence) denominator(code string) int {
-	if code == "meta_refresh_redirect" {
+	if code == "meta_refresh_redirect" || code == "meta_refresh_loop" {
 		return 0
 	}
 	if subjectScope(code) == "site" {

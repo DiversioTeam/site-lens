@@ -2,6 +2,7 @@ package crawl
 
 import (
 	"bufio"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -197,7 +198,7 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 			break
 		}
 		if s.enoughSitemaps() {
-			s.discovery.Manifests[len(s.discovery.Manifests)-1].PartialReason = "sample_limit"
+			endSample(&s.discovery.Manifests[len(s.discovery.Manifests)-1])
 			break
 		}
 		if len(s.discovery.Manifests) >= maxRunManifests {
@@ -234,6 +235,9 @@ type manifestRef struct {
 	locationErrors       []string
 	url, parent, lastmod string
 }
+
+// endSample records why reading stopped, unless the file already had a fault.
+func endSample(m *seo.Manifest) { m.PartialReason = cmp.Or(m.PartialReason, "sample_limit") }
 
 // enoughSitemaps ends discovery for a small audit. Each file costs a request.
 func (s *Scheduler) enoughSitemaps() bool {
@@ -312,7 +316,7 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 	if err != nil {
 		if errors.Is(err, errSampleLimit) {
 			d.Partial = true
-			d.Manifests[id].PartialReason = "sample_limit"
+			endSample(&d.Manifests[id])
 			return nil
 		}
 		return fail("invalid_or_incomplete", err)
@@ -322,7 +326,7 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 			break
 		}
 		if s.enoughSitemaps() {
-			d.Manifests[id].PartialReason = "sample_limit"
+			endSample(&d.Manifests[id])
 			break
 		}
 		if err := s.loadManifest(ctx, child, visited, depth+1, optional); err != nil {

@@ -346,7 +346,7 @@ The table gives the default severity. The following checks use page evidence.
 - An image of at most one pixel, or a fixed and fully transparent one, needs
   no text description. A missing main area is information when one of the
   first five links skips to the content or no more than five links form a menu.
-- `meta_refresh_redirect` is an error when the pages forward in a circle.
+- `meta_refresh_loop` is an error for pages that forward in a circle.
 
 Version 23 reads names from text, image descriptions and ARIA labels.
 The first named main heading supplies the saved H1. Hidden headings do
@@ -411,6 +411,7 @@ Rule version `extraction-issues-v26`
 | `canonical_host_differs` | SEO | info | Canonical URL uses a different host |
 | `thin_content` | Content | info | Thin content |
 | `meta_refresh_redirect` | Technical | warning | The page forwards with an old method |
+| `meta_refresh_loop` | Technical | error | The page forwards in a circle |
 | `page_alias` | SEO | warning | The same page has several addresses |
 | `duplicate_title` | Content | warning | Duplicate title |
 | `duplicate_meta_description` | Content | warning | Duplicate meta description |

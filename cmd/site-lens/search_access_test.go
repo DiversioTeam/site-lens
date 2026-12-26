@@ -324,6 +324,14 @@ func TestForwardingDestinations(t *testing.T) {
 
 func TestCrawlListWithoutAProject(t *testing.T) {
 	t.Chdir(t.TempDir())
+	db, err := storage.Open("run.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if got := ordinaryCLI(t, "crawl", "list"); !strings.Contains(got, "No runs found.\nStart one with: site-lens audit <url>") {
+		t.Error(got)
+	}
 	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `<html><p>Text`) })
 	ordinaryCLI(t, "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
 	if got := ordinaryCLI(t, "crawl", "list"); !strings.Contains(got, "Site: site.test") || !strings.Contains(got, "completed") {
