@@ -520,6 +520,9 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 			return o.stats(), ErrInterrupt
 		}
 		if errors.Is(err, ErrQueueDrained) {
+			if o.config.Audit && !o.scheduler.ResumeAfter().IsZero() {
+				return o.stats(), errPauseRequested
+			}
 			return o.stats(), nil
 		}
 		if errors.Is(err, errDeferred) {

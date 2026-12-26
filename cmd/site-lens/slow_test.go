@@ -125,3 +125,36 @@ func TestAuditRateLimitedRobots(t *testing.T) {
 		}
 	})
 }
+func TestDeferredAudit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		interruptRun(t)
+		os.WriteFile("cfg", []byte(`{"crawl":{"retries":0}}`), 0600)
+		hits := 0
+		fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/":
+				fmt.Fprint(w, `<html><a href="/a">A</a><a href="/b">B</a></html>`)
+			case "/a":
+				w.Header().Set("Retry-After", "61")
+				w.WriteHeader(429)
+			case "/b":
+				hits++
+				fmt.Fprint(w, "<html>Read</html>")
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		out := ordinaryCLI(t, "--config", "cfg", "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
+		if !strings.Contains(out, "Resume after") || hits != 0 {
+			t.Error(out, hits)
+		}
+		time.Sleep(62 * time.Second)
+		interruptRun(t)
+		out = ordinaryCLI(t, "--config", "cfg", "crawl", "resume", "--run", "1")
+		if hits != 1 {
+			t.Error(out)
+		}
+		checkAuditReport(t, "rep/stakeholder.html", out, false)
+	})
+}

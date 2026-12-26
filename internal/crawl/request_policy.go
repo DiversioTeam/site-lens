@@ -319,6 +319,9 @@ func (s *Scheduler) PageTransport(base http.RoundTripper) http.RoundTripper {
 }
 
 func (p *requestPolicy) budgetLocked(origin string) error {
+	if !time.Now().Before(p.retryAt[origin]) {
+		delete(p.deferred, origin)
+	}
 	switch {
 	case !time.Now().Before(p.deadline):
 		return fmt.Errorf("%w: duration", ErrRequestBudget)
@@ -566,6 +569,11 @@ func (b *budgetBody) Close() error {
 func (s *Scheduler) DeferredOrigins() map[string]string {
 	s.policy.mu.Lock()
 	defer s.policy.mu.Unlock()
+	for origin := range s.policy.deferred {
+		if !time.Now().Before(s.policy.retryAt[origin]) {
+			delete(s.policy.deferred, origin)
+		}
+	}
 	return maps.Clone(s.policy.deferred)
 }
 
@@ -576,4 +584,20 @@ func (s *Scheduler) RemainingPageRequests() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return min(p.remaining, p.perOrigin-p.requests[p.origin])
+}
+
+// ResumeAfter returns the first deadline for a pending host with requests left.
+func (s *Scheduler) ResumeAfter() time.Time {
+	pending := s.PendingURLs()
+	p := s.policy
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var first time.Time
+	for _, raw := range pending {
+		origin, _, _, _ := robotsRequestParts(raw)
+		if p.budgetLocked(origin) == errDeferred && (first.IsZero() || p.retryAt[origin].Before(first)) {
+			first = p.retryAt[origin]
+		}
+	}
+	return first
 }
