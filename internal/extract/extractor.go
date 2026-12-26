@@ -147,9 +147,17 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 		for _, n := range templates {
 			n.Parent.RemoveChild(n)
 		}
+		// Avoid serializing foreign elements as HTML void elements.
 		var active bytes.Buffer
-		if err := html.Render(&active, root); err != nil {
-			return seo.PageExtraction{}, err
+		for n := range root.Descendants() {
+			if n.Type == html.TextNode {
+				active.WriteString(n.Data)
+				active.WriteByte(' ')
+			}
+			for _, a := range n.Attr {
+				active.WriteString(a.Val)
+				active.WriteByte(' ')
+			}
 		}
 		body = active.Bytes()
 	}
