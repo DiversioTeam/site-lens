@@ -1392,3 +1392,27 @@ func TestPreferredWithinAuditBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestRecoverySpacingAndFinalSignIn(t *testing.T) {
+	var paths []string
+	for j := range 52 {
+		paths = append(paths, fmt.Sprintf("https://site.test/%d", j))
+	}
+	o, _ := testBatch(t, paths, func(r *http.Request) (*http.Response, error) { return batchResponse(r, 200), nil })
+	o.config.MaxURLs = 52
+	o.scheduler.config.MaxURLs = 52
+	o.extractor = mapExtractor{byPath: map[string]seo.PageExtraction{"/51": {Links: []seo.ExtractedLink{{URL: "https://site.test/login?token=private", IsInternal: true}}}}}
+	var points []int
+	o.progress.RecoveryPoint = func(_ int64, cp seo.CrawlCheckpoint, m seo.RunMetrics, v seo.CrawlCoverage) error {
+		if strings.Contains(string(cp.Payload), "token=private") {
+			t.Error("sign-in link saved")
+		}
+		points = append(points, m.Attempted)
+		return nil
+	}
+	o.finalize = func(context.Context) error { return nil }
+	stats, err := o.Run(t.Context(), 1)
+	if err != nil || fmt.Sprint(points) != "[1 51 52]" || stats.QueueLen != 0 {
+		t.Fatal(stats, err, points)
+	}
+}

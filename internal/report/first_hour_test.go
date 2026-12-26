@@ -215,7 +215,7 @@ func TestSearchExclusions(t *testing.T) {
 			b.Issues = append(b.Issues, finding("/two", "noindex_robots_meta"))
 		}
 		d := Build(b, BuildOptions{BaselineRun: &a})
-		if d.Diff.SEOScoreDelta != nil || d.Diff.OverallScoreDelta != nil || d.Diff.FindingCounts["excluded_from_search"] != 2 || d.Diff.ScoreUnavailableReason == "" {
+		if d.Diff.AIGEOScoreDelta != nil || d.Diff.SEOScoreDelta != nil || d.Diff.OverallScoreDelta != nil || d.Diff.FindingCounts["excluded_from_search"] != 2 || d.Diff.ScoreUnavailableReason == "" {
 			t.Error(d.Diff)
 		}
 		if i == 1 && (d.Health.SEO != nil || d.Health.Overall != nil || d.SampleHealth.Overall != nil) {

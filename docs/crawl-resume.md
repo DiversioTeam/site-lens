@@ -136,3 +136,8 @@ and prints the earliest time to continue in UTC. Resume after that time.
 Two refusals only pause an audit with work and requests left.
 A changed, occupied or unwritable report folder sends the new report to
 a fresh folder. Open the last path printed by the command.
+
+Recovery records the first completed batch and then the first batch
+boundary at least 50 attempts after the last point. Before final checks
+the crawler leaves out pending sign-in links. Recovery checks the writer
+in the same transaction that restores the run.

@@ -218,8 +218,10 @@ that check. Reports summarize older runs one at a time.
 
 Open `stakeholder.html` to see what visitors may experience and what to
 ask the site team. Each finding counts only pages that the check applies to.
-The first request considers severity, barriers to completing a task and
-the number of pages affected. A single row covers all link preview problems.
+The terminal and first request use the same list. At equal priority,
+issues on fewer than one page in five come later, except for search
+exclusions. A repeated heading counts at its lighter priority when
+choosing which content problems to raise first. A single row covers all link preview problems.
 `coverage.incomplete_preview_pages` counts each affected page once.
 
 In `report.json`, `run.attempted` counts all finished attempts. Subtract
@@ -230,6 +232,14 @@ addresses dropped because a request limit was reached.
 For a breakdown of `run.failed_attempts`, use `run.not_allowed` for addresses
 blocked by robots.txt and `run.failed` for the rest. A temporary refusal
 can count as a failure without proving the link is broken.
+
+For audits, `coverage.outside_seed_path` counts saved pages outside the
+starting path. When present, `ai_geo.paused_access` describes access
+at the pause. It does not replace the final site checks.
+`issue_groups[].template_element` and `template_pages` describe a shared
+element. `info_pages` counts lighter heading findings in the group.
+`health.causes` and `sample_health.causes` list the main reasons for
+each score. Comparisons record `score_model`.
 
 Open an affected address in the technical report to see up to three
 short examples under each finding. These also appear in

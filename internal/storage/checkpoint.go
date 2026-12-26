@@ -257,8 +257,8 @@ func (db *DB) RecoverRun(id int64, writer bool) (bool, error) {
 		return false, err
 	}
 	if state == "running" && !writer {
-		run, err := db.GetRun(id)
-		if err != nil {
+		run := &Run{ID: id, State: state}
+		if err := checkRunOwner(tx, run); err != nil {
 			return false, err
 		}
 		if run.State != "stopped" {

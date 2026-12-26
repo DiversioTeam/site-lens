@@ -25,6 +25,20 @@ The new preferred address warnings distinguish a redirect back
 and a second preference (`canonical_target_chain`). Only recommend changing
 links after a direct 200 and a saved destination. Recheck with a fresh crawl.
 
+A heading skip caused only by the same template element is information.
+The element must appear on at least three affected pages and at least
+80% of them. A bare tag alone cannot identify a template. A page with
+a separate content skip remains a warning.
+
+Title and description length checks are information in version 26.
+Only empty or missing text keeps the warning. Display space varies.
+
+The new field hint uses information instead of an unnamed field warning.
+The new address check replaces duplicate metadata and wording findings
+for identical text. Default text now counts as unfinished template text.
+These changes affect gates that count warnings or errors. Review a fresh
+baseline before using one for a release decision.
+
 ## Version 25
 
 The new search_crawler_blocked check warns when a web search crawler
@@ -151,6 +165,9 @@ scoring or severity can change while an identifier survives.
 |---|---|
 | `canonical_conflict` | Conflicting declared destinations |
 | `canonical_cycle` | Preferred pages that point back to each other |
+| `canonical_target_chain` | A second preferred page |
+| `canonical_target_redirect` | A redirect to another address |
+| `canonical_target_return` | A redirect back to the source |
 | `canonical_target_broken` | Observed failure at a preferred address |
 | `invalid_hreflang` | Invalid alternate language tags |
 | `page_alias` | Identical page text at unrelated addresses |
@@ -175,11 +192,3 @@ findings. Re-evaluate only the facts available in the original capture.
 go test -race ./internal/ruleaudit
 go vet ./internal/ruleaudit
 ```
-
-A heading skip caused only by the same template element is information.
-The element must appear on at least three affected pages and at least
-80% of them. A bare tag alone cannot identify a template. A page with
-a separate content skip remains a warning.
-
-Title and description length checks are information in version 26.
-Only empty or missing text keeps the warning. Display space varies.
