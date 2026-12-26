@@ -109,7 +109,7 @@ func TestNoCoverageRendersAsUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{`"overall": null`, `"seo": null`, `"technical": null`, `"ai_geo": null`, `"overall_score_delta": null`, `"score_model": "deterministic-v2"`, `"unavailable_reason":`} {
+	for _, s := range []string{`"overall": null`, `"seo": null`, `"technical": null`, `"ai_geo": null`, `"overall_score_delta": null`, `"score_model": "deterministic-v3"`, `"unavailable_reason":`} {
 		if !strings.Contains(string(out), s) {
 			t.Errorf("JSON is missing %s", s)
 		}

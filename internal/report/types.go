@@ -15,7 +15,7 @@ import (
 
 const (
 	GeneratorVersion = "site-lens-report-v2"
-	ScoreModel       = "deterministic-v2"
+	ScoreModel       = "deterministic-v3"
 )
 
 // RunSnapshot is the storage-agnostic input representing one crawl run.
@@ -210,12 +210,13 @@ type RunSummary struct {
 
 // HealthScores summarizes deterministic 0-100 category health scores.
 type HealthScores struct {
-	UnavailableReason string `json:"unavailable_reason,omitempty"`
-	Overall           *int   `json:"overall"`
-	SEO               *int   `json:"seo"`
-	Technical         *int   `json:"technical"`
-	Accessibility     *int   `json:"accessibility"`
-	AIGEO             *int   `json:"ai_geo"`
+	Causes            map[string][]string `json:"causes,omitempty"`
+	UnavailableReason string              `json:"unavailable_reason,omitempty"`
+	Overall           *int                `json:"overall"`
+	SEO               *int                `json:"seo"`
+	Technical         *int                `json:"technical"`
+	Accessibility     *int                `json:"accessibility"`
+	AIGEO             *int                `json:"ai_geo"`
 }
 
 // CoverageSummary summarizes HTTP status distribution and HTML page metrics.
@@ -330,6 +331,7 @@ type AccessibilitySummary struct {
 
 // RunDiff describes confirmed changes between a baseline run and a target run.
 type RunDiff struct {
+	ScoreModel             string            `json:"score_model,omitempty"`
 	DiscoveryNote          string            `json:"discovery_note,omitempty"`
 	Totals                 *ComparisonTotals `json:"totals,omitempty"`
 	GeneratorVersion       string            `json:"generator_version,omitempty"`

@@ -55,3 +55,21 @@ func TestTemplateSkipsDoNotPromoteRareContentSkip(t *testing.T) {
 		t.Error(rows, err)
 	}
 }
+
+func TestScoresMultiplyBrokenAddressesAndRescoreBothRuns(t *testing.T) {
+	before := sampledRun(1, "/a")
+	before.Attempts = append(before.Attempts, AttemptFact{URL: "/bad", StatusCode: new(404)})
+	before.Issues = []seo.DetectedIssue{finding("/a", "viewport_missing"), finding("/a", "missing_title")}
+	after := sampledRun(2, "/a")
+	after.Attempts = append(after.Attempts, AttemptFact{URL: "/bad", StatusCode: new(200)})
+	old := Build(before, BuildOptions{})
+	d := Build(after, BuildOptions{BaselineRun: &before})
+	if *old.Health.Technical != 49 || *old.Health.SEO != 62 || *d.Diff.TechnicalScoreDelta != 51 || *d.Diff.SEOScoreDelta != 38 || d.Diff.ScoreModel != ScoreModel {
+		t.Fatal(old.Health, d.Diff)
+	}
+	for _, text := range []string{"The page does not tell phones how to fit it on screen.", "Some addresses did not work."} {
+		if !strings.Contains(RenderMarkdown(old), text) {
+			t.Error(text)
+		}
+	}
+}

@@ -40,3 +40,14 @@ func TestOrderTemplateAndRareBarrier(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+func TestFiveWarningsLeaveThirtySeven(t *testing.T) {
+	var groups []IssueGroupSummary
+	for _, code := range []string{"html_lang_missing", "main_landmark_missing", "heading_level_skip", "unlabelled_form_field", "unnamed_button"} {
+		groups = append(groups, IssueGroupSummary{Code: code, Category: seo.IssueCategoryAccessibility, Count: 1, EligibleCount: 1, Severity: seo.IssueWarning})
+	}
+	got := computeHealthScores(CoverageSummary{}, groups, "")
+	if *got.Accessibility != 37 || len(got.Causes["accessibility"]) != 2 || len(got.Causes["overall"]) != 2 {
+		t.Fatal(*got.Accessibility)
+	}
+}

@@ -168,7 +168,8 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="mono muted">OVERALL HEALTH</div>
       <div class="score-val" style="color:{{scoreColor $scores.Overall}}">{{score $scores.Overall}}{{if $scores.Overall}}<span class="muted" style="font-size:14px">/100</span>{{end}}</div>
       {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">vs Run #{{.Diff.BaseRunID}}: {{scoreDelta .Diff.OverallScoreDelta}}</div>{{end}}
-      <p>Higher scores mean fewer problems or fewer pages affected.</p>
+      <p>This includes how pages fit on phones. Higher scores mean fewer problems or fewer pages affected.</p>
+      {{range index $scores.Causes "overall"}}<div>{{.}}</div>{{end}}
       {{if $scores.Overall}}<div class="bar"><span style="width:{{$scores.Overall}}%;background:{{scoreColor $scores.Overall}}"></span></div>{{end}}
     </div>
     <div class="card">
@@ -176,13 +177,15 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="score-val" style="color:{{scoreColor $scores.SEO}}">{{score $scores.SEO}}</div>
       {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.SEOScoreDelta}}</div>{{end}}
       <p>This measures how clearly pages describe themselves to search engines.</p>
+      {{range index $scores.Causes "seo"}}<div>{{.}}</div>{{end}}
       {{if $scores.SEO}}<div class="bar"><span style="width:{{$scores.SEO}}%;background:{{scoreColor $scores.SEO}}"></span></div>{{end}}
     </div>
     <div class="card">
       <div class="mono muted">SITE RELIABILITY</div>
       <div class="score-val" style="color:{{scoreColor $scores.Technical}}">{{score $scores.Technical}}</div>
       <div class="mono muted">Broken addresses: {{.Coverage.BrokenURLCount}}</div>
-      <p>This measures how reliably visitors can open pages and follow links.</p>
+      <p>This checks whether pages open, links work and pages fit on phones.</p>
+      {{range index $scores.Causes "technical"}}<div>{{.}}</div>{{end}}
       {{if $scores.Technical}}<div class="bar"><span style="width:{{$scores.Technical}}%;background:{{scoreColor $scores.Technical}}"></span></div>{{end}}
     </div>
     <div class="card">
@@ -190,6 +193,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="score-val" style="color:{{scoreColor $scores.Accessibility}}">{{score $scores.Accessibility}}</div>
       {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.A11yScoreDelta}}</div>{{end}}
       <p>This measures how well pages support people who use assistive tools.</p>
+      {{range index $scores.Causes "accessibility"}}<div>{{.}}</div>{{end}}
       {{if $scores.Accessibility}}<div class="bar"><span style="width:{{$scores.Accessibility}}%;background:{{scoreColor $scores.Accessibility}}"></span></div>{{end}}
     </div>
     <div class="card">
@@ -197,6 +201,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="score-val" style="color:{{scoreColor $scores.AIGEO}}">{{score $scores.AIGEO}}</div>
       {{if and .Diff .Diff.OverallScoreDelta}}<div class="mono muted">Change: {{scoreDelta .Diff.AIGEOScoreDelta}}</div>{{end}}
       <p>This measures how easily assistants can access and understand the content.</p>
+      {{range index $scores.Causes "ai_geo"}}<div>{{.}}</div>{{end}}
       {{if $scores.AIGEO}}<div class="bar"><span style="width:{{$scores.AIGEO}}%;background:{{scoreColor $scores.AIGEO}}"></span></div>{{end}}
     </div>
   </section>

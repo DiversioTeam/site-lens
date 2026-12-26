@@ -42,7 +42,7 @@ site-lens --db ./site-lens.db compare --base 1 --target 2 --format json --read-o
 
 ## Reading a v2 report
 
-The JSON provenance identifies `site-lens-report-v2`, `deterministic-v2`, the
+The JSON provenance identifies `site-lens-report-v2`, `deterministic-v3`, the
 rule version and URL normalization version. The database schema version is
 independent. The Go JSON reader also accepts v1 reports and unversioned v1
 diffs. Existing numeric scores, including zero, retain their original meaning.
@@ -89,6 +89,13 @@ or partial, unknown or mixed rule evaluation can withhold scores. Read
 For a completed run with pages and a known full set of checks,
 `sample_health` applies the same weights to the observations even when
 coverage is incomplete. Only `health` feeds comparisons and trends. A measured zero is still a score.
+
+The third score model starts each part at 100. For each penalty,
+including broken addresses, multiply by (1 − penalty / 100). Round
+only the final part. Five warnings on every page give 37. The report
+names up to two leading causes under each score. The overall list
+ranks the weighted gain from removing one cause. The comparison and
+trend builders rescore each saved run with this model.
 
 Error, warning and informational control weights are 35, 18 and 7. The
 penalty uses the fraction of eligible subjects affected by each check.

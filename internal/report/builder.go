@@ -514,13 +514,22 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 		return HealthScores{UnavailableReason: unavailable}
 	}
 
-	penalties := map[string]float64{
-		"seo":       0,
-		"technical": 0,
-		"a11y":      0,
-		"ai_geo":    0,
+	weights := map[string]float64{"seo": .35, "technical": .25, "accessibility": .20, "ai_geo": .20}
+	scores := map[string]float64{}
+	losses := map[string]map[string]float64{"overall": {}}
+	for key := range weights {
+		scores[key] = 100
+		losses[key] = map[string]float64{}
 	}
-
+	apply := func(part, code string, penalty float64) {
+		scores[part] *= 1 - penalty/100
+		if previewRule(code) {
+			code = "previews"
+		}
+		// Several checks share one preview row. Combine their factors too.
+		old := losses[part][code]
+		losses[part][code] = old + (100-old)*penalty/100
+	}
 	for _, g := range groups {
 		if g.Code == extract.IssueCodeAITrainingCrawlerBlocked || g.Code == extract.IssueCodeLLMSTxtMissing || g.Code == extract.IssueCodeNoSnippet {
 			continue // Publisher choices and optional guides do not reduce health.
@@ -536,37 +545,67 @@ func computeHealthScores(cov CoverageSummary, groups []IssueGroupSummary, unavai
 			weight = 7.0
 		}
 		penalty := rate * weight
+		if g.Severity == seo.IssueWarning && g.InfoPages > 0 {
+			penalty -= 11 * float64(g.InfoPages) / float64(g.EligibleCount)
+		}
 
 		switch g.Category {
 		case seo.IssueCategorySEO, seo.IssueCategoryContent, seo.IssueCategorySocial:
-			penalties["seo"] += penalty
+			apply("seo", g.Code, penalty)
 		case seo.IssueCategoryTechnical, seo.IssueCategoryMobile, seo.IssueCategoryPerformance:
-			penalties["technical"] += penalty
+			apply("technical", g.Code, penalty)
 		case seo.IssueCategoryAccessibility:
-			penalties["a11y"] += penalty
+			apply("accessibility", g.Code, penalty)
 		case seo.IssueCategoryAIGEO:
-			penalties["ai_geo"] += penalty
+			apply("ai_geo", g.Code, penalty)
 		}
 	}
 
 	// Factor confirmed broken URLs directly into Technical & SEO health.
 	if cov.BrokenURLCount > 0 {
 		brokenRate := math.Min(1.0, float64(cov.BrokenURLCount)/float64(cov.ObservedURLs))
-		penalties["technical"] += math.Min(40.0, brokenRate*120.0+float64(minInt(cov.BrokenURLCount, 10))*1.5)
-		penalties["seo"] += math.Min(25.0, brokenRate*80.0)
+		apply("technical", "broken_urls", math.Min(40.0, brokenRate*120.0+float64(minInt(cov.BrokenURLCount, 10))*1.5))
+		apply("seo", "broken_urls", math.Min(25.0, brokenRate*80.0))
 	}
 
-	seoScore := clampScore(100.0 - penalties["seo"])
-	techScore := clampScore(100.0 - penalties["technical"])
-	a11yScore := clampScore(100.0 - penalties["a11y"])
-	aiGeoScore := clampScore(100.0 - penalties["ai_geo"])
+	seoScore := clampScore(scores["seo"])
+	techScore := clampScore(scores["technical"])
+	a11yScore := clampScore(scores["accessibility"])
+	aiGeoScore := clampScore(scores["ai_geo"])
 	overall := clampScore(0.35*float64(seoScore) + 0.25*float64(techScore) + 0.20*float64(a11yScore) + 0.20*float64(aiGeoScore))
 
+	// Rank overall causes by the weighted points recovered if that
+	// finding alone were fixed. Combine both effects of broken addresses.
+	causes := map[string][]string{}
+	for _, key := range []string{"seo", "technical", "accessibility", "ai_geo", "overall"} {
+		if cov.noSearch && key != "technical" && key != "accessibility" {
+			continue
+		}
+		var codes []string
+		for code, loss := range losses[key] {
+			if key != "overall" {
+				losses["overall"][code] += weights[key] * scores[key] * loss / (100 - loss)
+			}
+			if explanations[code].Problem != "" {
+				codes = append(codes, code)
+			}
+		}
+		sort.Slice(codes, func(i, j int) bool {
+			a, b := codes[i], codes[j]
+			if losses[key][a] != losses[key][b] {
+				return losses[key][a] > losses[key][b]
+			}
+			return a < b
+		})
+		for _, code := range codes[:min(len(codes), 2)] {
+			causes[key] = append(causes[key], explanations[code].Problem)
+		}
+	}
 	if cov.noSearch {
-		return HealthScores{Technical: &techScore, Accessibility: &a11yScore, UnavailableReason: "Every page asks to stay out of search. There are no pages for the search checks"}
+		return HealthScores{Causes: causes, Technical: &techScore, Accessibility: &a11yScore, UnavailableReason: "Every page asks to stay out of search. There are no pages for the search checks"}
 	}
 	return HealthScores{
-		Overall:       &overall,
+		Causes: causes, Overall: &overall,
 		SEO:           &seoScore,
 		Technical:     &techScore,
 		Accessibility: &a11yScore,

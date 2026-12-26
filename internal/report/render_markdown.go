@@ -53,6 +53,7 @@ func RenderMarkdown(data ReportData) string {
 		fmt.Fprintf(&b, "Site scores unavailable. %s.\n\n", data.Health.UnavailableReason)
 		if data.SampleHealth.Overall != nil {
 			fmt.Fprintln(&b, data.SampleScoreText())
+			fmt.Fprintln(&b, strings.Join(data.SampleHealth.Causes["overall"], " "))
 			b.WriteString("\n")
 		}
 	}
@@ -66,11 +67,11 @@ func RenderMarkdown(data ReportData) string {
 	}
 	b.WriteString("\n")
 
-	writeScoreRow(&b, "Overall", data.Health.Overall, data.Diff != nil, func() *int { return data.Diff.OverallScoreDelta })
-	writeScoreRow(&b, "SEO", data.Health.SEO, data.Diff != nil, func() *int { return data.Diff.SEOScoreDelta })
-	writeScoreRow(&b, "Technical", data.Health.Technical, data.Diff != nil, func() *int { return data.Diff.TechnicalScoreDelta })
-	writeScoreRow(&b, "Accessibility", data.Health.Accessibility, data.Diff != nil, func() *int { return data.Diff.A11yScoreDelta })
-	writeScoreRow(&b, "AI / GEO Readiness", data.Health.AIGEO, data.Diff != nil, func() *int { return data.Diff.AIGEOScoreDelta })
+	writeScoreRow(&b, "Overall", data.Health.Overall, data.Health.Causes["overall"], data.Diff != nil, func() *int { return data.Diff.OverallScoreDelta })
+	writeScoreRow(&b, "SEO", data.Health.SEO, data.Health.Causes["seo"], data.Diff != nil, func() *int { return data.Diff.SEOScoreDelta })
+	writeScoreRow(&b, "Technical", data.Health.Technical, data.Health.Causes["technical"], data.Diff != nil, func() *int { return data.Diff.TechnicalScoreDelta })
+	writeScoreRow(&b, "Accessibility", data.Health.Accessibility, data.Health.Causes["accessibility"], data.Diff != nil, func() *int { return data.Diff.A11yScoreDelta })
+	writeScoreRow(&b, "AI / GEO Readiness", data.Health.AIGEO, data.Health.Causes["ai_geo"], data.Diff != nil, func() *int { return data.Diff.AIGEOScoreDelta })
 	b.WriteString("\n")
 
 	fmt.Fprintln(&b, data.Accessibility.Scope)
@@ -344,7 +345,10 @@ func scoreDelta(v *int) string {
 	return signedDelta(*v)
 }
 
-func writeScoreRow(b *strings.Builder, label string, score *int, showDelta bool, deltaFn func() *int) {
+func writeScoreRow(b *strings.Builder, label string, score *int, causes []string, showDelta bool, deltaFn func() *int) {
+	if len(causes) > 0 {
+		label += "<br>" + strings.Join(causes, " ")
+	}
 	fmt.Fprintf(b, "| %s | **%s** |", label, FormatScore(score))
 	if showDelta {
 		fmt.Fprintf(b, " %s |", scoreDelta(deltaFn()))

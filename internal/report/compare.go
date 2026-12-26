@@ -65,7 +65,7 @@ func Compare(base, target RunSnapshot) RunDiff {
 }
 
 func compare(base, target evidence) RunDiff {
-	diff := RunDiff{
+	diff := RunDiff{ScoreModel: ScoreModel,
 		GeneratorVersion: GeneratorVersion,
 		BaseRunID:        base.run.RunID, BaseCreatedAt: base.run.CreatedAt,
 		TargetRunID: target.run.RunID, TargetCreatedAt: target.run.CreatedAt,
