@@ -1426,7 +1426,7 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 			for _, u := range a.NamedTargets {
 				named[u] = true
 			}
-			if !slices.ContainsFunc(a.UnnamedTargets, func(u string) bool { return u == "" || !named[u] }) {
+			if !slices.ContainsFunc(a.UnnamedTargets, func(u string) bool { return scriptTarget(u) || !named[u] }) {
 				issue.Severity = seo.IssueInfo
 			}
 		}
@@ -1723,9 +1723,6 @@ func textLengths(raw string) (int, int) {
 	return cells, chars
 }
 
-// duplicateGroups builds one map from comparable duplicate keys to pages. This
-// is the intentional first duplicate heuristic: cheap O(n) grouping before we
-// ever add heavier similarity algorithms.
 func (p IssuePage) canonicalStatus() int {
 	if p.CanonicalStatus == nil {
 		return 0
@@ -1738,6 +1735,14 @@ func (p IssuePage) canonicalFails() bool {
 	return failure.IsRedirectFailure() || failure.IsNetworkError() || status >= 400 && !seo.RetryLater(status, p.CanonicalError)
 }
 
+// Scripts give each such link a purpose of its own.
+func scriptTarget(u string) bool {
+	return u == "" || strings.HasSuffix(u, "#") || strings.HasPrefix(strings.ToLower(u), "javascript:")
+}
+
+// duplicateGroups builds one map from comparable duplicate keys to pages. This
+// is the intentional first duplicate heuristic: cheap O(n) grouping before we
+// ever add heavier similarity algorithms.
 func duplicateGroups(pages []IssuePage, keyFunc func(IssuePage) string) map[string][]IssuePage {
 	groups := make(map[string][]IssuePage)
 	for _, page := range pages {

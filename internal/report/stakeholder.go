@@ -196,6 +196,12 @@ func plainFindings(data ReportData) []PlainFinding {
 				break
 			}
 		}
+		if g.Code == "thin_content" && priority == "P1" {
+			row.Impact = "Visitors may find an empty page."
+			if g.InfoPages > 0 {
+				row.Impact += " On the pages for review, a short text may be enough."
+			}
+		}
 		if g.Code == "unlabelled_link_element" && g.InfoPages > 0 {
 			if priority == "P2" {
 				row.Impact += " Another link on the page names the same destination."
@@ -209,6 +215,7 @@ func plainFindings(data ReportData) []PlainFinding {
 		n := data.Coverage.IncompletePreviews
 		scope := "Shared links"
 		if n > 0 {
+			previewEligible = max(previewEligible, n)
 			scope = fmt.Sprintf("%d of %d pages", n, previewEligible)
 			if previewEligible == 1 {
 				scope = "1 of 1 page"
@@ -218,9 +225,10 @@ func plainFindings(data ReportData) []PlainFinding {
 			scope = IssueGroupSummary{Count: n, EligibleCount: previewEligible, PageLabel: previewLabel}.pageScope("")
 		}
 		add("previews", previewPriority, scope, previewURLs, n, false)
-		var parts []string
+		var parts, tags []string
 		for _, name := range []string{"title", "description", "image"} {
 			if missing["og_"+name+"_missing"] {
+				tags = append(tags, "og:"+name)
 				if name == "image" {
 					name = "picture"
 				}
@@ -232,6 +240,7 @@ func plainFindings(data ReportData) []PlainFinding {
 			request = strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
 		}
 		rows[len(rows)-1].Request = "Add a " + request + " for shared links"
+		rows[len(rows)-1].Term = strings.Join(tags, ", ")
 	}
 	data.Coverage = data.Coverage.forScore()
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -291,7 +300,6 @@ var terms = map[string]string{
 	"html_lang_missing":                 "html lang",
 	"viewport_missing":                  `meta name="viewport"`,
 	"charset_missing":                   "meta charset",
-	"previews":                          "og:title, og:description, og:image",
 	"missing_image_alt":                 "alt",
 	"noindex_robots_meta":               "noindex",
 	"x_robots_noindex":                  "X-Robots-Tag",

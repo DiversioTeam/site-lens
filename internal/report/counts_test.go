@@ -122,7 +122,7 @@ func TestOwnerReportSaysWhatHappened(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"No score. Every page asks to stay out of search.", `<a href="https://site.test/guide/"`, ">site.test/guide/<", "The two reviews did not cover the same pages or settings.", "In the code:", "rel=&#34;canonical&#34;"} {
+	for _, want := range []string{"No score. Every page asks to stay out of search.", `<a href="https://site.test/guide/"`, ">site.test/guide/<", "The two reviews differ in their pages, settings or checks, or one is unfinished.", "In the code:", "rel=&#34;canonical&#34;"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q", want)
 		}
@@ -140,6 +140,30 @@ func TestLocalServerIsNoLink(t *testing.T) {
 		html, err := RenderStakeholderHTML(d)
 		if err != nil || strings.Contains(html, `<h1><a href=`) != linked {
 			t.Error(address, err)
+		}
+	}
+}
+
+// The hint for a developer names only what is missing. An empty page needs
+// another sentence than a short one.
+func TestRowsFitTheFinding(t *testing.T) {
+	d := ReportData{Coverage: CoverageSummary{SavedHTMLPages: 4, IncompletePreviews: 3}}
+	d.IssueGroups = []IssueGroupSummary{
+		{Code: "og_image_missing", Severity: seo.IssueInfo, Count: 3, EligibleCount: 1},
+		{Code: "thin_content", Severity: seo.IssueWarning, Count: 3, InfoPages: 2, EligibleCount: 4},
+	}
+	for _, r := range plainFindings(d) {
+		switch r.Problem {
+		case explanations["previews"].Problem:
+			if r.Term != "og:image" || !strings.HasPrefix(r.Scope, "3 of 3 pages") {
+				t.Error(r)
+			}
+		case explanations["thin_content"].Problem:
+			if r.Impact != "Visitors may find an empty page. On the pages for review, a short text may be enough." {
+				t.Error(r)
+			}
+		default:
+			t.Error(r)
 		}
 	}
 }

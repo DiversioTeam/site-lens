@@ -1215,7 +1215,8 @@ A temporary 503 with Retry-After is not evidence of a broken destination.
 Short text and a missing preferred address are hints. An observed empty
 body still earns a warning. When identical pages have different addresses,
 `page_alias` already covers them. An unnamed link is a hint if another
-link on the page names the same destination. All unnamed links on that
+link on the page names the same destination. A section address such as
+`#prices` is a destination of its own. A bare `#` never counts as named. All unnamed links on that
 page must have a named alternative. Missing target evidence keeps the
 warning. Wide characters count twice for title and description limits.
 These changes share the unreleased `extraction-issues-v26` revision.

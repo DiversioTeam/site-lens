@@ -239,7 +239,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   <section class="card"><h2>What changed</h2>
   {{range .FixedBrokenURLs}}<p>Works again — {{.}}</p>{{end}}
   {{range .FindingChanges}}{{with changeText .}}<p>{{.}}</p>{{end}}{{end}}
-  </section>{{end}}{{if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews did not cover the same pages or settings.</p>{{end}}{{end}}
+  </section>{{end}}{{if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews differ in their pages, settings or checks, or one is unfinished.</p>{{end}}{{end}}
  <h2>What we checked</h2>
   <p>We did not test speed, forms, payments or how the pages look.</p>
   <section class="grid grid-3">
