@@ -40,9 +40,8 @@ func settleSeed(seed, final string) (string, error) {
 // moveHost gives an address that was typed for the old host the new one.
 func moveHost(raw, from, to string) string {
 	u, err := url.Parse(raw)
-	old, errOld := url.Parse(from)
 	settled, errNew := url.Parse(to)
-	if err != nil || errOld != nil || errNew != nil || !strings.EqualFold(u.Host, old.Host) {
+	if err != nil || errNew != nil || !sameOrigin(raw, from) {
 		return raw
 	}
 	u.Scheme, u.Host = settled.Scheme, settled.Host

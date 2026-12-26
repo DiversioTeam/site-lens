@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -29,9 +31,7 @@ func TestGuardMoveInputs(t *testing.T) {
 	}
 	prev := http.DefaultTransport
 	defer func() { http.DefaultTransport = prev }()
-	hits := 0
 	http.DefaultTransport = seedFixture(func(r *http.Request) (*http.Response, error) {
-		hits++
 		resp := &http.Response{StatusCode: 200, Request: r, Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader("<title>Page</title>"))}
 		if r.URL.Path == "/robots.txt" {
 			resp.StatusCode = 404
@@ -44,10 +44,6 @@ func TestGuardMoveInputs(t *testing.T) {
 	args := []string{"--db", filepath.Join(dir, "test.db"), "--config", cfg, "crawl", "run", "https://example.test/", "--inventory"}
 	if err := run(append(args, inventory)); err == nil || !strings.Contains(err.Error(), "the inventory uses") {
 		t.Error(err)
-	}
-	hits = 0
-	if err := run(append(args, inventory+".absent", "--sitemap", "https://example.test/map.xml")); err == nil || hits != 0 {
-		t.Error(hits, err)
 	}
 }
 
@@ -108,5 +104,59 @@ func TestMovedSiteResumeWithSpentRequests(t *testing.T) {
 		if text, err := call("resume", "--run", "1"); err != nil || !strings.Contains(text, "(budget)") || !strings.Contains(text, "1 saved, 1 waiting") {
 			t.Fatal(err, text)
 		}
+	}
+}
+
+func TestGuardExplicitSitemapMove(t *testing.T) {
+	originalResolver := net.DefaultResolver
+	defer func() { net.DefaultResolver = originalResolver }()
+	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, fmt.Errorf("no DNS in fixture") }}
+	for _, host := range []string{"www.example.test", "elsewhere.test"} {
+		t.Run(host, func(t *testing.T) {
+			dir := t.TempDir()
+			original := http.DefaultTransport
+			defer func() { http.DefaultTransport = original }()
+			want := "example.test"
+			if host == "www.example.test" {
+				want = host
+			}
+			var mapHost string
+			http.DefaultTransport = seedFixture(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Host == "elsewhere.test" {
+					t.Fatal("contacted an unrelated site")
+				}
+				resp := &http.Response{StatusCode: 200, Request: r, Header: http.Header{"Content-Type": {"text/html"}}}
+				body := "<title>Page</title>"
+				switch r.URL.Path {
+				case "/robots.txt":
+					resp.StatusCode = 404
+				case "/map.xml":
+					mapHost = r.URL.Host
+					body = "<urlset><url><loc>https://" + want + "/listed</loc></url></urlset>"
+					resp.Header.Set("Content-Type", "application/xml")
+				case "/":
+					if r.URL.Host == "example.test" {
+						resp.StatusCode = 301
+						resp.Header.Set("Location", "https://"+host+"/")
+					}
+				}
+				resp.Body = io.NopCloser(strings.NewReader(body))
+				return resp, nil
+			})
+			limit := 3
+			if host == want {
+				limit = 5
+			}
+			cfg := filepath.Join(dir, "config.json")
+			if err := os.WriteFile(cfg, []byte(fmt.Sprintf(`{"crawl":{"max_requests":%d,"retries":0}}`, limit)), 0600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := captureStdout(t, func() error {
+				return run([]string{"--db", filepath.Join(dir, "run.db"), "--config", cfg, "crawl", "run", "https://example.test/", "--delay", "0", "--sitemap", "https://example.test/map.xml"})
+			})
+			if mapHost != want || !strings.Contains(out, "2 waiting") || (host == want && err != nil) {
+				t.Errorf("sitemap at %s, want %s and both addresses queued: %v %s", mapHost, want, err, out)
+			}
+		})
 	}
 }

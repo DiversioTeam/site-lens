@@ -937,11 +937,16 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	for _, m := range sitemapURLs {
 		keepSeed = keepSeed || sameOrigin(m, rawURL)
 	}
-	if !keepSeed {
+	if !runtimeCfg.CrawlExternal {
 		settled, err = settleSeed(rawURL, sched.LookupSeed(ctx, rawURL, nil))
-	}
-	if err != nil {
-		return err
+		if err != nil {
+			if !keepSeed {
+				return err
+			}
+			// The starting host may still have pages listed in its sitemap.
+			fmt.Fprintf(os.Stderr, "%v\nKeeping the starting address for its sitemap.\n", err)
+			settled = rawURL
+		}
 	}
 	if settled != rawURL {
 		if err := checkSeedMove(originalSeed, settled, flags, cfg.ProviderPolicy, nil); err != nil {
