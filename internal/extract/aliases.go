@@ -53,7 +53,7 @@ func joinedAddresses(group []IssuePage) bool {
 		addresses[directoryAddress(p.URL)] = true
 	}
 	for _, p := range group {
-		if target, err := normalize.Normalize(p.CanonicalURL); err == nil && addresses[directoryAddress(target)] && target != p.URL {
+		if target, err := normalize.Normalize(p.CanonicalURL); err == nil && addresses[directoryAddress(target)] && directoryAddress(target) != directoryAddress(p.URL) {
 			delete(addresses, directoryAddress(p.URL))
 		}
 	}
