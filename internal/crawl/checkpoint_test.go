@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math/rand"
 	"net/http"
 	"reflect"
 	"slices"
@@ -378,6 +379,43 @@ func TestCheckpointRejectsPartialRedactions(t *testing.T) {
 		}
 		if raw, err := s.Snapshot(); err == nil || raw != nil || strings.Contains(err.Error(), "private-value") {
 			t.Fatal("stored an ambiguous credential suffix")
+		}
+	}
+}
+
+func TestCheckpointKeepsHiddenNestedAddresses(t *testing.T) {
+	for _, suffix := range []string{
+		"?next=/path?code=private-value&x=1", "?next=/a%20b?code=private-value", "?next=/cb?token%3Dprivate-value", "?next=%2Fcb%3Ftoken%3Dprivate-value?page=2",
+		"?next=/path?page=2&x=1", "?q=100%25?", "?next=%2Fshop%3Fpage%3D2",
+	} {
+		s := NewScheduler(seo.RuntimeConfig{SeedURL: checkpointOrigin + "/"}, nil)
+		if err := s.AddDiscovered("https://outside.example/"+suffix, checkpointOrigin, 0, false); err != nil {
+			t.Fatal(err)
+		}
+		if raw, err := s.Snapshot(); err != nil || strings.Contains(string(raw), "private-value") {
+			t.Error("a hidden key prevents a pause or is saved", suffix, err)
+		}
+	}
+	id := normalize.Redact("?key=sample")[len("?key="):]
+	for _, key := range []string{"?next=" + id + "'private-value", "?next=" + id + "?private-value", "?next=/path?code=" + id + "'private-value", "?next=/cb?token%3Dprivate-value"} {
+		if !unsafeCheckpointReference("https://outside.example/" + key) {
+			t.Error("accepted", key)
+		}
+	}
+}
+
+// A page can hold any link. What Redact hid must never prevent a pause.
+func TestRedactionAndCheckpointAgree(t *testing.T) {
+	parts := strings.Fields("? & ; # = %3D %3F %26 %2F %40 %25 %253D / @ token next page Policy 2 + %20 // https:// secret : %zz [x]")
+	random := rand.New(rand.NewSource(1))
+	for range 20000 {
+		raw := "https://outside.example/"
+		for range 2 + random.Intn(9) {
+			raw += parts[random.Intn(len(parts))]
+		}
+		clean := normalize.Redact(raw)
+		if normalize.Redact(clean) != clean || unsafeCheckpointReference(clean) {
+			t.Error(raw, clean)
 		}
 	}
 }
