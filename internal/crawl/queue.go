@@ -87,6 +87,23 @@ func (q *urlQueue) putBack(item queueItem) {
 	q.items[0] = item
 }
 
+// take removes one address, wherever it waits.
+func (q *urlQueue) take(raw string) (item queueItem) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	i := slices.IndexFunc(q.items, func(item queueItem) bool { return item.RawURL == raw })
+	if i < 0 {
+		return item
+	}
+	item = q.items[i]
+	q.items = slices.Delete(q.items, i, i+1)
+	delete(q.index, item.NormURL)
+	if item.Priority != 0 {
+		q.nonzero--
+	}
+	return item
+}
+
 // Leave rate-limited addresses in the frontier, including across a pause.
 func (q *urlQueue) popReady(deferred map[string]string) queueItem {
 	q.mu.Lock()

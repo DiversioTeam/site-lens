@@ -1047,11 +1047,9 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		keepSeed = keepSeed || sameOrigin(m, rawURL)
 	}
 	if !runtimeCfg.CrawlExternal {
-		lookup := ""
-		if runtimeCfg.FollowRedirects {
-			if lookup, err = settledBefore(db, runtimeCfg.RevalidateRunID, rawURL); err != nil {
-				return err
-			}
+		lookup, err := settledBefore(db, runtimeCfg.RevalidateRunID, rawURL)
+		if err != nil {
+			return err
 		}
 		if lookup == "" {
 			lookup = sched.LookupSeed(ctx, rawURL, nil)

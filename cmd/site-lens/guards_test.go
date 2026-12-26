@@ -183,10 +183,14 @@ func fixtureSite(t *testing.T, handler http.HandlerFunc) {
 
 func TestRevalidateMovedSeed(t *testing.T) {
 	t.Chdir(t.TempDir())
-	conditional, downloads := 0, 0
+	conditional, downloads, moved := 0, 0, true
 	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Host == "example.test" && !moved {
+			fmt.Fprint(w, "<html><title>New home</title></html>")
 			return
 		}
 		if r.URL.Host == "example.test" {
@@ -216,7 +220,7 @@ func TestRevalidateMovedSeed(t *testing.T) {
 			t.Error("settled address must share history", err)
 		}
 	}
-	if downloads != 1 {
+	if downloads != 2 { // The address that forwards has to be asked again.
 		t.Error("a validation downloaded the page", downloads)
 	}
 	// Without redirects, the earlier destination is no answer.
@@ -228,6 +232,10 @@ func TestRevalidateMovedSeed(t *testing.T) {
 	})
 	if strings.Contains(out, "forwards to") || conditional != 2 {
 		t.Error("followed a redirect against the settings", out, err)
+	}
+	moved = false // A site can stop forwarding.
+	if err := run([]string{"--db", "run.db", "crawl", "run", "http://example.test", "--revalidate", "1", "--delay", "0"}); err == nil || !strings.Contains(err.Error(), "same site") {
+		t.Error("trusted an old redirect", err)
 	}
 }
 
