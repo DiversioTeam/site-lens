@@ -201,7 +201,7 @@ func TestResumeKeepsAnswersWithoutAPage(t *testing.T) {
 		}
 		db.Close()
 		interruptRun(t)
-		out, err := command(t, "--config", "c.json", "crawl", "resume", "--run", "1")
+		out, err := command(t, "--config", "c.json", "crawl", "resume", "--run", "1", "--read-again")
 		if (err != nil) != refused || strings.Contains(out, "Speed:          -") {
 			t.Error(limit, out, err)
 		}
@@ -214,8 +214,7 @@ func TestResumeKeepsAnswersWithoutAPage(t *testing.T) {
 // Numbers imported before the first crawl belong to the address that opens.
 func TestFirstCrawlKeepsImportedNumbers(t *testing.T) {
 	start := []string{"crawl", "run", "https://harbour.example/", "--delay", "0"}
-	other := []string{"crawl", "run", "https://www.harbour.example/", "--delay", "0"}
-	for name, crawls := range map[string][][]string{"once": {start}, "after a failure": {start, start}, "the other name": {other}, "the other name after a failure": {other, start}} {
+	for name, crawls := range map[string][][]string{"once": {start}, "after a failure": {start, start}} {
 		t.Chdir(t.TempDir())
 		failures := len(crawls) - 1
 		fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
@@ -271,11 +270,14 @@ func TestFirstCrawlKeepsImportedNumbers(t *testing.T) {
 	}
 }
 
-// A crawl that read pages keeps its own address.
+// Two addresses that both answer are two sites, in whatever order they are read.
 func TestCrawledSiteKeepsItsName(t *testing.T) {
 	t.Chdir(t.TempDir())
 	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) { html(w, 200, "<h1>Boats</h1>") })
-	for _, address := range []string{"https://harbour.example/", "https://www.harbour.example/"} {
+	if out, err := command(t, "project", "init", "--slug", "tides", "--url", "https://harbour.example"); err != nil {
+		t.Fatal(out, err)
+	}
+	for _, address := range []string{"https://www.harbour.example/", "https://harbour.example/"} {
 		interruptRun(t)
 		if out, err := command(t, "crawl", "run", address, "--delay", "0"); err != nil {
 			t.Fatal(out, err)
@@ -376,7 +378,7 @@ func TestResumeKeepsClosedAddresses(t *testing.T) {
 				t.Fatal(err)
 			}
 			interruptRun(t)
-			out, resumeErr := command(t, "--config", "c.json", "crawl", "resume", "--run", "1")
+			out, resumeErr := command(t, "--config", "c.json", "crawl", "resume", "--run", "1", "--read-again")
 			after, err := db.ListAttempts(1)
 			if err != nil {
 				t.Fatal(err)

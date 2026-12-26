@@ -195,7 +195,9 @@ func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 		b.context = entityWords(p.Section+" "+p.TableHeader) + b.words
 		b.period = period(b.context)
 		b.basis = billingBasis(b.context)
-		b.availability = stock(p.Text)
+		if p.Kind != "dt" { // The value stands in the next element: <dt>In stock</dt><dd>No</dd>.
+			b.availability = stock(p.Text)
+		}
 		b.date = entityVisibleDate.FindString(p.Text)
 		if values := entityPrice.FindAllStringIndex(p.Text, 2); len(values) == 1 {
 			start, end := values[0][0], values[0][1]

@@ -68,7 +68,7 @@ func TestRecoveryCountsRobotsRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	interruptRun(t)
-	_, resumeErr := command(t, "--config", "config.json", "crawl", "resume", "--run", "1")
+	_, resumeErr := command(t, "--config", "config.json", "crawl", "resume", "--run", "1", "--read-again")
 	if after := pages(); after < before || requests > 10 {
 		t.Errorf("resume %v, saved pages %d -> %d, requests %d/10", resumeErr, before, after, requests)
 	}
@@ -180,5 +180,164 @@ func TestRemovedLinkLeavesNothingOpen(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "Resolved since the last review") {
 		t.Error("the repair is missing")
+	}
+}
+
+func tryRun(t *testing.T, line string) (string, error) {
+	t.Helper()
+	interruptRun(t)
+	return command(t, strings.Fields(line)...)
+}
+
+func TestResumeKeepsPagesWhenRobotsMoved(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var hits []string
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		hits = append(hits, r.URL.Path)
+		switch r.URL.Path {
+		case "/robots.txt":
+			http.Redirect(w, r, "/rules.txt", 301)
+		case "/rules.txt":
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "text/plain")
+			fmt.Fprint(w, "User-agent: *\nDisallow: /deny\n")
+		case "/":
+			html(w, 200, `<a href="/deny0">A</a><a href="/deny1">B</a><a href="/deny2">C</a><a href="/deny3">D</a><a href="/entry">Hours</a><a href="/pending">News</a>`)
+		case "/entry", "/pending":
+			html(w, 200, "<h1>Opening hours</h1>")
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	mustWrite(t, "cfg.json", `{"crawl":{"max_requests":20,"delay":0,"retries":0}}`)
+	db, err := storage.Open("run.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Conn().Exec(`CREATE TRIGGER refuse BEFORE INSERT ON url_attempts WHEN NEW.normalized_url LIKE '%/pending' BEGIN SELECT RAISE(ABORT,'write error'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tryRun(t, "--config cfg.json crawl run http://127.0.0.1:9011/"); err == nil || !strings.Contains(err.Error(), "write error") {
+		t.Fatal("fixture failed", err, hits)
+	}
+	pages := func() int {
+		_, n, _, err := db.AttemptPageStats(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before, used := pages(), len(hits)
+	if before != 2 || used != 17 {
+		t.Fatal(before, used, hits)
+	}
+	if _, err = db.Conn().Exec("DROP TRIGGER refuse"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = tryRun(t, "--config cfg.json crawl resume --run 1")
+	if after := pages(); after < before || len(hits) > 20 {
+		t.Errorf("resume error %v, saved pages %d -> %d, requests %d -> %d (limit 20), replay %v", err, before, after, used, len(hits), hits[used:])
+	}
+}
+
+func TestStockLabelIsNoAnswer(t *testing.T) {
+	t.Chdir(t.TempDir())
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		html(w, 200, `<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Kayak","offers":{"@type":"Offer","availability":"https://schema.org/InStock"}}</script><main><h1>Kayak</h1><dl><dt>In stock</dt><dd>No</dd></dl></main>`)
+	})
+	mustWrite(t, "profile.json", `{"version":1,"id":"shop","revision":"1","owner":"Store","effective":"2020-01-01","expires":"2099-01-01","templates":[{"id":"kayak","path":"/","intent":"public","checks":["entity_types","visible_fields"],"evidence":{"entity_types":["Offer"],"visible_fields":["Offer.availability"]}}]}`)
+	mustRun(t, "crawl run https://bay.example/ --delay 0")
+	out := mustRun(t, "review profile --run 1 --file profile.json --format markdown")
+	if !strings.Contains(out, "Offer.availability") {
+		t.Fatal("missing check", out)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "Offer.availability") && strings.Contains(line, "`pass`") {
+			t.Error("a label with value No confirmed InStock", line)
+		}
+	}
+}
+
+func TestNumbersStayWithTheirOwnSite(t *testing.T) {
+	t.Chdir(t.TempDir())
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Host == "bay.example" {
+			html(w, 200, "<h1>Visit Bay</h1>")
+			return
+		}
+		html(w, 200, "<h1>Our fleet</h1>")
+	})
+	mustWrite(t, "old.json", `{"source":"gsc","property_id":"https://bay.example/","period_start":"2026-11-01","period_end":"2026-11-30","metrics":{"clicks":88,"impressions":920}}`)
+	mustRun(t, "project init --slug bay --url https://bay.example/")
+	mustRun(t, "analytics import --site bay.example --file old.json")
+	mustRun(t, "crawl run --project bay https://www.bay.example/ --delay 0")
+	mustRun(t, "crawl run --project bay https://bay.example/ --delay 0")
+	for _, id := range []string{"1", "2"} {
+		out := mustRun(t, "report generate --run "+id+" --format markdown")
+		if got := strings.Contains(out, "88 clicks"); got != (id == "2") {
+			t.Errorf("run %s contains bare-host clicks = %t, report %s", id, got, strings.Split(out, "\n")[0])
+		}
+	}
+}
+
+// A language code triggers the sign-in heuristic. An already saved page
+// should survive a pause in the middle of recovery even if its URL is omitted.
+func TestResumeKeepsPagesWithSignInNames(t *testing.T) {
+	t.Chdir(t.TempDir())
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			html(w, 200, `<a href="/catalog">Browse</a>`)
+		case "/catalog":
+			html(w, 200, `<a href="/products?code=de">Deutsch</a><a href="/more">More</a>`)
+		case "/products", "/more":
+			html(w, 200, "<h1>Products</h1>")
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	db, err := storage.Open("run.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Conn().Exec(`CREATE TRIGGER refuse BEFORE INSERT ON url_attempts WHEN NEW.normalized_url LIKE '%/more' BEGIN SELECT RAISE(ABORT,'write error'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tryRun(t, "crawl run http://127.0.0.1:9011/ --delay 0"); err == nil || !strings.Contains(err.Error(), "write error") {
+		t.Fatal("fixture failed", err)
+	}
+	products := func() int {
+		var n int
+		err := db.Conn().QueryRow(`SELECT count(*) FROM saved_pages WHERE run_id=1 AND normalized_url LIKE '%/products?%'`).Scan(&n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if products() != 1 {
+		t.Fatal("fixture did not save the product")
+	}
+	if _, err = db.Conn().Exec("DROP TRIGGER refuse"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tryRun(t, "crawl resume --run 1 --pause-after 1"); err != nil {
+		if products() == 0 {
+			t.Error("refused resume lost the product")
+		}
+		return
+	}
+	mustRun(t, "crawl resume --run 1")
+	if products() != 1 {
+		t.Error("two successful resumes lost the saved product")
 	}
 }

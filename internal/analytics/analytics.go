@@ -431,7 +431,7 @@ func SummarizeLongitudinal(snapshots []seo.AnalyticsSnapshot) *LongitudinalSumma
 	}
 	// Compare only periods of one source and property. Others count something else.
 	for _, prev := range slices.Backward(ordered[:len(ordered)-1]) {
-		if prev.Source != latest.Source || prev.PropertyID != latest.PropertyID || prev.PeriodEnd == latest.PeriodEnd || prev.PeriodEnd > cmp.Or(latest.PeriodStart, latest.PeriodEnd) || !similarLength(prev, latest) {
+		if prev.Source != latest.Source || prev.PropertyID != latest.PropertyID || prev.PeriodEnd >= cmp.Or(latest.PeriodStart, latest.PeriodEnd) || !similarLength(prev, latest) {
 			continue
 		}
 		a, b := prev.Metrics, latest.Metrics

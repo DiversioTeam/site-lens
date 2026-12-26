@@ -355,7 +355,14 @@ func TestWriteRecovery(t *testing.T) {
 			if pages, _ := db.ListPages(1); row.State != "failed" || len(pages) != 2 {
 				t.Fatal(row.State, len(pages))
 			}
-			ordinaryCLI(t, "crawl", "resume", "--run", "1")
+			interruptRun(t)
+			if err := run([]string{"--db", "run.db", "crawl", "resume", "--run", "1"}); err == nil || !strings.Contains(err.Error(), "--read-again") {
+				t.Error("nobody agreed to read pages again", err)
+			}
+			if pages, _ := db.ListPages(1); len(pages) != 2 {
+				t.Error("saved pages are missing", len(pages))
+			}
+			ordinaryCLI(t, "crawl", "resume", "--run", "1", "--read-again")
 			row, _ = db.GetRun(1)
 			a, _ := db.ListAttempts(1)
 			l, _ := db.ListLinks(1)

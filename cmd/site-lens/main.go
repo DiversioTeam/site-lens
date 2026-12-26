@@ -364,7 +364,7 @@ Crawl commands:
   profile validate    --file <profile.json> [--as-of <YYYY-MM-DD>]
   audit               <url> [--no-sitemaps] [--user-agent <name>] [--max-urls <n>] [--delay <s>] [--out <new-folder>]
   crawl run           <url> [--user-agent <name>] [--profile <profile.json>] [--workers <n>] [--capture-validators] [--revalidate <run-id>] [--pause-after <n>] [--pause-on-interrupt] [--project <slug>] [--max-urls <n>] [--depth <n>] [--delay <s>] [--sitemap <url>[,<url>...]] [--discover-sitemaps] [--inventory <file.json>] [--revision <id>] [--locale-profile <name>] [--render-plan <file.json> --render-worker <trusted-worker.mjs>]
-  crawl resume        --run <id> [--pause-after <n>] [--pause-on-interrupt] [--revision <expected>] [--render-worker <trusted-worker.mjs>]
+  crawl resume        --run <id> [--read-again] [--pause-after <n>] [--pause-on-interrupt] [--revision <expected>] [--render-worker <trusted-worker.mjs>]
   crawl ai-readiness  <url> [--format text|json]
   crawl issues        --run <id> [--rule <code>] [--url <page-url>]
   crawl rules         [--rule <code>]
@@ -784,7 +784,7 @@ func cmdCrawl(args []string, globalFlags map[string]string) error {
 	}
 	switch sub {
 	case "resume":
-		if err := validateFlags(args, "run revision pause-after render-worker", "pause-on-interrupt", 1); err != nil {
+		if err := validateFlags(args, "run revision pause-after render-worker", "pause-on-interrupt read-again", 1); err != nil {
 			return fmt.Errorf("crawl resume: %w", err)
 		}
 		return cmdCrawlResume(fl, globalFlags)
@@ -1064,9 +1064,6 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	}
 	known, err := hasSite(db, proj.ID, domain)
 	if err != nil {
-		return err
-	}
-	if err := db.MoveSite(proj.ID, 0, otherName(domain), normalize.RedactURL(rawURL), domain); err != nil {
 		return err
 	}
 	site, err := resolveSite(db, proj.ID, normalize.RedactURL(rawURL), domain)
@@ -1428,7 +1425,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 			// everything as it is. Only a resume that passed its checks may read
 			// pages again, and it counts the requests that were already sent.
 			got, recoveryErr := db.RecoverRun(run.ID, func(c seo.CrawlCheckpoint, r storage.Recovery) (seo.CrawlCheckpoint, error) {
-				if r.Pages > 0 || len(r.Requests) > 0 {
+				if r.Pages+r.Answers > 0 || len(r.Requests) > 0 {
 					return c, errWorkAtStake
 				}
 				return c, nil

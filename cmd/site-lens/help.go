@@ -39,7 +39,7 @@ Usage:
                       [--locale-profile <name>] [--capture-validators] [--revalidate <run-id>]
                       [--pause-after <n>] [--pause-on-interrupt]
                       [--render-plan <file.json> --render-worker <trusted-worker.mjs>]
-  site-lens crawl resume --run <id> [--pause-after <n>] [--pause-on-interrupt]
+  site-lens crawl resume --run <id> [--read-again] [--pause-after <n>] [--pause-on-interrupt]
                          [--revision <expected>] [--render-worker <trusted-worker.mjs>]
   site-lens crawl ai-readiness <url> [--format text|json]
   site-lens crawl issues --run <id> [--rule <code>] [--url <page-url>]
