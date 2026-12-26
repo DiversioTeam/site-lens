@@ -10,6 +10,7 @@
 - The owner report lists pages that ask search engines not to list them, so the owner can check them.
 - Tracking pixels need no text description. A working skip link or a short menu turns a missing main area into a note. A repeated field ID is named as the cause.
 - A small audit stops after 20 sitemap files once it has five addresses for each page it may read. The advice to check more pages says how long that takes.
+- `crawl list` works without a project. `report export` counts warnings and notes as the report does. Names keep a word together when part of it has its own style.
 - An audit follows a site that adds `www` over plain HTTP and then returns to HTTPS.
 - Comparisons count each page once. A copy that now forwards or fails settles the finding. A new copy no longer reads as a repaired canonical tag. The navigation graph follows HTML refreshes.
 - An audit tries a refused address (HTTP 429) only once more, and the owner report no longer calls it failed. A sample reads other pages before another view of the same list. Printed commands repeat the path that started the program.

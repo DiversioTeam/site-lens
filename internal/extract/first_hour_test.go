@@ -693,3 +693,21 @@ func TestRepeatedIDWithAHint(t *testing.T) {
 		t.Error(err, got)
 	}
 }
+
+func TestNamesKeepWordsTogether(t *testing.T) {
+	for markup, want := range map[string]string{
+		`S<span>t</span>. JOHN wines`:         "St. JOHN wines",
+		`Our <b>new</b> menu`:                 "Our new menu",
+		`<b>Our </b>menu`:                     "Our menu",
+		`<span>News</span><span>Sport</span>`: "News Sport",
+		`News<br>Sport`:                       "News Sport",
+		`News<img src="/x" alt="Photo">Sport`: "News Photo Sport",
+		`H<sub>2</sub>O`:                      "H2O",
+		`Menu<span hidden>x</span>Close`:      "Menu Close",
+	} {
+		x, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<h1>`+markup+`</h1>`))
+		if err != nil || x.H1 != want {
+			t.Errorf("%v %s: %q", err, markup, x.H1)
+		}
+	}
+}

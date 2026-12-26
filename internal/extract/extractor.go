@@ -851,6 +851,23 @@ func presentationConflict(n *html.Node) bool {
 func accessibleName(n *html.Node, ids map[string]*html.Node) string {
 	return nameFrom(n, ids, false)
 }
+
+// sameWord reports text that runs on into an inline element, as in S<b>t</b>.
+func sameWord(a, b *html.Node) bool {
+	inline := func(n *html.Node) bool {
+		switch n.Data {
+		case "span", "b", "i", "em", "strong", "small", "sup", "sub", "u", "mark", "abbr", "font":
+			return true
+		}
+		return n.Type == html.TextNode
+	}
+	if a.NextSibling != b || a.Type != html.TextNode && b.Type != html.TextNode || !inline(a) || !inline(b) {
+		return false
+	}
+	left, right := rawTextContent(a), rawTextContent(b)
+	return left != "" && right != "" && strings.TrimRight(left, " \t\r\n\f") == left && strings.TrimLeft(right, " \t\r\n\f") == right
+}
+
 func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 	if inLabel && n.Type == html.ElementNode {
 		switch n.Data {
@@ -889,6 +906,7 @@ func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 		return cleanText(attr(n, "title"))
 	}
 	var parts []string
+	var last *html.Node
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		if hiddenUpTo(c, n, true) {
 			continue
@@ -897,7 +915,12 @@ func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 			continue
 		}
 		if part := nameFrom(c, ids, inLabel || n.Data == "label"); part != "" {
-			parts = append(parts, part)
+			if last != nil && sameWord(last, c) {
+				parts[len(parts)-1] += part
+			} else {
+				parts = append(parts, part)
+			}
+			last = c
 		}
 	}
 	if name := cleanText(strings.Join(parts, " ")); name != "" {

@@ -46,7 +46,7 @@ Usage:
   site-lens crawl issues --run <id> [--rule <code>] [--url <page-url>]
   site-lens crawl rules [--rule <code>]
   site-lens crawl status --run <id>
-  site-lens crawl list --project <slug>
+  site-lens crawl list [--project <slug>]
 
 Use --user-agent only on your own sites.
 `,

@@ -344,3 +344,20 @@ func TestRequestsFitTheElement(t *testing.T) {
 		t.Errorf("%+v %v", row, d.Health.Causes)
 	}
 }
+
+func TestShareSummaryUsesTheSeverityOfTheRun(t *testing.T) {
+	r := sampledRun(1, "https://site.test/", "https://site.test/a", "https://site.test/b")
+	for _, p := range r.Pages {
+		r.Issues = append(r.Issues, finding(p.URL, "main_landmark_missing"))
+	}
+	r.Issues[2].Severity = seo.IssueInfo
+	note := finding("https://site.test/b", "noindex_robots_meta")
+	note.Severity = seo.IssueInfo
+	r.Issues = append(r.Issues, note)
+	d := Build(r, BuildOptions{})
+	for _, m := range shareView(d).Findings {
+		if want := map[string]int{"error": 0, "warning": 2, "info": 2}[m.Key]; m.Count != want {
+			t.Error(m, want)
+		}
+	}
+}

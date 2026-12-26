@@ -321,3 +321,12 @@ func TestForwardingDestinations(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestCrawlListWithoutAProject(t *testing.T) {
+	t.Chdir(t.TempDir())
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `<html><p>Text`) })
+	ordinaryCLI(t, "audit", "https://site.test", "--no-sitemaps", "--delay", "0", "--out", "rep")
+	if got := ordinaryCLI(t, "crawl", "list"); !strings.Contains(got, "Site: site.test") || !strings.Contains(got, "completed") {
+		t.Error(got)
+	}
+}

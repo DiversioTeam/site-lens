@@ -464,7 +464,7 @@ site-lens crawl ai-readiness <url> [--format text|json]
 site-lens crawl rules [--rule <code>]
 site-lens crawl issues --run <id> [--rule <code>] [--url <page-url>]
 site-lens crawl status --run <id>
-site-lens crawl list --project <slug>
+site-lens crawl list
 
 # Reports, Diffs, Queries & Release Checks
 site-lens report generate --run <id> [--compare <base-id>] [--out <dir>] [--format all|json|markdown|stakeholder|technical] [--read-only] [--re-eval]
