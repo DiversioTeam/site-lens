@@ -285,7 +285,7 @@ func parseFlags(args []string) (map[string]string, []string) {
 			continue
 		}
 
-		if key == "no-sitemaps" || key == "discover-sitemaps" || key == "pause-on-interrupt" || key == "capture-validators" {
+		if isSwitch("", arg) && (i+1 == len(args) || !isSwitchValue(args[i+1])) {
 			setCommandFlag(flags, key, flagValueTrue)
 			continue
 		}
@@ -1370,7 +1370,6 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	fmt.Printf("Results for run %d:\n", run.ID)
 	fmt.Printf("  Duration:       %s\n", elapsed.Round(time.Second))
 	fmt.Println(" ", crawl.FormatProgress(stats.Attempted, runtimeCfg.MaxURLs, stats.SavedPages, stats.QueueLen, stats.FailedAttempts, stats.NotAllowed))
-	fmt.Printf("  Failed:         %d\n", stats.FailedAttempts-stats.NotAllowed)
 	fmt.Printf("  Max depth:      %d\n", stats.MaxDepth)
 
 	if stats.Attempted > 0 {
