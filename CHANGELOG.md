@@ -4,6 +4,11 @@
 
 ### Crawl and report corrections
 
+- Crawls can share a database. List and status commands open it read-only.
+- Interrupting a crawl saves progress. Long waits defer one site at a time.
+- Check sitemap warnings and page errors in the crawl results.
+- Project and analytics commands check flags, dates and counts before writing.
+
 - Rule version 18 warns about indexable pages with no visible source text.
 - Version 19 checks JSON-LD context and shape. It adds warnings for canonical loops, broken preferred addresses and invalid alternate language tags.
 - Version 20 separates failed redirects from working ones and counts links to other ports as external.

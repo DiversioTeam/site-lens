@@ -293,3 +293,25 @@ The [request policy](crawler-robots.md) applies to every hop and auxiliary file.
 ## Capture evidence for check
 
 With `--revision`, a crawl that saves no page but gets an HTTP response prints the reason to stderr and exits 0. Let `check` decide. Without a response or without `--revision`, saving no page means exit 1.
+
+## Input checks
+
+Give each flag its own value. Use a single folder name for a project slug.
+If a database file has the same name as a command, use an explicit path
+such as `--db ./crawl`. Unknown flags, repeated values for a single option
+and missing values stop the command before it opens a database.
+
+Analytics imports require real dates in YYYY-MM-DD format. The end date
+can equal the start date. Counts must be zero or more, including counts
+for each page and referral source.
+
+## Database and recovery
+
+Choose a new path or an existing Site Lens database. The CLI checks
+the file before it writes. Two crawls can share a local database.
+If a writer stays busy, wait for it to finish and try again.
+Project lists, crawl lists and status checks open the file read-only.
+
+Press Ctrl-C once and wait for the resume command. SIGTERM also asks
+for a pause. After a power failure, check `crawl status` and follow
+the [recovery steps](crawl-resume.md).

@@ -677,11 +677,21 @@ func cmdAnalytics(args []string, globalFlags map[string]string) error {
 	if _, requested := fl["read-only"]; requested && (sub == "import" || sub == "import-observations" || sub == "fetch") {
 		return fmt.Errorf("analytics %s cannot write with --read-only", sub)
 	}
+	specs := map[string]struct{ values, switches string }{
+		"import-observations": {"site file data", ""},
+		"fetch":               {"site file token-env", ""},
+		"observations":        {"site source scope", "history read-only"},
+		"compare":             {"site base target", "read-only"},
+		"import":              {"site file source", ""},
+		"summary":             {"site format", "read-only"},
+	}
+	if spec, ok := specs[sub]; ok {
+		if err := validateFlags(args, spec.values, spec.switches, 1); err != nil {
+			return fmt.Errorf("analytics %s: %w", sub, err)
+		}
+	}
 	switch sub {
 	case "import-observations", "fetch", "observations", "compare":
-		if len(positional) != 1 {
-			return fmt.Errorf("analytics %s: unexpected arguments", sub)
-		}
 		return cmdObservations(sub, fl, globalFlags)
 	case "import":
 		return cmdAnalyticsImport(fl, globalFlags)

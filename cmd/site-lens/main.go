@@ -51,6 +51,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime/debug"
 	"sort"
 	"strconv"
@@ -235,6 +236,10 @@ func extractGlobalFlags(args []string) (map[string]string, []string, error) {
 			err = fmt.Errorf("duplicate global flag --%s", key)
 		}
 		if !inline && i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
+			if _, command := commandHelpText[args[i+1]]; len(remaining) == 0 && command {
+				err = fmt.Errorf("--%s requires a file path before %s", key, args[i+1])
+				continue
+			}
 			i++
 			value = args[i]
 		}
@@ -566,12 +571,22 @@ func cmdProject(args []string, globalFlags map[string]string) error {
 
 	switch sub {
 	case "init":
+		if err := validateFlags(args, "name slug url", "", 1); err != nil {
+			return err
+		}
 		return cmdProjectInit(fl, globalFlags)
 	case "list":
+		if err := validateFlags(args, "", "read-only", 1); err != nil {
+			return err
+		}
 		return cmdProjectList(fl, globalFlags)
 	default:
 		return fmt.Errorf("project: unknown subcommand %q (try init, list)", sub)
 	}
+}
+
+func validProjectSlug(slug string) bool {
+	return filepath.IsLocal(slug) && filepath.Base(slug) == slug && slug != "." && !strings.ContainsAny(slug, "\\\x00") && len(slug) <= 255
 }
 
 func cmdProjectInit(flags map[string]string, globalFlags map[string]string) error {
@@ -580,6 +595,18 @@ func cmdProjectInit(flags map[string]string, globalFlags map[string]string) erro
 		return fmt.Errorf("project init: --slug is required")
 	}
 
+	if !validProjectSlug(slug) {
+		return fmt.Errorf("use one folder name for --slug, such as my-site")
+	}
+	var normalizedURL string
+	var u *url.URL
+	if siteURL := flags["url"]; siteURL != "" {
+		var err error
+		normalizedURL, u, err = ensureHTTPURL(siteURL)
+		if err != nil {
+			return fmt.Errorf("check the site URL in --url: %w", err)
+		}
+	}
 	name := flags["name"]
 	if name == "" {
 		name = slug
@@ -597,11 +624,7 @@ func cmdProjectInit(flags map[string]string, globalFlags map[string]string) erro
 	}
 	fmt.Printf("Created project %q (id=%d, name=%q)\n", proj.Slug, proj.ID, proj.Name)
 
-	if siteURL := flags["url"]; siteURL != "" {
-		normalizedURL, u, err := ensureHTTPURL(siteURL)
-		if err != nil {
-			return fmt.Errorf("parse URL %q: %w", siteURL, err)
-		}
+	if u != nil {
 		site, err := db.CreateSite(proj.ID, normalize.Redact(normalizedURL), u.Host, "")
 		if err != nil {
 			return fmt.Errorf("create site: %w", err)
@@ -663,6 +686,14 @@ func cmdCrawl(args []string, globalFlags map[string]string) error {
 		}
 		return cmdCrawlRun(fl, positional[1:], globalFlags, nil)
 	case "ai-readiness":
+		if err := validateFlags(args, "format", "", 2); err != nil {
+			return err
+		}
+		switch strings.ToLower(fl["format"]) {
+		case "", "text", "json":
+		default:
+			return fmt.Errorf("use --format text or json")
+		}
 		return cmdCrawlAIReadiness(fl, positional[1:])
 	case "issues", "rules":
 		values := "rule"
@@ -686,8 +717,17 @@ func cmdCrawl(args []string, globalFlags map[string]string) error {
 		return cmdCrawlIssues(fl, globalFlags)
 
 	case "status":
+		if err := validateFlags(args, "run", "read-only", 1); err != nil {
+			return err
+		}
 		return cmdCrawlStatus(fl, globalFlags)
 	case "list":
+		if err := validateFlags(args, "project", "read-only", 1); err != nil {
+			return err
+		}
+		if fl["project"] == "" {
+			return fmt.Errorf("crawl list requires --project")
+		}
 		return cmdCrawlList(fl, globalFlags)
 	default:
 		return fmt.Errorf("crawl: unknown subcommand %q (try run, resume, ai-readiness, issues, rules, status, list)", sub)
@@ -768,6 +808,9 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 	}
 	domain := parsedURL.Host
 
+	if slug := flags["project"]; slug != "" && !validProjectSlug(slug) {
+		return fmt.Errorf("use one folder name for --project, such as my-site")
+	}
 	sitemapURLs, err := sitemapURLsFromFlags(flags)
 	if err != nil {
 		return err

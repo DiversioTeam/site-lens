@@ -302,3 +302,29 @@ func TestListNeverCreatesDatabase(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingValuesDoNotCreateProjects(t *testing.T) {
+	for _, args := range [][]string{
+		{"project", "init", "--slug", "--name", "Test"},
+		{"project", "init", "--slug", "safe", "--url"},
+		{"project", "init", "--slug", "../bad"},
+		{"project", "init", "--slug", "safe", "--bogus", "1"},
+		{"project", "init", "--slug", "safe", "--url", "file:///bad"},
+		{"project", "list", "--bogus"},
+		{"crawl", "list", "--project"},
+		{"crawl", "status", "--run", "1", "--bogus"},
+		{"analytics", "summary", "--site", "1", "--format"},
+	} {
+		path := filepath.Join(t.TempDir(), "test.db")
+		err := run(append([]string{"--db", path}, args...))
+		if err == nil || (!strings.Contains(err.Error(), "--") && !strings.Contains(err.Error(), "slug") && !strings.Contains(err.Error(), "URL")) {
+			t.Errorf("%v: %v", args, err)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("%v opened a database", args)
+		}
+	}
+	if _, _, err := extractGlobalFlags([]string{"--db", "crawl", "run", "http://127.0.0.1:1"}); err == nil {
+		t.Error("lost crawl subcommand")
+	}
+}

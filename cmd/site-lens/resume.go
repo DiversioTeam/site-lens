@@ -32,8 +32,7 @@ func pauseAfter(flags map[string]string) (int, error) {
 	return n, nil
 }
 
-// With explicit opt-in the first interrupt requests a durable boundary. A
-// second interrupt or SIGTERM retains the CLI's ordinary cancellation path.
+// Either signal requests a pause. A second signal cancels the run.
 func crawlContext(flags map[string]string) (context.Context, func(), <-chan struct{}) {
 	ctx, cancel := context.WithCancel(context.Background())
 	pause := make(chan struct{})

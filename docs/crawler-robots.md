@@ -94,8 +94,10 @@ Each scheduler caches by origin for at most 24 hours. A shorter
 `Cache-Control: max-age`, `no-cache` or `no-store` shortens that window.
 An expired entry is refreshed before a decision. Failures are cached for
 one minute, except HTTP 429. The client accepts seconds or an HTTP date
-in `Retry-After`, bounds the wait to one second through one hour and
-honors cancellation and request deadlines.
+in `Retry-After`. For a wait of at most one minute, page requests may
+retry within the configured limit. Longer waits defer the remaining
+addresses on that origin for this crawl. Look for `rate_limited` in
+coverage. Other origins can continue.
 
 ## Matching and evidence
 
