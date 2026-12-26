@@ -74,13 +74,28 @@ func unsafeCheckpointValue(raw string) bool {
 	if !utf8.ValidString(raw) || normalize.Redact(raw) != raw || redactedToken.MatchString(raw) {
 		return true
 	}
-	if !strings.ContainsAny(raw, "?#") {
-		return false
-	}
-	for _, field := range strings.FieldsFunc(raw, func(r rune) bool { return strings.ContainsRune("?#&;", r) }) {
-		key, value, ok := strings.Cut(field, "=")
-		if ok && normalize.SecretField(key, value) {
+	i := strings.IndexAny(raw, "?#")
+	return i >= 0 && (secretField(raw[:i], true) || secretField(raw[i+1:], true))
+}
+
+// secretField finds what Redact had to leave alone. It works on addresses in
+// text, where a quote or a second question mark can end a match. An identifier
+// must fill its field, because the rest may belong to the secret. With empty,
+// the name of a secret is enough.
+func secretField(query string, empty bool) bool {
+	for _, field := range strings.FieldsFunc(query, func(r rune) bool { return strings.ContainsRune("&#;", r) }) {
+		// The value can be an address with a query of its own.
+		if name, value, ok := strings.Cut(field, "="); ok && strings.Contains(value, "?") && normalize.SecretField(name, value) {
 			return true
+		}
+		for part := range strings.SplitSeq(field, "?") {
+			name, value, ok := strings.Cut(part, "=")
+			if len(value) == len("redacted-")+32 && redactedToken.MatchString(value) && strings.HasSuffix(field, value) {
+				continue
+			}
+			if ok && (empty || value != "") && (redactedToken.MatchString(value) || normalize.SecretField(name, value)) {
+				return true
+			}
 		}
 	}
 	return false
@@ -105,23 +120,8 @@ func unsafeCheckpointReference(key string) bool {
 	if !utf8.ValidString(key) || normalize.Redact(key) != key {
 		return true
 	}
-	// Redact also works on URLs embedded in prose, where a quote or a
-	// second question mark may terminate a visible match. Reject partial
-	// replacements in a query field instead of saving an ambiguous suffix.
 	i := strings.IndexAny(key, "?#")
-	if i < 0 {
-		return false
-	}
-	for _, field := range strings.FieldsFunc(key[i+1:], func(r rune) bool { return strings.ContainsRune("&#;", r) }) {
-		name, value, ok := strings.Cut(field, "=")
-		if !ok || value == "" || len(value) == len("redacted-")+32 && redactedToken.MatchString(value) {
-			continue
-		}
-		if redactedToken.MatchString(value) || normalize.SecretField(name, value) {
-			return true
-		}
-	}
-	return false
+	return i >= 0 && secretField(key[i+1:], false)
 }
 
 func (s *Scheduler) snapshotPolicies() map[string]checkpointPolicy {

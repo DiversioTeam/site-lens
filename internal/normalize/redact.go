@@ -12,7 +12,8 @@ var (
 	// A name and password end before a bracket, a quote or a sign such as a long
 	// dash. Text can hold an address and an email address side by side.
 	userInfo   = regexp.MustCompile(`(?i)((?:https?:|^|[\s"'(<=,;])//)(?:[!$-.0-;=@A-Z\[-~]|\p{L}|\p{M}|\p{N})+@`)
-	queryField = regexp.MustCompile(`[?&#;][^/?&;#=\s"<>]+=[^?&;#\s"'<>]*`)
+	// In a path, a parameter after a semicolon ends at the next segment.
+	queryField = regexp.MustCompile(`(?:[?&#][^?&;#=\s"<>]*|;[^/?&;#=\s"<>]+)=[^?&;#\s"'<>]*`)
 	// Words that name a secret wherever they stand in a parameter name. "code" and
 	// "key" do so only alone or beside a word such as api: country_code and
 	// sort_key are ordinary.
@@ -44,25 +45,20 @@ func Redact(s string) string {
 		}
 		name, value, _ := strings.Cut(s[start:end], "=")
 		key, err := url.QueryUnescape(name[1:])
-		if err == nil && !credential(key, value) {
-			if !encodedSecret(value) {
-				continue
-			}
-			out.WriteString(s[written : start+len(name)+1])
-			out.WriteString(opaque(value))
-			written = end
-			continue
-		}
 		// A second question mark can belong to the value. Scan past it
-		// only for credentials, so nested links in plain values are still checked.
+		// only for a secret, so nested links in plain values are still checked.
+		tail := ""
 		if name[0] != ';' && end < len(s) && s[end] == '?' {
-			tail := s[end:]
+			tail = s[end:]
 			if i := strings.IndexAny(tail, "&;# \t\r\n\f\"'<>"); i >= 0 {
 				tail = tail[:i]
 			}
-			value += tail
-			end += len(tail)
 		}
+		if err == nil && !credential(key, value) && !encodedSecret(value+tail) {
+			continue
+		}
+		value += tail
+		end += len(tail)
 		if name[0] == ';' {
 			// A session ID in a path ends at the next segment.
 			switch strings.ToLower(key) {
