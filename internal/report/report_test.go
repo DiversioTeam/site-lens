@@ -117,7 +117,7 @@ func TestBuildCompareAndRenderAllFormats(t *testing.T) {
 	if len(data.Trend) != 2 {
 		t.Fatalf("len(Trend) = %d, want 2", len(data.Trend))
 	}
-	if data.Analytics == nil || data.Analytics.Deltas.AIReferralSessions != 45 {
+	if data.Analytics == nil || *data.Analytics.Deltas.AIReferralSessions != 45 {
 		t.Fatalf("analytics = %+v, want +45 AI referral sessions", data.Analytics)
 	}
 
@@ -139,7 +139,7 @@ func TestBuildCompareAndRenderAllFormats(t *testing.T) {
 	}
 
 	md := RenderMarkdown(data)
-	for _, want := range []string{"example.com", "Run Comparison (Run #1 -> Run #2)", "Longitudinal Crawl Trend", "AI / LLM Referrals"} {
+	for _, want := range []string{"example.com", "Run Comparison (Run #1 -> Run #2)", "Longitudinal Crawl Trend", "AI referrals"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("markdown missing %q", want)
 		}

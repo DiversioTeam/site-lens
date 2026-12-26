@@ -1,6 +1,12 @@
 // Package seo defines shared domain types for Site Lens.
 package seo
 
+import (
+	"reflect"
+	"slices"
+	"strings"
+)
+
 import "time"
 
 // RunState represents the explicit lifecycle states of a crawl run.
@@ -460,6 +466,10 @@ const (
 // a reporting window so Site Lens can track search, engagement, and AI/LLM
 // referral performance longitudinally across the year.
 type AnalyticsSnapshotMetrics struct {
+	// Measured names the fields that the source supplied, zeros included. Older
+	// snapshots lack it, so a zero there may also be a missing number.
+	Measured []string `json:"measured,omitempty"`
+
 	// Search Console metrics
 	Clicks            int64   `json:"clicks,omitempty"`
 	Impressions       int64   `json:"impressions,omitempty"`
@@ -480,6 +490,20 @@ type AnalyticsSnapshotMetrics struct {
 	AIReferralKeyEvents int64   `json:"ai_referral_key_events,omitempty"`
 	AIReferralConvRate  float64 `json:"ai_referral_conversion_rate,omitempty"`
 	AIUniqueLandingURLs int64   `json:"ai_unique_landing_urls,omitempty"`
+}
+
+// Has reports whether the field with this JSON name holds a measurement.
+func (m AnalyticsSnapshotMetrics) Has(name string) bool {
+	if slices.Contains(m.Measured, name) {
+		return true
+	}
+	v := reflect.ValueOf(m)
+	for i := range v.NumField() {
+		if key, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("json"), ","); key == name && name != "measured" {
+			return !v.Field(i).IsZero()
+		}
+	}
+	return false
 }
 
 // AnalyticsPageMetric records page-level search, traffic, backlink, or AI

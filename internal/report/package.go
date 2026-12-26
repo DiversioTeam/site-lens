@@ -2,6 +2,7 @@ package report
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,20 +21,21 @@ const (
 
 // PackageManifest describes one dated, reproducible report package on disk.
 type PackageManifest struct {
-	RunKey          string           `json:"run_key,omitempty"`
-	ProjectSlug     string           `json:"project_slug"`
-	SiteDomain      string           `json:"site_domain"`
-	RunID           int64            `json:"run_id"`
-	CompareRunID    *int64           `json:"compare_run_id,omitempty"`
-	ReportDate      string           `json:"report_date"`
-	PackageDir      string           `json:"package_dir"`
-	Provenance      ReportProvenance `json:"provenance"`
-	Files           []string         `json:"files"`
-	CurrentLink     string           `json:"current_link,omitempty"`
-	StakeholderFile string           `json:"stakeholder_file"`
-	TechnicalFile   string           `json:"technical_file"`
-	SummaryFile     string           `json:"summary_file"`
-	RawDataFile     string           `json:"raw_data_file"`
+	RunKey          string            `json:"run_key,omitempty"`
+	Checksums       map[string]string `json:"sha256,omitempty"` // finds files that somebody edited
+	ProjectSlug     string            `json:"project_slug"`
+	SiteDomain      string            `json:"site_domain"`
+	RunID           int64             `json:"run_id"`
+	CompareRunID    *int64            `json:"compare_run_id,omitempty"`
+	ReportDate      string            `json:"report_date"`
+	PackageDir      string            `json:"package_dir"`
+	Provenance      ReportProvenance  `json:"provenance"`
+	Files           []string          `json:"files"`
+	CurrentLink     string            `json:"current_link,omitempty"`
+	StakeholderFile string            `json:"stakeholder_file"`
+	TechnicalFile   string            `json:"technical_file"`
+	SummaryFile     string            `json:"summary_file"`
+	RawDataFile     string            `json:"raw_data_file"`
 }
 
 // WritePackage writes report.json, summary.md, stakeholder.html,
@@ -124,20 +126,25 @@ func WritePackage(data ReportData, packageDir string, updateCurrentPointer bool)
 		}
 		manifest.CurrentLink = filepath.Join(filepath.Dir(packageDir), "current")
 	}
-	manifestBytes, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		return nil, fmt.Errorf("marshal manifest: %w", err)
-	}
-	files := []struct {
+	type file struct {
 		name string
 		data []byte
-	}{
+	}
+	files := []file{
 		{FileReportJSON, append(jsonBytes, '\n')},
 		{FileSummaryMarkdown, []byte(md)},
 		{FileStakeholderHTML, []byte(stakeholderHTML)},
 		{FileTechnicalHTML, []byte(technicalHTML)},
-		{FileManifestJSON, append(manifestBytes, '\n')},
 	}
+	manifest.Checksums = make(map[string]string, len(files))
+	for _, f := range files {
+		manifest.Checksums[f.name] = fmt.Sprintf("%x", sha256.Sum256(f.data))
+	}
+	manifestBytes, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("marshal manifest: %w", err)
+	}
+	files = append(files, file{FileManifestJSON, append(manifestBytes, '\n')})
 	// Fresh owner-only files also protect a hard-linked destination and drop the
 	// broader permissions of a previous report. Write all of them first. A full disk then leaves the
 	// earlier package whole.

@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/DiversioTeam/site-lens/internal/analytics"
-	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 func TestChangeLines(t *testing.T) {
@@ -25,11 +24,15 @@ func TestChangeLines(t *testing.T) {
 }
 
 func TestAnalyticsZeroCounts(t *testing.T) {
-	for source, want := range map[seo.AnalyticsSource][]string{
-		seo.AnalyticsSourceGSC: {"GSC CLICKS", "GSC IMPRESSIONS", "EXT. BACKLINKS"}, seo.AnalyticsSourceGA4: {"WEB VIEWS", "AI REFERRAL SESSIONS"},
-		seo.AnalyticsSourceAIReferrals: {"AI REFERRAL SESSIONS"},
+	for source, want := range map[string][]string{
+		`{"clicks":0,"impressions":0,"external_backlinks":0}`: {"GSC CLICKS", "GSC IMPRESSIONS", "EXT. BACKLINKS"}, `{"views":0,"ai_referral_sessions":0}`: {"WEB VIEWS", "AI REFERRAL SESSIONS"},
+		`{"impressions":2400,"clicks":null}`: {"GSC IMPRESSIONS"}, `{}`: nil,
 	} {
-		html, err := RenderTechnicalHTML(ReportData{Analytics: &analytics.LongitudinalSummary{Latest: &seo.AnalyticsSnapshot{Source: source}}})
+		latest, err := analytics.ParseSnapshotJSON([]byte(`{"source":"combined","period_start":"2026-08-01","period_end":"2026-08-31","metrics":`+source+`}`), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		html, err := RenderTechnicalHTML(ReportData{Analytics: &analytics.LongitudinalSummary{Latest: &latest}})
 		if err != nil {
 			t.Fatal(err)
 		}

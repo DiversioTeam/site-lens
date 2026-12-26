@@ -125,6 +125,8 @@ def replay(binary, db, out, env, run_key=True):
     require(Path(manifest["package_dir"]) == out, "Wrong output path in manifest")
     if run_key:  # Releases up to 0.3.0 do not write one.
         require(re.fullmatch("[a-f0-9]{64}", manifest.get("run_key", "")), "Wrong run key in manifest")
+        require(manifest.pop("sha256", None) == {name: digest((out / name).read_bytes()) for name in manifest["files"] if name != "manifest.json"},
+                "Wrong checksums in manifest")
     # Keep every historical observation, denominator, version and sample.
     # Only the output directory and generation clock vary between invocations.
     report["provenance"]["generated_at"] = STAMP

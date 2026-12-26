@@ -91,13 +91,13 @@ func cmdCrawlAIReadiness(flags map[string]string, positional []string) error {
 		return printAll(string(encoded) + "\n")
 	}
 
-	fmt.Printf("Site AI/GEO Readiness: %s\n", check.BaseURL)
-	fmt.Printf("  robots.txt:  HTTP %d (%s)\n", check.RobotsStatus, check.RobotsURL)
-	fmt.Printf("  llms.txt:    HTTP %d (%d bytes, %s)\n", check.LLMSTxtStatus, check.LLMSTxtBytes, check.LLMSTxtURL)
+	printf("Site AI/GEO Readiness: %s\n", check.BaseURL)
+	printf("  robots.txt:  HTTP %d (%s)\n", check.RobotsStatus, check.RobotsURL)
+	printf("  llms.txt:    HTTP %d (%d bytes, %s)\n", check.LLMSTxtStatus, check.LLMSTxtBytes, check.LLMSTxtURL)
 	for _, note := range check.DocumentNotes() {
-		fmt.Printf("  %s\n", note)
+		printf("  %s\n", note)
 	}
-	fmt.Println("  AI Crawler Policies:")
+	println("  AI Crawler Policies:")
 	for _, c := range check.Crawlers {
 		status := c.AccessSummary()
 		switch status {
@@ -108,12 +108,12 @@ func cmdCrawlAIReadiness(flags map[string]string, positional []string) error {
 		case "unknown":
 			status = "UNKNOWN"
 		}
-		fmt.Printf("    %-20s %-10s %-7s %s (%s)\n", c.UserAgent, "["+string(c.Role)+"]", status, c.Target, c.Reason)
+		printf("    %-20s %-10s %-7s %s (%s)\n", c.UserAgent, "["+string(c.Role)+"]", status, c.Target, c.Reason)
 	}
 	if len(issues) > 0 {
-		fmt.Println("  Deterministic Findings:")
+		println("  Deterministic Findings:")
 		for _, iss := range issues {
-			fmt.Printf("    [%s] %s — %s\n", iss.Severity, iss.Code, iss.Details)
+			printf("    [%s] %s — %s\n", iss.Severity, iss.Code, iss.Details)
 		}
 	}
 	return nil
@@ -266,20 +266,20 @@ func cmdReportGenerate(flags map[string]string, globalFlags map[string]string) e
 		}
 		return err
 	}
-	fmt.Printf("Report package generated for %s (run #%d)\n", data.Site.BaseDomain, data.Run.ID)
-	fmt.Printf("  Directory:        %s\n", manifest.PackageDir)
+	printf("Report package generated for %s (run #%d)\n", data.Site.BaseDomain, data.Run.ID)
+	printf("  Directory:        %s\n", manifest.PackageDir)
 	if data.Health.Overall != nil {
-		fmt.Printf("  Health Scores:    Overall=%s  SEO=%s  Tech=%s  A11y=%s  AI/GEO=%s\n",
+		printf("  Health Scores:    Overall=%s  SEO=%s  Tech=%s  A11y=%s  AI/GEO=%s\n",
 			report.FormatScore(data.Health.Overall), report.FormatScore(data.Health.SEO), report.FormatScore(data.Health.Technical), report.FormatScore(data.Health.Accessibility), report.FormatScore(data.Health.AIGEO))
 	} else if data.SampleHealth.Overall != nil {
-		fmt.Println(" ", data.SampleScoreText())
+		println(" ", data.SampleScoreText())
 	}
 	if data.Health.UnavailableReason != "" {
-		fmt.Printf("  Site scores unavailable: %s\n", data.Health.UnavailableReason)
+		printf("  Site scores unavailable: %s\n", data.Health.UnavailableReason)
 	}
-	fmt.Printf("  Files:            %s\n", strings.Join(manifest.Files, ", "))
+	printf("  Files:            %s\n", strings.Join(manifest.Files, ", "))
 	if manifest.CurrentLink != "" {
-		fmt.Printf("  Current pointer:  %s\n", manifest.CurrentLink)
+		printf("  Current pointer:  %s\n", manifest.CurrentLink)
 	}
 	return nil
 }
@@ -387,7 +387,7 @@ func cmdCompare(args []string, globalFlags map[string]string) error {
 		case "json":
 			return json.NewEncoder(os.Stdout).Encode(diff)
 		case "markdown", "md", "text":
-			_, err = fmt.Print(report.LocaleComparisonMarkdown(diff))
+			err = printAll(report.LocaleComparisonMarkdown(diff))
 			return err
 		default:
 			return fmt.Errorf("unsupported locale comparison format")
@@ -777,7 +777,7 @@ func cmdAnalyticsImport(flags map[string]string, globalFlags map[string]string) 
 	if err != nil {
 		return fmt.Errorf("save analytics snapshot: %w", err)
 	}
-	fmt.Printf("Imported %s analytics snapshot #%d for %s (%s to %s)\n",
+	printf("Imported %s analytics snapshot #%d for %s (%s to %s)\n",
 		saved.Source, saved.ID, site.BaseDomain, saved.PeriodStart, saved.PeriodEnd)
 	return nil
 }
@@ -791,6 +791,9 @@ func cmdAnalyticsSummary(flags map[string]string, globalFlags map[string]string)
 	format := strings.ToLower(strings.TrimSpace(flags["format"]))
 	if format == "" {
 		format = "text"
+	}
+	if format != "text" && format != "json" {
+		return fmt.Errorf("analytics summary: unsupported --format %q (use text or json)", format)
 	}
 
 	db, _, err := openDBMode(globalFlags, readOnly)
@@ -824,23 +827,16 @@ func cmdAnalyticsSummary(flags map[string]string, globalFlags map[string]string)
 	}
 
 	if summary == nil || summary.Latest == nil {
-		fmt.Printf("No analytics snapshots recorded for %s.\n", site.BaseDomain)
+		printf("No analytics snapshots recorded for %s.\n", site.BaseDomain)
 		return nil
 	}
-	m := summary.Latest.Metrics
-	fmt.Printf("Analytics Longitudinal Summary — %s (%d snapshots)\n", site.BaseDomain, summary.SnapshotCount)
-	fmt.Printf("  Latest Window:     %s to %s (%s)\n", summary.Latest.PeriodStart, summary.Latest.PeriodEnd, summary.Latest.Source)
-	fmt.Printf("  GSC:               %d clicks | %d impressions | %d backlinks (%d domains)\n",
-		m.Clicks, m.Impressions, m.ExternalBacklinks, m.ReferringDomains)
-	fmt.Printf("  Web Analytics:     %d views | %d sessions | %d key events\n",
-		m.Views, m.Sessions, m.KeyEvents)
-	fmt.Printf("  AI/LLM Referrals:  %d sessions | %d key events (%.2f%% CVR)\n",
-		m.AIReferralSessions, m.AIReferralKeyEvents, m.AIReferralConvRate*100.0)
-	if summary.Deltas != nil {
-		fmt.Printf("  vs Previous:       Clicks %+d | Views %+d | AI Sessions %+d\n",
-			summary.Deltas.Clicks, summary.Deltas.Views, summary.Deltas.AIReferralSessions)
+	var out strings.Builder
+	fmt.Fprintf(&out, "Analytics summary for %s (%d snapshots)\n", site.BaseDomain, summary.SnapshotCount)
+	fmt.Fprintf(&out, "  Latest period: %s to %s (%s)\n", summary.Latest.PeriodStart, summary.Latest.PeriodEnd, summary.Latest.Source)
+	for _, line := range summary.Lines() {
+		fmt.Fprintf(&out, "  %s: %s\n", line.Name, line.Text)
 	}
-	return nil
+	return printAll(out.String())
 }
 
 func lookupSiteByRef(db *storage.DB, ref string) (*storage.Site, error) {

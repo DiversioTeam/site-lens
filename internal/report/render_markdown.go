@@ -222,26 +222,11 @@ func RenderMarkdown(data ReportData) string {
 
 	if data.Analytics != nil && data.Analytics.Latest != nil {
 		latest := data.Analytics.Latest
-		m := latest.Metrics
 		b.WriteString("## Search, Web & AI Referral Analytics\n\n")
 		fmt.Fprintf(&b, "- **Window:** `%s` to `%s` (source: `%s`, %d snapshots recorded)\n",
 			latest.PeriodStart, latest.PeriodEnd, latest.Source, data.Analytics.SnapshotCount)
-		if m.Clicks > 0 || m.Impressions > 0 || m.ExternalBacklinks > 0 {
-			fmt.Fprintf(&b, "- **Search Console:** %d clicks | %d impressions | %d external backlinks (%d referring domains)\n",
-				m.Clicks, m.Impressions, m.ExternalBacklinks, m.ReferringDomains)
-		}
-		if m.Views > 0 || m.Sessions > 0 || m.KeyEvents > 0 {
-			fmt.Fprintf(&b, "- **Web Analytics:** %d views | %d sessions | %d key events\n",
-				m.Views, m.Sessions, m.KeyEvents)
-		}
-		if m.AIReferralSessions > 0 || len(latest.AIEngines) > 0 {
-			fmt.Fprintf(&b, "- **AI / LLM Referrals:** %d sessions | %d key events (%.2f%% CVR) across %d landing URLs\n",
-				m.AIReferralSessions, m.AIReferralKeyEvents, m.AIReferralConvRate*100.0, m.AIUniqueLandingURLs)
-		}
-		if data.Analytics.Deltas != nil {
-			d := data.Analytics.Deltas
-			fmt.Fprintf(&b, "- **Period-over-Period Deltas:** Clicks %s | Views %s | AI Referral Sessions %s\n",
-				signedDelta(int(d.Clicks)), signedDelta(int(d.Views)), signedDelta(int(d.AIReferralSessions)))
+		for _, line := range data.Analytics.Lines() {
+			fmt.Fprintf(&b, "- **%s:** %s\n", line.Name, line.Text)
 		}
 		b.WriteString("\n")
 	}

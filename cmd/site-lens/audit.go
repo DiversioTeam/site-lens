@@ -118,50 +118,65 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 	if paused {
 		kind = "paused_audit"
 	}
+	if data.RunKey, err = reportRunKey(db.Path(), data); err != nil {
+		return err
+	}
+	// Another report can take an empty folder first. Then this one needs its own.
+	save := func(dir string) (*report.PackageManifest, error) {
+		undo, err := claimReportFolder(dir, data)
+		if err != nil {
+			return nil, err
+		}
+		m, err := saveBundle(db, data, dir, false, false, kind)
+		if m == nil {
+			undo()
+		}
+		return m, err
+	}
 	var manifest *report.PackageManifest
 	if digest != "" && auditDigest(dir) == digest {
-		manifest, err = saveBundle(db, data, dir, false, false, kind)
+		manifest, err = save(dir)
 	} else if a.out != "" {
 		if dir, err = a.directory(); err == nil {
-			manifest, err = saveBundle(db, data, dir, false, false, kind)
+			manifest, err = save(dir)
 		}
 	}
 	if manifest == nil && (a.resumed || a.out == "") {
 		if a.out != "" || digest != "" {
-			fmt.Println("The earlier report folder was changed or cannot be written. The new report is in another folder.")
+			println("The earlier report folder was changed or cannot be written. The new report is in another folder.")
 		}
 		a.out = ""
 		if dir, err = a.directory(); err == nil {
-			manifest, err = saveBundle(db, data, dir, false, false, kind)
+			manifest, err = save(dir)
 		}
 	}
 	if err != nil {
 		if manifest != nil {
-			fmt.Println(filepath.Join(dir, manifest.StakeholderFile))
+			println(filepath.Join(dir, manifest.StakeholderFile))
 		}
 		return fmt.Errorf("save report for run %d: %w. Choose a writable folder and run %s --db=%s report generate --run %d --out review", id, err, programName(), shellQuote(db.Path()), id)
 	}
 	if paused {
-		fmt.Println("Unfinished report")
-		fmt.Println(filepath.Join(dir, manifest.StakeholderFile))
+		println("Unfinished report")
+		println(filepath.Join(dir, manifest.StakeholderFile))
 		return nil
 	}
-	fmt.Printf("Run %d. ", id)
+	printf("Run %d. ", id)
 	for _, notice := range stats.Notices {
-		fmt.Print(notice, " ")
+		print(notice, " ")
 	}
-	fmt.Printf("%d read, %s saved, %d failed, %d waiting.", data.Run.Read, pageCount(stats.SavedPages), data.Run.Failed, data.Run.Waiting)
+	printf("%d read, %s saved, %d failed, %d waiting.", data.Run.Read, pageCount(stats.SavedPages), data.Run.Failed, data.Run.Waiting)
 	if n := data.Coverage.OutsideSeedPath; n != nil && *n > 0 {
-		fmt.Printf(" %d outside the starting path.", *n)
+		printf(" %d outside the starting path.", *n)
 	}
 	if data.Run.Elsewhere > 0 {
-		fmt.Printf(" %d on another site.", data.Run.Elsewhere)
+		printf(" %d on another site.", data.Run.Elsewhere)
 	}
 	if data.Run.Limited > 0 {
-		fmt.Printf(" %d cut short by the limits of this crawl.", data.Run.Limited)
+		printf(" %d cut short by the limits of this crawl.", data.Run.Limited)
 	}
 	if data.Run.NotAllowed > 0 {
-		fmt.Printf(" %d not allowed by robots.txt.", data.Run.NotAllowed)
+		printf(" %d not allowed by robots.txt.", data.Run.NotAllowed)
 	}
 	reason := data.Health.UnavailableReason
 	partial := data.Discovery != nil && data.Discovery.Partial
@@ -173,23 +188,23 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 		}
 	}
 	if data.Health.Overall == nil {
-		fmt.Print(" No score for the whole site.")
+		print(" No score for the whole site.")
 		switch reason {
 		case "Discovery sources are incomplete":
-			fmt.Print(" The list of pages may be incomplete.")
+			print(" The list of pages may be incomplete.")
 		case "Crawl ended with untested URLs":
 			if data.Run.Waiting > 0 {
-				fmt.Print(" Some addresses are still waiting.")
+				print(" Some addresses are still waiting.")
 			}
 		default:
-			fmt.Printf(" %s.", reason)
+			printf(" %s.", reason)
 		}
 	}
 	if data.SampleHealth.Overall != nil && data.Health.Overall == nil {
-		fmt.Printf(" Sample score %d/100.", *data.SampleHealth.Overall)
+		printf(" Sample score %d/100.", *data.SampleHealth.Overall)
 	}
 	if data.Health.Overall != nil {
-		fmt.Printf(" Score %d/100.", *data.Health.Overall)
+		printf(" Score %d/100.", *data.Health.Overall)
 	}
 	if partial {
 		for _, m := range data.Discovery.Manifests {
@@ -200,41 +215,41 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 				if err == nil && site != nil && other.Hostname() != site.Hostname() {
 					reason = "it is on another host"
 				}
-				fmt.Printf(" Skipped %s because %s. Check the sitemap address.", m.URL, reason)
+				printf(" Skipped %s because %s. Check the sitemap address.", m.URL, reason)
 			}
 		}
 	} else if stats.QueueLen > 0 && stats.Attempted == settings.MaxURLs && reason == "Crawl ended with untested URLs" {
 		n := stats.Attempted + stats.QueueLen
 		if n > min(settings.MaxRequests, settings.MaxRequestsPerOrigin) || stats.QueueLen > remaining {
-			fmt.Printf(" Check the request limits first (max_requests %d, max_requests_per_origin %d).", settings.MaxRequests, settings.MaxRequestsPerOrigin)
+			printf(" Check the request limits first (max_requests %d, max_requests_per_origin %d).", settings.MaxRequests, settings.MaxRequestsPerOrigin)
 		} else if len(stats.Notices) == 0 && data.Coverage.DispositionCounts["rate_limited"] == 0 && data.Coverage.DispositionCounts["robots_unavailable"] == 0 {
 			if data.Discovery != nil && data.Discovery.SampleLimit > 0 {
-				fmt.Print(" The site has more addresses than we counted.")
+				print(" The site has more addresses than we counted.")
 			}
-			fmt.Printf(" Try --max-urls %d to check more pages.", n)
+			printf(" Try --max-urls %d to check more pages.", n)
 			// People plan their day around a slow site.
 			wait := time.Duration(n) * pace
 			if limit := time.Duration(settings.MaxDurationSeconds) * time.Second; limit > 0 && wait > limit {
-				fmt.Print(" Raise max_duration_seconds as well.")
+				print(" Raise max_duration_seconds as well.")
 			}
 			if wait >= 90*time.Minute {
-				fmt.Printf(" That takes at least %.0f hours.", math.Ceil(wait.Hours()))
+				printf(" That takes at least %.0f hours.", math.Ceil(wait.Hours()))
 			} else if wait >= 2*time.Minute {
-				fmt.Printf(" That takes at least %.0f minutes.", math.Ceil(wait.Minutes()))
+				printf(" That takes at least %.0f minutes.", math.Ceil(wait.Minutes()))
 			}
 		}
 	}
-	fmt.Println()
+	println()
 	for _, r := range report.FirstRequests(data, 3) {
-		fmt.Printf("%s — %s", r.Request, r.Scope)
+		printf("%s — %s", r.Request, r.Scope)
 		if len(r.Examples) > 0 {
-			fmt.Printf(" (%s)", r.Examples[0])
+			printf(" (%s)", r.Examples[0])
 		}
-		fmt.Println()
+		println()
 	}
 	// Scripts read the path from the last line.
-	fmt.Println("Report for the owner below. Repair steps are in technical.html beside it.")
-	fmt.Println(filepath.Join(manifest.PackageDir, manifest.StakeholderFile))
+	println("Report for the owner below. Repair steps are in technical.html beside it.")
+	println(filepath.Join(manifest.PackageDir, manifest.StakeholderFile))
 	return nil
 }
 

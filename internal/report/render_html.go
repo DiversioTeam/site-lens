@@ -553,11 +553,11 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   <div class="card">
     <div class="mono muted" style="margin-bottom:10px">Window: {{.Analytics.Latest.PeriodStart}} to {{.Analytics.Latest.PeriodEnd}} &middot; Source: {{.Analytics.Latest.Source}} &middot; {{.Analytics.SnapshotCount}} snapshots tracked</div>
     <div class="grid grid-5">
-      {{if or .Analytics.Latest.Metrics.Clicks .Analytics.Latest.Metrics.Impressions (eq .Analytics.Latest.Source "gsc" "combined")}}<div><div class="mono muted">GSC CLICKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Clicks}}</div></div>{{end}}
-      {{if or .Analytics.Latest.Metrics.Clicks .Analytics.Latest.Metrics.Impressions (eq .Analytics.Latest.Source "gsc" "combined")}}<div><div class="mono muted">GSC IMPRESSIONS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Impressions}}</div></div>{{end}}
-      {{if or .Analytics.Latest.Metrics.ExternalBacklinks (eq .Analytics.Latest.Source "gsc" "combined")}}<div><div class="mono muted">EXT. BACKLINKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.ExternalBacklinks}}</div></div>{{end}}
-      {{if or .Analytics.Latest.Metrics.Views .Analytics.Latest.Metrics.KeyEvents (eq .Analytics.Latest.Source "ga4" "combined")}}<div><div class="mono muted">WEB VIEWS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Views}}</div></div>{{end}}
-      {{if or .Analytics.Latest.Metrics.AIReferralSessions .Analytics.Latest.Metrics.Views (eq .Analytics.Latest.Source "ga4" "ai_referrals" "combined")}}<div><div class="mono muted">AI REFERRAL SESSIONS</div><div class="score-val" style="font-size:24px;color:#d8b4fe">{{.Analytics.Latest.Metrics.AIReferralSessions}}</div><div class="mono muted">Key Events: {{.Analytics.Latest.Metrics.AIReferralKeyEvents}} ({{pct2 .Analytics.Latest.Metrics.AIReferralConvRate}})</div></div>{{end}}
+      {{if .Analytics.Latest.Metrics.Has "clicks"}}<div><div class="mono muted">GSC CLICKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Clicks}}</div></div>{{end}}
+      {{if .Analytics.Latest.Metrics.Has "impressions"}}<div><div class="mono muted">GSC IMPRESSIONS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Impressions}}</div></div>{{end}}
+      {{if .Analytics.Latest.Metrics.Has "external_backlinks"}}<div><div class="mono muted">EXT. BACKLINKS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.ExternalBacklinks}}</div></div>{{end}}
+      {{if .Analytics.Latest.Metrics.Has "views"}}<div><div class="mono muted">WEB VIEWS</div><div class="score-val" style="font-size:24px">{{.Analytics.Latest.Metrics.Views}}</div></div>{{end}}
+      {{if .Analytics.Latest.Metrics.Has "ai_referral_sessions"}}<div><div class="mono muted">AI REFERRAL SESSIONS</div><div class="score-val" style="font-size:24px;color:#d8b4fe">{{.Analytics.Latest.Metrics.AIReferralSessions}}</div>{{if .Analytics.Latest.Metrics.Has "ai_referral_key_events"}}<div class="mono muted">Key Events: {{.Analytics.Latest.Metrics.AIReferralKeyEvents}} ({{pct2 .Analytics.Latest.Metrics.AIReferralConvRate}})</div>{{end}}</div>{{end}}
     </div>
   </div>
   {{end}}

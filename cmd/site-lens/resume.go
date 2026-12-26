@@ -231,10 +231,10 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 		audit = &auditOptions{resumed: true, out: settings.AuditOut, host: strings.ReplaceAll(u.Hostname(), ":", "-")}
 	}
 	status.clear()
-	fmt.Printf("Resuming run %d for %s\n", id, normalize.Redact(raw))
+	printf("Resuming run %d for %s\n", id, normalize.Redact(raw))
 	progress.ResumeCommand = resumeCommand(id, globalFlags, flags)
 	if recovered != nil && recovered.Pages > 0 {
-		fmt.Printf("The run ended without a pause. The last %s will be read again.\n", pageCount(recovered.Pages))
+		printf("The run ended without a pause. The last %s will be read again.\n", pageCount(recovered.Pages))
 	}
 	progress.RetrySetup = func(ctx context.Context) error {
 		if err := readSitemaps(ctx, scheduler, settings.SitemapURLs, *settings, raw); err != nil {

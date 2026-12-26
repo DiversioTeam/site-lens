@@ -95,7 +95,7 @@ func TestParseSnapshotJSONAndLongitudinalSummary(t *testing.T) {
 	if summary == nil || summary.SnapshotCount != 2 || summary.Deltas == nil {
 		t.Fatalf("summary = %+v, want 2 snapshots with deltas", summary)
 	}
-	if summary.Deltas.Clicks != 350 || summary.Deltas.AIReferralSessions != 60 || summary.Deltas.AIReferralEvents != 2 {
+	if *summary.Deltas.Clicks != 350 || *summary.Deltas.AIReferralSessions != 60 || *summary.Deltas.AIReferralEvents != 2 {
 		t.Fatalf("deltas = %+v, unexpected values", summary.Deltas)
 	}
 }

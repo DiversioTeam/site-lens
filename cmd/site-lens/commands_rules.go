@@ -28,7 +28,7 @@ func cmdRules(args []string) error {
 	case "", "json":
 		return json.NewEncoder(os.Stdout).Encode(data)
 	case "md", "markdown":
-		_, err = fmt.Print(ruleaudit.Markdown(data))
+		err = printAll(ruleaudit.Markdown(data))
 		return err
 	default:
 		return fmt.Errorf("rules review supports json or markdown")

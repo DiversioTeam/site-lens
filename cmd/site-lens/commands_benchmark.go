@@ -67,6 +67,6 @@ func cmdBenchmark(args []string, globalFlags map[string]string) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(r)
 	}
-	_, err = fmt.Print(report.RetrievalMarkdown(r))
+	err = printAll(report.RetrievalMarkdown(r))
 	return err
 }

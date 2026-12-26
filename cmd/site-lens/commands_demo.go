@@ -48,14 +48,14 @@ func cmdDemo(args []string, globals map[string]string) error {
 	if err := runDemo(ctx, dir); err != nil {
 		return fmt.Errorf("demo in %s: %w", dir, err)
 	}
-	fmt.Println("The local server has stopped. Here are two verified repairs.")
-	fmt.Println("  Homepage title    Missing → Workshop handbook")
-	fmt.Println("  Link to /guide/   HTTP 404 → HTTP 200")
-	fmt.Println("Open", filepath.Join(dir, "private", "stakeholder.html"))
-	fmt.Println("Technical report:", filepath.Join(dir, "private", "technical.html"))
-	fmt.Println("Aggregate summary:", filepath.Join(dir, "summary", "index.html"))
-	fmt.Println("Database", filepath.Join(dir, "demo.db"))
-	fmt.Println("Comparison", filepath.Join(dir, "diff.json"))
+	println("The local server has stopped. Here are two verified repairs.")
+	println("  Homepage title    Missing → Workshop handbook")
+	println("  Link to /guide/   HTTP 404 → HTTP 200")
+	println("Open", filepath.Join(dir, "private", "stakeholder.html"))
+	println("Technical report:", filepath.Join(dir, "private", "technical.html"))
+	println("Aggregate summary:", filepath.Join(dir, "summary", "index.html"))
+	println("Database", filepath.Join(dir, "demo.db"))
+	println("Comparison", filepath.Join(dir, "diff.json"))
 	return nil
 }
 
@@ -163,7 +163,7 @@ func runDemo(ctx context.Context, dir string) error {
 	if data.Diff.OverallScoreDelta == nil || *data.Diff.OverallScoreDelta <= 0 || data.Diff.TotalIssuesDelta >= 0 || data.Diff.FindingCounts["introduced"] != 1 {
 		return fmt.Errorf("the demo could not confirm the improvement")
 	}
-	fmt.Printf("%d findings in the report. Score %d → %d. One new problem. The page no longer tells phones how to fit it on screen.\n", report.FindingCount(data), *data.Health.Overall-*data.Diff.OverallScoreDelta, *data.Health.Overall)
+	printf("%d findings in the report. Score %d → %d. One new problem. The page no longer tells phones how to fit it on screen.\n", report.FindingCount(data), *data.Health.Overall-*data.Diff.OverallScoreDelta, *data.Health.Overall)
 	diff, err := json.MarshalIndent(data.Diff, "", "  ")
 	if err != nil {
 		return err

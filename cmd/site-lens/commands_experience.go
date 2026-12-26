@@ -49,18 +49,18 @@ func cmdExperience(args []string, globalFlags map[string]string) error {
 			return enc.Encode(s)
 		case "markdown", "md":
 			if s == nil {
-				fmt.Println("No experience observations recorded.")
+				println("No experience observations recorded.")
 			} else {
-				fmt.Print(report.ExperienceMarkdown(s))
+				print(report.ExperienceMarkdown(s))
 			}
 		case "html":
-			fmt.Print(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Site Lens · Experience evidence</title><style>body{max-width:78rem;margin:auto;padding:2rem;font:1rem/1.5 system-ui,sans-serif;color:#153933}table{width:100%;border-collapse:collapse}td,th{text-align:left;border-bottom:1px solid #adbfb8;padding:.5rem}</style><main><h1>Site Lens</h1>`)
+			print(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Site Lens · Experience evidence</title><style>body{max-width:78rem;margin:auto;padding:2rem;font:1rem/1.5 system-ui,sans-serif;color:#153933}table{width:100%;border-collapse:collapse}td,th{text-align:left;border-bottom:1px solid #adbfb8;padding:.5rem}</style><main><h1>Site Lens</h1>`)
 			if s == nil {
-				fmt.Print("<p>No experience observations recorded.</p>")
+				print("<p>No experience observations recorded.</p>")
 			} else {
-				fmt.Print(report.ExperienceHTML(s))
+				print(report.ExperienceHTML(s))
 			}
-			fmt.Println("</main></html>")
+			println("</main></html>")
 		default:
 			return fmt.Errorf("experience summary expects json, markdown or html")
 		}
