@@ -1,6 +1,7 @@
 package report
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -87,5 +88,23 @@ func TestOverallCausesNameTheWeakestPart(t *testing.T) {
 		if cause == explanations["title_too_long"].Problem {
 			t.Fatal(got.Causes)
 		}
+	}
+}
+
+// A finding about the whole site always counts once. That does not make it rare.
+func TestSiteFindingsAreNotRare(t *testing.T) {
+	data := ReportData{Coverage: CoverageSummary{SavedHTMLPages: 10, ObservedURLs: 10}, PriorityFixes: []PriorityFix{{Code: "broken_key_urls", Priority: "P0", Affected: 1}}}
+	data.IssueGroups = []IssueGroupSummary{
+		{Code: "template_variable_leak", Severity: seo.IssueError, Scope: "page", Count: 5, EligibleCount: 10},
+		{Code: "missing_meta_description", Severity: seo.IssueWarning, Scope: "page", Count: 5, EligibleCount: 10},
+		{Code: "search_crawler_blocked", Severity: seo.IssueWarning, Scope: "site", Count: 1, EligibleCount: 1, Examples: []IssueExample{{Details: "blocked on 1 of 10 pages"}}},
+	}
+	var got []string
+	for _, r := range plainFindings(data) {
+		got = append(got, r.Request)
+	}
+	want := []string{actions["broken_key_urls"], actions["template_variable_leak"], actions["search_crawler_blocked"], actions["missing_meta_description"]}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%q", got)
 	}
 }

@@ -29,6 +29,11 @@ func pageAliases(pages []IssuePage) ([]IssuePage, map[string][]IssuePage, map[st
 			logical = append(logical, p)
 		}
 	}
+	for _, group := range aliases {
+		for _, p := range group {
+			aliases[p.URL] = group
+		}
+	}
 	return logical, aliases, extra
 }
 

@@ -330,3 +330,45 @@ func TestOutlineRoleFallback(t *testing.T) {
 		}
 	}
 }
+
+// A default crawl never asks another host, so the address alone must do.
+func TestOtherHostNeedsNoAnswer(t *testing.T) {
+	p := completeIssuePage(1, "https://site.test/a", "A long enough title", "Sample")
+	p.CanonicalURL = "https://other.test/a"
+	if got := issueCodes(NewIssueRuleEngine().AnalyzePages([]IssuePage{p})); !slices.Contains(got, IssueCodeCanonicalHostDiffers) {
+		t.Error(got)
+	}
+	p.CanonicalStatus = new(404)
+	if got := issueCodes(NewIssueRuleEngine().AnalyzePages([]IssuePage{p})); slices.Contains(got, IssueCodeCanonicalHostDiffers) || !slices.Contains(got, IssueCodeCanonicalTargetBroken) {
+		t.Error(got)
+	}
+}
+
+// Without a page_alias finding nothing else may hide a canonical problem.
+func TestDirectoryIndexKeepsCanonicalProblems(t *testing.T) {
+	for canonical, want := range map[string]string{"": IssueCodeCanonicalMissing, "https://site.test/other": IssueCodeCanonicalDiffers} {
+		var pages []IssuePage
+		for i, path := range []string{"", "index.html"} {
+			p := contentSignalIssuePage(int64(i+1), "https://site.test/"+path, "Our full opening times", "Hours for the coming week", strings.Repeat("a", 64), 100, strings.Repeat("b", 64))
+			p.CanonicalURL, p.CanonicalStatus = canonical, new(200)
+			pages = append(pages, p)
+		}
+		got := issueCodes(NewIssueRuleEngine().AnalyzePages(pages))
+		if !slices.Contains(got, want) || slices.Contains(got, "page_alias") {
+			t.Error(canonical, got)
+		}
+	}
+}
+
+func TestHiddenButtonAndStoredLocators(t *testing.T) {
+	d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(`<main id=m><h1 id=h>Title</h1><button aria-hidden=true></button><button aria-hidden=true tabindex="-1"></button><button aria-hidden=true disabled></button></main>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := d.Accessibility.Controls; c.UnnamedButtons != 1 {
+		t.Error(c)
+	}
+	if l := d.Accessibility.Locators; len(l[IssueCodeMultipleMainLandmarks])+len(l[IssueCodeMultipleH1]) != 0 {
+		t.Error(l)
+	}
+}
