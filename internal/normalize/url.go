@@ -20,6 +20,15 @@ func HTTPHost(u *url.URL) (string, error) {
 	return stripDefaultPort(hostPort(host, u.Port()), u.Scheme), nil
 }
 
+// Origin returns the scheme and canonical host including any non-default port.
+func Origin(u *url.URL) string {
+	host, err := HTTPHost(u)
+	if err != nil || host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + host
+}
+
 // Normalize builds a comparison key without modifying the request. Keep the
 // original host, escaped path and query ordering. Even repeated slashes or
 // query keys can identify different resources. Never fetch this key.

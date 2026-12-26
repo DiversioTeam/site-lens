@@ -105,7 +105,7 @@ publisher's intent. A deliberate training exclusion can be correct.
 
 The [source registry](../internal/ruleaudit/catalog.go) freezes 42 codes
 from `fda8690` at `extraction-issues-v11`. All 42 are still present in
-`extraction-issues-v19`. Eight additional codes are active, giving 50
+`extraction-issues-v20`. Eight additional codes are active, giving 50
 total. **No code was removed or renamed in this comparison.** The retirement
 and alias lists are empty. This comparison covers identifiers. Eligibility,
 scoring or severity can change while an identifier survives.

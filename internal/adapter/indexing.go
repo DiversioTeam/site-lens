@@ -40,7 +40,7 @@ func indexDocuments(pages []storage.SavedPage, attempts []storage.URLAttempt, as
 		case seo.AttemptFilteredOut, seo.AttemptRobotsUnavailable, seo.AttemptOutOfScope, seo.AttemptBudgetExceeded:
 			state = "unknown"
 		default:
-			if a.RedirectStatus() != 0 {
+			if a.RedirectStatus() != 0 && !seo.AttemptStatus(a.ErrorType).IsRedirectFailure() && a.StatusCode != nil && *a.StatusCode < 400 {
 				state = "moved"
 			}
 		}

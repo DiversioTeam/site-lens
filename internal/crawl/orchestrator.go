@@ -608,7 +608,7 @@ func (o *Orchestrator) saveHTML(ctx context.Context, runID int64, key string, de
 		MainText:           extraction.MainText,
 		MainTextTruncated:  extraction.MainTextTruncated,
 		Depth:              depth,
-		IsInternal:         o.config.SeedURL == "" || targetDomainFromURL(pageKey) == targetDomainFromURL(o.config.SeedURL),
+		IsInternal:         o.config.SeedURL == "" || pageOrigin(pageKey) == pageOrigin(o.config.SeedURL),
 		ResponseTimeMs:     result.ResponseTimeMs,
 	})
 
@@ -661,10 +661,10 @@ func (o *Orchestrator) recordLinksAndDiscover(ctx context.Context, runID int64,
 		return nil
 	}
 
-	sourceDomain := targetDomainFromURL(normURL)
+	sourceOrigin := pageOrigin(normURL)
 	records := make([]LinkRecord, 0, len(links))
 	for _, link := range links {
-		targetNorm, targetDomain, isInternal, ok, err := classifyExtractedLink(sourceDomain, link)
+		targetNorm, targetDomain, isInternal, ok, err := classifyExtractedLink(sourceOrigin, link)
 		if err != nil {
 			o.logger.Printf("skipping a link that is no address, %q on %s: %v", normalize.Redact(link.URL), normURL, normalize.Redact(err.Error()))
 			continue
@@ -864,6 +864,14 @@ func isCrawlableHTTPURL(rawURL string) bool {
 	return u.Host != "" && (scheme == "http" || scheme == "https")
 }
 
+func pageOrigin(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return normalize.Origin(u)
+}
+
 func targetDomainFromURL(rawURL string) string {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -881,9 +889,9 @@ func targetDomainFromURL(rawURL string) string {
 // subtle class of report bugs: saved_pages counts disagreeing with rows in
 // links because a fake/custom extractor supplied stale counts.
 func recomputeExtractedLinkCounts(sourceURL string, links []seo.ExtractedLink) (internalCount, externalCount int) {
-	sourceDomain := targetDomainFromURL(sourceURL)
+	sourceOrigin := pageOrigin(sourceURL)
 	for _, link := range links {
-		_, _, isInternal, ok, err := classifyExtractedLink(sourceDomain, link)
+		_, _, isInternal, ok, err := classifyExtractedLink(sourceOrigin, link)
 		if err != nil || !ok {
 			continue
 		}
@@ -898,9 +906,9 @@ func recomputeExtractedLinkCounts(sourceURL string, links []seo.ExtractedLink) (
 
 // classifyExtractedLink is the single defense-in-depth gate for extracted
 // links crossing into storage/scheduling. It rejects non-HTTP(S) links,
-// normalizes the target URL, and recomputes internal/external from domains
+// normalizes the target URL, and recomputes internal/external from origins
 // instead of trusting the extractor payload.
-func classifyExtractedLink(sourceDomain string, link seo.ExtractedLink) (targetNorm, targetDomain string, isInternal, ok bool, err error) {
+func classifyExtractedLink(sourceOrigin string, link seo.ExtractedLink) (targetNorm, targetDomain string, isInternal, ok bool, err error) {
 	if !isCrawlableHTTPURL(link.URL) {
 		return "", "", false, false, nil
 	}
@@ -909,7 +917,7 @@ func classifyExtractedLink(sourceDomain string, link seo.ExtractedLink) (targetN
 		return "", "", false, false, err
 	}
 	targetDomain = targetDomainFromURL(targetNorm)
-	isInternal = targetDomain != "" && targetDomain == sourceDomain
+	isInternal = targetDomain != "" && pageOrigin(targetNorm) == sourceOrigin
 	return targetNorm, targetDomain, isInternal, true, nil
 }
 

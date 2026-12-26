@@ -143,7 +143,7 @@ func (e evidence) withdrawn(url string) bool {
 
 func (e evidence) moved(url string) bool {
 	a := e.attempts[url]
-	return redirected(a) && e.observedSuccess(url) && a.FinalURL != "" && a.FinalURL != url
+	return redirected(a) && a.StatusCode != nil && *a.StatusCode < 400 && !seo.AttemptStatus(a.ErrorType).IsRedirectFailure() && e.observedSuccess(url) && a.FinalURL != "" && a.FinalURL != url
 }
 
 // Include observed pages, HTTP failures and other actual requests. A URL

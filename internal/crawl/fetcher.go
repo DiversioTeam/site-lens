@@ -369,7 +369,10 @@ func (f *Fetcher) fetchOnce(ctx context.Context, transport http.RoundTripper, ra
 			result.Hops = append(result.Hops, hop)
 			return result
 		}
-		if redirectStatus(resp.StatusCode) && hop.Location != "" {
+		if redirectStatus(resp.StatusCode) && strings.TrimSpace(hop.Location) == "" {
+			result.Status = seo.AttemptInvalidRedirect
+			result.ErrorMessage = "The redirect has no destination. Set the Location header."
+		} else if redirectStatus(resp.StatusCode) {
 			location, locErr := url.Parse(resp.Header.Get("Location"))
 			if locErr == nil {
 				normalize.PreserveEncodedPath(location)

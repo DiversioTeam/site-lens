@@ -409,7 +409,7 @@ func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.Pag
 	if err != nil || source == nil || source.Host == "" {
 		return
 	}
-	sourceDomain := normalizedDomain(source)
+	sourceOrigin := normalize.Origin(source)
 	sourceKey, _ := normalize.Normalize(pageURL)
 
 	var walk func(*html.Node)
@@ -425,7 +425,7 @@ func extractDocumentLinks(root *html.Node, pageURL, baseURL string, out *seo.Pag
 				if n.Data == "area" {
 					text = attr(n, "alt")
 				}
-				isInternal := normalizedDomain(parsedTarget) == sourceDomain
+				isInternal := sourceOrigin != "" && normalize.Origin(parsedTarget) == sourceOrigin
 				if isInternal {
 					out.InternalLinksCount++
 				} else {

@@ -126,3 +126,41 @@ func TestObservedCanonicalAndLanguageIssues(t *testing.T) {
 		}
 	}
 }
+
+func TestBrokenRedirectEvidence(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprint(w, `<html><a href="/empty">Empty</a><a href="/loop">Loop</a><a href="/gone">Gone</a><a href="http://127.0.0.1:1/">Other</a>`)
+		case "/empty":
+			w.WriteHeader(302)
+		case "/loop":
+			http.Redirect(w, r, "/loop", 302)
+		case "/gone":
+			http.Redirect(w, r, "/missing", 301)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	db, id := setupIssueRunnerRun(t, "redirects")
+	defer db.Close()
+	cfg := seo.RuntimeConfig{MaxURLs: 5, MaxDepth: 1, SeedURL: srv.URL + "/", FollowRedirects: true}
+	s := crawl.NewScheduler(cfg, nil)
+	if err := s.AddSeed(cfg.SeedURL, 0); err != nil {
+		t.Fatal(err)
+	}
+	o := crawl.NewOrchestrator(crawl.OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: crawl.NewFetcher(crawl.FetcherConfig{}), Extractor: extract.NewHTMLExtractor(), Store: NewCrawlStore(db)})
+	stats, err := o.Run(t.Context(), id)
+	if err != nil || stats.FailedAttempts != 3 {
+		t.Errorf("%+v %v", stats, err)
+	}
+	pages, err := db.ListPages(id)
+	if err != nil || len(pages) != 1 || pages[0].InternalLinksCount != 3 || pages[0].ExternalLinksCount != 1 {
+		t.Error("wrong port counts", err)
+	}
+	issues, err := NewIssueRunner(db).Run(t.Context(), id)
+	if err != nil || issues.CodeCounts["broken_internal_link"] != 1 || issues.CodeCounts["internal_link_to_redirect"] != 0 {
+		t.Error(issues.CodeCounts, err)
+	}
+}

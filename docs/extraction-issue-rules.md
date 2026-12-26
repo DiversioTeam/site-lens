@@ -1138,3 +1138,7 @@ The stored `valid` field still describes JSON syntax. A short type name
 needs a recognized context. An explicit vocabulary URL also works.
 This checks the declaration only. Reports on earlier rule versions retain
 their old structured data counts. Recheck a new baseline before comparing.
+
+Version 20 counts links by scheme, host and port. A missing redirect
+destination is a broken link. Failed redirects no longer prompt advice
+to link directly to the destination. Crawl again to refresh link counts.

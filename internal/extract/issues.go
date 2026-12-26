@@ -23,7 +23,7 @@ const (
 	// DefaultIssueRuleVersion is the stable version label stored with issues
 	// produced by this deterministic rule set. Bump it when rule semantics or
 	// default thresholds change in a way that affects report output.
-	DefaultIssueRuleVersion = "extraction-issues-v19"
+	DefaultIssueRuleVersion = "extraction-issues-v20"
 
 	// DefaultThinContentWordThreshold is intentionally conservative. It flags
 	// pages that have enough extracted text signal to evaluate, but very little
@@ -1615,6 +1615,9 @@ func brokenInternalLinks(links []IssueLink) []IssueLink {
 func internalLinksToRedirect(links []IssueLink) []IssueLink {
 	redirects := make([]IssueLink, 0)
 	for _, link := range links {
+		if seo.AttemptStatus(link.TargetErrorType).IsRedirectFailure() || link.TargetStatusCode != nil && *link.TargetStatusCode >= 400 || link.TargetStatusCode == nil && link.TargetErrorType != "" {
+			continue
+		}
 		if link.RedirectStatus != 0 {
 			link.TargetStatusCode = &link.RedirectStatus
 		}
