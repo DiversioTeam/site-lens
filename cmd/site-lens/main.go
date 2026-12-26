@@ -48,6 +48,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"math"
 	"net/http"
@@ -699,8 +700,14 @@ func cmdProjectInit(flags map[string]string, globalFlags map[string]string) erro
 	return nil
 }
 
+const noProjects = "No projects. Create one with: site-lens project init --slug <name>"
+
 func cmdProjectList(flags map[string]string, globalFlags map[string]string) error {
 	db, _, err := openDBMode(globalFlags, true)
+	if errors.Is(err, fs.ErrNotExist) {
+		println(noProjects) // Nothing was saved yet.
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -712,7 +719,7 @@ func cmdProjectList(flags map[string]string, globalFlags map[string]string) erro
 	}
 
 	if len(projects) == 0 {
-		println("No projects. Create one with: site-lens project init --slug <name>")
+		println(noProjects)
 		return nil
 	}
 
@@ -1772,8 +1779,14 @@ func cmdCrawlStatus(flags map[string]string, globalFlags map[string]string) erro
 	return nil
 }
 
+const noRuns = "No runs found.\nStart one with: site-lens audit <url>"
+
 func cmdCrawlList(flags map[string]string, globalFlags map[string]string) error {
 	db, _, err := openDBMode(globalFlags, true)
+	if errors.Is(err, fs.ErrNotExist) && flags["project"] == "" {
+		println(noRuns)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -1827,7 +1840,7 @@ func cmdCrawlList(flags map[string]string, globalFlags map[string]string) error 
 	}
 
 	if !found && projectSlug == "" {
-		println("No runs found.\nStart one with: site-lens audit <url>")
+		println(noRuns)
 	} else if !found {
 		printf("No runs found for project %q.\n", projectSlug)
 		printf("Start one with: site-lens crawl run --project %s <url>\n", projectSlug)

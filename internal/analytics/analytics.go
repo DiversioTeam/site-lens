@@ -249,7 +249,17 @@ func ParseSnapshotJSON(data []byte, fallbackSource seo.AnalyticsSource) (seo.Ana
 	if min(m.Clicks, m.Impressions, m.ExternalBacklinks, m.ReferringDomains, m.Views, m.Sessions, m.ActiveUsers, m.KeyEvents, m.OrganicSessions, m.OrganicKeyEvents, m.AIReferralSessions, m.AIReferralKeyEvents, m.AIUniqueLandingURLs) < 0 {
 		return seo.AnalyticsSnapshot{}, fmt.Errorf("use counts of zero or more in metrics")
 	}
+	if m.OrganicConvRate < 0 || m.AIReferralConvRate < 0 {
+		return seo.AnalyticsSnapshot{}, fmt.Errorf("use rates of zero or more in metrics")
+	}
 	for i, p := range snap.TopPages {
+		var impressions *int64
+		if p.Impressions > 0 {
+			impressions = &p.Impressions
+		}
+		if err := searchRange(&p.Clicks, impressions, nil, &p.AveragePosition); err != nil {
+			return seo.AnalyticsSnapshot{}, fmt.Errorf("top_pages entry %d: %w", i+1, err)
+		}
 		if min(p.Clicks, p.Impressions, p.ExternalBacklinks, p.ReferringDomains, p.Views, p.Sessions, p.KeyEvents, p.AIReferralSessions, p.AIKeyEvents) < 0 {
 			return seo.AnalyticsSnapshot{}, fmt.Errorf("use counts of zero or more in top_pages entry %d", i+1)
 		}
@@ -269,6 +279,13 @@ func ParseSnapshotJSON(data []byte, fallbackSource seo.AnalyticsSource) (seo.Ana
 		}
 	}
 	slices.Sort(snap.Metrics.Measured)
+	var impressions *int64
+	if snap.Metrics.Has("impressions") {
+		impressions = &m.Impressions
+	}
+	if err := searchRange(&m.Clicks, impressions, &m.AverageCTR, &m.AveragePosition); err != nil {
+		return seo.AnalyticsSnapshot{}, fmt.Errorf("metrics: %w", err)
+	}
 	if snap.Metrics.AIReferralSessions > 0 && snap.Metrics.AIReferralConvRate == 0 && snap.Metrics.AIReferralKeyEvents > 0 {
 		snap.Metrics.AIReferralConvRate = float64(snap.Metrics.AIReferralKeyEvents) / float64(snap.Metrics.AIReferralSessions)
 	}
@@ -381,9 +398,9 @@ func SummarizeLongitudinal(snapshots []seo.AnalyticsSnapshot) *LongitudinalSumma
 		Latest:        &latest,
 		Timeline:      ordered,
 	}
-	// Compare only periods of one source. Another source lacks these numbers.
+	// Compare only periods of one source and property. Others count something else.
 	for _, prev := range slices.Backward(ordered[:len(ordered)-1]) {
-		if prev.Source != latest.Source || prev.PeriodEnd == latest.PeriodEnd || !similarLength(prev, latest) {
+		if prev.Source != latest.Source || prev.PropertyID != "" && latest.PropertyID != "" && prev.PropertyID != latest.PropertyID || prev.PeriodEnd == latest.PeriodEnd || !similarLength(prev, latest) {
 			continue
 		}
 		a, b := prev.Metrics, latest.Metrics

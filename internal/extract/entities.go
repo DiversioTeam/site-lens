@@ -67,6 +67,15 @@ func (c entityContext) term(v string) string {
 	return v
 }
 
+// schemaTerm also reports whether the name belongs to schema.org.
+func (c entityContext) schemaTerm(v string) (string, bool) {
+	t := c.term(v)
+	if alias, ok := c.prefix[v]; ok && !schemaIRI(alias) {
+		v = alias
+	}
+	return t, t != "" && !strings.Contains(t, ":") && (t != v || c.vocab == "schema.org")
+}
+
 func (c entityContext) with(ctx any, depth int) entityContext {
 	if depth > 8 {
 		return entityContext{vocab: "unsupported"}

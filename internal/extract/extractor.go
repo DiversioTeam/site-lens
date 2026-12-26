@@ -166,6 +166,7 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 	if bytes.Contains(body, []byte("important")) {
 		readStyles(root).showOverridden(root)
 	}
+	markConcealed(root)
 	baseURL := effectiveBaseURL(root, pageURL)
 
 	indexing.Locale = &seo.LocaleEvidence{}
@@ -182,6 +183,7 @@ func (e *HTMLExtractor) ExtractResponse(ctx context.Context, pageURL string, bod
 	extractDocumentText(root, limit, &out)
 	out.ContentSignals.ScriptOnly = scriptOnly(root, &out)
 	out.ContentSignals.Titles = headTitles(root)
+	out.ContentSignals.Media = mediaHash(root, baseURL)
 	out.ContentSignals.RefreshURL = refreshTarget(root, pageURL, baseURL)
 	out.Passages = extractPassages(root, baseURL, out.Lang, out.MetaTags, limit)
 	return out, nil
@@ -686,10 +688,10 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	var unnamed []unnamedLink
 	unlabelledExamples := make([]string, 0, maxStoredUnlabelledLinks)
 	hiddenLinks := 0
-	styles, hiddenH1 := readStyles(root), ""
+	hiddenH1 := ""
 	later := map[string][]*html.Node{} // hidden causes, used only without a visible one
 	remember := func(code string, n *html.Node) bool {
-		if styles.hides(n) {
+		if isConcealed(n) || concealedWords(n) {
 			later[code] = append(later[code], n)
 			return true
 		}
@@ -761,19 +763,22 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 					}
 				}
 			}
-			if tag == "main" || strings.EqualFold(strings.TrimSpace(attr(n, "role")), "main") {
+			if isMain(n) && !isConcealed(n) {
 				mainCount++
 				if mainCount > 1 { // The first one is usually right.
 					rememberElement(out, IssueCodeMultipleMainLandmarks, n, labels)
 				}
 			}
 			if level := headingLevel(n); level > 0 {
-				if styles.hides(n) {
+				if name := accessibleName(n, labels); isConcealed(n) || name == "" {
 					// A heading in a closed popup counts only when it is alone.
 					if level == 1 && hiddenH1 == "" {
-						hiddenH1 = accessibleName(n, labels)
+						hiddenH1 = name
+						if name == "" && concealedWords(n) {
+							hiddenH1 = cleanText(rawTextContent(n))
+						}
 					}
-				} else if name := accessibleName(n, labels); name != "" {
+				} else {
 					low = low || level >= 4
 					switch level {
 					case 1:
@@ -1011,7 +1016,7 @@ func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 	var parts []string
 	var last *html.Node
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if hiddenUpTo(c, n, true) {
+		if hiddenUpTo(c, n, true) || isConcealed(c) && !isConcealed(n) {
 			continue
 		}
 		if n.Namespace == "svg" && slices.Contains(drawingGroups, n.Data) && c.Data != "title" && c.Data != "text" && !slices.Contains(drawingGroups, c.Data) {
@@ -1505,10 +1510,23 @@ func clientBinding(n *html.Node) bool {
 				}
 				scripts := false
 				for d := range root.Descendants() {
-					if d.Type == html.ElementNode && hasAttr(d, "data-reactroot") {
+					if d.Type != html.ElementNode {
+						continue
+					}
+					if hasAttr(d, "data-reactroot") {
 						return false
 					}
 					scripts = scripts || executable(d)
+					// The framework never fills in text outside its own element.
+					if text := attr(d, "alt"); headingLevel(d) > 0 && strings.Contains(rawTextContent(d), "{{") || strings.Contains(text, "{{") {
+						p := d
+						for p != nil && p != n {
+							p = p.Parent
+						}
+						if p == nil {
+							return false
+						}
+					}
 				}
 				return scripts
 			}

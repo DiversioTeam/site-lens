@@ -1066,3 +1066,24 @@ func TestSliderArrowsNameThemselves(t *testing.T) {
 		}
 	}
 }
+
+// Two lessons can share every word and differ only in what they show.
+func TestCopiesShowTheSameMedia(t *testing.T) {
+	identity := func(path, body string) PageIdentity {
+		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test"+path, []byte("<title>Lesson</title><main><h1>Lesson</h1>"+strings.Repeat("<p>Watch the lesson and try it at home.</p>", 6)+body+"</main>"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return PageIdentity{URL: "https://site.test" + path, TextHash: p.TextHash, Title: p.Title, TextUnits: 60, Images: p.Images, Media: p.ContentSignals.Media}
+	}
+	for a, b := range map[string]string{
+		`<iframe src="/v/1"></iframe>`: `<iframe src="/v/2"></iframe>`, `<video><source src="1.mp4"></video>`: `<video><source src="2.mp4"></video>`,
+		`<object data="1.pdf"></object>`: `<object data="2.pdf"></object>`, `<svg><path d="M0 0"/></svg>`: `<svg><path d="M1 1"/></svg>`,
+		`<img src="data:image/png;base64,AAAA" alt="Step">`: `<img src="data:image/png;base64,BBBB" alt="Step">`,
+	} {
+		one, two, same := identity("/a", a), identity("/b", b), identity("/c", a)
+		if keys := PageKeys([]PageIdentity{one, two, same}); keys[one.URL] == keys[two.URL] || keys[one.URL] != keys[same.URL] {
+			t.Error(a, keys)
+		}
+	}
+}

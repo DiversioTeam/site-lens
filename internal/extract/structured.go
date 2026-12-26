@@ -64,10 +64,8 @@ func typedNodeWithContext(value any, ctx entityContext, legacy bool) bool {
 			if legacy {
 				return true
 			}
-			if prefix, term, ok := strings.Cut(name, ":"); ok {
-				return term != "" && (schemaIRI(ctx.prefix[prefix]) || strings.HasPrefix(name, "https://schema.org/") || strings.HasPrefix(name, "http://schema.org/"))
-			}
-			return ctx.vocab == "schema.org"
+			_, known := ctx.schemaTerm(name)
+			return known
 		}
 		if recognized(v["@type"]) {
 			return true

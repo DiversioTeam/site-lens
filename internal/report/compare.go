@@ -488,6 +488,11 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 		if page.CanonicalURL == "" && page.CanonicalCount == 0 {
 			return "still_failing"
 		}
+	case extract.IssueCodeCanonicalDiffers, extract.IssueCodeCanonicalHostDiffers:
+		// The rule stays silent when the other address was not read this time.
+		if page.CanonicalURL != "" && page.CanonicalURL != page.URL {
+			return "unobserved"
+		}
 	case extract.IssueCodeNoSnippet, extract.IssueCodeNoindexRobotsMeta, extract.IssueCodeXRobotsNoindex:
 		if !page.DirectivesObserved {
 			return "unobserved"
@@ -535,6 +540,18 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 	return "fixed"
 }
 
+// unusable reports a replacement that does not do its job, such as an empty
+// title in front of another one. Then a different rule names the problem.
+func (e evidence) unusable(k FindingChange) bool {
+	switch k.Code {
+	case extract.IssueCodeMissingTitle:
+		return strings.TrimSpace(e.pages[k.URL].Title) == ""
+	case extract.IssueCodeCanonicalMissing:
+		return e.pages[k.URL].CanonicalURL == ""
+	}
+	return false
+}
+
 func (d *RunDiff) compareFindings(base, target evidence) {
 	before, after := base.comparison(target), target.comparison(base)
 	d.FindingCounts = make(map[string]int)
@@ -549,7 +566,11 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 			add(k, "still_failing")
 		} else {
 			k.URL = u
-			add(k, target.missingFinding(k, target.knows(base.pages)))
+			change := target.missingFinding(k, target.knows(base.pages))
+			if change == "fixed" && target.unusable(k) {
+				change = "still_failing"
+			}
+			add(k, change)
 		}
 	}
 	for k, u := range after.chosen {

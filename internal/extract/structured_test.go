@@ -16,6 +16,9 @@ func TestTypedNodeCoverage(t *testing.T) {
 		{`{"@type":["  ",4]}`, false}, {`{"@context":{"value":{"@type":"@id"}}}`, false},
 		{`{"@context":"https://schema.org","@graph":[]}`, false},
 		{`{"@context":"https://schema.org","@graph":[{},{"@type":["Article","NewsArticle"]}]}`, true},
+		{`{"@context":{"Product":"https://schema.org/Product"},"@type":"Product"}`, true},
+		{`{"@context":"https://schema.org","@type":"schema:Product"}`, true},
+		{`{"@context":{"Product":"https://other.test/Product"},"@type":"Product"}`, false},
 		{`[{},{"@context":"https://schema.org","@type":"Product"}]`, true},
 	} {
 		t.Run(tc.raw, func(t *testing.T) {

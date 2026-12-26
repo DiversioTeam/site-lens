@@ -157,6 +157,12 @@ func isLikelyIntentionalTemplateDocExample(raw string, matches []string) bool {
 	return false
 }
 
+// LeaksTemplate checks the title and the description alone.
+func LeaksTemplate(title, description string) bool {
+	fields, _ := detectTemplateVariableLeaks(IssuePage{Title: title, MetaDescription: description})
+	return len(fields) > 0
+}
+
 func detectTemplateVariableLeaks(page IssuePage) ([]string, []string) {
 	type candidate struct {
 		field  string

@@ -113,3 +113,32 @@ func TestRejectInvalidSnapshotValues(t *testing.T) {
 		}
 	}
 }
+
+func TestImpossibleNumbers(t *testing.T) {
+	for metrics, ok := range map[string]bool{
+		`"clicks":5,"impressions":5`: true, `"clicks":5`: true, `"average_ctr":0.03,"average_position":4.5`: true, `"key_events":9,"sessions":2`: true,
+		`"clicks":6,"impressions":5`: false, `"clicks":6,"impressions":0`: false, `"average_ctr":3`: false, `"average_ctr":-0.1`: false, `"average_position":-1`: false, `"organic_conversion_rate":-1`: false,
+	} {
+		if _, err := ParseSnapshotJSON([]byte(`{"source":"gsc","period_start":"2026-08-01","period_end":"2026-08-31","metrics":{`+metrics+`}}`), ""); (err == nil) != ok {
+			t.Error(metrics, err)
+		}
+	}
+	for page, ok := range map[string]bool{`"clicks":2,"impressions":3`: true, `"clicks":4,"impressions":3`: false, `"average_position":-2`: false} {
+		if _, err := ParseSnapshotJSON([]byte(`{"source":"gsc","period_start":"2026-08-01","period_end":"2026-08-31","metrics":{},"top_pages":[{"url":"/","`+page[1:]+`}]}`), ""); (err == nil) != ok {
+			t.Error(page, err)
+		}
+	}
+}
+
+func TestTrendStaysWithinOneProperty(t *testing.T) {
+	month := func(property, m string) seo.AnalyticsSnapshot {
+		return seo.AnalyticsSnapshot{Source: "gsc", PropertyID: property, PeriodStart: m + "-01", PeriodEnd: m + "-28", Metrics: seo.AnalyticsSnapshotMetrics{Clicks: 10}}
+	}
+	a, other, b := month("one", "2026-01"), month("two", "2026-02"), month("one", "2026-03")
+	if s := SummarizeLongitudinal([]seo.AnalyticsSnapshot{a, other}); s.Deltas != nil {
+		t.Error("compared two properties")
+	}
+	if s := SummarizeLongitudinal([]seo.AnalyticsSnapshot{a, other, b}); s.Previous == nil || s.Previous.PropertyID != "one" {
+		t.Error("lost the trend of the property")
+	}
+}

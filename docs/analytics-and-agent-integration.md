@@ -24,7 +24,8 @@ throughout the year.
 
 A snapshot may leave out any number. The summary lists the numbers it has in
 `measured`. A trend appears only when both periods have the number and are of
-similar length.
+similar length. Periods of two different properties are never compared. An
+import with impossible numbers, such as more clicks than impressions, is refused.
 
 ### Provider Interfaces & Offline Ingestion
 
@@ -34,6 +35,9 @@ cron job, MCP connector, or service-account script can also pipe normalized JSON
 snapshots straight into Site Lens:
 
 ```bash
+# Once, before the first import. Use the same database everywhere.
+site-lens --db ./site-lens.db project init --slug example --url https://example.com
+
 site-lens --db ./site-lens.db analytics import \
   --site example.com \
   --source combined \
@@ -120,12 +124,13 @@ DB_PATH="${SITE_LENS_DB:-$HOME/.site-lens/site-lens.db}"
 SITE_URL="${SITE_LENS_URL:?Set SITE_LENS_URL}"
 PROJECT_SLUG="${SITE_LENS_PROJECT:?Set SITE_LENS_PROJECT}"
 
-# 1. Run crawl + automatic AI readiness check + deterministic issue analysis
-site-lens --db "$DB_PATH" crawl run --project "$PROJECT_SLUG" "$SITE_URL"
+# 1. Crawl, check AI readiness and find issues. Keep the ID of this very run.
+# Another site can use the same database, so the newest run may not be yours.
+RUN_ID="$(site-lens --db "$DB_PATH" crawl run --project "$PROJECT_SLUG" "$SITE_URL" |
+  tee /dev/stderr | sed -n 's/^Created run \([0-9][0-9]*\)$/\1/p')"
 
-# 2. Resolve latest completed run ID and emit dated report package + Markdown digest
-LATEST_RUN="$(sqlite3 "$DB_PATH" "SELECT id FROM runs WHERE state='completed' ORDER BY id DESC LIMIT 1;")"
-site-lens --db "$DB_PATH" report generate --run "$LATEST_RUN"
+# 2. Write the report package of that run
+site-lens --db "$DB_PATH" report generate --run "$RUN_ID"
 ```
 
 ## 3. Generic AI Agent / Automation CLI Contract

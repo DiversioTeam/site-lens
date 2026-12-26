@@ -294,9 +294,12 @@ func TestHelpAndDirtyBuild(t *testing.T) {
 	}
 }
 func TestListNeverCreatesDatabase(t *testing.T) {
-	for _, args := range [][]string{{"project", "list"}, {"crawl", "status", "--run", "1"}, {"crawl", "list", "--project", "one"}} {
+	for _, args := range [][]string{{"project", "list"}, {"crawl", "list"}, {"crawl", "status", "--run", "1"}, {"crawl", "list", "--project", "one"}} {
 		path := filepath.Join(t.TempDir(), "absent.db")
-		_ = run(append([]string{"--db", path}, args...))
+		err := run(append([]string{"--db", path}, args...))
+		if wanted := args[1] == "list" && len(args) == 2; (err == nil) != wanted {
+			t.Error(args, err)
+		}
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Error(args, err)
 		}

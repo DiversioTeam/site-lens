@@ -206,3 +206,30 @@ func FuzzPageStyles(f *testing.F) {
 		s.parse(stripComments(css), false, "", 0)
 	})
 }
+
+// Words that a rule hides give no name. That is a warning for a control that
+// people can see, and only a note for one that the same rule hides.
+func TestNameHiddenByARule(t *testing.T) {
+	const css = "<style>.off{display:none}</style>"
+	for page, want := range map[string]seo.IssueSeverity{
+		"<button>Buy</button>": "", "<button><span class=off>Buy</span></button>": seo.IssueInfo, "<button class=off></button>": seo.IssueInfo, "<button></button>": seo.IssueWarning,
+	} {
+		if got, details := severity(t, IssueCodeUnnamedButton, css+"<main><h1>Shop</h1>"+page+"</main>"); got != want {
+			t.Error(page, got, details)
+		}
+	}
+	p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(css+"<main>One</main><main class=off>Two</main>"))
+	if err != nil || p.Accessibility.MainLandmarkCount != 1 {
+		t.Error(err, p.Accessibility.MainLandmarkCount)
+	}
+}
+
+func TestSplitRules(t *testing.T) {
+	const page = "<main><h1>Shop</h1><button class=x></button></main><style>@keyframes in{to{visibility:visible}}.x{visibility:hidden}"
+	if got, _ := severity(t, IssueCodeUnnamedButton, page+".x{animation:in 1s forwards}</style>"); got != seo.IssueWarning {
+		t.Error("an animation can show it", got)
+	}
+	if got, _ := severity(t, IssueCodeUnnamedButton, page+"</style>"); got != seo.IssueInfo {
+		t.Error(got)
+	}
+}

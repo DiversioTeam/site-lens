@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/DiversioTeam/site-lens/internal/analytics"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 func TestChangeLines(t *testing.T) {
@@ -40,6 +41,57 @@ func TestAnalyticsZeroCounts(t *testing.T) {
 			if strings.Contains(html, tile) != slices.Contains(want, tile) {
 				t.Errorf("%s: %s shown is %v", source, tile, !slices.Contains(want, tile))
 			}
+		}
+	}
+}
+
+func TestOnlyAUsableReplacementIsAFix(t *testing.T) {
+	const page = "https://site.test/a"
+	for _, tc := range []struct {
+		name, code, now string
+		change          func(*PageFact)
+		want            string
+	}{
+		{"new title", "missing_title", "", func(p *PageFact) { p.Title = "Chairs" }, "fixed"},
+		{"empty title before another", "missing_title", "multiple_titles", func(p *PageFact) { p.Title = "" }, "still_failing"},
+		{"new address", "canonical_missing", "", func(p *PageFact) { p.CanonicalURL, p.CanonicalCount = page, 1 }, "fixed"},
+		{"two addresses", "canonical_missing", "canonical_conflict", func(p *PageFact) { p.CanonicalCount = 2 }, "still_failing"},
+		{"other address not read", "canonical_points_to_different_url", "", func(p *PageFact) { p.CanonicalURL, p.CanonicalCount = "https://site.test/b", 1 }, "unobserved"},
+		{"own address", "canonical_points_to_different_url", "", func(p *PageFact) { p.CanonicalURL, p.CanonicalCount = page, 1 }, "fixed"},
+	} {
+		a, b := sampledRun(1, page), sampledRun(2, page)
+		a.Issues = []seo.DetectedIssue{finding(page, tc.code)}
+		tc.change(&b.Pages[0])
+		if tc.now != "" {
+			b.Issues = []seo.DetectedIssue{finding(page, tc.now)}
+		}
+		got := ""
+		for _, c := range Compare(a, b).FindingChanges {
+			if c.Code == tc.code {
+				got = c.Change
+			}
+		}
+		if got != tc.want {
+			t.Error(tc.name, got)
+		}
+	}
+}
+
+// One score without a comparison must not hide what surely changed.
+func TestChangesWithoutAnOverallScore(t *testing.T) {
+	data := Build(sampledRun(1, "https://site.test/a"), BuildOptions{})
+	data.Diff = &RunDiff{ScoreUnavailableReason: "No shared search pages", A11yScoreDelta: new(-7), NewlyBrokenURLs: []string{"https://site.test/gone"}}
+	page, err := RenderStakeholderHTML(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := RenderMarkdown(data)
+	for where, ok := range map[string]bool{
+		"owner's changes": strings.Contains(page, "No longer opens — https://site.test/gone"), "owner's score": strings.Contains(page, "Change: -7"),
+		"text": strings.Contains(text, "Accessibility -7") && strings.Contains(text, "Some score changes unavailable. No shared search pages."),
+	} {
+		if !ok {
+			t.Error("missing in the", where)
 		}
 	}
 }

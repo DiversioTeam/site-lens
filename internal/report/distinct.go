@@ -45,7 +45,7 @@ func (e *evidence) indexContent() {
 
 func (p PageFact) identity() extract.PageIdentity {
 	return extract.PageIdentity{URL: p.URL, TextHash: p.TextHash, Title: p.Title, Description: p.MetaDescription,
-		Canonical: p.CanonicalURL, TextUnits: p.TextUnits, Images: p.Images}
+		Canonical: p.CanonicalURL, TextUnits: p.TextUnits, Images: p.Images, Media: p.Media}
 }
 
 func (e evidence) subject(u string) string {

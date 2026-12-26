@@ -118,3 +118,29 @@ func TestMappedPreviewCanonicalIsPathSpecific(t *testing.T) {
 		}
 	}
 }
+
+// The owner's report explains a script-only page once. A release must still
+// fail when the title that the server sends is gone.
+func TestReleaseReadsTheDeliveredTitle(t *testing.T) {
+	for _, tc := range []struct {
+		title    string
+		script   bool
+		multiple bool
+		want     string
+	}{
+		{"Example guide", true, false, ReleasePass}, {"", true, false, ReleaseRegression}, {"{{ page.title }}", true, false, ReleaseRegression}, {"", false, true, ReleaseRegression}, {"First", false, true, ReleasePass},
+	} {
+		before, after := releaseEvidenceRun(t, 1), releaseEvidenceRun(t, 2)
+		after.Pages[0].Title, after.Pages[0].ScriptOnly = tc.title, tc.script
+		if tc.multiple {
+			after.Issues = []seo.DetectedIssue{finding(releaseEvidenceURL, "multiple_titles")}
+		}
+		if got := checkEvidenceVerdict(t, before, after, tc.want); tc.want == ReleaseRegression && len(got.Findings) != 1 {
+			t.Error(tc, got.Findings)
+		}
+		// A page that was as bad before is no regression.
+		same := after
+		same.RunID = 1
+		checkEvidenceVerdict(t, same, after, ReleasePass)
+	}
+}

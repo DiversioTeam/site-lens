@@ -5,7 +5,7 @@
 ### Upgrading from 0.3.0
 
 - Back up the database first. Version 0.4.0 reads old databases, but 0.3.0 cannot read new runs. Its reports on the same site can fail after the first new crawl.
-- Addresses are compared by new rules (`url-v3` became `url-v6`). A paused crawl of 0.3.0 cannot continue, `--revalidate` cannot use its runs and old and new runs cannot be compared. Start with a fresh crawl. In automation, `check` ends with exit code 3 until its base run is new.
+- Addresses are compared by new rules (`url-v3` became `url-v6`). A paused crawl of 0.3.0 cannot continue, `--revalidate` cannot use its runs and old and new runs cannot be compared. Start with a fresh crawl. In automation, `check` ends with exit code 3 until its base run is new, or with 2 when it finds a regression.
 - Import observation sets (`analytics import-observations`) again. Sets from 0.3.0 do not match new runs.
 - The score model changed from `deterministic-v2` to `deterministic-v3`. A new report on an old run shows another score than before.
 - `crawl status`, `crawl list` and commands with `--read-only` leave the shape of the database alone. Any other command updates it.
@@ -25,7 +25,14 @@
 - A resume checks everything before it goes back to a recovery point, so a rejected resume keeps every saved page. It says how many pages it reads again, and those requests count towards the limits. Requests that were still open when the program died count too, and links that did not open stay in the report.
 - A crawl with a very long waiting list can pause. If the list is too long even then, the crawl keeps its pages and says so. A key in a sitemap address no longer prevents a pause.
 - A report never replaces a file that you edited. Each `manifest.json` has the checksums to tell.
-- Search and web numbers appear only if they were measured. A trend needs two periods of similar length.
+- Search and web numbers appear only if they were measured. A trend needs two periods of similar length from one property. `analytics import` refuses numbers that cannot be, such as more clicks than impressions.
+- `check` fails when the delivered title is empty or a template, also on a page that needs scripts and when a second title follows.
+- A comparison calls a title or a preferred address repaired only when the new one works. If nobody read the other address again, the finding stays open. The owner report shows what changed even when one score cannot be compared.
+- The check of prices and stock against the page skips hidden text, reads `8<span>.99</span>` as one number and leaves "not in stock" for a person to decide.
+- A name that a style rule of the page hides is no name, and a hidden main area is not a second one. Such a finding is a note.
+- Pages that differ only in a video, a frame, a drawing or an embedded picture are no longer copies.
+- The technical report says which numbers count pages and which count buttons and fields.
+- `project list` and `crawl list` work before anything was saved.
 - If the starting page forwards through an address that is closed to a search robot, the report names that robot.
 - Keys that version 0.3.0 saved in a database stay out of every list, report and export.
 - Reports without `--out` never replace files of another run or your own files. Two reports cannot share one folder, and a full disk leaves the earlier report whole. `audit --out` finds out before the crawl whether it can create the folder.
@@ -36,7 +43,6 @@
 - The name of an icon counts when a drawing program put it inside a group. A main heading in a closed popup is no longer a second one.
 - "Loading dock open today" is content. A spinner with "Loading…" is not.
 - The owner report leaves out an empty "What changed", counts the pages of each change and names addresses that no longer open.
-- Search and web numbers from different sources are no longer compared with each other.
 - Portuguese, Italian and Dutch text is no longer taken for Spanish.
 - Switches such as `--read-only` can stand before the subcommand.
 - Images that load late count when they lack a description. A description that is only template text, such as `{{ title }}`, is a finding.

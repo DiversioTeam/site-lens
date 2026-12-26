@@ -86,6 +86,13 @@ func TestOfferEvidenceUsesMatchingUnitsAndVisiblePassages(t *testing.T) {
 		{"qualifier", "Basic starting at CAD 8 monthly in stock", "price_qualifier", "price"},
 		{"hidden", "Basic in stock <span hidden>Basic CAD 8 monthly</span>", "unverified_field", "price"},
 		{"excluded", "Basic in stock <span data-nosnippet>Basic CAD 8 monthly</span>", "unverified_field", "price"},
+		{"split decimal", "Basic CAD 8<b>.00</b> monthly in stock", "", ""},
+		{"number in two boxes", "Basic CAD 8 <b>.99</b> monthly in stock", "unverified_field", "price"},
+		{"hidden by a style", "Basic in stock <span style=display:none>Basic CAD 18 monthly</span>", "unverified_field", "price"},
+		{"hidden by a rule", "<style>.off{display:none}</style>Basic in stock <span class=off>Basic CAD 18 monthly</span>", "unverified_field", "price"},
+		{"denied", "Basic CAD 8 monthly is not in stock", "unverified_field", "availability"},
+		{"on a condition", "Basic CAD 8 monthly, order when in stock", "unverified_field", "availability"},
+		{"two states", "Basic CAD 8 monthly in stock, blue sold out", "unverified_field", "availability"},
 		{"second language", `Basic in stock <span lang="fr">Basic CAD 10 monthly</span>`, "unverified_field", "price"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

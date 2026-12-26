@@ -63,6 +63,7 @@ type PageFact struct {
 	AlternateCount      int
 	EmptyBody           bool
 	ScriptOnly          bool
+	Media               string
 	ContentWords        *int
 	CanonicalCount      int
 	Lang                string

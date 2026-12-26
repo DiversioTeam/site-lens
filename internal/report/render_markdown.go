@@ -196,14 +196,14 @@ func RenderMarkdown(data ReportData) string {
 	}
 	b.WriteString("## Accessibility Snapshot\n\n")
 	if n := data.Accessibility.UnnamedButtons; n != nil {
-		fmt.Fprintf(&b, "- **%d** unnamed buttons\n", *n)
+		fmt.Fprintf(&b, "- **%d** unnamed buttons on all pages\n", *n)
 	}
 	if n := data.Accessibility.UnlabelledFields; n != nil {
-		fmt.Fprintf(&b, "- **%d** fields without a label\n", *n)
+		fmt.Fprintf(&b, "- **%d** fields without a label on all pages\n", *n)
 	}
-	fmt.Fprintf(&b, "- Missing `<h1>`: **%d** | Multiple `<h1>`: **%d** | Missing `<html lang>`: **%d**\n",
+	fmt.Fprintf(&b, "The numbers below count pages.\n\n- Missing `<h1>`: **%d** | Multiple `<h1>`: **%d** | Missing `<html lang>`: **%d**\n",
 		data.Accessibility.MissingH1, data.Accessibility.MultipleH1, data.Accessibility.MissingHTMLLang)
-	fmt.Fprintf(&b, "- Images missing `alt`: **%d** | Empty anchor text: **%d** | Unlabelled links: **%d**\n",
+	fmt.Fprintf(&b, "- With images missing `alt`: **%d** | With empty anchor text: **%d** | With unlabelled links: **%d**\n",
 		data.Accessibility.MissingImageAlt, data.Accessibility.EmptyAnchorText, data.Accessibility.UnlabelledLinks)
 	fmt.Fprintf(&b, "- Missing `<main>`: **%d** | Multiple `<main>`: **%d** | Heading skips: **%d**\n\n",
 		data.Accessibility.MissingMainLandmark, data.Accessibility.MultipleMainLandmarks, data.Accessibility.HeadingLevelSkips)
@@ -283,8 +283,13 @@ func RenderDiffMarkdown(diff RunDiff) string {
 	}
 	fmt.Fprintf(&b, "\n- Change in broken addresses %s\n", signedDelta(diff.BrokenURLsDelta))
 	if diff.ScoreUnavailableReason != "" {
-		fmt.Fprintf(&b, "- Score changes unavailable. %s.\n", diff.ScoreUnavailableReason)
-	} else {
+		what := "Score changes unavailable"
+		if diff.TechnicalScoreDelta != nil || diff.A11yScoreDelta != nil {
+			what = "Some score changes unavailable"
+		}
+		fmt.Fprintf(&b, "- %s. %s.\n", what, diff.ScoreUnavailableReason)
+	}
+	if diff.ScoreUnavailableReason == "" || diff.TechnicalScoreDelta != nil || diff.A11yScoreDelta != nil {
 		fmt.Fprintf(&b, "- **Score changes** · Overall %s | SEO %s | Technical %s | Accessibility %s | AI/GEO %s\n",
 			scoreDelta(diff.OverallScoreDelta), scoreDelta(diff.SEOScoreDelta), scoreDelta(diff.TechnicalScoreDelta),
 			scoreDelta(diff.A11yScoreDelta), scoreDelta(diff.AIGEOScoreDelta))

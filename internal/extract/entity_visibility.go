@@ -70,15 +70,33 @@ func period(words string) string {
 	return found
 }
 
+// stock returns "" for a sentence that denies a state, sets a condition for it
+// or names two of them.
 func stock(words string) string {
+	found := ""
 	for _, v := range []string{"in stock", "out of stock", "sold out", "pre order", "discontinued", "limited availability", "back order"} {
-		compact := strings.ReplaceAll(v, " ", "")
-		if strings.Contains(words, " "+v+" ") || strings.Contains(words, " "+compact+" ") {
-			return v
+		for _, form := range []string{v, strings.ReplaceAll(v, " ", "")} {
+			before, _, ok := strings.Cut(words, " "+form+" ")
+			if !ok {
+				continue
+			}
+			near := strings.Fields(before)
+			for _, word := range near[max(0, len(near)-4):] {
+				switch word {
+				case "not", "no", "never", "t", "cannot", "without", "when", "once", "if", "until", "unless", "were", "was":
+					return ""
+				}
+			}
+			if found != "" && found != v {
+				return ""
+			}
+			found = v
 		}
 	}
-	return ""
+	return found
 }
+
+var digitBeside = regexp.MustCompile(`^\s*[.,]?\s*[0-9]`)
 
 func amount(raw string) string {
 	whole, fraction, _ := strings.Cut(raw, ".")
@@ -95,7 +113,7 @@ func amount(raw string) string {
 func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 	var out []visibleBlock
 	for _, p := range passages.Items {
-		if p.Excluded || p.Text == "" {
+		if p.Excluded || p.Hidden || p.Text == "" {
 			continue
 		}
 		b := visibleBlock{p: p, words: entityWords(p.Text)}
@@ -115,6 +133,11 @@ func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 			// Ignore ambiguous decimal commas and unrelated capitalized IDs.
 			if !validCurrency(b.currency) || (end+1 < len(p.Text) && p.Text[end] == ',' && p.Text[end+1] >= '0' && p.Text[end+1] <= '9') ||
 				(start >= 2 && p.Text[start-1] == ',' && p.Text[start-2] >= '0' && p.Text[start-2] <= '9') {
+				b.currency, b.price = "", ""
+			}
+			// Part of a number can stand in an element of its own, as in 8 .99.
+			before := strings.TrimRight(p.Text[:start], " ")
+			if v[1] != "" && digitBeside.MatchString(p.Text[end:]) || v[3] != "" && before != "" && before[len(before)-1] >= '0' && before[len(before)-1] <= '9' {
 				b.currency, b.price = "", ""
 			}
 			b.qualified = strings.Contains(b.words, " from ") || strings.Contains(b.words, " starting at ") || strings.Contains(b.words, " starts at ") || strings.Contains(b.words, " as low as ")

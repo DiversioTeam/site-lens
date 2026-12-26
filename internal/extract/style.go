@@ -24,6 +24,7 @@ import (
 const (
 	displayRule = iota
 	visibilityRule
+	animationRule // An animation may show the element at the end.
 )
 
 var styleProperties = [2]string{displayRule: "display", visibilityRule: "visibility"}
@@ -54,7 +55,8 @@ type compound struct {
 type attrTest struct{ key, op, value string }
 
 type pageStyles struct {
-	rules  [2]map[string][]styleRule // by property, then by the key of the last part
+	rules  [3]map[string][]styleRule // by property, then by the key of the last part
+	shown  map[*html.Node]bool       // a main area that no rule hides, and what is around it
 	hidden map[*html.Node]bool
 	unseen map[*html.Node][2]bool // visibility: hides, set
 	names  map[*html.Node]map[string]bool
@@ -79,7 +81,7 @@ func readStyles(root *html.Node) *pageStyles {
 }
 
 func newPageStyles() *pageStyles {
-	return &pageStyles{rules: [2]map[string][]styleRule{{}, {}}, hidden: map[*html.Node]bool{}, unseen: map[*html.Node][2]bool{}, names: map[*html.Node]map[string]bool{}, layers: map[string]int{}}
+	return &pageStyles{rules: [3]map[string][]styleRule{{}, {}, {}}, hidden: map[*html.Node]bool{}, unseen: map[*html.Node][2]bool{}, names: map[*html.Node]map[string]bool{}, layers: map[string]int{}}
 }
 
 // layer ranks a layer by its first mention. A layer in another one comes before
@@ -273,7 +275,7 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 			}
 		}
 	}()
-	if !values[displayRule].set && !values[visibilityRule].set {
+	if !values[displayRule].set && !values[visibilityRule].set && !moves {
 		return
 	}
 	for rest := prelude; rest != "" && !s.spent(); {
@@ -287,8 +289,12 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 		}
 		weight += extra
 		s.order++
+		key := selector[len(selector)-1].key()
+		if moves {
+			s.rules[animationRule][key] = append(s.rules[animationRule][key], styleRule{selector: selector})
+		}
 		for property, v := range values {
-			if !v.set || v.hides && (conditional || !exact || moves || temporaryState(selector)) {
+			if !v.set || v.hides && (conditional || !exact || temporaryState(selector)) {
 				continue
 			}
 			important := 0
@@ -299,7 +305,6 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 			if v.important {
 				rank = -layer
 			}
-			key := selector[len(selector)-1].key()
 			s.rules[property][key] = append(s.rules[property][key], styleRule{selector, [4]int{important, rank, weight, s.order}, v.hides})
 		}
 	}
@@ -606,6 +611,66 @@ func (s *pageStyles) showOverridden(root *html.Node) {
 	}
 }
 
+// concealed marks an element that the page's own rules hide. No HTML can set an
+// attribute with this name.
+const concealed = "\x00concealed"
+
+func isConcealed(n *html.Node) bool { return hasAttr(n, concealed) }
+
+// markConcealed lets every later step see what the style rules hide.
+func markConcealed(root *html.Node) {
+	s := readStyles(root)
+	if len(s.rules[displayRule]) == 0 && len(s.rules[visibilityRule]) == 0 {
+		return
+	}
+	s.findShown(root)
+	var found []*html.Node
+	for n := range root.Descendants() {
+		if n.Type == html.ElementNode && s.hides(n) {
+			found = append(found, n)
+		}
+	}
+	if s.spent() {
+		return // An answer for a part of the page would mislead.
+	}
+	for _, n := range found {
+		n.Attr = append(n.Attr, html.Attribute{Key: concealed})
+	}
+}
+
+// findShown looks for a main area that stays visible. Without one, the rules
+// may hide everything until a script is ready, and then they do not count.
+func (s *pageStyles) findShown(root *html.Node) {
+	for n := range root.Descendants() {
+		if !isMain(n) {
+			continue
+		}
+		around, hidden := map[*html.Node]bool{}, false
+		for p := n; p != nil && !hidden; p = p.Parent {
+			around[p] = true
+			if p.Type == html.ElementNode && p.Data != "html" && p.Data != "body" {
+				gone, _ := s.winner(p, displayRule)
+				unseen, _ := s.winner(p, visibilityRule)
+				hidden = gone || unseen || hiddenUpTo(p, p.Parent, true)
+			}
+		}
+		if !hidden {
+			s.shown = around
+			return
+		}
+	}
+}
+
+// concealedWords reports a control whose words are there, but hidden.
+func concealedWords(n *html.Node) bool {
+	for d := range n.Descendants() {
+		if d.Type == html.ElementNode && isConcealed(d) && (cleanText(rawTextContent(d)) != "" || accessibleName(d, nil) != "") {
+			return true
+		}
+	}
+	return false
+}
+
 // winner finds what the rules and the style attribute decide together.
 func (s *pageStyles) winner(n *html.Node, property int) (hides, set bool) {
 	if len(s.rules[property]) == 0 {
@@ -617,6 +682,11 @@ func (s *pageStyles) winner(n *html.Node, property int) (hides, set bool) {
 	for decl := range strings.SplitSeq(strings.ReplaceAll(strings.ToLower(attr(n, "style")), "! important", "!important"), ";") {
 		if k, _, ok := strings.Cut(decl, ":"); ok && (strings.TrimSpace(k) == name || strings.TrimSpace(k) == "all") && (best[0] == 0 || strings.Contains(decl, "!important")) {
 			return false, true
+		}
+	}
+	if hides && len(s.rules[animationRule]) > 0 {
+		if _, _, moves := s.strongest(n, animationRule); moves {
+			return false, set
 		}
 	}
 	return hides, set
@@ -693,7 +763,13 @@ func (s *pageStyles) gone(n *html.Node) bool {
 
 // holdsContent protects pages that hide everything until a script is ready.
 func (s *pageStyles) holdsContent(n *html.Node) bool {
-	if n.Data == "html" || n.Data == "body" || isMain(n) {
+	if n.Data == "html" || n.Data == "body" || s.shown[n] {
+		return true
+	}
+	if s.shown != nil {
+		return false // The visible main area is somewhere else.
+	}
+	if isMain(n) {
 		return true
 	}
 	for c := range n.Descendants() {

@@ -262,6 +262,7 @@ type ContentSignals struct {
 	ScriptOnly          bool               `json:"script_only,omitempty"`
 	ContentWords        *int               `json:"content_words,omitempty"` // words outside menus, site header and footer
 	Titles              []string           `json:"titles,omitempty"`        // head titles, only when they differ
+	Media               string             `json:"media,omitempty"`         // hash of frames, players and drawings
 	NormalizedTokenHash string             `json:"normalized_token_hash,omitempty"`
 	TopTerms            []ContentFrequency `json:"top_terms,omitempty"`
 	TopBigrams          []ContentFrequency `json:"top_bigrams,omitempty"`

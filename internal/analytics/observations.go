@@ -228,7 +228,10 @@ func checkRow(s seo.ObservationSet, r *seo.Observation) error {
 			return fmt.Errorf("invalid measurement")
 		}
 	}
-	if r.CTR != nil && *r.CTR > 1 || r.CitationShare != nil && *r.CitationShare > 1 {
+	if err := searchRange(r.Clicks, r.Impressions, r.CTR, r.Position); err != nil {
+		return err
+	}
+	if r.CitationShare != nil && *r.CitationShare > 1 {
 		return fmt.Errorf("rates must be fractions")
 	}
 	search := r.Clicks != nil || r.Impressions != nil || r.CTR != nil || r.Position != nil
@@ -247,9 +250,6 @@ func checkRow(s seo.ObservationSet, r *seo.Observation) error {
 		return fmt.Errorf("citation metric unavailable for this grain")
 	}
 	if r.Impressions != nil {
-		if r.Clicks != nil && *r.Clicks > *r.Impressions {
-			return fmt.Errorf("clicks exceed impressions")
-		}
 		if *r.Impressions == 0 {
 			r.CTR = nil
 		} else if r.Clicks != nil {
@@ -275,6 +275,19 @@ func checkRow(s seo.ObservationSet, r *seo.Observation) error {
 			}
 		}
 		q.CoverageState = normalize.Redact(q.CoverageState)
+	}
+	return nil
+}
+
+// searchRange refuses numbers that no search report can hold.
+func searchRange(clicks, impressions *int64, ctr, position *float64) error {
+	switch {
+	case clicks != nil && impressions != nil && *clicks > *impressions:
+		return fmt.Errorf("clicks exceed impressions")
+	case ctr != nil && (*ctr < 0 || *ctr > 1):
+		return fmt.Errorf("rates must be fractions, such as 0.03 for 3%%")
+	case position != nil && *position < 0:
+		return fmt.Errorf("a position cannot be negative")
 	}
 	return nil
 }
