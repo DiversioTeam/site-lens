@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/url"
 	"strings"
 	"time"
@@ -342,13 +343,15 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 			err = fmt.Errorf("checkpoint run %d: %w", runID, pauseErr)
 		}
 	}
+	// Terminal labels belong only to the finished report, never to a checkpoint.
+	terminal := maps.Clone(o.dispositions)
 	pending := o.scheduler.PendingURLs()
 	deferred := o.scheduler.DeferredOrigins()
 	held := 0
 	for _, u := range pending {
 		origin, _, _, _ := robotsRequestParts(u)
 		if deferred[origin] != "" {
-			o.dispositions[u] = "rate_limited"
+			terminal[u] = "rate_limited"
 			held++
 		}
 	}
@@ -370,15 +373,15 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 
 	}
 	for u, disposition := range o.scheduler.SkippedURLs() {
-		if _, ok := o.dispositions[u]; !ok {
-			o.dispositions[u] = disposition
+		if _, ok := terminal[u]; !ok {
+			terminal[u] = disposition
 		}
 	}
-	progress := seo.SummarizeCrawl(stats.Scheduled, stats.Attempted, stats.SavedPages, reason, o.dispositions)
+	progress := seo.SummarizeCrawl(stats.Scheduled, stats.Attempted, stats.SavedPages, reason, terminal)
 	reason, stats.Notices = progress.Reason, progress.Notices
 	for _, u := range pending {
-		if _, ok := o.dispositions[u]; !ok {
-			o.dispositions[u] = reason
+		if _, ok := terminal[u]; !ok {
+			terminal[u] = reason
 		}
 	}
 	// Finalize with a live context even if the operator interrupted the crawl.
@@ -392,8 +395,9 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 			if context.Cause(ctx) == ErrInterrupt {
 				o.finalizing = true
 				o.scheduler.omitSignInLinks()
+				stats = o.stats()
 				if e := o.saveProgress(finish, runID, stats); e != nil {
-					return stats, e
+					return stats, errors.Join(e, o.store.TransitionRun(finish, runID, string(seo.RunRunning), string(seo.RunFailed)))
 				}
 				stats.CompletionReason = "paused"
 				return stats, nil
@@ -406,7 +410,7 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 		}
 	}
 	stats.CompletionReason = reason
-	if saveErr := o.store.SaveCoverage(finish, runID, seo.CrawlCoverage{CompletionReason: reason, NormalizationVersion: normalize.Version, Dispositions: o.dispositions}); saveErr != nil {
+	if saveErr := o.store.SaveCoverage(finish, runID, seo.CrawlCoverage{CompletionReason: reason, NormalizationVersion: normalize.Version, Dispositions: terminal}); saveErr != nil {
 		err = errors.Join(err, fmt.Errorf("save crawl coverage: %w", saveErr))
 	}
 	if err != nil {
@@ -455,6 +459,9 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 
 // crawlLoop admits a serial request or one bounded multi-origin batch.
 func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*OrchestratorStats, error) {
+	if o.finalizing {
+		return o.stats(), nil
+	}
 	if err := o.flushMetrics(ctx, runID); err != nil {
 		return o.stats(), err
 	}
@@ -524,8 +531,10 @@ func (o *Orchestrator) crawlLoop(ctx context.Context, runID int64) (*Orchestrato
 			continue
 		}
 		if errors.Is(err, ErrRequestBudget) {
+			// No attempt was made. Keep queue membership for a checkpoint
+			// during final checks, even when no requests remain.
 			if key != "" {
-				o.dispositions[key] = "budget"
+				o.scheduler.queue.putBack(item)
 			}
 			return o.stats(), ErrRequestBudget
 		}

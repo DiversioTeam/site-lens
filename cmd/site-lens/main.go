@@ -1145,6 +1145,7 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 
 // Optional transport for offline runs. A nil value keeps the normal page client.
 var pageTransport http.RoundTripper
+var analysisBoundary = context.Cause
 
 // Both normal crawls and the local demo use the same fetch, extraction,
 // persistence and pre-completion checks.
@@ -1164,30 +1165,50 @@ func crawlPipeline(db *storage.DB, cfg *config.Config, run *storage.Run, runtime
 
 	var issueResult adapter.IssueAnalysisResult
 	finalize := func(ctx context.Context) error {
-		// Reuse the run's robots evidence and its remaining request budget.
-		aiCheck, aiErr := sched.CheckSiteAIReadiness(ctx, priorities[0])
-		if aiErr != nil {
-			return fmt.Errorf("collect run %d site policy: %w", run.ID, aiErr)
+		// A committed snapshot is the completion marker for each policy step.
+		// The last step atomically replaces its entire issue family.
+		saved, err := db.GetLatestSiteAIReadiness(run.SiteID, &run.ID)
+		if err != nil {
+			return err
 		}
-		aiCheck.SiteID = run.SiteID
-		aiCheck.RunID = &run.ID
-		if _, err := db.SaveSiteAIReadiness(aiCheck); err != nil {
-			return fmt.Errorf("save run %d site policy: %w", run.ID, err)
-		}
+		if saved == nil {
+			// Reuse the run's robots evidence and its remaining request budget.
+			aiCheck, aiErr := sched.CheckSiteAIReadiness(ctx, priorities[0])
+			if aiErr != nil {
+				return fmt.Errorf("collect run %d site policy: %w", run.ID, aiErr)
+			}
+			aiCheck.SiteID = run.SiteID
+			aiCheck.RunID = &run.ID
+			if _, err := db.SaveSiteAIReadiness(aiCheck); err != nil {
+				return fmt.Errorf("save run %d site policy: %w", run.ID, err)
+			}
 
-		if err := adapter.CaptureProviderPolicy(db, run.ID, sched, priorities, cfg.ProviderPolicy); err != nil {
-			return fmt.Errorf("save run %d provider policy: %w", run.ID, err)
 		}
+		if err := analysisBoundary(ctx); err != nil {
+			return err
+		}
+		policy, err := db.ProviderPolicy(run.ID)
+		if err != nil {
+			return err
+		}
+		if policy == nil {
+			if err := adapter.CaptureProviderPolicy(db, run.ID, sched, priorities, cfg.ProviderPolicy); err != nil {
+				return fmt.Errorf("save run %d provider policy: %w", run.ID, err)
+			}
 
+		}
 		// All collected pages now have stored facts. Refresh
 		// deterministic issues immediately so a new run is useful without a
 		// second command. The same refresh remains available as `crawl issues`.
+		if err := analysisBoundary(ctx); err != nil {
+			return err
+		}
 		var issueErr error
 		issueResult, issueErr = adapter.NewIssueRunner(db).Run(ctx, run.ID)
 		if issueErr != nil {
 			return fmt.Errorf("analyze issues for run %d: %w", run.ID, issueErr)
 		}
-		return context.Cause(ctx)
+		return analysisBoundary(ctx)
 	}
 	return crawl.OrchestratorConfig{
 		Finalize:  finalize,

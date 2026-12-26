@@ -34,7 +34,9 @@ func pauseAfter(flags map[string]string) (int, error) {
 }
 
 // Cancel outstanding requests. The coordinator saves progress with a fresh context.
-var crawlContext = func(flags map[string]string) (context.Context, func(), <-chan struct{}) {
+var crawlContext = normalContext
+
+func normalContext(flags map[string]string) (context.Context, func(), <-chan struct{}) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	pause := make(chan struct{})
 	signals := make(chan os.Signal, 2)

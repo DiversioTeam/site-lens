@@ -52,3 +52,24 @@ func TestPauseDuringPacing(t *testing.T) {
 		})
 	}
 }
+
+func TestResumeFinalChecksAtRequestLimit(t *testing.T) {
+	paths := []string{checkpointOrigin + "/", checkpointOrigin + "/later"}
+	hits := 0
+	o, store := testBatch(t, paths, func(r *http.Request) (*http.Response, error) { hits++; return batchResponse(r, 200), nil })
+	o.config.MaxRequests = 1
+	o.config.Concurrency = 1
+	o.scheduler.config = o.config
+	o.scheduler.policy.remaining = 1
+	ctx, cancel := context.WithCancelCause(t.Context())
+	o.finalize = func(ctx context.Context) error { cancel(ErrInterrupt); return ctx.Err() }
+	stats, err := o.Run(ctx, 1)
+	if err != nil || stats.CompletionReason != "paused" {
+		t.Fatal(stats, err)
+	}
+	resumed := NewOrchestrator(OrchestratorConfig{Config: o.config, Fetcher: NewFetcher(FetcherConfig{}), Scheduler: NewScheduler(o.config, nil), Store: store, Progress: ProgressOptions{Resume: store.checkpoint, ClosedFrontier: true, ConfigHash: "test"}})
+	stats, err = resumed.Run(t.Context(), 1)
+	if err != nil || stats.CompletionReason != "budget" || store.coverage.Dispositions[paths[1]] != "budget" || hits != 1 {
+		t.Error(stats, err, store.coverage, hits)
+	}
+}

@@ -45,3 +45,73 @@ func TestInterruptFirstLookup(t *testing.T) {
 		t.Errorf("state %s %v", row.State, err)
 	}
 }
+
+func TestInterruptAnalysisSteps(t *testing.T) {
+	var control string
+	for at := 0; at <= 3; at++ {
+		t.Run(fmt.Sprint(at), func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			pages, guides := 0, 0
+			fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/":
+					pages++
+					fmt.Fprint(w, `<html><a href="/next">Next</a></html>`)
+				case "/llms.txt":
+					guides++
+					fmt.Fprint(w, "Guide")
+				default:
+					http.NotFound(w, r)
+				}
+			})
+			old := analysisBoundary
+			t.Cleanup(func() { analysisBoundary = old })
+			step := 0
+			if at != 0 {
+				stop := interruptRun(t)
+				analysisBoundary = func(ctx context.Context) error {
+					step++
+					if step == at {
+						stop()
+					}
+					return context.Cause(ctx)
+				}
+			}
+			args := []string{"--db", "run.db", "audit", "http://example.test", "--max-urls", "1", "--out", "review", "--delay", "0"}
+			out, err := captureStdout(t, func() error { return run(args) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if at != 0 {
+				if !strings.Contains(out, "paused") {
+					t.Fatal(out)
+				}
+				analysisBoundary = old
+				crawlContext = normalContext
+				out, err = captureStdout(t, func() error { return run([]string{"--db", "run.db", "crawl", "resume", "--run", "1"}) })
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			db, err := storage.OpenReadOnly("run.db")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			row, _ := db.GetRun(1)
+			policy, e := db.ProviderPolicy(1)
+			ai, _ := db.GetLatestSiteAIReadiness(row.SiteID, &row.ID)
+			cov, _ := db.RunCoverage(1)
+			issues, _ := db.ListIssues(1)
+			if ai == nil || ai.ID != 1 || e != nil || policy == nil || len(issues) == 0 || pages != 1 || guides != 1 {
+				t.Fatalf("ai=%v policy error=%v issues=%d pages=%d guides=%d", ai, e, len(issues), pages, guides)
+			}
+			got := fmt.Sprint(row.State, row.Attempted, row.SavedPages, cov, len(issues), policy.RegistryHash)
+			if at == 0 {
+				control = got
+			} else if got != control {
+				t.Errorf("%s want %s", got, control)
+			}
+		})
+	}
+}
