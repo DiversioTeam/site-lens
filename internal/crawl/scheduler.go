@@ -203,7 +203,15 @@ func (s *Scheduler) AddSeed(rawURL string, depth int) error {
 
 // AddDiscovered never expands the set of operator-approved origins.
 func (s *Scheduler) AddDiscovered(rawURL, sourceURL string, depth int, isInternal bool) error {
-	return s.scheduleFrom(rawURL, sourceURL, depth+1, discoveredCandidate, isInternal)
+	// HTTP and HTTPS are different origins for link counts. An upgrade
+	// can still be queued, subject to the seed policy and the new site's rules.
+	eligible := isInternal
+	if !eligible && strings.HasPrefix(sourceURL, "http://") {
+		if to, err := url.Parse(rawURL); err == nil {
+			eligible = defaultUpgrade(pageOrigin(sourceURL), to, normalize.Origin(to))
+		}
+	}
+	return s.scheduleFrom(rawURL, sourceURL, depth+1, discoveredCandidate, eligible)
 }
 
 type candidateSource uint8

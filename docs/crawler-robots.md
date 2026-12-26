@@ -164,10 +164,17 @@ Pausing keeps the requests spent on a redirected robots file. Resuming still app
 
 Scheduled and manual crawls use the final path when switching between a
 registered name and its www address. History stays under the original name.
-Update absolute inventory addresses, provider settings, revalidation or a
-render plan before changing sites. A sitemap on the starting site follows the same allowed move.
+For `--revalidate`, type the same starting address as before. It must still
+lead to the same site. Update absolute inventory addresses, provider
+settings or a render plan before changing sites. A sitemap on the
+starting site follows the same allowed move, including when robots.txt
+lists it.
 If the redirect points elsewhere, the crawler keeps the starting site
 for that sitemap. External crawls also keep their starting address.
+
+A link from HTTP to HTTPS on the same host and default ports can be read
+without enabling external crawling. The link still counts as external
+because the scheme changed. The crawler checks the HTTPS site's own rules.
 
 A preview name ending in `.localhost` connects to 127.0.0.1. An HTTP preview can upgrade to HTTPS on the same name using the default ports. For other local aliases use 127.0.0.1 or localhost.
 

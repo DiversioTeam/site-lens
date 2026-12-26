@@ -114,6 +114,10 @@ func loopbackHost(host string) bool {
 	return err == nil && ip.Unmap().IsLoopback()
 }
 
+func defaultUpgrade(from string, to *url.URL, origin string) bool {
+	return to.Scheme == "https" && (to.Port() == "" || to.Port() == "443") && from == "http://"+strings.TrimPrefix(origin, "https://")
+}
+
 // Only an operator-supplied seed can establish a local preview origin. A
 // discovered link, redirect or sitemap member cannot expand its authority.
 func (p *requestPolicy) check(u *url.URL, seed bool) (string, error) {
@@ -133,7 +137,7 @@ func (p *requestPolicy) check(u *url.URL, seed bool) (string, error) {
 	if origin == p.origin {
 		return origin, nil
 	}
-	upgrade := u.Scheme == "https" && (u.Port() == "" || u.Port() == "443") && p.origin == "http://"+strings.TrimPrefix(origin, "https://")
+	upgrade := defaultUpgrade(p.origin, u, origin)
 	if p.origin != "" && (!local && p.external || upgrade) {
 		return origin, nil
 	}

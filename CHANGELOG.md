@@ -18,6 +18,7 @@ and five session IDs per path. If a limit leaves addresses out, look for
 
 ### Follow links and site rules
 
+- A link from HTTP to HTTPS on the same host and default ports stays in the crawl. The HTTPS site has its own robots.txt rules.
 - The starting address and its sitemap can move to HTTPS or switch to or from `www`. The crawler shows other destinations without contacting them. The lookup counts toward the limits and can supply the first page.
 - After HTTP 429, the crawler gives the site time to recover. It retries `robots.txt` once for waits up to one minute. The first address check also retries once after HTTP 429 or a server error, within the same limits. Longer waits leave addresses pending. The crawler reports any `Crawl-delay` above 30 seconds and uses 30 seconds.
 - A `robots.txt` that redirects to another public host is followed there, and its rules apply to the first site. No page of the other host is read.
