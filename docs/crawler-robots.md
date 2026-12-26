@@ -170,3 +170,6 @@ explicit sitemap on the original site keep their starting address.
 
 A preview name ending in `.localhost` connects to 127.0.0.1. Only the exact
 seed origin is allowed. For other local aliases use 127.0.0.1 or localhost.
+
+If robots.txt returns an HTML document marked as HTML, the crawl continues.
+Examples inside the page give no rules. Simulated access stays unknown.

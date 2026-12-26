@@ -391,3 +391,14 @@ func TestPartialPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestHTMLRobotsFallback(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, "<!doctype html>\n<pre>\nUser-agent: *\nDisallow: /\n</pre>")
+	}))
+	defer server.Close()
+	if !newRobotsCache("SiteLens").IsAllowed(server.URL+"/", "SiteLens") {
+		t.Fatal("HTML text blocked the crawl")
+	}
+}

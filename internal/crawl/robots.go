@@ -323,6 +323,9 @@ func (c *robotsCache) fetchRulesLocked(ctx context.Context, robotsURL string, no
 		}
 		// Keep raw path bytes for comparison with percent escapes.
 		result = parseRobotsTxt(body, now)
+		if result.hasHTML && cleanContentType(resp.Header.Get("Content-Type")) == "text/html" {
+			result = &robotsRules{fetchedAt: now, hasHTML: true, allowAll: true}
+		}
 		result.status = resp.StatusCode
 	}
 	result.maxAge = robotsMaxAge(resp.Header.Get("Cache-Control"))
@@ -762,6 +765,9 @@ func (s *Scheduler) RobotsSitemaps(ctx context.Context, rawURL string) ([]string
 }
 
 func (r *robotsRules) simulationFailure() string {
+	if r.hasHTML && r.allowAll {
+		return "html_fallback"
+	}
 	if r.allowAll && r.status != 404 && r.status != 410 && r.status >= 400 {
 		return fmt.Sprintf("client_error_%d", r.status)
 	}
