@@ -166,13 +166,13 @@ func (s *CrawlStore) SaveLinks(ctx context.Context, links []crawl.LinkRecord) er
 func (s *CrawlStore) SavePage(ctx context.Context, p crawl.PageRecord) (bool, error) {
 	// URL-bearing payloads may include temporary access parameters.
 	for i := range p.Images {
-		p.Images[i].URL = normalize.Redact(p.Images[i].URL)
+		p.Images[i].URL = normalize.RedactURL(p.Images[i].URL)
 	}
 	for i := range p.Hreflang {
-		p.Hreflang[i].URL = normalize.Redact(p.Hreflang[i].URL)
+		p.Hreflang[i].URL = normalize.RedactURL(p.Hreflang[i].URL)
 	}
 	for i := range p.Accessibility.UnlabelledLinkExamples {
-		p.Accessibility.UnlabelledLinkExamples[i] = normalize.Redact(p.Accessibility.UnlabelledLinkExamples[i])
+		p.Accessibility.UnlabelledLinkExamples[i] = normalize.RedactURL(p.Accessibility.UnlabelledLinkExamples[i])
 	}
 	// Rich extraction payloads stay typed until this adapter boundary:
 	//

@@ -220,7 +220,7 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 		audit = &auditOptions{resumed: true, out: settings.AuditOut, host: strings.ReplaceAll(u.Hostname(), ":", "-")}
 	}
 	status.clear()
-	fmt.Printf("Resuming run %d for %s\n", id, normalize.Redact(raw))
+	fmt.Printf("Resuming run %d for %s\n", id, normalize.RedactURL(raw))
 	progress.ResumeCommand = resumeCommand(id, globalFlags, flags)
 	if recovered != nil {
 		progress.Recovered, progress.Charge = true, recovered.Requests

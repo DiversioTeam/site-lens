@@ -65,7 +65,7 @@ func loadRetrievalCorpus(db *storage.DB, run *storage.Run, coverage *report.Pass
 			continue
 		}
 		coverage.Pages++
-		url := normalize.Redact(page.NormalizedURL)
+		url := normalize.RedactURL(page.NormalizedURL)
 		set, ok := sets[page.ID]
 		if !ok {
 			coverage.Unknown++

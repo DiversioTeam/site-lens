@@ -67,10 +67,23 @@ func TestAddressBesideAnEmail(t *testing.T) {
 	}
 	for _, s := range []string{
 		"https://user:pw-secret@site.test/", "ftp://user:pw-secret@site.test/", "https://user:pre@pw-secret@site.test/", "https://me@mail.test:pw-secret@site.test/", "//user:pw-secret@site.test/", "5;url=//user:pw-secret@site.test/", "https://user,x:pw-secret@site.test/", "https://user:p!$&'()*+,;=pw-secret@site.test/", "https://üser:pw-secret@site.test/",
-		"/?next=https%3A%2F%2Fuser%3Apw-secret%40site.test%2F",
+		"/?next=https%3A%2F%2Fuser%3Apw-secret%40site.test%2F", "https://user:1234'pw-secret@site.test/", "https://user:1234,pw-secret@site.test/",
+		"/login?next=https%3A%2F%2Fuser%2Cx%40mail.test%3Apw-secret%40site.test%2F", "/login?next=https%3A%2F%2Fme%201%40mail.test%3Apw-secret%40site.test%2F",
 	} {
 		if got := Redact(s); strings.Contains(got, "pw-secret") || Redact(got) != got {
 			t.Errorf("%q became %q", s, got)
+		}
+	}
+}
+
+// Go accepts a space in the query of an address.
+func TestSpaceInAnAddress(t *testing.T) {
+	for _, query := range []string{"token=part1 secret", "next=%2Fcb%3Ftoken%3Dpart1 secret", "Policy=redacted-and-then-forty-characters-of-the-secret", "Policy=redacted-0123456789abcdef0123456789abcdef'secret"} {
+		raw := "https://site.test/?" + query + "&x=1"
+		for _, got := range []string{MustNormalize(raw), RedactURL(raw)} {
+			if strings.Contains(got, "secret") || !strings.HasSuffix(got, "&x=1") || RedactURL(got) != got {
+				t.Error(query, got)
+			}
 		}
 	}
 }
