@@ -242,7 +242,7 @@ func TestResumeKeepsPagesWhenRobotsMoved(t *testing.T) {
 }
 
 func TestStockLabelIsNoAnswer(t *testing.T) {
-	for _, details := range []string{"<dl><dt>In stock</dt><dd>No</dd></dl>", "<table><tr><th>Spec</th><th>In stock</th></tr><tr><td>Availability</td><td>No</td></tr></table>"} {
+	for _, details := range []string{"<dl><dt>In stock</dt><dd>No</dd></dl>", "<dl><dt><div>In stock</div></dt><dd>No</dd></dl>", "<div><div>In stock</div><div>No</div></div>", "<table><tr><th>Spec</th><th>In stock</th></tr><tr><td>Availability</td><td>No</td></tr></table>"} {
 		stockLabel(t, details)
 	}
 }
@@ -347,4 +347,44 @@ func TestResumeKeepsPagesWithSignInNames(t *testing.T) {
 	if products() != 1 {
 		t.Error("two successful resumes lost the saved product")
 	}
+}
+
+// A link that screen readers skip now is no repaired link.
+func TestHiddenLinkIsNoRepair(t *testing.T) {
+	t.Chdir(t.TempDir())
+	links := `<a href="/account"><svg></svg></a><a href="/cart"><svg></svg></a>`
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			html(w, 200, "<main><h1>Boats</h1>"+links+"</main>")
+		case "/account", "/cart":
+			html(w, 200, "<h1>Your "+r.URL.Path+"</h1>")
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	mustRun(t, "crawl run https://bay.example/ --delay 0")
+	links = `<a href="/account" aria-label="Account"><svg></svg></a><a href="/cart" aria-hidden="true"><svg></svg></a>`
+	mustRun(t, "crawl run https://bay.example/ --delay 0")
+	mustRun(t, "report generate --run 2 --compare 1 --out evidence")
+	data, err := os.ReadFile("evidence/stakeholder.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "A link has no readable name.”") {
+		t.Error("the cart has no name yet")
+	}
+}
+
+func TestPropertyOfAnotherSiteNeedsANumber(t *testing.T) {
+	t.Chdir(t.TempDir())
+	mustRun(t, "project init --slug bay --url https://www.bay.example/")
+	const metrics = `"period_start":"2026-11-01","period_end":"2026-11-30","metrics":{"clicks":88,"impressions":920}}`
+	mustWrite(t, "bare.json", `{"source":"gsc","property_id":"https://bay.example/",`+metrics)
+	mustWrite(t, "domain.json", `{"source":"gsc","property_id":"sc-domain:bay.example",`+metrics)
+	if out, err := tryRun(t, "analytics import --site bay.example --file bare.json"); err == nil || !strings.Contains(err.Error(), "--site 1") {
+		t.Error(out, err)
+	}
+	mustRun(t, "analytics import --site bay.example --file domain.json")
+	mustRun(t, "analytics import --site 1 --file bare.json")
 }

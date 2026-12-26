@@ -80,6 +80,9 @@ var question = regexp.MustCompile(`[^.!?;]*\?["'”’)]*(\s|$)`)
 // "In stock: no" is an answer. "In stock, no minimum order" is not.
 var stockDenied = regexp.MustCompile(`(?i)\bin[ -]?stock["'”’)]*\s*[:?–—-]+["'”’)]*\s*no\b`)
 
+// noAnswer matches a whole element, such as <div>No</div>.
+var noAnswer = regexp.MustCompile(`(?i)^\s*(no|none|0|zero|false|not (?:available|in stock)|n/a|unavailable|[-–—✗✘×])[.!]?\s*$`)
+
 func dropStockQuestion(text string) string {
 	asked := strings.TrimSpace(entityWords(text))
 	verb, _, _ := strings.Cut(asked, " ")
@@ -197,6 +200,10 @@ func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 		b.basis = billingBasis(b.context)
 		if p.Kind != "dt" && p.Kind != "table_header" { // The value stands elsewhere: <dt>In stock</dt><dd>No</dd>.
 			b.availability = stock(p.Text)
+			// The answer can stand in the next element.
+			if next := passages.Items[i+1:]; b.availability != "" && len(next) > 0 && noAnswer.MatchString(next[0].Text) {
+				b.availability = ""
+			}
 		}
 		b.date = entityVisibleDate.FindString(p.Text)
 		if values := entityPrice.FindAllStringIndex(p.Text, 2); len(values) == 1 {

@@ -19,7 +19,7 @@
 - An audit asks for the starting page once and saves that answer, also when it is an error. `retries: 0` counts for it as well. `--revalidate` no longer downloads the page before it asks whether the page changed.
 - The report names a blocked search robot when the starting page forwards more than once before it reaches a closed address.
 - `audit`, `crawl status` and `crawl list` count failed addresses in the same way. An address on another site, one that a limit of the crawl cut short and one that the site asked to read later are no failures.
-- `example.com` and `www.example.com` share one project and one site after a redirect. `--site` accepts both names. If each has a project already, new crawls go to the one with the address that opens.
+- `example.com` and `www.example.com` share one project and one site after a redirect. `--site` accepts both names, except for an import whose property belongs to the other one. If each has a project already, new crawls go to the one with the address that opens.
 - A site that asks for a wait of more than an hour gets it, up to seven days. `query --status 503` finds pages that the site asked to read later.
 - Clearer messages for a private network, a robots.txt that forwards in circles and a damaged database. A crawl killed during its preparation shows as stopped. A space in the query of a starting address works.
 - The history of a report leaves out runs that a newer version saved, and says so.

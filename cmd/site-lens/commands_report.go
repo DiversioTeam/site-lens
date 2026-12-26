@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -769,6 +770,11 @@ func cmdAnalyticsImport(flags map[string]string, globalFlags map[string]string) 
 	site, err := lookupSiteByRef(db, siteRef)
 	if err != nil {
 		return err
+	}
+	// The name can stand for the other form of the address. A property that
+	// belongs to the typed one is another site until a person says otherwise.
+	if u, err := url.Parse(snap.PropertyID); err == nil && u.Host != "" && !strings.EqualFold(u.Host, site.BaseDomain) && siteRef != strconv.FormatInt(site.ID, 10) {
+		return fmt.Errorf("the property %s does not belong to %s. To import it there anyway, use --site %d", normalize.RedactURL(snap.PropertyID), site.BaseDomain, site.ID)
 	}
 	snap.SiteID = site.ID
 

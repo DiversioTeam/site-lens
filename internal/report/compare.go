@@ -530,6 +530,9 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 			return "unobserved"
 		}
 		if !slices.Contains(page.Accessible.NamedTargets, k.Target) {
+			if _, exists := e.links[k.URL][k.Target]; exists {
+				return "unobserved" // It is hidden from screen readers now.
+			}
 			return "withdrawn"
 		}
 	case extract.IssueCodeMissingImageAlt:
@@ -627,8 +630,12 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 		}
 		for _, u := range before.pages[page] {
 			k.URL = u
-			// A link that was removed leaves nothing open.
-			if state := judge(u); after.rows[k] || state == "still_failing" || state == "unobserved" {
+			open := after.rows[k]
+			if !open {
+				state := judge(u) // A link that was removed leaves nothing open.
+				open = state == "still_failing" || state == "unobserved"
+			}
+			if open {
 				d.open[k.Code+" "+u] = true
 			}
 		}
