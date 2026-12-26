@@ -81,7 +81,7 @@ func looseLabel(n *html.Node, ids map[string]*html.Node) bool {
 			}
 		}
 	}
-	if label == nil || label.Data != "label" || cleanText(textContent(label)) == "" {
+	if label == nil || label.Data != "label" || hiddenUpTo(label, nil, false) || visuallyHidden(label) || accessibleName(label, ids) == "" {
 		return false
 	}
 	return ids[attr(label, "for")] == nil // Or else it names another field.

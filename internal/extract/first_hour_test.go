@@ -948,6 +948,10 @@ func TestTextBesideTheContent(t *testing.T) {
 		`<div role="main" class="cookie-policy">` + words + "</div>":        true,
 		`<div role="main" class="cookie-notice">` + words + "</div>":        true,
 		`<div class="cookie-policy">` + words + "</div>":                    true,
+		"<noscript><main>" + words + "</main></noscript><p>Text":            false,
+		"<noscript><main>Old</main></noscript><main>" + words + "</main>":   true,
+		`<div class="cookie-policy no-sidebar">` + words + "</div>":         true,
+		`<div class="cookie-bar">` + words + "</div><p>Text":                false,
 		`<section class="informed-consent">` + words + "</section>":         true,
 		`<div class="x-consent x-consent-popup">` + words + "</div><p>Text": false,
 		"<h1>One</h1><h1>Two</h1><p>" + words:                               false,
@@ -965,6 +969,9 @@ func TestLooseLabels(t *testing.T) {
 		`<label>View as</label><select name="v"></select>`:                      true,
 		`<label for="wrong"><input type="checkbox" id="right"> I agree</label>`: true,
 		`<label for="other">City</label><input name="v"><input id="other">`:     false,
+		`<label><select name="v"><option>One</option></select></label>`:         false,
+		`<label hidden>City</label><input name="v">`:                            false,
+		`<label style="display:none">City</label><input name="v">`:              false,
 		`<label></label><input name="v">`:                                       false,
 		`<p>View as</p><input name="v">`:                                        false,
 	} {
@@ -1000,6 +1007,28 @@ func TestSameElementReadsEachTag(t *testing.T) {
 	} {
 		if !SameElement(example, locator) || SameElement(example, "p.other") {
 			t.Error(example)
+		}
+	}
+}
+
+func TestWarningLinksComeFirst(t *testing.T) {
+	const twin, script = `<a href="/photos"></a><a href="/photos">Photos</a>`, `<a href="#" class="menu"></a><a href="#">Menu</a>`
+	for body, want := range map[string][]string{
+		twin + script: {"menu", "/photos"},
+		`<a href="/one"></a>` + twin + `<a href="/photos"></a><a href="/two"></a>`: {"/one", "/two", "/photos"},
+	} {
+		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := p.Accessibility.Elements[IssueCodeUnlabelledLink]
+		if len(got) != len(want) {
+			t.Fatal(got)
+		}
+		for i := range want {
+			if !strings.Contains(got[i], want[i]) {
+				t.Error(got)
+			}
 		}
 	}
 }

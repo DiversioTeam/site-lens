@@ -781,11 +781,12 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	walk(root, false)
 
 	// Show the links that nothing else on the page names. They matter most.
-	if i := slices.IndexFunc(unnamed, func(l unnamedLink) bool { return !slices.Contains(named, l.target) }); i > 0 {
+	alone := func(l unnamedLink) bool { return scriptTarget(l.target) || !slices.Contains(named, l.target) }
+	if slices.ContainsFunc(unnamed, alone) {
 		delete(out.Accessibility.Elements, IssueCodeUnlabelledLink)
-		for _, twin := range []bool{false, true} {
+		for _, want := range []bool{true, false} {
 			for _, l := range unnamed {
-				if slices.Contains(named, l.target) == twin {
+				if alone(l) == want {
 					rememberExample(out, IssueCodeUnlabelledLink, l.node, labels)
 				}
 			}
@@ -1031,12 +1032,26 @@ func contentWords(n *html.Node) int {
 
 // mainArea is the marked main area, or the whole body without one.
 func mainArea(body *html.Node) *html.Node {
-	for n := range body.Descendants() {
-		if isMain(n) && !hiddenUpTo(n, body.Parent, false) {
-			return n
-		}
+	if area := visibleMain(body); area != nil {
+		return area
 	}
 	return body
+}
+
+// visibleMain skips the same parts of the page as the word count.
+func visibleMain(n *html.Node) *html.Node {
+	for c := range n.ChildNodes() {
+		if c.Type != html.ElementNode || skipTextElement(c) {
+			continue
+		}
+		if isMain(c) {
+			return c
+		}
+		if area := visibleMain(c); area != nil {
+			return area
+		}
+	}
+	return nil
 }
 
 func isMain(n *html.Node) bool {
@@ -1052,7 +1067,9 @@ func besideContent(n *html.Node) bool {
 	}
 	// A page about cookies can use the word too. A notice also says what it is.
 	cookie, consent := strings.Contains(names, "cookie"), strings.Contains(names, "consent")
-	beside = beside || cookie && consent || (cookie || consent) && slices.ContainsFunc([]string{"banner", "notice", "popup", "modal", "overlay", "dialog", "bar", "message", "sdk"}, func(s string) bool { return strings.Contains(names, s) })
+	beside = beside || cookie && consent || (cookie || consent) && slices.ContainsFunc([]string{"banner", "notice", "popup", "modal", "overlay", "dialog", "infobar", "cookiebar", "message", "sdk"}, func(s string) bool { return strings.Contains(names, s) })
+	// The word bar must stand alone. It is also a part of sidebar and navbar.
+	beside = beside || (cookie || consent) && slices.Contains(strings.FieldsFunc(names, func(r rune) bool { return !unicode.IsLetter(r) }), "bar")
 	if !beside || n.Data == "body" || n.Data == "article" || isMain(n) {
 		return false
 	}

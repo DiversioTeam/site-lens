@@ -505,6 +505,8 @@ func buildIssueGroups(e evidence) (
 		if !strings.Contains(iss.Details, "reason=outside_head") {
 			g.otherReason = true
 		}
+		g.noSkipLink = g.noSkipLink || !strings.Contains(iss.Details, "skip_link=true")
+		g.skipLink = g.skipLink || strings.Contains(iss.Details, "skip_link=true")
 		if locators[iss.Code] == nil {
 			locators[iss.Code] = map[string][]string{}
 		}

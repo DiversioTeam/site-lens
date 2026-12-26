@@ -167,16 +167,9 @@ func (g IssueGroupSummary) describeExamples(row *PlainFinding, examples []string
 	}
 	if g.Code == extract.IssueCodeMainLandmarkMissing && g.Severity == seo.IssueInfo {
 		row.Impact = "Screen readers can jump straight to a marked area."
-		links := 0
-		for _, ex := range g.Examples {
-			if strings.Contains(ex.Details, "skip_link=true") {
-				links++
-			}
-		}
-		switch links {
-		case 0:
+		if !g.skipLink {
 			row.Impact += " We saw no long menu that people must listen to first."
-		case len(g.Examples):
+		} else if !g.noSkipLink {
 			row.Impact += " A link at the top already leads past the menu."
 		}
 	}

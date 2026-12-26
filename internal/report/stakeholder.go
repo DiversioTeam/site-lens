@@ -539,7 +539,7 @@ func eligiblePages(code string) string {
 	case "multiple_h1":
 		return " with a main heading"
 	case "canonical_target_chain", "canonical_target_redirect", "canonical_target_return", "canonical_target_broken":
-		return " that names another preferred address"
+		return " naming another preferred address"
 	case "canonical_conflict", "canonical_invalid", "canonical_cycle", "canonical_host_differs", "canonical_points_to_different_url":
 		return " with preferred addresses"
 	case "invalid_hreflang":

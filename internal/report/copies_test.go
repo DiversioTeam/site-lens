@@ -584,6 +584,26 @@ func TestMenuSentenceFitsThePages(t *testing.T) {
 	}
 }
 
+// The examples stop at ten pages. The sentence must fit the page after them.
+func TestMenuSentenceCountsEveryPage(t *testing.T) {
+	var urls []string
+	for i := range 12 {
+		urls = append(urls, fmt.Sprintf("https://site.test/%d", i))
+	}
+	r := sampledRun(1, urls...)
+	for i, u := range urls {
+		f := finding(u, "main_landmark_missing")
+		f.Severity, f.Details = seo.IssueInfo, "main_landmark_count=0"
+		if i == 11 {
+			f.Details += " skip_link=true"
+		}
+		r.Issues = append(r.Issues, f)
+	}
+	if row := plainFindings(Build(r, BuildOptions{}))[0]; strings.Contains(row.Impact, "menu") {
+		t.Error(row.Impact)
+	}
+}
+
 func TestPageListFaults(t *testing.T) {
 	d := DiscoveryAudit{Manifests: []seo.Manifest{{URL: "a", PartialReason: "invalid_or_incomplete"}, {URL: "b", PartialReason: "sample_limit"}, {URL: "c", PartialReason: "scope"}, {URL: "d", PartialReason: "http_error"}, {PartialReason: "invalid_location"}}}
 	if got := d.Faults(); len(got) != 2 || got[0] != "The page list a could not be read to the end. Check its code." || got[1] != "The page list d did not open for us." {
