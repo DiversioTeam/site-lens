@@ -9,6 +9,7 @@ import (
 // GrowthLimits caps newly discovered URL families after scope, filters and
 // deduplication. Zero limits leave the corresponding checks disabled.
 type GrowthLimits struct {
+	MaxSessionPaths  int              `json:"max_session_paths,omitempty"`
 	MaxQueryVariants int              `json:"max_query_variants,omitempty"`
 	QueryParameters  []string         `json:"query_parameters,omitempty"`
 	MaxCalendarPages int              `json:"max_calendar_pages,omitempty"`
@@ -23,7 +24,7 @@ type GrowthTemplate struct {
 }
 
 func (g GrowthLimits) Validate() error {
-	if g.MaxQueryVariants < 0 || g.MaxCalendarPages < 0 || len(g.QueryParameters) > 64 || len(g.Templates) > 64 ||
+	if g.MaxSessionPaths < 0 || g.MaxQueryVariants < 0 || g.MaxCalendarPages < 0 || len(g.QueryParameters) > 64 || len(g.Templates) > 64 ||
 		len(g.QueryParameters) > 0 && g.MaxQueryVariants == 0 {
 		return errors.New("crawl.growth requires nonnegative limits, up to 64 templates or parameters and a query limit when naming parameters")
 	}

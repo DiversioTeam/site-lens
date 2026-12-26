@@ -325,7 +325,7 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 	defer cancel()
 	stats, err := o.crawlLoop(runCtx, runID)
 	if errors.Is(err, errPauseRequested) {
-		if pauseErr := o.saveProgress(context.WithoutCancel(ctx), runID); pauseErr == nil {
+		if pauseErr := o.saveProgress(context.WithoutCancel(ctx), runID, stats); pauseErr == nil {
 			stats.CompletionReason = "paused"
 			return stats, nil
 		} else {
@@ -356,15 +356,16 @@ func (o *Orchestrator) Run(ctx context.Context, runID int64) (*OrchestratorStats
 		reason = "rate_limited"
 
 	}
-	reason = seo.SummarizeCrawl(stats.Scheduled, stats.Attempted, stats.SavedPages, reason, o.dispositions).Reason
-	for _, u := range pending {
-		if _, ok := o.dispositions[u]; !ok {
-			o.dispositions[u] = reason
-		}
-	}
 	for u, disposition := range o.scheduler.SkippedURLs() {
 		if _, ok := o.dispositions[u]; !ok {
 			o.dispositions[u] = disposition
+		}
+	}
+	progress := seo.SummarizeCrawl(stats.Scheduled, stats.Attempted, stats.SavedPages, reason, o.dispositions)
+	reason, stats.Notices = progress.Reason, progress.Notices
+	for _, u := range pending {
+		if _, ok := o.dispositions[u]; !ok {
+			o.dispositions[u] = reason
 		}
 	}
 	// Finalize with a live context even if the operator interrupted the crawl.
@@ -824,6 +825,7 @@ func (o *Orchestrator) stats() *OrchestratorStats {
 // OrchestratorStats holds run-level statistics at any point during a crawl.
 // These are the same counters stored in the runs table.
 type OrchestratorStats struct {
+	Notices          []string
 	CompletionReason string
 	Discovered       int // total unique URLs found (before filtering)
 	Scheduled        int // URLs that passed filter + dedup

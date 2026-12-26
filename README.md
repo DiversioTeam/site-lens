@@ -25,6 +25,11 @@ The accessibility score covers only the static checks that ran. It cannot prove 
 
 ---
 
+Links such as `/article.php?id=13` have no query limit by default.
+[Calendar and session limits](docs/crawl-growth.md) allow twelve pages per calendar
+and five session IDs per path. If a limit leaves addresses out, look for
+`budget` and the count beside each setting.
+
 ## What You Get
 
 A successful `site-lens audit` writes **self-contained offline HTML reports** (zero external CDNs, zero telemetry) backed by a local SQLite database you can query, diff, and gate in CI.

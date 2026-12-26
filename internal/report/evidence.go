@@ -135,7 +135,7 @@ func (e evidence) unavailableReason() string {
 	switch {
 	case reasons["budget"] || reasons["unobserved"]:
 		return "Crawl ended with untested URLs"
-	case reasons["query_family_limit"] || reasons["calendar_limit"] || reasons["template_limit"]:
+	case reasons["session_limit"] || reasons["query_family_limit"] || reasons["calendar_limit"] || reasons["template_limit"]:
 		return "Crawl sampled a limited URL family"
 	case reasons["extraction_failed"]:
 		return "Page extraction failed"
@@ -185,7 +185,7 @@ func (e evidence) excluded(a AttemptFact) bool {
 		return true
 	}
 	switch e.run.Dispositions[a.URL] {
-	case "scope", "blocked", "budget", "filter", "depth", "withdrawn", "robots_unavailable", "unobserved", "stopped", "paused", "query_family_limit", "calendar_limit", "template_limit":
+	case "scope", "blocked", "budget", "filter", "depth", "withdrawn", "robots_unavailable", "unobserved", "stopped", "paused", "session_limit", "query_family_limit", "calendar_limit", "template_limit":
 		return true
 	}
 	switch seo.AttemptStatus(a.ErrorType) {

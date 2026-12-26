@@ -1,5 +1,7 @@
 package seo
 
+import "fmt"
+
 // ResponseHop is one outbound request in an ordered, attempt-local trace.
 // The database links the trace to a logical attempt. Sequence starts at 1.
 // ResolvedURL is the absolute destination of a Location response header.
@@ -41,20 +43,33 @@ func (s AttemptStatus) IsRedirectFailure() bool {
 type CrawlProgress struct {
 	Read, Saved, Waiting int
 	Reason               string
+	Notices              []string
 }
 
 func SummarizeCrawl(scheduled, read, saved int, reason string, dispositions map[string]string) CrawlProgress {
-	p := CrawlProgress{read, saved, max(0, scheduled-read), reason}
-	if reason == "exhausted" {
-		for _, d := range dispositions {
-			if d == "budget" {
-				p.Reason = "budget"
-				break
+	p := CrawlProgress{Read: read, Saved: saved, Waiting: max(0, scheduled-read), Reason: reason}
+	counts := map[string]int{}
+	for _, d := range dispositions {
+		counts[d]++
+	}
+	limited := counts["budget"] > 0 || p.Waiting > 0
+	for _, limit := range []struct{ key, name, setting string }{
+		{"session_limit", "session IDs in paths", "max_session_paths"},
+		{"calendar_limit", "calendar pages", "max_calendar_pages"},
+		{"query_family_limit", "query variants", "max_query_variants"},
+		{"template_limit", "matching paths", "templates[].max_urls"},
+	} {
+		if n := counts[limit.key]; n > 0 {
+			limited = true
+			noun := "addresses"
+			if n == 1 {
+				noun = "address"
 			}
+			p.Notices = append(p.Notices, fmt.Sprintf("%d %s left out by the limit on %s (crawl.growth.%s). Raise the limit and start a new crawl to include more.", n, noun, limit.name, limit.setting))
 		}
-		if p.Waiting > 0 {
-			p.Reason = "budget"
-		}
+	}
+	if reason == "exhausted" && limited {
+		p.Reason = "budget"
 	}
 	return p
 }

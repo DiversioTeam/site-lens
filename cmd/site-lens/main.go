@@ -1186,6 +1186,9 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 	if err == context.Canceled {
 		return fmt.Errorf("crawl stopped: %w", err)
 	}
+	for _, note := range stats.Notices {
+		fmt.Println(note)
+	}
 	if stats.SavedPages == 0 && stats.CompletionReason != "paused" {
 		attempts, err := db.ListAttempts(run.ID)
 		if err != nil {
@@ -1458,6 +1461,9 @@ func cmdCrawlStatus(flags map[string]string, globalFlags map[string]string) erro
 	fmt.Printf("Run %d\n", run.ID)
 	fmt.Printf("  State:          %s\n", run.State)
 	progress := seo.SummarizeCrawl(run.Scheduled, run.Attempted, run.SavedPages, coverage.CompletionReason, coverage.Dispositions)
+	for _, note := range progress.Notices {
+		fmt.Println(note)
+	}
 	if progress.Reason != "" {
 		fmt.Printf("  Completion:     %s\n", progress.Reason)
 	}

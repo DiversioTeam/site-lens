@@ -82,7 +82,7 @@ type graphBuilder struct {
 
 func (g *graphBuilder) coverage(cfg seo.RuntimeConfig, snap report.RunSnapshot) {
 	limit, internal := g.limit, g.internal
-	if snap.State != string(seo.RunCompleted) || snap.CompletionReason != "exhausted" || snap.Attempted < snap.Scheduled {
+	if !snap.Exhausted() {
 		limit("unfinished_or_limited_crawl")
 	}
 	if snap.NormalizationVersion == "" || snap.NormalizationVersion == "url-v1" {
@@ -96,7 +96,7 @@ func (g *graphBuilder) coverage(cfg seo.RuntimeConfig, snap report.RunSnapshot) 
 	}
 	for raw, d := range snap.Dispositions {
 		switch d {
-		case "blocked", "budget", "depth", "scope", "filter", "extraction_failed", "unobserved", "paused", "stopped", "failed", "robots_unavailable", "rate_limited", "file_too_large", "incomplete_body", "query_family_limit", "calendar_limit", "template_limit":
+		case "blocked", "budget", "depth", "scope", "filter", "extraction_failed", "unobserved", "paused", "stopped", "failed", "robots_unavailable", "rate_limited", "file_too_large", "incomplete_body", "session_limit", "query_family_limit", "calendar_limit", "template_limit":
 			if internal(raw) {
 				limit("incomplete_internal_coverage")
 			}

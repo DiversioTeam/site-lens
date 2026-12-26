@@ -12,13 +12,14 @@ import (
 )
 
 const (
+	sessionLimit  = "session_limit"
 	queryLimit    = "query_family_limit"
 	calendarLimit = "calendar_limit"
 	templateLimit = "template_limit"
 )
 
 func growthSkipped(reason string) bool {
-	return reason == queryLimit || reason == calendarLimit || reason == templateLimit
+	return reason == sessionLimit || reason == queryLimit || reason == calendarLimit || reason == templateLimit
 }
 
 var sessionParameter = regexp.MustCompile(`(?i);(jsessionid|phpsessid|sessionid|sid)=[^/;]*`)
@@ -40,7 +41,7 @@ type growthTracker struct {
 }
 
 func newGrowthTracker(g seo.GrowthLimits) *growthTracker {
-	if g.MaxQueryVariants == 0 && g.MaxCalendarPages == 0 && len(g.Templates) == 0 {
+	if g.MaxSessionPaths == 0 && g.MaxQueryVariants == 0 && g.MaxCalendarPages == 0 && len(g.Templates) == 0 {
 		return nil
 	}
 	tracker := &growthTracker{limits: g, counts: make(map[string]int), owners: make(map[string]bool)}
@@ -175,10 +176,10 @@ func (g *growthTracker) adjust(key string, delta int) string {
 	}
 	path, origin := u.EscapedPath(), u.Scheme+"://"+u.Host+"\x00"
 	var buckets [4]string
-	if g.limits.MaxQueryVariants > 0 && sessionParameter.MatchString(path) {
+	if g.limits.MaxSessionPaths > 0 && sessionParameter.MatchString(path) {
 		buckets[3] = "session:" + origin + sessionParameter.ReplaceAllString(path, ";session")
-		if delta > 0 && g.counts[buckets[3]] >= g.limits.MaxQueryVariants {
-			return queryLimit
+		if delta > 0 && g.counts[buckets[3]] >= g.limits.MaxSessionPaths {
+			return sessionLimit
 		}
 	}
 	q, err := url.ParseQuery(u.RawQuery)

@@ -11,6 +11,11 @@ New crawls need a fresh baseline because the rules and URL comparisons changed, 
 - Press Ctrl+C once to pause. You can resume after a move to or from `www` or a refused robots file. If a pause came from an incompatible version, start another crawl.
 - Crawls can share a database. Lists and status open it read-only. Output files cannot replace the database or its SQLite side files. A database of another program is refused and never changed.
 
+Links such as `/article.php?id=13` have no query limit by default.
+[Calendar and session limits](docs/crawl-growth.md) allow twelve pages per calendar
+and five session IDs per path. If a limit leaves addresses out, look for
+`budget` and the count beside each setting.
+
 ### Follow links and site rules
 
 - The starting address and its sitemap can move to HTTPS or switch to or from `www`. The crawler shows other destinations without contacting them. The lookup counts toward the limits and can supply the first page.

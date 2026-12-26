@@ -76,7 +76,7 @@ func AuditOutcomes(db *storage.DB, snap report.RunSnapshot, raw []byte) (*report
 	if cfg.SourceRevision == "" {
 		j.warn("revision_unconfirmed")
 	}
-	if snap.State != "completed" || snap.CompletionReason != "exhausted" {
+	if !snap.Exhausted() {
 		j.warn("limited_after_crawl")
 	}
 	if p.AsOf == "" {
@@ -128,7 +128,7 @@ func AuditOutcomes(db *storage.DB, snap report.RunSnapshot, raw []byte) (*report
 		if prior, err := outcomeOrigin(earlier.SeedURL, old.BaseURL); err != nil || prior != origin {
 			return nil, fmt.Errorf("before run must use the same origin")
 		}
-		if old.State != "completed" || old.CompletionReason != "exhausted" {
+		if !old.Exhausted() {
 			j.warn("limited_before_crawl")
 		}
 		if j.runDate(old.CreatedAt) >= p.ReleaseDate {

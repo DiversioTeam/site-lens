@@ -20,6 +20,9 @@ func RenderMarkdown(data ReportData) string {
 	fmt.Fprintf(&b, "- **Rule Engine:** `%s` | **Score Model:** `%s`\n\n",
 		data.Provenance.RuleVersion, data.Provenance.ScoreModel)
 
+	for _, note := range data.Run.Notices {
+		fmt.Fprintln(&b, note+"\n")
+	}
 	if data.Run.CompletionReason != "" {
 		fmt.Fprintf(&b, "Crawl stopped with reason %s. %d waiting. %d requests had an observed outcome. %d URLs redirected.\n\n", data.Run.CompletionReason, data.Run.Waiting, data.Coverage.ObservedURLs, data.Coverage.RedirectURLCount)
 	}

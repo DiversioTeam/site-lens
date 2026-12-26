@@ -112,7 +112,7 @@ func TestGuardOriginBudget(t *testing.T) {
 
 func TestGuardGrowthRelease(t *testing.T) {
 	for _, path := range []string{"/list?q=a", "/events/2024-02", "/products/a", "/item;jsessionid=1"} {
-		s := growthScheduler(t, seo.GrowthLimits{MaxQueryVariants: 1, MaxCalendarPages: 1, Templates: []seo.GrowthTemplate{{Path: "/products/*", MaxURLs: 1}}})
+		s := growthScheduler(t, seo.GrowthLimits{MaxSessionPaths: 1, MaxQueryVariants: 1, MaxCalendarPages: 1, Templates: []seo.GrowthTemplate{{Path: "/products/*", MaxURLs: 1}}})
 		growthDecision(t, s, path, "")
 		s.savedDestination(normalize.MustNormalize(growthOrigin + path))
 		for key, n := range s.growth.counts {

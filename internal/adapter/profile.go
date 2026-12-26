@@ -110,7 +110,7 @@ func AuditProfile(s report.RunSnapshot, p *seo.SiteProfile) (*seo.ProfileAudit, 
 		c.limit(a.Status)
 		return a, nil
 	}
-	if s.State != "completed" || s.CompletionReason != "exhausted" || s.Scheduled > s.Attempted {
+	if !s.Exhausted() {
 		c.limit("incomplete_crawl")
 	}
 	if s.Discovery != nil && s.Discovery.Partial {
@@ -195,7 +195,7 @@ func (c *profileReview) collect(s report.RunSnapshot, p *seo.SiteProfile) []stri
 	}
 	for key, d := range s.Dispositions {
 		switch d {
-		case "budget", "depth", "query_family_limit", "template_limit", "calendar_limit", "unobserved", "filter", "paused", "stopped", "blocked", "robots_unavailable", "rate_limited", "extraction_failed", "incomplete_body", "file_too_large":
+		case "budget", "depth", "session_limit", "query_family_limit", "template_limit", "calendar_limit", "unobserved", "filter", "paused", "stopped", "blocked", "robots_unavailable", "rate_limited", "extraction_failed", "incomplete_body", "file_too_large":
 			add(key)
 		}
 	}

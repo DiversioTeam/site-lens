@@ -34,7 +34,7 @@ func TestLoadNetworkBudgets(t *testing.T) {
 
 func TestDefaultGrowth(t *testing.T) {
 	g := Default().Crawl.Growth
-	if g.MaxQueryVariants != 5 || g.MaxCalendarPages != 12 {
+	if g.MaxQueryVariants != 0 || g.MaxSessionPaths != 5 || g.MaxCalendarPages != 12 {
 		t.Fatal(g)
 	}
 }

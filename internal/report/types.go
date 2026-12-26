@@ -178,8 +178,14 @@ type SiteSummary struct {
 	BaseDomain string `json:"base_domain"`
 }
 
+// Exhausted checks older runs that recorded skipped addresses as exhausted.
+func (s RunSnapshot) Exhausted() bool {
+	return s.State == string(seo.RunCompleted) && seo.SummarizeCrawl(s.Scheduled, s.Attempted, s.SavedPagesCount, s.CompletionReason, s.Dispositions).Reason == "exhausted"
+}
+
 // RunSummary captures explicit crawl counters without inferring state.
 type RunSummary struct {
+	Notices          []string           `json:"notices,omitempty"`
 	Waiting          int                `json:"waiting"`
 	Settings         *EffectiveSettings `json:"settings,omitempty"`
 	CompletionReason string             `json:"completion_reason,omitempty"`

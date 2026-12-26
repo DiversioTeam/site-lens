@@ -123,7 +123,7 @@ func Review(snap report.RunSnapshot, raw []byte) (*Result, error) {
 		return nil, fmt.Errorf("missing listing crawl date")
 	}
 	a := &Result{Version: 1, RunID: snap.RunID, AsOf: plan.AsOf, Owner: plan.Owner, CrawlDate: at.UTC().Format(time.DateOnly), ExportHash: fmt.Sprintf("%x", sha256.Sum256(raw)), Counts: map[string]int{"match": 0, "review": 0, "unknown": 0}}
-	if snap.State != "completed" || snap.CompletionReason != "exhausted" {
+	if !snap.Exhausted() {
 		a.Incomplete = true
 	}
 	for _, name := range plan.Providers {

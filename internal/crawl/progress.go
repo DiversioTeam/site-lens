@@ -71,7 +71,7 @@ func (o *Orchestrator) waitForAdmission(ctx context.Context, completed int) erro
 	return nil
 }
 
-func (o *Orchestrator) saveProgress(ctx context.Context, id int64) error {
+func (o *Orchestrator) saveProgress(ctx context.Context, id int64, stats *OrchestratorStats) error {
 	frontier, err := o.scheduler.Snapshot()
 	if err != nil {
 		return err
@@ -108,6 +108,7 @@ func (o *Orchestrator) saveProgress(ctx context.Context, id int64) error {
 			out[u] = v
 		}
 	}
+	stats.Notices = seo.SummarizeCrawl(m.Scheduled, o.attempted, o.savedPages, "paused", out).Notices
 	return o.store.PauseRun(ctx, id, cp, metrics, seo.CrawlCoverage{
 		CompletionReason: "paused", NormalizationVersion: normalize.Version, Dispositions: out,
 	})

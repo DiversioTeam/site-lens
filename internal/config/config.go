@@ -137,7 +137,7 @@ func Default() *Config {
 			MaxDurationSeconds:   DefaultMaxDurationSeconds,
 			MaxDepth:             3,
 			MaxURLs:              5000,
-			Growth:               seo.GrowthLimits{MaxQueryVariants: 5, MaxCalendarPages: 12},
+			Growth:               seo.GrowthLimits{MaxSessionPaths: 5, MaxCalendarPages: 12},
 			Delay:                1.0,
 			FollowRedirects:      true,
 			CrawlExternal:        false,

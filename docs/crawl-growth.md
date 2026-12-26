@@ -2,9 +2,15 @@
 
 A single catalog or calendar can generate thousands of distinct links.
 Use optional family limits to sample them while reserving space in the
-queue for other routes. The CLI defaults to five query variants and twelve calendar pages per family.
-The query limit also caps paths that differ by a session ID after a semicolon
-(`jsessionid`, `phpsessid`, `sessionid` or `sid`). Set either limit to zero to turn it off.
+queue for other routes. By default, ordinary query links such as `/article.php?id=13`
+have no limit of their own. Each calendar gets twelve pages. A path
+that differs only by a session ID after a semicolon (`jsessionid`,
+`phpsessid`, `sessionid` or `sid`) gets five addresses.
+Set `max_calendar_pages` or `max_session_paths` to zero to turn that limit off.
+
+If any of these limits leave addresses out, completion says `budget`
+even when the queue is empty. The command and reports give a count and name
+the setting for each limit. Raise it and start a new crawl for more pages.
 
 ## Example configuration
 
@@ -43,10 +49,11 @@ scores when sampling has excluded a URL. Missing URLs cannot prove repairs.
 The scheduler admits the first distinct URLs encountered in each family.
 Navigation and sitemap order affect which examples are reached.
 Scope, depth, URL filters and deduplication apply first. Each origin has
-independent counters. Three types of caps are available.
+independent counters. Four types of caps are available.
 
 | Reason in coverage | What shares the allowance |
 |---|---|
+| `session_limit` | Paths with different session IDs (`max_session_paths`). |
 | `calendar_limit` | A path or query family with a valid date in a supported shape, as described below. |
 | `query_family_limit` | One escaped path and the same parameter names. When `query_parameters` is present, only the selected values vary freely. Other values stay part of the grouping key. |
 | `template_limit` | The matching full path template, including all query variants. A star matches exactly one nonempty segment. More literal segments win. Ties use configuration order. |

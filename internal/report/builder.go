@@ -91,6 +91,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			BaseDomain: current.BaseDomain,
 		},
 		Run: RunSummary{
+			Notices:          progress.Notices,
 			ID:               current.RunID,
 			State:            current.State,
 			CompletionReason: current.CompletionReason,

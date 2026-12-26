@@ -119,12 +119,12 @@ func AuditOverlap(db *storage.DB, runID int64, snap report.RunSnapshot) (*seo.Ov
 }
 
 func (c *overlapCorpus) context(snap report.RunSnapshot) {
-	if snap.State != "completed" || snap.CompletionReason != "exhausted" || snap.Scheduled > snap.Attempted || snap.FailedAttempts > 0 || snap.Discovery != nil && snap.Discovery.Partial {
+	if !snap.Exhausted() || snap.FailedAttempts > 0 || snap.Discovery != nil && snap.Discovery.Partial {
 		c.limit("partial_sample")
 	}
 	for _, d := range snap.Dispositions {
 		switch d {
-		case "budget", "depth", "paused", "stopped", "unobserved", "blocked", "filter", "calendar_limit", "query_family_limit", "template_limit":
+		case "budget", "depth", "paused", "stopped", "unobserved", "blocked", "filter", "calendar_limit", "session_limit", "query_family_limit", "template_limit":
 			c.limit("partial_sample")
 		}
 	}
