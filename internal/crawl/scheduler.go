@@ -774,7 +774,7 @@ func auditAsset(raw string) bool {
 		".mp3", ".wav", ".flac", ".aac", ".m4a", ".ogg", ".oga", ".opus",
 		".woff", ".woff2", ".otf", ".ttf", ".eot",
 		".zip", ".rar", ".tar", ".gz", ".tgz", ".xz", ".bz2", ".7z", ".zst",
-		".exe", ".msi", ".dmg", ".pkg", ".apk", ".deb", ".rpm", ".iso", ".jar", ".wasm", ".js", ".mjs":
+		".exe", ".msi", ".dmg", ".pkg", ".apk", ".deb", ".rpm", ".iso", ".jar", ".wasm":
 		return true
 	}
 	return false

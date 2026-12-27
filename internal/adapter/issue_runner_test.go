@@ -750,7 +750,7 @@ func TestOnlyVerifiedCanonicalGetsLinkAdvice(t *testing.T) {
 		if tc.status > 0 {
 			attempts = []storage.URLAttempt{{NormalizedURL: target, FinalURL: tc.final, RedirectChainJSON: tc.chain, StatusCode: &tc.status}}
 		}
-		inputs, err := issuePagesFromRunData(pages, []storage.Link{{SourceURL: source, TargetURL: variant, IsInternal: true}}, attempts, map[string]pageControls{variant: {preferred: target}, target: {preferred: tc.preferred}})
+		inputs, err := issuePagesFromRunData(pages, []storage.Link{{SourceURL: source, TargetURL: variant, IsInternal: true}}, attempts, map[string]pageControls{variant: {preferred: target}, target: {preferred: tc.preferred}}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
