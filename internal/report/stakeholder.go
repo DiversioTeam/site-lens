@@ -457,6 +457,9 @@ func changeLines(d RunDiff) (lines []string) {
 	for _, u := range d.NewlyBrokenURLs {
 		lines = append(lines, "No longer opens — "+u)
 	}
+	for _, u := range d.NowClosedURLs {
+		lines = append(lines, "Now asks for a sign-in or refuses us, open it in a private window — "+u)
+	}
 	pages := map[string]map[string]bool{}
 	var order []string
 	open := map[string]bool{}
@@ -658,7 +661,7 @@ func oldAddressNote(r RunSummary) string {
 	default:
 		return ""
 	}
-	return where + " We read the https:// form. Change them to https:// to save visitors a detour."
+	return where + " Our crawl uses the https:// form. Change them to https:// to save visitors a detour."
 }
 
 // firstURLs returns a few addresses to show in a report.

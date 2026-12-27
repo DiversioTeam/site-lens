@@ -315,6 +315,9 @@ func RenderDiffMarkdown(diff RunDiff) string {
 		diff.ComparablePages, u.Added, u.Removed, u.Moved, u.Withdrawn, u.Unobserved)
 	fmt.Fprintf(&b, "- **Broken URLs** · %d newly broken, %d first seen broken, %d still broken, %d fixed, %d unobserved\n",
 		u.NewlyBroken, u.FirstSeenBroken, u.StillBroken, u.FixedBroken, u.UnobservedBroken)
+	if u.NowClosed > 0 {
+		fmt.Fprintf(&b, "- **Now ask for a sign-in or refuse the crawl** · %d: %s\n", u.NowClosed, strings.Join(diff.NowClosedURLs[:min(3, len(diff.NowClosedURLs))], ", "))
+	}
 	if len(diff.IssueCodeDeltas) > 0 {
 		b.WriteString("\n| Check | Before | After | Change |\n|---|---:|---:|---:|\n")
 		limit := len(diff.IssueCodeDeltas)

@@ -655,10 +655,13 @@ func (s *pageStyles) showOverridden(root *html.Node) {
 	}
 }
 
+var cssEscape = regexp.MustCompile(`\\([0-9a-fA-F]{1,6} ?|.)`)
+
 var addedPart = regexp.MustCompile(`(?i)::?(before|after)$`)
 
 // contentValue reports letters or digits in a content value, and the attributes
-// that can add some. An escape such as \f101 draws an icon.
+// that can add some. An escape such as \f101 draws an icon. An address inside
+// url() is no text.
 func contentValue(v string) (words bool, attributes []string) {
 	for v != "" {
 		if q := v[0]; q == '"' || q == '\'' {
@@ -670,7 +673,7 @@ func contentValue(v string) (words bool, attributes []string) {
 				end++
 			}
 			text := v[1:min(end, len(v))]
-			words = words || !strings.Contains(text, "\\") && hasWords(text)
+			words = words || hasWords(cssEscape.ReplaceAllString(text, " "))
 			v = v[min(end+1, len(v)):]
 			continue
 		}
@@ -678,6 +681,12 @@ func contentValue(v string) (words bool, attributes []string) {
 			name, _ := cssName(strings.TrimSpace(rest))
 			attributes = append(attributes, name)
 			v = rest
+			continue
+		}
+		if name, rest := cssName(v); name != "" {
+			if v = rest; strings.HasPrefix(v, "(") {
+				v = v[min(cssEnd(v[1:], ")")+2, len(v)):]
+			}
 			continue
 		}
 		v = v[1:]
@@ -731,7 +740,9 @@ func (s *pageStyles) markDrawn(root *html.Node) {
 		}
 		for r := range s.candidates(n, contentRule) {
 			s.steps++
-			if (r.words == nil || slices.ContainsFunc(r.words, func(name string) bool { return hasWords(attr(n, name)) })) && s.matches(n, r.selector) {
+			if (r.words == nil || slices.ContainsFunc(r.words, func(name string) bool {
+				return hasWords(attr(n, name)) || hasAttr(n, ":"+name) || hasAttr(n, "v-bind:"+name) || hasAttr(n, "x-bind:"+name)
+			})) && s.matches(n, r.selector) {
 				n.Attr = append(n.Attr, html.Attribute{Key: drawnText})
 				break
 			}

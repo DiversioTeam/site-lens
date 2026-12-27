@@ -96,8 +96,8 @@ func compare(base, target evidence) RunDiff {
 		diff.ScoreUnavailableReason = "Target run — " + target.unavailableReason()
 	case diff.ComparablePages == 0:
 		diff.ScoreUnavailableReason = "No shared HTML pages"
-	case slices.ContainsFunc(target.run.Pages, func(p PageFact) bool { return base.capturedLess(target, p.URL) }):
-		diff.ScoreUnavailableReason = "The newer crawl checks more of each page. Use it as the base of the next comparison"
+	case slices.ContainsFunc(target.run.Pages, func(p PageFact) bool { return base.capturedLess(target, p.URL) || target.capturedLess(base, p.URL) }):
+		diff.ScoreUnavailableReason = "One of the two crawls comes from an older version that checked less of each page. Compare two crawls of this version"
 	case diff.URLCounts.Unobserved > 0 && !onlyOmittedAliases(base, target, diff):
 		diff.ScoreUnavailableReason = "Some baseline URLs were not retested"
 	default:
@@ -325,6 +325,9 @@ func (d *RunDiff) compareURLs(base, target evidence, oldBroken, newBroken []Brok
 			}
 		default:
 			d.UnobservedURLs = append(d.UnobservedURLs, u)
+			if wasPage && target.closed(a) {
+				d.NowClosedURLs = append(d.NowClosedURLs, u)
+			}
 			if oldFailures[u] {
 				d.UnobservedBrokenURLs = append(d.UnobservedBrokenURLs, u)
 			}
@@ -335,11 +338,11 @@ func (d *RunDiff) compareURLs(base, target evidence, oldBroken, newBroken []Brok
 		Withdrawn: len(d.WithdrawnURLs), Unobserved: len(d.UnobservedURLs),
 		NewlyBroken: len(d.NewlyBrokenURLs), FirstSeenBroken: len(d.FirstSeenBrokenURLs),
 		StillBroken: len(d.StillBrokenURLs), FixedBroken: len(d.FixedBrokenURLs),
-		UnobservedBroken: len(d.UnobservedBrokenURLs),
+		UnobservedBroken: len(d.UnobservedBrokenURLs), NowClosed: len(d.NowClosedURLs),
 	}
 	for _, list := range []*[]string{
 		&d.AddedURLs, &d.RemovedURLs, &d.WithdrawnURLs, &d.UnobservedURLs,
-		&d.NewlyBrokenURLs, &d.FirstSeenBrokenURLs, &d.StillBrokenURLs, &d.FixedBrokenURLs, &d.UnobservedBrokenURLs,
+		&d.NewlyBrokenURLs, &d.FirstSeenBrokenURLs, &d.StillBrokenURLs, &d.FixedBrokenURLs, &d.UnobservedBrokenURLs, &d.NowClosedURLs,
 	} {
 		sort.Strings(*list)
 		if len(*list) > maxDiffURLExamples {
@@ -463,13 +466,16 @@ func (e evidence) knows(pages map[string]PageFact) bool {
 	return true
 }
 
-// A missing finding can mean an improvement, a removed subject, or missing
-// facts. Only the first is a verified fix.
 // capturedLess reports that only the later capture of a page has the facts that
-// rules version 27 added, such as buttons by role.
+// rules version 27 added: buttons by role, and names that are only invisible
+// characters or icons.
 func (e evidence) capturedLess(later evidence, url string) bool {
 	before, known := e.pages[url]
 	return known && before.Accessible.Capture < 27 && later.pages[url].Accessible.Capture >= 27
+}
+
+func namesOnly(code string) bool {
+	return code == extract.IssueCodeUnnamedButton || code == extract.IssueCodeUnlabelledLink || code == extract.IssueCodeUnlabelledFormField
 }
 
 // repaired checks a repair that another part of the page can feign. Buttons are
@@ -494,6 +500,8 @@ func (e evidence) repaired(k FindingChange, before PageFact) string {
 	return "fixed"
 }
 
+// A missing finding can mean an improvement, a removed subject, or missing
+// facts. Only the first is a verified fix.
 func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 	if k.Scope == "site" {
 		sc := e.run.SiteAIReadiness
@@ -654,6 +662,9 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 		page := k
 		judge := func(u string) string {
 			k.URL = u
+			if namesOnly(k.Code) && target.capturedLess(base, u) {
+				return "unobserved" // The target did not look for it.
+			}
 			if state := target.missingFinding(k, known); state != "fixed" {
 				return state
 			}
@@ -706,7 +717,7 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 			continue
 		}
 		k.URL = u
-		if k.Code == extract.IssueCodeUnnamedButton && base.capturedLess(target, u) {
+		if namesOnly(k.Code) && base.capturedLess(target, u) {
 			add(k, "first_seen") // The base may have had it without a check.
 			continue
 		}

@@ -223,7 +223,8 @@ func (e releaseRouteEvidence) observe() (ReleaseObservation, bool) {
 	if a.StatusCode != nil {
 		out.Status = *a.StatusCode
 	}
-	if !ok || e.excluded(a) || e.incompleteBody(key) || state == "extraction_failed" {
+	// The contract names this route, so a 403 is its answer.
+	if !ok || e.unanswered(a) || e.incompleteBody(key) || state == "extraction_failed" {
 		return out, false
 	}
 	// An actual error response or an observed redirect is testable. A timeout,

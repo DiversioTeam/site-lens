@@ -274,7 +274,7 @@ func (e evidence) closed(a AttemptFact) bool {
 }
 
 // oldAddresses counts the addresses that links and sitemaps of an HTTPS site
-// still name with http://.
+// still name with http://. The files of a sitemap count too.
 func (e evidence) oldAddresses() (links, entries int) {
 	linked, listed := map[string]bool{}, map[string]bool{}
 	for _, l := range e.run.Links {
@@ -288,13 +288,23 @@ func (e evidence) oldAddresses() (links, entries int) {
 				listed[m.URL] = true
 			}
 		}
+		for _, m := range d.Manifests {
+			if m.WrittenURL != "" {
+				listed[m.WrittenURL] = true
+			}
+		}
 	}
 	return len(linked), len(listed)
 }
 
 func (e evidence) excluded(a AttemptFact) bool {
-	// A deferred host was not asked, so its page has no answer of its own.
-	if a.refused() || e.closed(a) {
+	return e.closed(a) || e.unanswered(a)
+}
+
+// unanswered reports an address that gave no answer of its own.
+func (e evidence) unanswered(a AttemptFact) bool {
+	// A deferred host was not asked.
+	if a.refused() {
 		return true
 	}
 	if a.ErrorType == string(seo.AttemptOutOfScope) {

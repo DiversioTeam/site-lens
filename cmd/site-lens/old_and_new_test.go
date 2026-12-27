@@ -41,6 +41,8 @@ func TestButtonBetweenCrawls(t *testing.T) {
 		{"removed", save + unnamed, save, "withdrawn"},
 		{"native, hidden text inside", save + "<button></button>", save + "<button><span hidden>Pin</span></button>", "unobserved"},
 		{"native, named", save + "<button></button>", save + "<button>Pin</button>", "fixed"},
+		{"input, name from a script", save + `<input type="button">`, save + `<input type="button" :value="v">`, "unobserved"},
+		{"input, name from a script, new neighbour", save + `<input type="button">`, save + `<button>Cancel</button><input type="button" :value="v">`, "unobserved"},
 		{"lost its name", save + "<button>Pin</button>", save + "<button></button>", "introduced"},
 		{"one of two named", save + unnamed + unnamed, save + unnamed + `<div role="button">Pin</div>`, "still_failing"},
 	} {
@@ -73,7 +75,7 @@ func TestButtonBetweenCrawls(t *testing.T) {
 // Version 0.4 did not save buttons by role. They are no regression.
 func TestOlderCaptureHasNoVerdict(t *testing.T) {
 	t.Chdir(t.TempDir())
-	body := "<button>Save</button>"
+	body := `<button>Save</button><a href="/x">&shy;</a><input type="text" aria-label="&#8203;">`
 	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
@@ -82,17 +84,34 @@ func TestOlderCaptureHasNoVerdict(t *testing.T) {
 		html(w, 200, "<main><h1>Tides</h1>"+body+"</main>")
 	})
 	ordinaryCLI(t, "crawl", "run", "https://tide.test/", "--delay", "0")
-	changeSQL(t, `UPDATE saved_pages SET accessibility_json=json_remove(accessibility_json,'$.capture')`)
+	changeSQL(t, `UPDATE saved_pages SET accessibility_json=json_remove(accessibility_json,'$.capture')`,
+		`UPDATE saved_pages SET accessibility_json=json_set(accessibility_json,'$.named_targets',json('["https://tide.test/x"]'),'$.unlabelled_links_count',0,'$.controls.unlabelled_fields',0)`)
+	ordinaryCLI(t, "crawl", "issues", "--run", "1") // judges the changed facts
 	body += `<div role="button"></div>`
 	ordinaryCLI(t, "crawl", "run", "https://tide.test/", "--delay", "0")
 	diff := loadReport(t, 2, new(int64(1))).Diff
 	for _, f := range diff.FindingChanges {
-		if f.Code == "unnamed_button" && f.Change != "first_seen" {
-			t.Errorf("the button counts as %s", f.Change)
+		if f.Change == "introduced" {
+			t.Errorf("%s counts as introduced", f.Code)
 		}
 	}
-	if diff.FindingCounts["first_seen"] == 0 || diff.A11yScoreDelta != nil || !strings.Contains(diff.ScoreUnavailableReason, "checks more of each page") {
+	if diff.FindingCounts["first_seen"] < 3 || diff.A11yScoreDelta != nil || !strings.Contains(diff.ScoreUnavailableReason, "checked less of each page") {
 		t.Errorf("counts %v, score %v, reason %q", diff.FindingCounts, diff.A11yScoreDelta, diff.ScoreUnavailableReason)
+	}
+
+	// The other way round, the older crawl did not look for them.
+	changeSQL(t, `UPDATE saved_pages SET accessibility_json=json_set(accessibility_json,'$.capture',27) WHERE run_id=1`,
+		`UPDATE saved_pages SET accessibility_json=json_remove(json_set(accessibility_json,'$.controls.unnamed_buttons',0),'$.capture') WHERE run_id=2`)
+	ordinaryCLI(t, "crawl", "issues", "--run", "1")
+	ordinaryCLI(t, "crawl", "issues", "--run", "2")
+	diff = loadReport(t, 2, new(int64(1))).Diff
+	for _, f := range diff.FindingChanges {
+		if f.Change == "fixed" || f.Change == "withdrawn" {
+			t.Errorf("%s counts as %s", f.Code, f.Change)
+		}
+	}
+	if diff.A11yScoreDelta != nil {
+		t.Error("the scores are not comparable")
 	}
 
 	// A later version can save facts that this one would misread.

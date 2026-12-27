@@ -115,3 +115,65 @@ func TestReportNamesOldAddresses(t *testing.T) {
 		}
 	}
 }
+
+// Dead files answer 403 on some servers. A comparison and a release check say so.
+func TestPageThatClosesBetweenCrawls(t *testing.T) {
+	t.Chdir(t.TempDir())
+	code := 200
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			html(w, 200, `<main><h1>Tides</h1><a href="/prices">Prices</a></main>`)
+		case "/prices":
+			html(w, code, "<main><h1>Prices</h1></main>")
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	ordinaryCLI(t, "crawl", "run", "https://tide.test/", "--delay", "0")
+	code = 403
+	ordinaryCLI(t, "crawl", "run", "https://tide.test/", "--delay", "0")
+	ordinaryCLI(t, "report", "generate", "--run", "2", "--compare", "1", "--out", "second")
+	for name, want := range map[string]string{
+		"stakeholder.html": "refuses us, open it in a private window — https://tide.test/prices",
+		"summary.md":       "refuse the crawl** · 1: https://tide.test/prices",
+		"technical.html":   "1 now ask for a sign-in or refuse the crawl: https://tide.test/prices",
+	} {
+		if b, err := os.ReadFile(filepath.Join("second", name)); err != nil || !strings.Contains(string(b), want) {
+			t.Errorf("%s does not say %q (%v)", name, want, err)
+		}
+	}
+	contract := `{"version":1,"environment":"production","base_origin":"https://tide.test","target_origin":"https://tide.test","minimum_coverage_percent":100,"routes":[{"path":"/prices","family":"sales","owner":"web","visibility":"public"}]}`
+	if err := os.WriteFile("contract.json", []byte(contract), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := command(t, "check", "--base", "1", "--target", "2", "--contract", "contract.json", "--format", "markdown")
+	if err == nil || !strings.Contains(out, "http_failure") || !strings.Contains(out, "0 critical routes unknown") {
+		t.Errorf("%s %v", out, err)
+	}
+}
+
+func TestOldSitemapFiles(t *testing.T) {
+	t.Chdir(t.TempDir())
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			html(w, 200, "<main><h1>Tides</h1></main>")
+		case "/robots.txt":
+			_, _ = w.Write([]byte("User-agent: *\nAllow: /\nSitemap: http://tide.test/all.xml\n"))
+		case "/all.xml":
+			_, _ = w.Write([]byte(`<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap><loc>http://tide.test/one.xml</loc></sitemap><sitemap><loc>https://tide.test/two.xml</loc></sitemap></sitemapindex>`))
+		case "/one.xml", "/two.xml":
+			_, _ = w.Write([]byte(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://tide.test/</loc></url></urlset>`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	ordinaryCLI(t, "audit", "https://tide.test/", "--delay", "0", "--out", "first")
+	if data := loadReport(t, 1, nil); data.Run.OldSitemapEntries != 2 || data.Run.OldLinks != 0 {
+		t.Errorf("%d entries, %d links", data.Run.OldSitemapEntries, data.Run.OldLinks)
+	}
+	if b, err := os.ReadFile("first/stakeholder.html"); err != nil || !strings.Contains(string(b), "The sitemap still uses http:// for 2 addresses") {
+		t.Errorf("the owner report does not name them (%v)", err)
+	}
+}

@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,6 +43,9 @@ func openDBMode(globalFlags map[string]string, readOnly bool) (*storage.DB, *con
 		dbPath = p
 	}
 	db, err := storage.OpenReadOnly(dbPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, noDatabase(dbPath)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("open read-only database %s: %w", dbPath, err)
 	}

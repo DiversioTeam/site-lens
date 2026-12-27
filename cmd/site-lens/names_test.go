@@ -12,7 +12,7 @@ import (
 // A script or a style rule can give a control its name. Everything else needs
 // one in the page.
 func TestNamesFromScriptsAndStyles(t *testing.T) {
-	const style = `<style>.word::before{content:"Close"} .icon:before{content:"\f101"} .cross::after{content:"×"} .data::after{content: attr(data-label)} .mixed::before{content:"" attr(none) "Go"} .empty::before{content:""} .word:hover::after{content:"Now"}</style>`
+	const style = `<style>.word::before{content:"Close"} .icon:before{content:"\f101"} .cross::after{content:"×"} .data::after{content: attr(data-label)} .image::before{content:"" url("close.png")} .glyph::before{content:"\f101" url(close.png)} .dash::before{content:"\2014 Close"} .alt::before{content:url(a.png) / "Close"} .mixed::before{content:"" attr(none) "Go"} .empty::before{content:""} .word:hover::after{content:"Now"}</style>`
 	unnamed := map[string]string{}
 	pages := map[string]string{}
 	add := func(code, want string, bodies ...string) {
@@ -47,6 +47,12 @@ func TestNamesFromScriptsAndStyles(t *testing.T) {
 		`<a href="" class="data" data-label="Menu"></a>`,
 		`<button><i class="word"></i></button>`,
 		`<button class="mixed"></button>`,
+		`<button class="dash"></button>`,
+		`<button class="alt"></button>`,
+		`<button class="data" :data-label="l"></button>`,
+		`<input type="button" :value="l">`,
+		`<input type="submit" value="" data-bind="value: l">`,
+		`<input type="image" src="/i.png" :alt="l">`,
 	)
 	add("unnamed_button", "flag",
 		`<button data-bind="click: go"></button>`,
@@ -55,6 +61,8 @@ func TestNamesFromScriptsAndStyles(t *testing.T) {
 		`<button class="cross"></button>`,
 		`<button class="empty"></button>`,
 		`<button class="data"></button>`,
+		`<button class="image"></button>`,
+		`<button class="glyph"></button>`,
 		`<button class="data" data-label="→"></button>`,
 		`<button>&#8203;</button>`,
 		`<button>&#xf00d;</button>`,
@@ -65,7 +73,8 @@ func TestNamesFromScriptsAndStyles(t *testing.T) {
 		`<div role="button"><svg><rect>Nothing</rect></svg></div>`,
 	)
 	add("unlabelled_link_element", "flag", `<a href="/x">&shy;</a>`, `<a href="/x" :href="u"></a>`, `<a href=""><img src="/i.png" alt=""></a>`)
-	add("unlabelled_form_field", "flag", `<input type="text" :class="c">`)
+	add("unlabelled_form_field", "flag", `<input type="text" :class="c">`, `<input type="text" :value="v">`, `<textarea :value="v"></textarea>`,
+		`<select :value="v" :placeholder="p"></select>`, `<input type="text" data-bind="textInput: v">`, `<input type="checkbox" data-bind="value: v">`, `<input type="text" placeholder="&#8203;">`)
 
 	t.Chdir(t.TempDir())
 	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
@@ -176,7 +185,9 @@ func TestWrongDatabaseName(t *testing.T) {
 	if info, err := os.Stat("empty.db"); err != nil || info.Size() != 0 {
 		t.Errorf("the empty file changed: %v", err)
 	}
-	if _, err := command(t, "project", "init", "--slug", "localhost:8080"); err == nil {
-		t.Error("a colon is no folder name on Windows")
+	for _, args := range [][]string{{"project", "init", "--slug", "localhost:8080"}, {"crawl", "run", "http://127.0.0.1:9/", "--project", "localhost:8080"}} {
+		if _, err := command(t, args...); err == nil || !strings.Contains(err.Error(), "project folder") {
+			t.Errorf("%v: a colon is no folder name on Windows, got %v", args, err)
+		}
 	}
 }

@@ -412,13 +412,22 @@ Examples:
 `)
 }
 
+// noDatabase is the path of a database that does not exist.
+type noDatabase string
+
+func (path noDatabase) Error() string {
+	return fmt.Sprintf("there is no Site Lens database at %s. Check --db, or start with site-lens audit <url>", string(path))
+}
+
+func (noDatabase) Is(target error) bool { return target == fs.ErrNotExist }
+
 // openSavedDB serves commands that need earlier results. A typing error in --db
 // must not leave a new, empty database behind.
 func openSavedDB(globalFlags map[string]string) (*storage.DB, *config.Config, error) {
 	return openDBAt(globalFlags, func(path string) error {
 		info, err := os.Stat(path)
 		if errors.Is(err, fs.ErrNotExist) || err == nil && info.Size() == 0 {
-			return fmt.Errorf("there is no Site Lens database at %s. Check --db, or start with site-lens crawl run <url>", path)
+			return noDatabase(path)
 		}
 		return err
 	})
@@ -586,6 +595,9 @@ func resolveProject(db *storage.DB, flags map[string]string, domain string) (*st
 	if name == "" {
 		name = domain
 	}
+	if err := checkNewSlug(slug); err != nil {
+		return nil, err
+	}
 	proj, err = db.CreateProject(slug, name, "")
 	if err != nil {
 		if winner, lookup := db.GetProjectBySlug(slug); lookup == nil && winner != nil {
@@ -713,15 +725,23 @@ func validProjectSlug(slug string) bool {
 	return filepath.IsLocal(slug) && filepath.Base(slug) == slug && slug != "." && !strings.ContainsAny(slug, "\\\x00") && len(slug) <= 255
 }
 
+// checkNewSlug also refuses what Windows does not allow in a folder name.
+// Projects from older versions can have a colon and keep working.
+func checkNewSlug(slug string) error {
+	if !validProjectSlug(slug) || strings.ContainsAny(slug, `:*?"<>|`) {
+		return fmt.Errorf("%q cannot be a project folder. Use letters, digits and hyphens in the slug, such as my-site", slug)
+	}
+	return nil
+}
+
 func cmdProjectInit(flags map[string]string, globalFlags map[string]string) error {
 	slug := flags["slug"]
 	if slug == "" {
 		return fmt.Errorf("project init: --slug is required")
 	}
 
-	// Windows allows none of these in a folder name.
-	if !validProjectSlug(slug) || strings.ContainsAny(slug, `:*?"<>|`) {
-		return fmt.Errorf("use one folder name for --slug, such as my-site")
+	if err := checkNewSlug(slug); err != nil {
+		return err
 	}
 	var normalizedURL string
 	var u *url.URL

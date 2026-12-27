@@ -278,7 +278,7 @@ func boundName(n *html.Node, control bool) bool {
 			}
 			for rule := range strings.SplitSeq(a.Val, ",") {
 				name, _, _ := strings.Cut(rule, ":")
-				if name = strings.Trim(name, " \t\r\n'\"{"); name == "text" || name == "html" || name == "attr" || control && (name == "value" || name == "textInput") {
+				if name = strings.Trim(name, " \t\r\n'\"{"); name == "text" || name == "html" || name == "attr" || control && name == "value" && inputButton(n) {
 					return true
 				}
 			}
@@ -298,8 +298,16 @@ func boundName(n *html.Node, control bool) bool {
 		switch key {
 		case "aria-label", "aria-labelledby", "title", "alt":
 			return true
-		case "id", "value", "placeholder": // A label can point to the id.
+		case "id": // A label can point to it.
 			if control && (n.Data == "input" || n.Data == "select" || n.Data == "textarea") {
+				return true
+			}
+		case "value":
+			if inputButton(n) {
+				return true
+			}
+		case "placeholder":
+			if control && takesText(n) {
 				return true
 			}
 		}

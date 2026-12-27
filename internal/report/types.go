@@ -390,6 +390,7 @@ type RunDiff struct {
 	URLCounts              URLChangeCounts   `json:"url_counts"`
 	UnobservedURLs         []string          `json:"unobserved_urls,omitempty"`
 	UnobservedBrokenURLs   []string          `json:"unobserved_broken_urls,omitempty"`
+	NowClosedURLs          []string          `json:"now_closed_urls,omitempty"` // opened before, now 401 or 403
 	StillBrokenURLs        []string          `json:"still_broken_urls,omitempty"`
 	FirstSeenBrokenURLs    []string          `json:"first_seen_broken_urls,omitempty"`
 	WithdrawnURLs          []string          `json:"withdrawn_urls,omitempty"`
@@ -435,6 +436,7 @@ type URLChangeCounts struct {
 	StillBroken      int `json:"still_broken"`
 	FixedBroken      int `json:"fixed_broken"`
 	UnobservedBroken int `json:"unobserved_broken"`
+	NowClosed        int `json:"now_closed,omitempty"`
 }
 
 type URLMove struct {

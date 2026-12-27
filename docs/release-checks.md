@@ -89,6 +89,9 @@ needs `path`, `family`, `owner` and `visibility`. A redirect also needs
 | `allowed_differences` | Preview only. `preview_noindex` tolerates a deliberate preview exclusion on that public route. `production_canonical` accepts the corresponding production canonical while retaining the expected path. Never valid for a redirect route. |
 | `waivers` | Each entry names one route path, one code, owner, reason and `expires` date. The waiver stops applying at the start of that UTC date. Its presence cannot waive missing evidence or an incompatible run. |
 
+A route in the contract that answers 401 or 403 has an `http_failure`, also
+when an audit lists that address under "sign-in or access refused".
+
 The check combines direct expectations with changes relative to the
 baseline. HTTP failures, missing required exclusions, public noindex, wrong
 redirects and explicit provider-intent mismatches can block even if they
