@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ const (
 	displayRule = iota
 	visibilityRule
 	animationRule // An animation may show the element at the end.
+	contentRule   // Words that ::before or ::after adds.
 )
 
 var styleProperties = [2]string{displayRule: "display", visibilityRule: "visibility"}
@@ -61,7 +63,7 @@ type styleLayer struct {
 }
 
 type pageStyles struct {
-	rules  [3]map[string][]styleRule // by property, then by the key of the last part
+	rules  [4]map[string][]styleRule // by property, then by the key of the last part
 	shown  map[*html.Node]bool       // a main area that no rule hides, and what is around it
 	hidden map[*html.Node]bool
 	unseen map[*html.Node][2]bool // visibility: hides, set
@@ -89,7 +91,7 @@ func readStyles(root *html.Node) *pageStyles {
 }
 
 func newPageStyles() *pageStyles {
-	return &pageStyles{rules: [3]map[string][]styleRule{{}, {}, {}}, hidden: map[*html.Node]bool{}, unseen: map[*html.Node][2]bool{}, names: map[*html.Node]map[string]bool{}, layers: map[styleLayer]int{}, tops: []int{0}, depths: []int{0}}
+	return &pageStyles{rules: [4]map[string][]styleRule{{}, {}, {}, {}}, hidden: map[*html.Node]bool{}, unseen: map[*html.Node][2]bool{}, names: map[*html.Node]map[string]bool{}, layers: map[styleLayer]int{}, tops: []int{0}, depths: []int{0}}
 }
 
 // layer ranks a layer by its first mention. A layer in another one comes before
@@ -256,7 +258,7 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 	var nested [][2]string
 	type value struct{ set, hides, important bool }
 	var values [2]value
-	moves := false
+	moves, words := false, false
 	for body != "" {
 		end := cssEnd(body, ";{")
 		decl, block := body[:end], end < len(body) && body[end] == '{'
@@ -275,6 +277,7 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 			continue
 		}
 		key = strings.ToLower(strings.TrimSpace(key))
+		words = words || key == "content" && addsWords(v)
 		// A delay alone moves nothing. The name says which animation runs.
 		short := strings.TrimPrefix(key, "-webkit-")
 		moves = moves || (short == "animation" || short == "animation-name") && v != "none"
@@ -299,7 +302,7 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 			}
 		}
 	}()
-	if !values[displayRule].set && !values[visibilityRule].set && !moves {
+	if !values[displayRule].set && !values[visibilityRule].set && !moves && !words {
 		return
 	}
 	for rest := prelude; rest != "" && !s.spent(); {
@@ -307,6 +310,14 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 		raw := strings.TrimSpace(rest[:end])
 		rest = rest[min(len(rest), end+1):]
 		s.text += len(raw) + 1
+		if at := addedPart.FindStringIndex(raw); at != nil {
+			if selector, _, _, ok := parseSelector(raw[:at[0]]); words && ok {
+				s.order++
+				key := selector[len(selector)-1].key()
+				s.rules[contentRule][key] = append(s.rules[contentRule][key], styleRule{selector: selector})
+			}
+			continue
+		}
 		selector, weight, exact, ok := parseSelector(raw)
 		if !ok {
 			continue
@@ -634,6 +645,26 @@ func (s *pageStyles) showOverridden(root *html.Node) {
 	}
 }
 
+var addedPart = regexp.MustCompile(`(?i)::?(before|after)$`)
+
+// addsWords reports letters or digits in a content value. An escape such as
+// \f101 draws an icon.
+func addsWords(v string) bool {
+	if strings.Contains(v, "attr(") {
+		return true
+	}
+	for i, part := range strings.FieldsFunc(v, func(r rune) bool { return r == '"' || r == '\'' }) {
+		quoted := i%2 == 1 || v[0] == '"' || v[0] == '\''
+		if quoted && !strings.Contains(part, "\\") && strings.ContainsFunc(part, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// drawnText marks an element that gets words from ::before or ::after.
+const drawnText = "\x00drawn"
+
 // concealed marks an element that the page's own rules hide. No HTML can set an
 // attribute with this name.
 const concealed = "\x00concealed"
@@ -643,6 +674,7 @@ func isConcealed(n *html.Node) bool { return hasAttr(n, concealed) }
 // markConcealed lets every later step see what the style rules hide.
 func markConcealed(root *html.Node) {
 	s := readStyles(root)
+	defer s.markDrawn(root)
 	if len(s.rules[displayRule]) == 0 && len(s.rules[visibilityRule]) == 0 && len(s.rules[animationRule]) == 0 {
 		return
 	}
@@ -659,6 +691,20 @@ func markConcealed(root *html.Node) {
 	}
 	for _, n := range found {
 		n.Attr = append(n.Attr, html.Attribute{Key: concealed})
+	}
+}
+
+func (s *pageStyles) markDrawn(root *html.Node) {
+	if len(s.rules[contentRule]) == 0 {
+		return
+	}
+	for n := range root.Descendants() {
+		if n.Type != html.ElementNode {
+			continue
+		}
+		if _, _, drawn := s.strongest(n, contentRule); drawn {
+			n.Attr = append(n.Attr, html.Attribute{Key: drawnText})
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ package extract
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -1045,21 +1046,21 @@ func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 				names = append(names, accessibleName(label, nil))
 			}
 		}
-		if name := cleanText(strings.Join(names, " ")); name != "" {
+		if name := nameText(strings.Join(names, " ")); name != "" {
 			return name
 		}
 	}
-	if name := cleanText(attr(n, "aria-label")); name != "" {
+	if name := nameText(attr(n, "aria-label")); name != "" {
 		return name
 	}
 	switch n.Data {
 	case "img", "area":
 		if !hasAttr(n, "alt") {
-			return cleanText(attr(n, "title"))
+			return nameText(attr(n, "title"))
 		}
-		return cleanText(attr(n, "alt"))
+		return nameText(attr(n, "alt"))
 	case "input", "textarea", "select":
-		return cleanText(attr(n, "title"))
+		return cmp.Or(buttonText(n), nameText(attr(n, "title")))
 	}
 	var parts []string
 	var last *html.Node
@@ -1067,7 +1068,7 @@ func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 		if hiddenUpTo(c, n, true) || isConcealed(c) && !isConcealed(n) {
 			continue
 		}
-		if n.Namespace == "svg" && slices.Contains(drawingGroups, n.Data) && c.Data != "title" && c.Data != "text" && !slices.Contains(drawingGroups, c.Data) {
+		if n.Namespace == "svg" && slices.Contains(drawingGroups, n.Data) && c.Data != "title" && c.Data != "text" && c.Data != "foreignObject" && !slices.Contains(drawingGroups, c.Data) {
 			continue
 		}
 		if part := nameFrom(c, ids, inLabel || n.Data == "label"); part != "" {
@@ -1079,10 +1080,37 @@ func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 			last = c
 		}
 	}
-	if name := cleanText(strings.Join(parts, " ")); name != "" {
+	if name := nameText(strings.Join(parts, " ")); name != "" {
 		return name
 	}
-	return cleanText(attr(n, "title"))
+	return nameText(attr(n, "title"))
+}
+
+// buttonText is the text on an <input> that is a button.
+func buttonText(n *html.Node) string {
+	if n.Data != "input" {
+		return ""
+	}
+	switch kind := strings.ToLower(strings.TrimSpace(attr(n, "type"))); kind {
+	case "image":
+		return nameText(attr(n, "alt"))
+	case "button", "submit", "reset":
+		if kind != "button" && !hasAttr(n, "value") {
+			return kind // The browser writes its own word.
+		}
+		return nameText(attr(n, "value"))
+	}
+	return ""
+}
+
+// nameText is empty for a name that nobody hears: invisible characters, and
+// the private ones that an icon font draws.
+func nameText(s string) string {
+	s = cleanText(s)
+	if strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.In(r, unicode.Cf, unicode.Co) }) == "" {
+		return ""
+	}
+	return s
 }
 
 // extractDocumentText produces bounded text signals. Word count and text hash

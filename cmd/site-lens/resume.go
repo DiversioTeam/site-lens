@@ -110,7 +110,7 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	if err != nil {
 		return err
 	}
-	db, cfg, err := openDB(globalFlags)
+	db, cfg, err := openSavedDB(globalFlags)
 	if err != nil {
 		return err
 	}

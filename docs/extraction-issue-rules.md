@@ -643,11 +643,12 @@ Current Wave 2A rules:
 
 ```text
 broken_internal_link
-  -> internal target has a known broken exact-target outcome in this run
+  -> internal target has a known broken outcome in this run
+     (an old http:// link of an https:// page counts by its https:// address)
      (HTTP 4xx except 401, 403 and 429, HTTP 5xx except 503 with a valid Retry-After, or a stored fetch error)
 
 internal_link_to_redirect
-  -> internal target's exact target URL returned 3xx in this run
+  -> internal target returned 3xx in this run (old http:// links as above)
 
 empty_anchor_text
   -> non-image internal link has no meaningful stored anchor text

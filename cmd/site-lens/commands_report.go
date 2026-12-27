@@ -26,7 +26,7 @@ import (
 
 func openDBMode(globalFlags map[string]string, readOnly bool) (*storage.DB, *config.Config, error) {
 	if !readOnly {
-		return openDB(globalFlags)
+		return openSavedDB(globalFlags)
 	}
 	cfg := config.Default()
 	if p, ok := globalFlags["config"]; ok {
@@ -760,7 +760,7 @@ func cmdAnalyticsImport(flags map[string]string, globalFlags map[string]string) 
 		return err
 	}
 
-	db, _, err := openDB(globalFlags)
+	db, _, err := openSavedDB(globalFlags)
 	if err != nil {
 		return err
 	}

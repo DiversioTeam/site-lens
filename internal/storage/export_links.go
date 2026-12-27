@@ -19,6 +19,7 @@ type LinkExportRow struct {
 	EdgeID           int64    `json:"edge_id"`
 	Source           string   `json:"source_url"`
 	Target           string   `json:"target_url"`
+	Read             string   `json:"read_url,omitempty"` // where the crawl read an old HTTP link
 	Internal         bool     `json:"is_internal"`
 	Placement        string   `json:"placement"`
 	Position         *int     `json:"position"`
@@ -55,7 +56,11 @@ type LinkExportSummary struct {
 // The attempt subquery uses the (run_id,normalized_url) index and chooses
 // the same final attempt as issue hydration. Only these constant fragments
 // depend on the presence of additive tables in a historical snapshot.
-func exportLinkQuery(occurrences, history bool) string {
+func exportLinkQuery(occurrences, history, asWritten bool) string {
+	read := "lens_read(l.source_url,l.target_url)"
+	if asWritten {
+		read = "l.target_url"
+	}
 	anchors, join, order := "NULL, COALESCE(l.anchor_text,'')", "", "l.id"
 	if occurrences {
 		anchors = "o.position, COALESCE(o.anchor_text,l.anchor_text,'')"
@@ -67,12 +72,12 @@ func exportLinkQuery(occurrences, history bool) string {
 		hops = "COALESCE(h.final_url,''), COALESCE(h.hops_json,'')"
 		join += " LEFT JOIN attempt_history h ON h.attempt_id=a.id"
 	}
-	return `SELECT l.id,l.source_url,l.target_url,l.is_internal,l.placement,` + anchors + `,
+	return `SELECT l.id,l.source_url,l.target_url,` + read + `,l.is_internal,l.placement,` + anchors + `,
 		a.id,a.status_code,COALESCE(a.error_type,''),p.status_code,l.target_status,` + hops + `
 		FROM links l
 		LEFT JOIN url_attempts a ON a.id=(SELECT max(t.id) FROM url_attempts t
-			WHERE t.run_id=l.run_id AND t.normalized_url=l.target_url)
-		LEFT JOIN saved_pages p ON p.run_id=l.run_id AND p.normalized_url=l.target_url` +
+			WHERE t.run_id=l.run_id AND t.normalized_url=` + read + `)
+		LEFT JOIN saved_pages p ON p.run_id=l.run_id AND p.normalized_url=` + read +
 		join + " WHERE l.run_id=? ORDER BY " + order
 }
 
@@ -80,7 +85,7 @@ func scanExportLink(rows *sql.Rows, id int64) (LinkExportRow, error) {
 	r := LinkExportRow{Version: 1, Type: "link", RunID: id}
 	var raw string
 	var page, edge *int
-	if err := rows.Scan(&r.EdgeID, &r.Source, &r.Target, &r.Internal, &r.Placement, &r.Position, &r.Anchor,
+	if err := rows.Scan(&r.EdgeID, &r.Source, &r.Target, &r.Read, &r.Internal, &r.Placement, &r.Position, &r.Anchor,
 		&r.AttemptID, &r.TargetStatus, &r.ErrorType, &page, &edge, &r.FinalURL, &raw); err != nil {
 		return r, err
 	}
@@ -123,7 +128,11 @@ func scanExportLink(rows *sql.Rows, id int64) (LinkExportRow, error) {
 		return r, fmt.Errorf("invalid HTTP status for link %d", r.EdgeID)
 	}
 	r.Source = normalize.RedactURL(r.Source)
+	if r.Read == r.Target || r.StatusSource == "unobserved" || r.StatusSource == "stored_link" {
+		r.Read = ""
+	}
 	r.Target = normalize.RedactURL(r.Target)
+	r.Read = normalize.RedactURL(r.Read)
 	r.FinalURL = normalize.RedactURL(r.FinalURL)
 	r.Anchor = normalize.Redact(r.Anchor)
 	r.ErrorType = normalize.Redact(r.ErrorType)
@@ -134,7 +143,8 @@ func scanExportLink(rows *sql.Rows, id int64) (LinkExportRow, error) {
 // StreamLinks visits rows in edge and occurrence order. No map of targets,
 // materialized run snapshot, or per-URL disposition document is required.
 // Return a terminal summary only after every row was consumed successfully.
-func (db *DB) StreamLinks(ctx context.Context, id int64, visit func(LinkExportRow) error) (LinkExportSummary, error) {
+// Set asWritten if the crawl did not read old HTTP links at their HTTPS address.
+func (db *DB) StreamLinks(ctx context.Context, id int64, asWritten bool, visit func(LinkExportRow) error) (LinkExportSummary, error) {
 	var empty LinkExportSummary
 	if id < 1 || visit == nil {
 		return empty, errors.New("link export requires a positive run ID and a visitor")
@@ -165,7 +175,7 @@ func (db *DB) StreamLinks(ctx context.Context, id int64, visit func(LinkExportRo
 			return empty, err
 		}
 	}
-	rows, err := tx.QueryContext(ctx, exportLinkQuery(occurrences, history), id)
+	rows, err := tx.QueryContext(ctx, exportLinkQuery(occurrences, history, asWritten), id)
 	if err != nil {
 		return empty, err
 	}

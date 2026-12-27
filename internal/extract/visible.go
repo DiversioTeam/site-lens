@@ -219,6 +219,9 @@ func nameUnsure(n *html.Node) bool {
 		}) {
 		return true
 	}
+	if namedElsewhere(n) {
+		return true
+	}
 	if n.Data == "input" {
 		return menuSwitch(n)
 	}
@@ -243,6 +246,62 @@ func nameUnsure(n *html.Node) bool {
 		}
 		if d.Type == html.ElementNode && hasAttr(d, "hidden") && cleanText(rawTextContent(d)) != "" {
 			return true
+		}
+	}
+	return false
+}
+
+// namedElsewhere reports a control that a script or a style rule can name. Vue,
+// Alpine, Angular and Knockout write their directives into the page.
+func namedElsewhere(n *html.Node) bool {
+	if boundName(n, true) {
+		return true
+	}
+	for d := range n.Descendants() {
+		if d.Type == html.ElementNode && boundName(d, false) {
+			return true
+		}
+	}
+	return false
+}
+
+func boundName(n *html.Node, control bool) bool {
+	for _, a := range n.Attr {
+		key := strings.TrimPrefix(a.Key, "data-")
+		switch key {
+		case drawnText, "v-text", "v-html", "x-text", "x-html", "ng-bind", "ng-bind-html", "ng-bind-template", "[innertext]", "[innerhtml]", "[textcontent]",
+			"v-bind", "x-bind": // The last two set any attribute.
+			return true
+		case "bind": // data-bind of Knockout
+			if a.Key == key {
+				continue
+			}
+			for rule := range strings.SplitSeq(a.Val, ",") {
+				name, _, _ := strings.Cut(rule, ":")
+				if name = strings.Trim(name, " \t\r\n'\"{"); name == "text" || name == "html" || name == "attr" || control && (name == "value" || name == "textInput") {
+					return true
+				}
+			}
+			continue
+		}
+		bound := false
+		for _, prefix := range []string{":", "v-bind:", "x-bind:", "ng-attr-", "[attr.", "["} {
+			if rest, ok := strings.CutPrefix(key, prefix); ok {
+				key, bound = strings.TrimSuffix(rest, "]"), true
+				break
+			}
+		}
+		if !bound {
+			continue
+		}
+		key, _, _ = strings.Cut(key, ".") // a modifier
+		switch key {
+		case "aria-label", "aria-labelledby", "title", "alt":
+			return true
+		case "id", "value", "placeholder": // A label can point to the id.
+			if control && (n.Data == "input" || n.Data == "select" || n.Data == "textarea") {
+				return true
+			}
 		}
 	}
 	return false

@@ -3,8 +3,10 @@ package storage
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/DiversioTeam/site-lens/pkg/seo"
@@ -250,6 +252,8 @@ func OpenReadOnly(path string) (*DB, error) {
 		_, journal := os.Stat(path + "-journal")
 		if os.IsNotExist(wal) && os.IsNotExist(journal) {
 			conn, err = open("&immutable=1")
+		} else if folder, statErr := os.Stat(filepath.Dir(path)); statErr == nil && folder.Mode().Perm()&0o200 == 0 {
+			return nil, errors.New("the last changes are still in the journal beside this database, and its folder is read-only. Copy the database and its -wal file to a folder where you can write, and open the copy")
 		}
 		if err != nil {
 			return nil, fmt.Errorf("open read-only database: %w", err)

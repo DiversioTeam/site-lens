@@ -32,12 +32,15 @@ when a run has no links. A summary marks the end of a successful export.
 It does not guarantee that the crawl tested every target.
 
 - A `link` row records `run_id`, `edge_id`, `source_url`, `target_url`,
-  `is_internal`, `placement`, `anchor_text`, `position` and status evidence.
+  `read_url`, `is_internal`, `placement`, `anchor_text`, `position` and status evidence.
   Ordering follows edge ID then occurrence position. Repeated anchors can
   share an edge. To reconstruct extraction order, group by source and sort
   on the one-based position among recorded HTTP(S) links, including offsite
   links. An older edge lacking occurrence evidence appears once with a
   null position. Its original multiplicity is unknown.
+- `read_url` appears on an old `http://` link of an `https://` page. The crawl
+  read that link at this address, and the status belongs to it. The link keeps
+  its written address and `is_internal: false`.
 - A `summary` row includes `state`, `completion_reason`,
   `normalization_version`, `attempts`, `saved_pages`, `unique_edges`,
   `link_rows`, `edges_without_positions` and `edges_without_http_status`.

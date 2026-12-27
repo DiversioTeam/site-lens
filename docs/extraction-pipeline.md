@@ -289,7 +289,7 @@ successful 2xx saved page + HTML content type + stored extraction facts
 That means failed attempts, robots-denied URLs, and non-HTML attempts are not
 fed through metadata/content rules.
 
-Current rules:
+The main rules (`site-lens crawl rules` lists every one):
 
 | Code | When it fires |
 |---|---|
@@ -556,6 +556,10 @@ then recomputes internal/external from normalized URLs before storage,
 scheduling, and saved-page link-count persistence. That second check is
 deliberate defense-in-depth: storage and scheduling should not blindly trust an
 extractor payload.
+
+An old `http://` link to the same host of an `https://` page is stored as
+external and as written. The crawl still reads it, at its `https://` address,
+unless `crawl_external` is on.
 
 ### Placement
 

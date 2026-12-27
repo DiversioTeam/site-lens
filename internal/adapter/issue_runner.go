@@ -573,6 +573,28 @@ func linksAsWritten(config string) (bool, error) {
 	return settings.CrawlExternal, nil
 }
 
+// LinksAsWritten reports a run whose report leaves old HTTP links apart from
+// their HTTPS address.
+func LinksAsWritten(db *storage.DB, id int64) (bool, error) {
+	run, err := db.GetRun(id)
+	if err != nil {
+		return false, err
+	}
+	written, err := linksAsWritten(run.ConfigJSON)
+	if err != nil || written {
+		return written, err
+	}
+	evaluations, err := db.ListIssueEvaluations(id)
+	if err != nil {
+		return false, err
+	}
+	issues, err := db.ListIssues(id)
+	if err != nil {
+		return false, err
+	}
+	return oldRules(resolveReportRuleVersion(issues, evaluations)), nil
+}
+
 type attemptTargetState struct {
 	moved          bool
 	final          string

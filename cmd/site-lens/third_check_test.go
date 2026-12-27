@@ -122,7 +122,10 @@ func TestListsAgreeOnFailures(t *testing.T) {
 	if err != nil || !strings.Contains(broken, "3 total matched") || !strings.Contains(broken, "/plain") || !strings.Contains(broken, "/torn") || !strings.Contains(broken, "/secure") {
 		t.Error(broken, err)
 	}
-	for status, path := range map[string]string{"blocked": "/port", "file_too_large": "/large", "rate_limited": "/later"} {
+	if out, err := command(t, "query", "--run", "1", "--status", "blocked"); err != nil || !strings.Contains(out, "2 total matched") || !strings.Contains(out, "harbour.example/port") || !strings.Contains(out, "harbour.example/later") {
+		t.Error(out, err)
+	}
+	for status, path := range map[string]string{"file_too_large": "/large", "rate_limited": "/later"} {
 		out, err := command(t, "query", "--run", "1", "--status", status)
 		if err != nil || !strings.Contains(out, "1 total matched") || !strings.Contains(out, "harbour.example"+path) {
 			t.Error(status, out, err)

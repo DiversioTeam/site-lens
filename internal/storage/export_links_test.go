@@ -84,7 +84,7 @@ func TestStreamLinksOccurrencesStatusAndScope(t *testing.T) {
 	}
 	defer ro.Close()
 	var rows []LinkExportRow
-	s, err := ro.StreamLinks(t.Context(), id, func(r LinkExportRow) error {
+	s, err := ro.StreamLinks(t.Context(), id, false, func(r LinkExportRow) error {
 		if len(rows) == 0 {
 			// A separate writer can progress without changing the exported snapshot.
 			if err := db.SetRunState(id, "running"); err != nil {
@@ -128,7 +128,7 @@ func TestStreamLinksOccurrencesStatusAndScope(t *testing.T) {
 	if raw, err := json.Marshal(rows); err != nil || strings.Contains(string(raw), "private") || strings.Contains(string(raw), "reader:") {
 		t.Fatal("sensitive URL or error leaked")
 	}
-	if empty, err := ro.StreamLinks(t.Context(), other.ID, func(r LinkExportRow) error { return errors.New("wrong run") }); err != nil || empty.Edges != 0 || empty.Attempts != 1 || empty.CompletionReason != nil {
+	if empty, err := ro.StreamLinks(t.Context(), other.ID, false, func(r LinkExportRow) error { return errors.New("wrong run") }); err != nil || empty.Edges != 0 || empty.Attempts != 1 || empty.CompletionReason != nil {
 		t.Fatalf("empty run %+v, %v", empty, err)
 	}
 }
@@ -145,7 +145,7 @@ func TestStreamLinksLegacy(t *testing.T) {
 	defer ro.Close()
 	legacy := func() {
 		t.Helper()
-		s, err := ro.StreamLinks(t.Context(), id, func(r LinkExportRow) error {
+		s, err := ro.StreamLinks(t.Context(), id, false, func(r LinkExportRow) error {
 			if r.Position != nil || r.FinalURL != "" || r.RedirectStatus != nil {
 				return errors.New("invented occurrence or history")
 			}
@@ -163,7 +163,7 @@ func TestStreamLinksLegacy(t *testing.T) {
 	if _, err := db.Conn().Exec("DROP TABLE link_occurrences; CREATE TABLE link_occurrences(link_id INTEGER)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ro.StreamLinks(t.Context(), id, func(r LinkExportRow) error { return nil }); err == nil {
+	if _, err := ro.StreamLinks(t.Context(), id, false, func(r LinkExportRow) error { return nil }); err == nil {
 		t.Fatal("swallowed a malformed table")
 	}
 }
@@ -172,24 +172,24 @@ func TestStreamLinksStopsBeforeSummary(t *testing.T) {
 	db, id := exportLinksFixture(t)
 	sentinel := errors.New("sink failure")
 	calls := 0
-	s, err := db.StreamLinks(t.Context(), id, func(LinkExportRow) error { calls++; return sentinel })
+	s, err := db.StreamLinks(t.Context(), id, false, func(LinkExportRow) error { calls++; return sentinel })
 	if !errors.Is(err, sentinel) || calls != 1 || s.Type != "" {
 		t.Fatalf("visitor failure ignored %d, %+v, %v", calls, s, err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	calls = 0
-	s, err = db.StreamLinks(ctx, id, func(LinkExportRow) error { calls++; cancel(); return nil })
+	s, err = db.StreamLinks(ctx, id, false, func(LinkExportRow) error { calls++; cancel(); return nil })
 	if err == nil || calls != 1 || s.Type != "" {
 		t.Fatalf("cancel ignored %d, %+v, %v", calls, s, err)
 	}
-	if _, err := db.StreamLinks(t.Context(), id+1, func(LinkExportRow) error { return nil }); err == nil {
+	if _, err := db.StreamLinks(t.Context(), id+1, false, func(LinkExportRow) error { return nil }); err == nil {
 		t.Fatal("unknown run accepted")
 	}
 	if _, err := db.Conn().Exec(`UPDATE attempt_history SET hops_json='[{}]'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.StreamLinks(t.Context(), id, func(LinkExportRow) error { return nil }); err == nil {
+	if _, err := db.StreamLinks(t.Context(), id, false, func(LinkExportRow) error { return nil }); err == nil {
 		t.Fatal("corrupt history accepted")
 	}
 }
@@ -202,7 +202,7 @@ func TestStreamLinksRevalidatedStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	found := false
-	_, err := db.StreamLinks(t.Context(), id, func(r LinkExportRow) error {
+	_, err := db.StreamLinks(t.Context(), id, false, func(r LinkExportRow) error {
 		if r.Target == target {
 			found = true
 			if r.TargetStatus == nil || *r.TargetStatus != 200 || r.WireStatus == nil || *r.WireStatus != 304 || r.RedirectStatus != nil || !r.Conditional || r.RevalidatedFrom != 5 || len(r.InheritedHeaders) != 1 || r.InheritedHeaders[0] != "content-type" {

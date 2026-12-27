@@ -126,11 +126,6 @@ func observeControl(n *html.Node, ids map[string]*html.Node, native map[*html.No
 		switch kind {
 		case "image", "button", "submit", "reset":
 			c.Buttons++
-			if kind == "image" {
-				named = named || strings.TrimSpace(attr(n, "alt")) != ""
-			} else {
-				named = named || strings.TrimSpace(attr(n, "value")) != "" || kind != "button" && !hasAttr(n, "value")
-			}
 			if !named {
 				c.UnnamedButtons++
 			}
