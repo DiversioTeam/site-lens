@@ -717,6 +717,11 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 
 	judged := map[*html.Node]bool{}
 	linkTo := func(rawHref string) string {
+		if rawHref == "" {
+			// An empty address stands for a script, like a bare #. No destination
+			// has this short form, and an empty target means "not recorded".
+			return "#"
+		}
 		target := normalize.RedactURL(rawHref)
 		if resolved, _, ok := resolveHTTPLinkMustParse(baseURL, rawHref); ok {
 			if key, err := normalize.Normalize(resolved); err == nil {
@@ -845,12 +850,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 			}
 			if (tag == "a" || tag == "area") && hasAttr(n, "href") {
 				rawHref := strings.TrimSpace(attr(n, "href"))
-				// An empty address still needs a name. Like a bare #, it stands for
-				// a script and not for a destination that another link can name.
-				target := ""
-				if rawHref != "" {
-					target = linkTo(rawHref)
-				}
+				target := linkTo(rawHref)
 				judged[n] = true
 				if accessibleName(n, labels) != "" {
 					named = append(named, target)
@@ -886,8 +886,8 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 			if skippedTextElements[strings.ToLower(n.Data)] {
 				return
 			}
-			if href := strings.TrimSpace(attr(n, "href")); (n.Data == "a" || n.Data == "area") && href != "" && !judged[n] && accessibleName(n, labels) == "" {
-				if target := linkTo(href); !seenSkipped[target] {
+			if (n.Data == "a" || n.Data == "area") && hasAttr(n, "href") && !judged[n] && accessibleName(n, labels) == "" {
+				if target := linkTo(strings.TrimSpace(attr(n, "href"))); !seenSkipped[target] {
 					seenSkipped[target] = true
 					skipped = append(skipped, target)
 				}

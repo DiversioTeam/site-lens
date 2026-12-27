@@ -139,3 +139,40 @@ func TestAuditReadsPagesNamedLikeScripts(t *testing.T) {
 		t.Error("a script file is no failed page")
 	}
 }
+
+func TestEmptyLinkBetweenCrawls(t *testing.T) {
+	const unnamed = `<a href=""><i></i></a>`
+	for _, tc := range []struct{ name, before, after, want string }{
+		{"named", unnamed, `<a href="">Menu</a>`, "fixed"},
+		{"removed", unnamed, "", "withdrawn"},
+		{"now skipped by screen readers", unnamed, `<a href="" aria-hidden="true"><i></i></a>`, "unobserved"},
+		{"unchanged", unnamed, unnamed, "still_failing"},
+		{"lost its name", `<a href="">Menu</a>`, unnamed, "introduced"},
+		{"another link got a name", unnamed + `<a href="/a"><i></i></a>`, unnamed + `<a href="/a">Prices</a>`, "still_failing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			body := tc.before
+			fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/" || r.URL.Path == "/a" {
+					html(w, 200, "<main><h1>Tides</h1>"+map[bool]string{true: body}[r.URL.Path == "/"]+"</main>")
+					return
+				}
+				http.NotFound(w, r)
+			})
+			ordinaryCLI(t, "crawl", "run", "https://tide.test/", "--delay", "0")
+			body = tc.after
+			ordinaryCLI(t, "crawl", "run", "https://tide.test/", "--delay", "0")
+			_, data := linkFindings(t, 2, new(int64(1)))
+			var got []string
+			for _, f := range data.Diff.FindingChanges {
+				if f.Code == "unlabelled_link_element" && f.Target == "#" {
+					got = append(got, f.Change)
+				}
+			}
+			if !slices.Equal(got, []string{tc.want}) {
+				t.Errorf("got %v, want %s", got, tc.want)
+			}
+		})
+	}
+}

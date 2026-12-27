@@ -228,7 +228,7 @@ func nameUnsure(n *html.Node) bool {
 	}) {
 		return true
 	}
-	if n.Data != "button" && n.Data != "a" {
+	if n.Data != "button" && n.Data != "a" && !actsAsButton(n) {
 		return false
 	}
 	// A script of a sharing service draws the icon and the name.

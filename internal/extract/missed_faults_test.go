@@ -24,6 +24,7 @@ func TestLinksWithoutAddressAndButtonsByRole(t *testing.T) {
 		{"labelledby names a button by role", `<label id="l">Open</label><div role="button" aria-labelledby="l"></div>`, 0, 0, ""},
 		{"a link with this role stays a link", `<a role="button" href="/shop"><i></i></a>`, 1, 0, "warning"},
 		{"without an address it is a button", `<a role="button"><i></i></a>`, 0, 1, ""},
+		{"a script shows the hidden name", `<div role="button"><span hidden>Open menu</span><i></i></div><button><span hidden>Open menu</span><i></i></button>`, 0, 0, ""},
 		{"first role counts", `<div role="tab button"></div>`, 0, 0, ""},
 		{"real button once", `<button role="button"></button>`, 0, 1, ""},
 		{"out of the reading order", `<div aria-hidden="true"><div role="button"></div></div>`, 0, 0, ""},

@@ -1,7 +1,6 @@
 package report
 
 import (
-	"cmp"
 	"encoding/hex"
 	"net/url"
 	"slices"
@@ -33,7 +32,7 @@ type evidence struct {
 type linkTarget struct {
 	textLink    bool
 	emptyAnchor bool
-	written     string // the address in the page, which can be an old HTTP one
+	written     []string // the addresses in the page, which can be old HTTP ones
 }
 
 func indexRun(run RunSnapshot) evidence {
@@ -120,7 +119,7 @@ func indexRun(run RunSnapshot) evidence {
 		}
 	}
 	for _, l := range run.Links {
-		read := l.ReadURL()
+		read := e.linkAddress(l)
 		if read == "" {
 			continue
 		}
@@ -128,7 +127,9 @@ func indexRun(run RunSnapshot) evidence {
 			e.links[l.SourceURL] = make(map[string]linkTarget)
 		}
 		edge := e.links[l.SourceURL][read]
-		edge.written = cmp.Or(edge.written, l.TargetURL)
+		if !slices.Contains(edge.written, l.TargetURL) {
+			edge.written = append(edge.written, l.TargetURL)
+		}
 		if !strings.EqualFold(l.Placement, "image") {
 			edge.textLink = true
 			edge.emptyAnchor = edge.emptyAnchor || strings.TrimSpace(l.AnchorText) == ""
@@ -137,6 +138,15 @@ func indexRun(run RunSnapshot) evidence {
 	}
 	e.indexContent()
 	return e
+}
+
+// linkAddress is the address that the rules of this run judged for a link, or
+// "". Before version 27 they left out the old HTTP links of an HTTPS site.
+func (e evidence) linkAddress(l LinkFact) string {
+	if v := ruleNumber(e.ruleVersion()); !l.IsInternal && v > 0 && v < 27 {
+		return ""
+	}
+	return l.ReadURL()
 }
 
 func (e evidence) ruleVersion() string {
@@ -504,7 +514,7 @@ func (e evidence) elements(issue seo.DetectedIssue) []string {
 		var out []string
 		seen := map[string]bool{}
 		for _, l := range e.run.Links {
-			read := l.ReadURL()
+			read := e.linkAddress(l)
 			if l.SourceURL != issue.URL || read == "" || seen[l.TargetURL] {
 				continue
 			}
