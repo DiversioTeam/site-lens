@@ -21,6 +21,7 @@ type Passage struct {
 	TableHeader string   `json:"table_header,omitempty"`
 	Excluded    bool     `json:"excluded,omitempty"`
 	Hidden      bool     `json:"hidden,omitempty"` // Styles hide it when the page opens.
+	Struck      bool     `json:"struck,omitempty"` // It holds a crossed-out number.
 }
 
 // A panel's labels are supplied by a reviewer and never participate in ranking.

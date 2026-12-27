@@ -23,6 +23,7 @@ type passageWriter struct {
 	base      string
 	text      *strings.Builder
 	last      *html.Node // the last text in this passage
+	struck    bool       // inside <del> or <s>
 	current   seo.Passage
 }
 
@@ -61,7 +62,7 @@ func (w *passageWriter) flush() {
 	text := normalize.Redact(w.text.String())
 	w.text.Reset()
 	item := w.current
-	w.current.Links = nil
+	w.current.Links, w.current.Struck = nil, false
 	if len(w.set.Items) >= maxPassages || len(text) > w.remaining || len(text) > maxPassageBytes {
 		// Never present a truncated price, qualifier or negation as a quote.
 		w.set.Truncated = true
@@ -123,6 +124,7 @@ func (w *passageWriter) walk(n *html.Node) {
 				w.text.WriteByte(' ')
 			}
 			w.text.WriteString(part)
+			w.current.Struck = w.current.Struck || w.struck && strings.ContainsAny(part, "0123456789")
 			w.last = n
 		}
 		return
@@ -149,10 +151,10 @@ func (w *passageWriter) walk(n *html.Node) {
 	boundary := block || hidden != w.current.Hidden || hasAttr(n, "data-nosnippet") || language != "" && !strings.EqualFold(language, locale)
 	// Nobody sees a hidden label inside a line, so it does not cut the line:
 	// <del>USD 999</del> <span hidden>Sale price</span> <ins>USD 899</ins>.
-	line, last, links := w.text, w.last, w.current.Links
+	line, last, links, struck := w.text, w.last, w.current.Links, w.current.Struck
 	aside := hidden && !wasHidden && !block
 	if aside {
-		w.text, w.current.Links = new(strings.Builder), nil
+		w.text, w.current.Links, w.current.Struck = new(strings.Builder), nil, false
 	} else if boundary {
 		w.flush()
 	}
@@ -176,14 +178,17 @@ func (w *passageWriter) walk(n *html.Node) {
 			w.current.Links = append(w.current.Links, normalize.RedactURL(u))
 		}
 	}
+	outer := w.struck
+	w.struck = outer || name == "del" || name == "s" || name == "strike"
 	for child := n.FirstChild; child != nil; child = child.NextSibling {
 		w.walk(child)
 	}
+	w.struck = outer
 	if boundary {
 		w.flush()
 	}
 	if aside {
-		w.text, w.last, w.current.Links = line, last, links
+		w.text, w.last, w.current.Links, w.current.Struck = line, last, links, struck
 	}
 	if name == "table" {
 		w.current.TableHeader = previousHeader

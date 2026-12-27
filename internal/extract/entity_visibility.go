@@ -205,9 +205,13 @@ func stock(text string) string {
 // An amount without a currency code that entityPrice reads, such as "$899" or "NOW 899 USD".
 var (
 	signedAmount = regexp.MustCompile(`\p{Sc}\s*[0-9]|[0-9]\s*\p{Sc}`)
+	saving       = regexp.MustCompile(` (save|saves|saved|saving|savings) `)
+	currencyCode = regexp.MustCompile(`\b[A-Z]{3}\b`)
 	percentage   = regexp.MustCompile(`[0-9]+(?:[.,][0-9]+)?\s*%`)
 	codedAmount  = regexp.MustCompile(`[0-9]\s*([A-Z]{3})\b`)
 )
+
+const digits = "0123456789"
 
 func namesMoney(text string) bool {
 	return signedAmount.MatchString(text) || slices.ContainsFunc(codedAmount.FindAllStringSubmatch(text, -1), func(v []string) bool { return validCurrency(v[1]) })
@@ -232,10 +236,11 @@ func amount(raw string) string {
 
 func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 	var out []visibleBlock
-	hiddenCode := false // A hidden "USD" stands in or just before this line.
+	var hiddenCode, hiddenAmount bool // A hidden "USD" or "USD 20" stands in or just before this line.
 	for i, p := range passages.Items {
 		if p.Hidden {
-			hiddenCode = hiddenCode || validCurrency(p.Text)
+			code := slices.ContainsFunc(currencyCode.FindAllString(p.Text, -1), validCurrency)
+			hiddenCode, hiddenAmount = hiddenCode || code, hiddenAmount || code && strings.ContainsAny(p.Text, digits)
 			continue
 		}
 		if p.Excluded || p.Text == "" {
@@ -259,17 +264,18 @@ func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 		// An amount counts only as the one number on its line. In "$99 USD NOW 79", "899,50 USD",
 		// "USD 899 2 in stock" or "was USD 999, now $899" another number could be the price.
 		// A percentage, as in "incl. 19% VAT", cannot.
-		const digits = "0123456789"
 		switch len(values) {
 		case 0:
 			b.unclearPrice = namesMoney(p.Text) || hiddenCode && strings.ContainsAny(p.Text, digits)
 		case 1:
 			rest := p.Text[:values[0][0]] + "x" + p.Text[values[0][1]:]
-			b.unclearPrice = strings.ContainsAny(percentage.ReplaceAllString(rest, ""), digits)
+			b.unclearPrice = hiddenAmount || strings.ContainsAny(percentage.ReplaceAllString(rest, ""), digits)
 		default:
 			b.unclearPrice = true
 		}
-		hiddenCode = false
+		hiddenCode, hiddenAmount = false, false
+		// A crossed-out amount or a saving is no price of today.
+		b.unclearPrice = b.unclearPrice || p.Struck || len(values) > 0 && saving.MatchString(b.words)
 		if len(values) == 1 && !b.unclearPrice {
 			v := entityPrice.FindStringSubmatch(p.Text[values[0][0]:values[0][1]])
 			b.currency, b.price = v[1]+v[4], amount(strings.ReplaceAll(v[2]+v[3], ",", ""))

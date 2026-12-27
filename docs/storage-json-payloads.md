@@ -477,7 +477,8 @@ Replaying crawl evidence never modifies any of these records.
 
 `page_passages` stores a bounded, ordered `seo.PassageSet` keyed by saved
 page ID. The page insert and its passage insert commit together.
-Excluded passages omit searchable text and links. The benchmark checks
+Excluded passages omit searchable text and links. `hidden` marks text that
+styles hide, and `struck` a passage with a crossed-out number. The benchmark checks
 order and SHA-256 hashes before indexing. Earlier runs have unknown
 passage coverage. Re-crawl to collect the missing evidence. See the
 [retrieval guide](retrieval.md).
