@@ -21,7 +21,7 @@ type passageWriter struct {
 	set       seo.PassageSet
 	remaining int
 	base      string
-	text      strings.Builder
+	text      *strings.Builder
 	last      *html.Node // the last text in this passage
 	current   seo.Passage
 }
@@ -42,7 +42,7 @@ func sourceDate(tags []seo.MetaTag) string {
 }
 
 func extractPassages(root *html.Node, baseURL, locale string, tags []seo.MetaTag, limit int) *seo.PassageSet {
-	w := passageWriter{remaining: limit, base: baseURL}
+	w := passageWriter{remaining: limit, base: baseURL, text: new(strings.Builder)}
 	w.current = seo.Passage{Kind: "body", Locale: locale, SourceDate: sourceDate(tags)}
 	body := findElement(root, "body")
 	if body == nil {
@@ -147,7 +147,13 @@ func (w *passageWriter) walk(n *html.Node) {
 	language := firstAttr(n, "lang", "xml:lang")
 	hidden := w.current.Hidden || isConcealed(n) || visuallyHidden(n)
 	boundary := block || hidden != w.current.Hidden || hasAttr(n, "data-nosnippet") || language != "" && !strings.EqualFold(language, locale)
-	if boundary {
+	// Nobody sees a hidden label inside a line, so it does not cut the line:
+	// <del>USD 999</del> <span hidden>Sale price</span> <ins>USD 899</ins>.
+	line, last, links := w.text, w.last, w.current.Links
+	aside := hidden && !wasHidden && !block
+	if aside {
+		w.text, w.current.Links = new(strings.Builder), nil
+	} else if boundary {
 		w.flush()
 	}
 	if block {
@@ -175,6 +181,9 @@ func (w *passageWriter) walk(n *html.Node) {
 	}
 	if boundary {
 		w.flush()
+	}
+	if aside {
+		w.text, w.last, w.current.Links = line, last, links
 	}
 	if name == "table" {
 		w.current.TableHeader = previousHeader

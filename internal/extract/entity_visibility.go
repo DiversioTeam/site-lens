@@ -210,6 +210,14 @@ var (
 	digitBefore = regexp.MustCompile(`[0-9]\s*[.,]?\s*$`)
 )
 
+// signedAmount also finds an amount that names no currency code.
+var signedAmount = regexp.MustCompile(`[$€£¥]\s*[0-9]`)
+
+func hasCurrency(amount string) bool {
+	v := entityPrice.FindStringSubmatch(amount)
+	return v != nil && validCurrency(v[1]+v[4])
+}
+
 // splitByHidden reports that a hidden part stands in the middle of a number.
 func splitByHidden(next []seo.Passage) bool {
 	hidden := false
@@ -255,7 +263,16 @@ func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 			}
 		}
 		b.date = entityVisibleDate.FindString(p.Text)
-		if values := entityPrice.FindAllStringIndex(p.Text, 2); len(values) == 1 {
+		values := entityPrice.FindAllStringIndex(p.Text, -1)
+		// "Updated DEC 25, 2026" is no price.
+		values = slices.DeleteFunc(values, func(at []int) bool { return !hasCurrency(p.Text[at[0]:at[1]]) })
+		signs := len(signedAmount.FindAllStringIndex(p.Text, -1))
+		for _, at := range values {
+			signs -= len(signedAmount.FindAllStringIndex(p.Text[at[0]:at[1]], -1))
+		}
+		// Two amounts, or one without a currency code, such as "Was USD 999, now $899".
+		b.unclearPrice = len(values) > 1 || signs > 0
+		if len(values) == 1 && signs == 0 {
 			start, end := values[0][0], values[0][1]
 			v := entityPrice.FindStringSubmatch(p.Text[start:end])
 			b.currency, b.price = v[1], v[2]
@@ -263,12 +280,9 @@ func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 				b.price, b.currency = v[3], v[4]
 			}
 			b.price = amount(strings.ReplaceAll(b.price, ",", ""))
-			// Ignore ambiguous decimal commas and unrelated capitalized IDs.
-			if !validCurrency(b.currency) || (end+1 < len(p.Text) && p.Text[end] == ',' && p.Text[end+1] >= '0' && p.Text[end+1] <= '9') ||
-				(start >= 2 && p.Text[start-1] == ',' && p.Text[start-2] >= '0' && p.Text[start-2] <= '9') {
-				b.currency, b.price = "", ""
-			}
-			if v[1] != "" && !strings.Contains(v[2], ".") && digitAfter.MatchString(p.Text[end:]) || v[1] != "" && cutDecimal.MatchString(p.Text[start:]) || v[3] != "" && digitBefore.MatchString(p.Text[:start]) ||
+			if end+1 < len(p.Text) && p.Text[end] == ',' && p.Text[end+1] >= '0' && p.Text[end+1] <= '9' ||
+				start >= 2 && p.Text[start-1] == ',' && p.Text[start-2] >= '0' && p.Text[start-2] <= '9' ||
+				v[1] != "" && !strings.Contains(v[2], ".") && digitAfter.MatchString(p.Text[end:]) || v[1] != "" && cutDecimal.MatchString(p.Text[start:]) || v[3] != "" && digitBefore.MatchString(p.Text[:start]) ||
 				end == len(p.Text) && splitByHidden(passages.Items[i+1:]) {
 				b.currency, b.price = "", ""
 				b.unclearPrice = true
@@ -327,6 +341,14 @@ func checkEntityValue(name, value string) bool {
 
 func witness(b visibleBlock) *seo.EntityWitness {
 	return &seo.EntityWitness{Passage: b.p.Order, Hash: b.p.Hash, Text: normalize.Redact(b.p.Text)}
+}
+
+func priceKey(key string) bool {
+	switch key {
+	case "price", "lowPrice", "highPrice", "minPrice", "maxPrice", "priceCurrency", "unitText", "unitCode", "billingDuration":
+		return true
+	}
+	return false
 }
 
 func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, blocks []visibleBlock) {
@@ -431,7 +453,7 @@ func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, block
 	}
 	if f.Visible == nil {
 		f.State = "unverified"
-		if seenSubject && conflicting == 1 && !g.page.Truncated && (key == "availability" || !unclear) {
+		if seenSubject && conflicting == 1 && !g.page.Truncated && !(unclear && priceKey(key)) {
 			f.State = "conflict"
 			f.Visible = disagreement
 			g.finding(seo.EntityFinding{Layer: "visible", Source: v.source, Field: key, Value: v.value, Visible: f.Visible, State: "review", Code: "visible_conflict", Reason: "One same-subject passage differs. Verify the entity, period and conditions against both sources."})

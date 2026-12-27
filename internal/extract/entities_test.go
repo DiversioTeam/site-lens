@@ -230,6 +230,49 @@ func TestUnclearPriceIsNoConflict(t *testing.T) {
 	}
 }
 
+// Only an unclear price of this product leaves its price open.
+func TestUnclearPriceLeavesOtherChecksAlone(t *testing.T) {
+	product := `{"@context":"https://schema.org","@type":"Product","name":"Kayak","offers":{"@type":"Offer","price":"899.00","priceCurrency":"USD"}}`
+	for _, line := range []string{"Updated DEC 25, 2026", "SKU 100 200", "ISO 9001 2015", "TEL 555 1234"} {
+		p := entityFixture(t, []string{product}, "<h1>Kayak</h1><p>"+line+"</p><p>USD 1,099.00</p>")
+		if entityFinding(p, "visible_conflict", "price") == nil {
+			t.Error("a contradiction went missing beside", line)
+		}
+	}
+	p := entityFixture(t, []string{product}, "<h1>Kayak</h1><p>USD 899,50</p><p>Shipping USD 25.00</p>")
+	if entityFinding(p, "visible_conflict", "price") != nil {
+		t.Error("the shipping cost contradicted an unclear price")
+	}
+	article := `{"@context":"https://schema.org","@type":"Article","headline":"Guide","datePublished":"2026-01-01"}`
+	p = entityFixture(t, []string{article}, "<h1>Guide</h1><p>Published 2026-02-02</p><p>USD 899 2 in stock</p>")
+	if entityFinding(p, "visible_conflict", "datePublished") == nil {
+		t.Error("a price hid a wrong date")
+	}
+}
+
+// A hidden label does not cut the line around it, so both amounts stay together.
+func TestHiddenLabelKeepsThePriceLine(t *testing.T) {
+	const off = `<span style="display:none">`
+	for _, tc := range []struct{ line, price, want string }{
+		{"<del>USD 999.95</del>" + off + "Sale price</span><ins>USD 899.95</ins>", "999.95", "unverified"},
+		{"<del>USD 999.95</del>" + off + "Sale price</span><ins>USD 899.95</ins>", "899.95", "unverified"},
+		{"USD 899.95" + off + "or</span> 5 payments of USD 179.99", "179.99", "unverified"},
+		{"<span>USD</span>" + off + "$</span><span>899.95</span>", "899.95", "matched"},
+		{"<span>USD</span>" + off + "$</span><span>899.95</span>", "500.00", "unverified"},
+		{"$899.95 " + off + "USD</span>", "899.95", "unverified"},
+		{"Was USD 999.95, now $899.95", "999.95", "unverified"},
+	} {
+		p := entityFixture(t, []string{`{"@context":"https://schema.org","@type":"Product","name":"Kayak","offers":{"@type":"Offer","price":"` + tc.price + `","priceCurrency":"USD"}}`}, "<h1>Kayak</h1><p>"+tc.line+"</p><p>Standard shipping: USD 25.00</p>")
+		for _, n := range p.Nodes {
+			for _, f := range n.Fields {
+				if f.Name == "price" && f.State != tc.want {
+					t.Errorf("%s, %s: got %s, want %s", tc.line, tc.price, f.State, tc.want)
+				}
+			}
+		}
+	}
+}
+
 func TestSoldOutIsOutOfStock(t *testing.T) {
 	for state, body := range map[string]string{"OutOfStock": "Kayak sold out", "SoldOut": "Kayak out of stock"} {
 		p := entityFixture(t, []string{`{"@context":"https://schema.org","@type":"Product","name":"Kayak","offers":{"@type":"Offer","availability":"https://schema.org/` + state + `"}}`}, "<p>"+body+"</p>")
