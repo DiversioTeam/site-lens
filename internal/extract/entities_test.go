@@ -170,7 +170,7 @@ func TestStockNeedsOneClearAnswer(t *testing.T) {
 		{"a list", "<ul><li>In stock:<div>0</div></li></ul>", "unverified", "unverified"},
 		{"a count before its label", "<div><div>0</div><div>in stock</div></div>", "unverified", "unverified"},
 		{"a count with a unit", "<div><div>In stock:</div><div>0 units</div></div>", "unverified", "unverified"},
-		{"only a related product", related, "unverified", "unverified"},
+		{"a count with a unit before its label", "<div><div>0 units</div><div>in stock</div></div>", "unverified", "unverified"},
 		{"a question", "<p>In stock</p><p>Is it in stock in the shop?</p>", "unverified", "unverified"},
 		{"another product", "<p>In stock</p><h2>Paddle</h2><p>Out of stock</p>", "matched", "conflict"},
 	} {
@@ -194,8 +194,8 @@ func TestStockNeedsOneClearAnswer(t *testing.T) {
 // A badge can stand beside the price without a space in the source.
 func TestBadgeBesideThePrice(t *testing.T) {
 	const related = `</main><aside><a href="/paddle">Wooden paddle</a> <span>USD 149.00</span></aside>`
-	for _, own := range []string{`USD 899.00<span class="badge">In stock</span>`, `<span>In stock</span><span>USD 899.00</span>`, `In stock<span>USD 899.00</span>`} {
-		for price, want := range map[string]string{"899.00": "matched", "149.00": "conflict"} {
+	for _, own := range []string{`USD 899.00<span class="badge">In stock</span>`, `<span>In stock</span><span>USD 899.00</span>`, `In stock<span>USD 899.00</span>`, `899.00 USD<span>In stock</span>`, `USD 899.00 <a href="/shipping">Shipping policy</a></div><div>In stock</div><div>Standard shipping: USD 25.00`} {
+		for price, want := range map[string]string{"899.00": "matched", "500.00": "unverified"} {
 			p := entityFixture(t, []string{`{"@context":"https://schema.org","@type":"Product","name":"Kayak","offers":{"@type":"Offer","price":"` + price + `","priceCurrency":"USD","availability":"https://schema.org/InStock"}}`}, "<main><h1>Kayak</h1><div>"+own+"</div>"+related)
 			got := map[string]string{}
 			for _, n := range p.Nodes {

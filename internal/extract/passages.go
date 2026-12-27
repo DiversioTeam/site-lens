@@ -103,7 +103,7 @@ func runsOn(a, b *html.Node) bool {
 		return false
 	}
 	// A badge beside a price: 899.00<span>In stock</span>, or In stock<span>USD.
-	if digit(last) && letter(first) || letter(last) && digit(first) || lower(last) && letter(first) && !lower(first) {
+	if digit(last) && letter(first) || letter(last) && digit(first) || letter(last) && letter(first) && !lower(first) {
 		return false
 	}
 	for a.NextSibling == nil && a.Parent != nil && inline(a.Parent) {

@@ -83,7 +83,7 @@ var stockDenied = regexp.MustCompile(`(?i)\bin[ -]?stock["'”’)]*\s*[:?–—
 // These match a whole element, such as <div>No</div> or <div>0 units</div>.
 var (
 	noAnswer = regexp.MustCompile(`(?i)^\s*(no|none|(0|zero)( [a-z]+){0,2}|false|not (?:available|in stock)|n/a|unavailable|[-–—✗✘×])[.!]?\s*$`)
-	noCount  = regexp.MustCompile(`(?i)^\s*(no|none|not|0|zero)\s*$`)
+	noCount  = regexp.MustCompile(`(?i)^\s*(no|none|not|(0|zero)( [a-z]+){0,2})\s*$`)
 )
 
 // answeredNo reports that the visible element before or after passage i can be
@@ -328,14 +328,6 @@ func witness(b visibleBlock) *seo.EntityWitness {
 	return &seo.EntityWitness{Passage: b.p.Order, Hash: b.p.Hash, Text: normalize.Redact(b.p.Text)}
 }
 
-func offerKey(key string) bool {
-	switch key {
-	case "price", "lowPrice", "highPrice", "minPrice", "maxPrice", "priceCurrency", "unitText", "unitCode", "billingDuration", "availability":
-		return true
-	}
-	return false
-}
-
 func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, blocks []visibleBlock) {
 	if v.value == "" {
 		return
@@ -374,10 +366,6 @@ func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, block
 		}
 		matched, mismatch := false, false
 		anchored := anchor != "  " && anchor != "" && strings.Contains(b.context, anchor)
-		// A linked card can be another product below the same heading.
-		if offerKey(key) && anchored && len(b.p.Links) > 0 && !strings.Contains(b.words, anchor) {
-			continue
-		}
 		sameUnit := (expectedPeriod == "" || b.period == expectedPeriod) && (expectedBasis == "" || expectedBasis == b.basis)
 		switch key {
 		case "name", "headline", "identifier", "sku", "gtin", "isbn", "mpn", "author":
