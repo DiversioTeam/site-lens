@@ -242,7 +242,7 @@ func TestResumeKeepsPagesWhenRobotsMoved(t *testing.T) {
 }
 
 func TestStockLabelIsNoAnswer(t *testing.T) {
-	for _, details := range []string{"<dl><dt>In stock</dt><dd>No</dd></dl>", "<dl><dt><div>In stock</div></dt><dd>No</dd></dl>", "<div><div>In stock</div><div>No</div></div>", "<table><tr><th>Spec</th><th>In stock</th></tr><tr><td>Availability</td><td>No</td></tr></table>"} {
+	for _, details := range []string{"<dl><dt>In stock</dt><dd>No</dd></dl>", "<dl><dt><div>In stock</div></dt><dd>No</dd></dl>", "<table><tr><th>In stock</th><td>No</td><th>Price</th><td>USD 8.99</td></tr></table>", "<div><div>In stock</div><div>No</div></div>", "<table><tr><th>Spec</th><th>In stock</th></tr><tr><td>Availability</td><td>No</td></tr></table>"} {
 		stockLabel(t, details)
 	}
 }
@@ -376,15 +376,19 @@ func TestHiddenLinkIsNoRepair(t *testing.T) {
 	}
 }
 
-func TestPropertyOfAnotherSiteNeedsANumber(t *testing.T) {
+// Another site can answer at the other form of the address.
+func TestImportNeedsTheExactSite(t *testing.T) {
 	t.Chdir(t.TempDir())
 	mustRun(t, "project init --slug bay --url https://www.bay.example/")
-	const metrics = `"period_start":"2026-11-01","period_end":"2026-11-30","metrics":{"clicks":88,"impressions":920}}`
-	mustWrite(t, "bare.json", `{"source":"gsc","property_id":"https://bay.example/",`+metrics)
-	mustWrite(t, "domain.json", `{"source":"gsc","property_id":"sc-domain:bay.example",`+metrics)
-	if out, err := tryRun(t, "analytics import --site bay.example --file bare.json"); err == nil || !strings.Contains(err.Error(), "--site 1") {
-		t.Error(out, err)
+	for name, property := range map[string]string{"prefix": "https://bay.example/", "domain": "sc-domain:bay.example", "number": "123456789", "port": "https://www.bay.example:443/"} {
+		mustWrite(t, name+".json", `{"source":"gsc","property_id":"`+property+`","period_start":"2026-11-01","period_end":"2026-11-30","metrics":{"clicks":88,"impressions":920}}`)
+		if out, err := tryRun(t, "analytics import --site bay.example --file "+name+".json"); err == nil || !strings.Contains(err.Error(), "--site www.bay.example") {
+			t.Error(name, out, err)
+		}
+		mustRun(t, "analytics import --site WWW.bay.example --file "+name+".json")
+		mustRun(t, "analytics import --site 1 --file "+name+".json")
 	}
-	mustRun(t, "analytics import --site bay.example --file domain.json")
-	mustRun(t, "analytics import --site 1 --file bare.json")
+	if out := mustRun(t, "analytics summary --site bay.example"); !strings.Contains(out, "88 clicks") {
+		t.Error(out)
+	}
 }

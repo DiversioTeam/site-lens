@@ -200,8 +200,8 @@ func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 		b.basis = billingBasis(b.context)
 		if p.Kind != "dt" && p.Kind != "table_header" { // The value stands elsewhere: <dt>In stock</dt><dd>No</dd>.
 			b.availability = stock(p.Text)
-			// The answer can stand in the next element.
-			if next := passages.Items[i+1:]; b.availability != "" && len(next) > 0 && noAnswer.MatchString(next[0].Text) {
+			// The answer can stand in the next element, or in the next cell of a row.
+			if next := passages.Items[i+1:]; b.availability != "" && len(next) > 0 && noAnswer.MatchString(next[0].Text) || p.Kind == "tr" && strings.Contains(b.words, " in stock no ") {
 				b.availability = ""
 			}
 		}

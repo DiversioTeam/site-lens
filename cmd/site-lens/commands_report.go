@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -767,14 +766,9 @@ func cmdAnalyticsImport(flags map[string]string, globalFlags map[string]string) 
 	}
 	defer db.Close()
 
-	site, err := lookupSiteByRef(db, siteRef)
+	site, err := lookupSiteToChange(db, siteRef)
 	if err != nil {
 		return err
-	}
-	// The name can stand for the other form of the address. A property that
-	// belongs to the typed one is another site until a person says otherwise.
-	if u, err := url.Parse(snap.PropertyID); err == nil && u.Host != "" && !strings.EqualFold(u.Host, site.BaseDomain) && siteRef != strconv.FormatInt(site.ID, 10) {
-		return fmt.Errorf("the property %s does not belong to %s. To import it there anyway, use --site %d", normalize.RedactURL(snap.PropertyID), site.BaseDomain, site.ID)
 	}
 	snap.SiteID = site.ID
 
@@ -842,6 +836,19 @@ func cmdAnalyticsSummary(flags map[string]string, globalFlags map[string]string)
 		fmt.Fprintf(&out, "  %s: %s\n", line.Name, line.Text)
 	}
 	return printAll(out.String())
+}
+
+// lookupSiteToChange takes the exact name or the number alone. Numbers under the
+// other form of the address could belong to another site.
+func lookupSiteToChange(db *storage.DB, ref string) (*storage.Site, error) {
+	site, err := lookupSiteByRef(db, ref)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := strconv.ParseInt(ref, 10, 64); err != nil && !strings.EqualFold(strings.TrimSpace(ref), site.BaseDomain) {
+		return nil, fmt.Errorf("site %q not found. To import for %s, use --site %s", ref, site.BaseDomain, site.BaseDomain)
+	}
+	return site, nil
 }
 
 func lookupSiteByRef(db *storage.DB, ref string) (*storage.Site, error) {
