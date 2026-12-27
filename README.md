@@ -237,7 +237,7 @@ jobs:
           go-version: "1.26.12"
 
       - name: Install Site Lens
-        run: go install github.com/DiversioTeam/site-lens/cmd/site-lens@v0.4.1
+        run: go install github.com/DiversioTeam/site-lens/cmd/site-lens@v0.5.0
 
       - name: Crawl baseline and preview builds
         run: |
@@ -285,7 +285,7 @@ Install a pinned release archive into `~/.local/bin` with checksum verification 
 # Public release (requires explicit repository and pinned version; optional SITE_LENS_SHA256 pin)
 SITE_LENS_INSTALL_MODE=public \
   SITE_LENS_REPO=DiversioTeam/site-lens \
-  SITE_LENS_VERSION=0.4.1 \
+  SITE_LENS_VERSION=0.5.0 \
   sh scripts/install.sh
 
 # Authenticated download via GitHub CLI (`gh`)
