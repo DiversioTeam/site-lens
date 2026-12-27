@@ -18,6 +18,10 @@ listed once in a page sitemap and once with image entries in another
 sitemap is expected. New memberships record `has_images` when the XML
 contains image entries. Older runs keep their original duplicate checks.
 
+An old `http://` entry of an HTTPS site is read at its HTTPS address, unless
+`crawl.crawl_external` is on. The membership keeps `url` as written and
+records the address that was read in `read_url`.
+
 ## Flow
 
 ```text

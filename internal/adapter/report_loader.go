@@ -316,6 +316,12 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	if err != nil {
 		return report.RunSnapshot{}, err
 	}
+	var settings seo.RuntimeConfig
+	if run.ConfigJSON != "" {
+		if err := json.Unmarshal([]byte(run.ConfigJSON), &settings); err != nil {
+			return report.RunSnapshot{}, fmt.Errorf("invalid saved run settings: %w", err)
+		}
+	}
 	linkFacts := make([]report.LinkFact, 0, len(links))
 	for _, l := range links {
 		linkFacts = append(linkFacts, report.LinkFact{
@@ -324,6 +330,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 			TargetURL:  normalize.RedactURL(l.TargetURL),
 			IsInternal: l.IsInternal,
 			Placement:  l.Placement,
+			AsWritten:  settings.CrawlExternal,
 		})
 	}
 
@@ -351,12 +358,6 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	for _, observation := range renders {
 		if observation.Axe != nil && observation.Status == "observed" {
 			axe = append(axe, *observation.Axe)
-		}
-	}
-	var settings seo.RuntimeConfig
-	if run.ConfigJSON != "" {
-		if err := json.Unmarshal([]byte(run.ConfigJSON), &settings); err != nil {
-			return report.RunSnapshot{}, fmt.Errorf("invalid saved run settings: %w", err)
 		}
 	}
 	experience, err := LoadExperience(db, runID, axe...)

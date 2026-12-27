@@ -42,6 +42,11 @@ func FilterGraph(a *seo.GraphAudit, urlContains string, limit int) (*seo.GraphAu
 	return &view, matched
 }
 
+func leadsTo(via seo.GraphAnchor, dest *seo.GraphPage) bool {
+	secure := normalize.SecureKey(via.Source, via.Target)
+	return via.Target == dest.URL || slices.Contains(dest.Aliases, via.Target) || secure != "" && (secure == dest.URL || slices.Contains(dest.Aliases, secure))
+}
+
 // GraphPath reconstructs a single shortest path from stored predecessor
 // links. A chosen redirect alias resolves to the page the crawl actually saw.
 func GraphPath(a *seo.GraphAudit, destination string) (*seo.GraphPath, error) {
@@ -85,7 +90,7 @@ func GraphPath(a *seo.GraphAudit, destination string) (*seo.GraphPath, error) {
 			return nil, fmt.Errorf("inconsistent navigation path")
 		}
 		prev := byURL[via.Source]
-		if prev == nil || prev.Distance == nil || *prev.Distance+1 != *dest.Distance || (via.Target != dest.URL && !slices.Contains(dest.Aliases, via.Target)) {
+		if prev == nil || prev.Distance == nil || *prev.Distance+1 != *dest.Distance || !leadsTo(*via, dest) {
 			return nil, fmt.Errorf("incomplete navigation evidence")
 		}
 		result.Steps = append(result.Steps, seo.GraphStep{GraphAnchor: *via, Destination: dest.URL})
@@ -112,7 +117,11 @@ func GraphPathMarkdown(p *seo.GraphPath) string {
 		for n, step := range p.Steps {
 			fmt.Fprintf(&b, "%d. %s · %s · %s → %s", n+1, indexCell(step.Source), indexCell(step.Placement), indexCell(step.Text), indexCell(step.Target))
 			if step.Destination != step.Target {
-				fmt.Fprintf(&b, " · redirects to %s", indexCell(step.Destination))
+				how := "redirects to"
+				if normalize.SecureKey(step.Source, step.Target) == step.Destination {
+					how = "read at"
+				}
+				fmt.Fprintf(&b, " · %s %s", how, indexCell(step.Destination))
 			}
 			b.WriteByte('\n')
 		}

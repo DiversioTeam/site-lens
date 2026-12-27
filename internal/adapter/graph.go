@@ -57,7 +57,7 @@ func AuditGraph(db *storage.DB, runID int64, snap report.RunSnapshot) (*seo.Grap
 		h, err := normalize.HTTPHost(u)
 		return err == nil && h == host
 	}
-	g := graphBuilder{audit: a, internal: internal, limit: limit}
+	g := graphBuilder{audit: a, internal: internal, limit: limit, asWritten: cfg.CrawlExternal}
 	g.coverage(cfg, snap)
 	g.documents(snap)
 	if a.Pages == 0 {
@@ -73,12 +73,13 @@ func AuditGraph(db *storage.DB, runID int64, snap report.RunSnapshot) (*seo.Grap
 }
 
 type graphBuilder struct {
-	audit    *seo.GraphAudit
-	internal func(string) bool
-	limit    func(string)
-	index    map[string]int
-	results  map[string]string
-	out, in  [][]int
+	asWritten bool // see report.LinkFact
+	audit     *seo.GraphAudit
+	internal  func(string) bool
+	limit     func(string)
+	index     map[string]int
+	results   map[string]string
+	out, in   [][]int
 }
 
 func (g *graphBuilder) coverage(cfg seo.RuntimeConfig, snap report.RunSnapshot) {
@@ -197,9 +198,10 @@ func (g *graphBuilder) destinations(snap report.RunSnapshot) {
 	}
 	if d := snap.Discovery; d != nil {
 		for _, m := range d.Memberships {
-			if i, ok := idx[m.URL]; ok {
+			page := m.Page()
+			if i, ok := idx[page]; ok {
 				a.Rows[i].Manifest = true
-			} else if internal(m.URL) && results[m.URL] != "non_html" {
+			} else if internal(page) && results[page] != "non_html" {
 				limit("unobserved_discovery_pages")
 			}
 		}
@@ -258,21 +260,22 @@ func (g *graphBuilder) connect(links []report.LinkFact) {
 	}
 	unseen := map[missing]bool{}
 	for _, l := range links {
-		if !l.IsInternal {
+		target := l.ReadURL()
+		if target == "" {
 			continue
 		}
 		from, ok := g.index[l.SourceURL]
 		if !ok || a.Rows[from].URL != l.SourceURL {
 			continue
 		}
-		to, ok := g.index[l.TargetURL]
+		to, ok := g.index[target]
 		if !ok {
-			key := missing{from, l.TargetURL}
-			if unseen[key] || g.results[l.TargetURL] == "non_html" || !g.internal(l.TargetURL) {
+			key := missing{from, target}
+			if unseen[key] || g.results[target] == "non_html" || !g.internal(target) {
 				continue
 			}
 			unseen[key] = true
-			if g.results[l.TargetURL] == "broken" {
+			if g.results[target] == "broken" {
 				a.Rows[from].Broken++
 			} else {
 				a.Rows[from].Unobserved++
@@ -303,9 +306,10 @@ func (g *graphBuilder) anchors(db *storage.DB, runID int64, links []report.LinkF
 		return nil
 	}
 	older, newer := false, false
-	accept := func(anchor seo.GraphAnchor) {
+	accept := func(anchor seo.GraphAnchor, internal bool) {
+		link := report.LinkFact{SourceURL: anchor.Source, TargetURL: anchor.Target, IsInternal: internal, AsWritten: g.asWritten}
 		from, source := g.index[anchor.Source]
-		to, target := g.index[anchor.Target]
+		to, target := g.index[link.ReadURL()]
 		if !source || !target || from == to || a.Rows[from].URL != anchor.Source {
 			return
 		}
@@ -341,9 +345,7 @@ func (g *graphBuilder) anchors(db *storage.DB, runID int64, links []report.LinkF
 	}
 	if !used {
 		for _, l := range links {
-			if l.IsInternal {
-				accept(seo.GraphAnchor{Source: l.SourceURL, Target: l.TargetURL, Placement: l.Placement, Text: normalize.Redact(l.AnchorText)})
-			}
+			accept(seo.GraphAnchor{Source: l.SourceURL, Target: l.TargetURL, Placement: l.Placement, Text: normalize.Redact(l.AnchorText)}, l.IsInternal)
 		}
 	}
 	switch {

@@ -429,3 +429,43 @@ func TestGraphFollowsMixedForwarding(t *testing.T) {
 		t.Fatalf("%v %+v", err, a)
 	}
 }
+
+// A crawl that starts at HTTP can hold a page at both addresses. A link of an
+// HTTPS page leads to the HTTPS one, whatever the order of the links.
+func TestGraphOldLinksWithBothSchemes(t *testing.T) {
+	const plain, secure = "http://example.test/", "https://example.test/"
+	link := func(from, to string) report.LinkFact {
+		return report.LinkFact{SourceURL: from, TargetURL: to, IsInternal: from[:5] == to[:5], Placement: "body"}
+	}
+	links := []report.LinkFact{link(plain, plain+"back"), link(plain, plain+"page"), link(plain, secure+"guide"), link(secure+"guide", plain+"page"), link(secure+"guide", plain+"back")}
+	links[2].IsInternal = true
+	for range 2 {
+		slices.Reverse(links)
+		for _, external := range []bool{false, true} {
+			snap := report.RunSnapshot{State: "completed", RunID: 1, BaseURL: plain, NormalizationVersion: normalize.Version, CompletionReason: "exhausted", Links: slices.Clone(links),
+				ConfigJSON: fmt.Sprintf(`{"seed_url":%q,"crawl_external":%t}`, plain, external), Attempts: []report.AttemptFact{{URL: plain + "back", StatusCode: new(404)}}}
+			for i := range snap.Links {
+				snap.Links[i].AsWritten = external
+			}
+			for _, u := range []string{plain, plain + "page", secure + "page", secure + "back", secure + "guide"} {
+				snap.Pages = append(snap.Pages, report.PageFact{URL: u, StatusCode: 200, ContentType: "text/html"})
+			}
+			a, err := AuditGraph(nil, 1, snap)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range a.Rows {
+				want := map[string]int{plain + "page": 1, secure + "guide": 1, secure + "page": 1, secure + "back": 1}[row.URL]
+				if external && strings.HasPrefix(row.URL, secure) && row.URL != secure+"guide" {
+					want = 0
+				}
+				if row.Inbound != want || row.URL == plain && row.Broken != 1 {
+					t.Errorf("external %t, %s: %d inbound, %d broken", external, row.URL, row.Inbound, row.Broken)
+				}
+				if _, err := report.GraphPath(a, row.URL); err != nil {
+					t.Errorf("%s: %v", row.URL, err)
+				}
+			}
+		}
+	}
+}

@@ -213,8 +213,12 @@ func (s *Scheduler) AddSeed(rawURL string, depth int) error {
 	return s.schedule(rawURL, depth, true, true)
 }
 
-// AddDiscovered never expands the set of operator-approved origins.
+// AddDiscovered never expands the set of operator-approved origins. An old HTTP
+// link of an HTTPS site is read at its HTTPS address and never without TLS.
 func (s *Scheduler) AddDiscovered(rawURL, sourceURL string, depth int, isInternal bool) error {
+	if secure := normalize.Secure(sourceURL, rawURL); secure != "" && !s.config.CrawlExternal {
+		rawURL, isInternal = secure, true
+	}
 	return s.scheduleFrom(rawURL, sourceURL, depth+1, discoveredCandidate, internalOrUpgrade(rawURL, sourceURL, isInternal))
 }
 
