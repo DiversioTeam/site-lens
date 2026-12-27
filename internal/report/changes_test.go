@@ -27,6 +27,18 @@ func TestChangeLines(t *testing.T) {
 	}
 }
 
+func TestChangeLinesNameThePage(t *testing.T) {
+	for page, want := range map[string]string{
+		"https://site.test/": " (site.test)", "https://site.test/?page=2": " (site.test/?page=2)",
+		"https://site.test/blog?page=2": " (site.test/blog?page=2)", "": "",
+	} {
+		got := changeLines(RunDiff{FindingChanges: []FindingChange{{Code: "missing_title", Change: "fixed", URL: page}}})
+		if !slices.Equal(got, []string{"The page now has a title." + want}) {
+			t.Errorf("%q: %q", page, got)
+		}
+	}
+}
+
 func TestAnalyticsZeroCounts(t *testing.T) {
 	for source, want := range map[string][]string{
 		`{"clicks":0,"impressions":0,"external_backlinks":0}`: {"GSC CLICKS", "GSC IMPRESSIONS", "EXT. BACKLINKS"}, `{"views":0,"ai_referral_sessions":0}`: {"WEB VIEWS", "AI REFERRAL SESSIONS"},
@@ -108,7 +120,7 @@ func TestChangesWithoutAnOverallScore(t *testing.T) {
 
 // The browser runs a script only if its hash is the one in the policy.
 func TestReportPolicies(t *testing.T) {
-	data := ReportData{SampleHealth: HealthScores{Overall: new(61), SEO: new(40)}}
+	data := ReportData{SampleHealth: HealthScores{Overall: new(61), SEO: new(40)}, Discovery: &DiscoveryAudit{Rows: []RouteCheck{{URL: "https://site.test/"}}}}
 	data.Health.UnavailableReason = "The crawl stopped early"
 	technical, err := RenderTechnicalHTML(data)
 	if err != nil {
@@ -119,6 +131,9 @@ func TestReportPolicies(t *testing.T) {
 	sum := sha256.Sum256([]byte(script))
 	if !strings.Contains(technical, "script-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'") || strings.Count(technical, "<script") != 1 || !strings.Contains(script, "addEventListener") {
 		t.Error("the policy does not fit the script")
+	}
+	if !strings.Contains(technical, `id="route-state"`) || !strings.Contains(technical, `id="cat"`) {
+		t.Error("a filter is missing")
 	}
 	stakeholder, err := RenderStakeholderHTML(data)
 	if err != nil {

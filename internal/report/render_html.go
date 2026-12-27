@@ -358,7 +358,7 @@ function filterRows() {
 }
 [['route-q', filterRoutes], ['route-state', filterRoutes], ['q', filterRows], ['cat', filterRows], ['sev', filterRows]].forEach(function(field) {
   var element = document.getElementById(field[0]);
-  if (element) element.addEventListener('input', field[1]);
+  if (element) element.addEventListener(element.tagName === 'SELECT' ? 'change' : 'input', field[1]);
 });
 `
 
