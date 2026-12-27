@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"encoding/hex"
 	"net/url"
 	"slices"
@@ -32,6 +33,7 @@ type evidence struct {
 type linkTarget struct {
 	textLink    bool
 	emptyAnchor bool
+	written     string // the address in the page, which can be an old HTTP one
 }
 
 func indexRun(run RunSnapshot) evidence {
@@ -118,18 +120,20 @@ func indexRun(run RunSnapshot) evidence {
 		}
 	}
 	for _, l := range run.Links {
-		if !l.IsInternal {
+		read := l.ReadURL()
+		if read == "" {
 			continue
 		}
 		if e.links[l.SourceURL] == nil {
 			e.links[l.SourceURL] = make(map[string]linkTarget)
 		}
-		edge := e.links[l.SourceURL][l.TargetURL]
+		edge := e.links[l.SourceURL][read]
+		edge.written = cmp.Or(edge.written, l.TargetURL)
 		if !strings.EqualFold(l.Placement, "image") {
 			edge.textLink = true
 			edge.emptyAnchor = edge.emptyAnchor || strings.TrimSpace(l.AnchorText) == ""
 		}
-		e.links[l.SourceURL][l.TargetURL] = edge
+		e.links[l.SourceURL][read] = edge
 	}
 	e.indexContent()
 	return e
@@ -500,10 +504,11 @@ func (e evidence) elements(issue seo.DetectedIssue) []string {
 		var out []string
 		seen := map[string]bool{}
 		for _, l := range e.run.Links {
-			if l.SourceURL != issue.URL || !l.IsInternal || seen[l.TargetURL] {
+			read := l.ReadURL()
+			if l.SourceURL != issue.URL || read == "" || seen[l.TargetURL] {
 				continue
 			}
-			if tag := a.LinkElements[l.TargetURL]; tag != "" && e.linkFailed(issue.Code, l.TargetURL, e.links[l.SourceURL][l.TargetURL]) {
+			if tag := a.LinkElements[l.TargetURL]; tag != "" && e.linkFailed(issue.Code, read, e.links[l.SourceURL][read]) {
 				seen[l.TargetURL] = true
 				out = append(out, tag)
 				if len(out) == 3 {

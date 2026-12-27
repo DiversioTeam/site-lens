@@ -233,7 +233,11 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	// analysis never ran. Only those runs need a read-only fallback.
 	ruleVersion := extract.DefaultIssueRuleVersion
 	if evaluateInMemory || (len(issues) == 0 && len(evaluations) == 0) {
-		inputs, err := issuePagesFromRunData(pages, links, attempts, controls)
+		asWritten, err := linksAsWritten(run.ConfigJSON)
+		if err != nil {
+			return report.RunSnapshot{}, err
+		}
+		inputs, err := issuePagesFromRunData(pages, links, attempts, controls, asWritten)
 		if err != nil {
 			return report.RunSnapshot{}, fmt.Errorf("map run facts for in-memory issue evaluation: %w", err)
 		}

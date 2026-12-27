@@ -9,6 +9,7 @@ import (
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
 	"github.com/DiversioTeam/site-lens/internal/normalize"
+	"github.com/DiversioTeam/site-lens/internal/report"
 	"github.com/DiversioTeam/site-lens/internal/storage"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
@@ -189,7 +190,11 @@ func (r *IssueRunner) RunWithOptions(ctx context.Context, runID int64, options I
 	if err != nil {
 		return IssueAnalysisResult{}, err
 	}
-	inputs, err := issuePagesFromRunData(pages, links, attempts, controls)
+	asWritten, err := linksAsWritten(run.ConfigJSON)
+	if err != nil {
+		return IssueAnalysisResult{}, err
+	}
+	inputs, err := issuePagesFromRunData(pages, links, attempts, controls, asWritten)
 	if err != nil {
 		return IssueAnalysisResult{}, fmt.Errorf("map run facts to issue inputs for run %d: %w", runID, err)
 	}
@@ -448,7 +453,7 @@ func normalizeIssueEngine(engine extract.IssueRuleEngine) extract.IssueRuleEngin
 // If stored JSON has drifted, this function returns an error before rules run.
 // That is intentional: reports should not be produced from facts with an
 // unknown shape.
-func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, attempts []storage.URLAttempt, controls map[string]pageControls) ([]extract.IssuePage, error) {
+func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, attempts []storage.URLAttempt, controls map[string]pageControls, asWritten bool) ([]extract.IssuePage, error) {
 	inputs := make([]extract.IssuePage, 0, len(pages))
 	inputIndexByURL := make(map[string]int, len(pages))
 	canonicalByURL := make(map[string]string, len(pages))
@@ -529,21 +534,42 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 		if !ok {
 			continue
 		}
-		state := attemptStateByURL[link.TargetURL]
+		// An old HTTP link of an HTTPS page is read at its HTTPS address.
+		read, internal := link.TargetURL, link.IsInternal
+		if key := (report.LinkFact{SourceURL: link.SourceURL, TargetURL: read, IsInternal: internal, AsWritten: asWritten}).ReadURL(); key != "" {
+			read, internal = key, true
+		}
+		state, preferred := attemptStateByURL[read], canonicalByURL[read]
+		if read != link.TargetURL && preferred == read {
+			preferred = "" // Only the scheme of the link is old.
+		}
 		inputs[sourceIdx].OutboundLinks = append(inputs[sourceIdx].OutboundLinks, extract.IssueLink{
 			TargetURL:          link.TargetURL,
 			AnchorText:         link.AnchorText,
 			Placement:          link.Placement,
-			IsInternal:         link.IsInternal,
+			IsInternal:         internal,
 			TargetStatusCode:   state.statusCode,
 			RedirectStatus:     state.redirectStatus,
 			TargetErrorType:    state.errorType,
 			TargetFailed:       state.downgraded,
-			CanonicalVerified:  canonicalByURL[link.TargetURL] != "",
-			TargetCanonicalURL: canonicalByURL[link.TargetURL],
+			CanonicalVerified:  preferred != "",
+			TargetCanonicalURL: preferred,
 		})
 	}
 	return inputs, nil
+}
+
+// linksAsWritten reports a crawl that also reads other sites. It asks for an
+// old HTTP link as it is written.
+func linksAsWritten(config string) (bool, error) {
+	if config == "" {
+		return false, nil
+	}
+	var settings seo.RuntimeConfig
+	if err := json.Unmarshal([]byte(config), &settings); err != nil {
+		return false, fmt.Errorf("invalid saved run settings: %w", err)
+	}
+	return settings.CrawlExternal, nil
 }
 
 type attemptTargetState struct {

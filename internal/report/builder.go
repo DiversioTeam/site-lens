@@ -529,7 +529,7 @@ func buildIssueGroups(e evidence) (
 			for url, link := range e.links[iss.URL] {
 				// An empty locator is an unknown cause.
 				if e.linkFailed(iss.Code, url, link) {
-					keys = append(keys, a.LinkLocators[url])
+					keys = append(keys, a.LinkLocators[link.written])
 				}
 			}
 		}

@@ -99,7 +99,9 @@ func observeControl(n *html.Node, ids map[string]*html.Node, native map[*html.No
 	switch n.Data {
 	case "input", "button", "select", "textarea":
 	default:
-		return
+		if !actsAsButton(n) {
+			return
+		}
 	}
 	kind := strings.ToLower(strings.TrimSpace(attr(n, "type")))
 	if n.Data == "input" && kind == "hidden" {
@@ -109,7 +111,7 @@ func observeControl(n *html.Node, ids map[string]*html.Node, native map[*html.No
 	if !named && (nameUnsure(n) || spamTrap(n)) {
 		return
 	}
-	if n.Data == "button" {
+	if n.Data == "button" || actsAsButton(n) {
 		c.Buttons++
 		if !named {
 			c.UnnamedButtons++
@@ -138,6 +140,21 @@ func observeControl(n *html.Node, ids map[string]*html.Node, native map[*html.No
 	} else if !named {
 		c.UnlabelledFields++
 	}
+}
+
+// actsAsButton reports an element that only its role makes a button. A link
+// with an address is judged as a link.
+func actsAsButton(n *html.Node) bool {
+	switch n.Data {
+	case "input", "button", "select", "textarea":
+		return false
+	case "a", "area":
+		if hasAttr(n, "href") {
+			return false
+		}
+	}
+	roles := strings.Fields(strings.ToLower(attr(n, "role")))
+	return len(roles) > 0 && roles[0] == "button"
 }
 
 func placeholderName(n *html.Node) string {

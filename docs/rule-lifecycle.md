@@ -16,6 +16,21 @@ measurements solely to demonstrate the calculation. The
 a quarter with no observations. JSON is the default. Store private review
 files and results outside the repository.
 
+## Version 27
+
+Three checks look at more of a page. No codes were added or retired.
+
+- `unlabelled_link_element` also covers a link with an empty address
+  (`<a href="">`). Like a bare `#`, another link never counts as its name.
+- `unnamed_button` also covers an element that only its role makes a button,
+  such as `<div role="button">`. A link with an address stays a link.
+- `broken_internal_link` and `internal_link_to_redirect` also cover an old
+  `http://` link on an `https://` page. The crawl reads such a link at its
+  `https://` address. With `crawl_external` the link counts as external.
+
+A page can get a finding that it did not have before, without any change to
+the page. Review a fresh baseline before using one for a release decision.
+
 ## Version 26
 
 The forwarding warning replaces content checks on a short HTML refresh.
@@ -179,7 +194,7 @@ publisher's intent. A deliberate training exclusion can be correct.
 
 The [source registry](../internal/ruleaudit/catalog.go) freezes 42 codes
 from `fda8690` at `extraction-issues-v11`. All 42 are still present in
-`extraction-issues-v26`. Eighteen additional codes are active, giving 60
+`extraction-issues-v27`. Eighteen additional codes are active, giving 60
 total. **No code was removed or renamed in this comparison.** The retirement
 and alias lists are empty. This comparison covers identifiers. Eligibility,
 scoring or severity can change while an identifier survives.

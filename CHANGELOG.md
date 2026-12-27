@@ -11,6 +11,8 @@
 - `query --status error` no longer lists an address that answered 429, as `broken` and `audit` already did. `--status rate_limited` lists it.
 - `crawl resume` on a finished run says why the run ended and what to do. It only said "must be paused".
 - The line with route counts in the reports leaves out zeros. "0 consistent" looked like a verdict on a site that gave nothing to compare.
+- The rules (`extraction-issues-v27`) find three more faults, so an unchanged page can get a new finding and another score. A link with an empty address and an element with `role="button"` need a name. An old `http://` link to a page that fails or forwards counts as a broken or forwarding link. `--revalidate` needs a base crawl made with these rules.
+- An audit reads linked pages whose address ends in `.js` or `.mjs`, such as `/docs/node.js`.
 
 ## 0.4.1 · 2026-12-27
 

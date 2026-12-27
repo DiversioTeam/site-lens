@@ -43,7 +43,7 @@ func PageAccessURLs(db *storage.DB, runID int64, seedKey string) (PageAccess, er
 	if err != nil {
 		return PageAccess{}, err
 	}
-	inputs, err := issuePagesFromRunData(pages, nil, attempts, controls)
+	inputs, err := issuePagesFromRunData(pages, nil, attempts, controls, false)
 	if err != nil {
 		return PageAccess{}, err
 	}
