@@ -147,10 +147,11 @@ func intentInputs(s report.RunSnapshot, g *seo.GraphAudit, a *seo.OverlapAudit, 
 		}
 	}
 	for _, l := range s.Links {
-		if !l.IsInternal {
+		read := l.ReadURL()
+		if read == "" {
 			continue
 		}
-		target := cmp.Or(aliases[l.TargetURL], l.TargetURL)
+		target := cmp.Or(aliases[read], read)
 		if src, ok := e.nav[l.SourceURL]; ok && src.Distance != nil && target != l.SourceURL && e.referrers[target] != nil {
 			e.referrers[target][l.SourceURL] = true
 		}

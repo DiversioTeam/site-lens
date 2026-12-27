@@ -29,6 +29,35 @@ func Origin(u *url.URL) string {
 	return u.Scheme + "://" + host
 }
 
+// Secure returns the HTTPS form of an old HTTP link from an HTTPS page to its own
+// host, both on default ports, or "" for any other link. Browsers try it first.
+func Secure(source, target string) string {
+	from, err := url.Parse(source)
+	if err != nil || from.Scheme != "https" {
+		return ""
+	}
+	to, err := url.Parse(target)
+	if err != nil || to.Scheme != "http" || to.User != nil {
+		return ""
+	}
+	to.Host = stripDefaultPort(to.Host, "http")
+	to.Scheme = "https"
+	if to.Port() != "" || Origin(to) == "" || Origin(to) != Origin(from) {
+		return ""
+	}
+	return to.String()
+}
+
+// SecureKey is the comparison key of the Secure form, or "".
+func SecureKey(source, target string) string {
+	secure := Secure(source, target)
+	if secure == "" {
+		return ""
+	}
+	key, _ := Normalize(secure)
+	return key
+}
+
 // Normalize builds a comparison key without modifying the request. Keep the
 // original host, escaped path and query ordering. Even repeated slashes or
 // query keys can identify different resources. Never fetch this key.

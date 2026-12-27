@@ -293,7 +293,7 @@ func (s *Scheduler) enoughSitemaps() bool {
 	}
 	distinct := map[string]bool{}
 	for _, m := range s.discovery.Memberships {
-		distinct[m.URL] = true
+		distinct[m.Page()] = true
 	}
 	if len(distinct) < 5*s.config.MaxURLs {
 		return false
@@ -442,8 +442,13 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 			}
 		}
 		modified := entry.modified(m.Kind)
+		// An old HTTP entry is read at its HTTPS address. The entry stays as written.
+		read := loc
+		if secure := normalize.Secure(base, loc); secure != "" && !s.config.CrawlExternal {
+			read = secure
+		}
 		if m.Kind == "sitemapindex" {
-			children = append(children, manifestRef{url: loc, parent: base, lastmod: modified, locationErrors: warnings})
+			children = append(children, manifestRef{url: read, parent: base, lastmod: modified, locationErrors: warnings})
 			return nil
 		}
 		if len(d.Memberships) >= maxRunMemberships {
@@ -454,6 +459,11 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 			return errors.New("invalid sitemap URL")
 		}
 		member := seo.Membership{HasImages: entry.hasImages, LocationErrors: warnings, URL: key, Manifest: id, Position: m.Count, Lastmod: modified, InvalidLastmod: !validLastmod(modified, m.Kind)}
+		if read != loc {
+			if member.ReadURL, err = normalize.Normalize(read); err != nil {
+				return errors.New("invalid sitemap URL")
+			}
+		}
 		for _, alt := range entry.Links {
 			if !strings.EqualFold(alt.Rel, "alternate") || alt.Lang == "" || alt.Href == "" {
 				continue
@@ -475,7 +485,7 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 			member.Alternates = append(member.Alternates, ref)
 		}
 		d.Memberships = append(d.Memberships, member)
-		if err := s.schedule(loc, 0, false, true); err != nil {
+		if err := s.schedule(read, 0, false, true); err != nil {
 			return err
 		}
 		return nil

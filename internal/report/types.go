@@ -10,6 +10,7 @@ package report
 
 import (
 	"github.com/DiversioTeam/site-lens/internal/analytics"
+	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -118,6 +119,19 @@ type LinkFact struct {
 	IsInternal bool
 	Placement  string
 	AnchorText string
+	AsWritten  bool // crawl_external: an old HTTP link is requested as written
+}
+
+// ReadURL is the address on this site that the crawl reads for the link, or "".
+// An old HTTP link of an HTTPS site is external and read at its HTTPS address.
+func (l LinkFact) ReadURL() string {
+	if l.IsInternal {
+		return l.TargetURL
+	}
+	if l.AsWritten {
+		return ""
+	}
+	return normalize.SecureKey(l.SourceURL, l.TargetURL)
 }
 
 // BuildOptions controls optional comparison, longitudinal history, and

@@ -58,8 +58,8 @@ func SimulateLinks(snap report.RunSnapshot, original *seo.GraphAudit, raw []byte
 	type edge struct{ src, dst string }
 	edges := map[edge]bool{}
 	for _, l := range snap.Links {
-		if l.IsInternal {
-			edges[edge{l.SourceURL, known[l.TargetURL]}] = true
+		if target := l.ReadURL(); target != "" {
+			edges[edge{l.SourceURL, known[target]}] = true
 		}
 	}
 	snap.Links = slices.Clone(snap.Links)

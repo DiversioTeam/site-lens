@@ -16,7 +16,11 @@ access to new private destinations.
 - Only absolute HTTP and HTTPS URLs without user credentials are eligible.
   Scope includes scheme, hostname and port. Default ports are equivalent
   to an omitted port. A default-port HTTP origin may upgrade to
-  HTTPS on the same host. The bare host and its `www` variant remain
+  HTTPS on the same host. An old `http://` link or sitemap entry of an
+  HTTPS site is read at its HTTPS address, as current browsers try first.
+  The plain address never gets a request, and the saved link and sitemap
+  entry stay as written. With `crawl.crawl_external` the plain address is
+  requested as written instead. The bare host and its `www` variant remain
   distinct origins. Before `crawl run` starts, it follows the redirects of a
   public seed once. When `example.org` forwards to `www.example.org`, the
   crawl moves there and says so. When a seed forwards to any other host,

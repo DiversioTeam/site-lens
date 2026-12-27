@@ -38,7 +38,7 @@ func TestGraphOccurrencesAtomicAndLegacy(t *testing.T) {
 	}
 	read := func() map[int]string {
 		rows := map[int]string{}
-		ok, err := db.VisitGraphAnchors(run.ID, func(v seo.GraphAnchor) { rows[v.Position] = v.Placement + "/" + v.Text })
+		ok, err := db.VisitGraphAnchors(run.ID, func(v seo.GraphAnchor, _ bool) { rows[v.Position] = v.Placement + "/" + v.Text })
 		if !ok || err != nil {
 			t.Fatalf("read occurrences %v %v", ok, err)
 		}
