@@ -34,7 +34,7 @@ link on the page names the same destination. A section address such as
 `#prices` is a destination of its own. A bare `#` never counts as named. All unnamed links on that
 page must have a named alternative. Missing target evidence keeps the
 warning. Wide characters count twice for title and description limits.
-These changes share the unreleased `extraction-issues-v26` revision.
+These changes share the `extraction-issues-v26` revision, released in 0.4.0.
 Saved findings keep their original severities until re-evaluation.
 
 One revision covers these changes. No codes were retired. The local
