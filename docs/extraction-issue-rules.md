@@ -294,6 +294,11 @@ how_to_fix       remediation checklist
 evidence_fields  saved facts used to explain/retest the rule
 ```
 
+Version 27 looks at more of a page: a link with an empty address, an element
+with `role="button"` and old `http://` links of an HTTPS site. Names from
+scripts and style rules count, invisible characters do not, and 401 and 403 are
+no longer broken. See the [rule lifecycle](rule-lifecycle.md#version-27).
+
 Use the CLI to inspect available controls:
 
 ```bash

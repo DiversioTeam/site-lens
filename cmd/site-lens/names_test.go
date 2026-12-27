@@ -12,7 +12,7 @@ import (
 // A script or a style rule can give a control its name. Everything else needs
 // one in the page.
 func TestNamesFromScriptsAndStyles(t *testing.T) {
-	const style = `<style>.word::before{content:"Close"} .icon:before{content:"\f101"} .cross::after{content:"×"} .data::after{content: attr(data-label)} .image::before{content:"" url("close.png")} .glyph::before{content:"\f101" url(close.png)} .dash::before{content:"\2014 Close"} .alt::before{content:url(a.png) / "Close"} .mixed::before{content:"" attr(none) "Go"} .empty::before{content:""} .word:hover::after{content:"Now"}</style>`
+	const style = `<style>.word::before{content:"Close"} .icon:before{content:"\f101"} .cross::after{content:"×"} .data::after{content: attr(data-label)} .arrow::after{content:"Read \2192"} .kana::after{content:"\9589\3058\308b"} .kept::before{content:"Menu"} .kept::after{content:""} .gone::before{content:"Menu"} button.gone::before{content:none} .unseen::before{content:"Help";display:none} .quiet::before{content:"x" / ""} :where(.chip)::before{content:"Tag"} button:disabled::after{content:"Off"} .image::before{content:"" url("close.png")} .glyph::before{content:"\f101" url(close.png)} .dash::before{content:"\2014 Close"} .alt::before{content:url(a.png) / "Close"} .mixed::before{content:"" attr(none) "Go"} .empty::before{content:""} .word:hover::after{content:"Now"}</style>`
 	unnamed := map[string]string{}
 	pages := map[string]string{}
 	add := func(code, want string, bodies ...string) {
@@ -44,6 +44,13 @@ func TestNamesFromScriptsAndStyles(t *testing.T) {
 		`<div role="button" aria-labelledby="b"></div><input type="button" id="b" value="Pay">`,
 		`<div role="button"><svg><foreignObject><span>Launch</span></foreignObject></svg></div>`,
 		`<button class="word"></button>`,
+		`<button class="arrow"></button>`,
+		`<button class="kana"></button>`,
+		`<button class="kept"></button>`,
+		`<div role="button" [ariaLabel]="l"></div>`,
+		`<button data-bind="attr: { 'aria-label': l, id: i }"></button>`,
+		`<button>&#x2764;&#xfe0f;</button>`,
+		`<button>می‌خواهم</button>`,
 		`<a href="" class="data" data-label="Menu"></a>`,
 		`<button><i class="word"></i></button>`,
 		`<button class="mixed"></button>`,
@@ -60,6 +67,20 @@ func TestNamesFromScriptsAndStyles(t *testing.T) {
 		`<button class="icon"></button>`,
 		`<button class="cross"></button>`,
 		`<button class="empty"></button>`,
+		`<button class="gone"></button>`,
+		`<button class="unseen"></button>`,
+		`<button class="quiet"></button>`,
+		`<button class="tag"></button>`,
+		`<button><i class="word" aria-hidden="true"></i></button>`,
+		`<button><span aria-hidden="true" v-html="svg"></span></button>`,
+		`<button><svg v-bind="icon"><path/></svg></button>`,
+		`<button data-bind="attr: { href: u }, css: { on: x, text: y }"></button>`,
+		`<button data-v-text="x"></button>`,
+		`<div role="button" :alt="x"></div>`,
+		`<input type="image" src="/i.png" :value="x">`,
+		`<button><span hidden>&#8203;</span></button>`,
+		`<button>&#xfe0f;</button>`,
+		`<button>&#x2800;</button>`,
 		`<button class="data"></button>`,
 		`<button class="image"></button>`,
 		`<button class="glyph"></button>`,
@@ -169,7 +190,7 @@ func TestWrongDatabaseName(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
-		{"crawl", "resume", "--run", "1"}, {"crawl", "issues", "--run", "1"}, {"query", "--run", "1"}, {"report", "generate", "--run", "1"},
+		{"crawl", "run", "http://127.0.0.1:9/", "--revalidate", "1"}, {"crawl", "resume", "--run", "1"}, {"crawl", "issues", "--run", "1"}, {"query", "--run", "1"}, {"report", "generate", "--run", "1"},
 		{"compare", "--base", "1", "--target", "2"}, {"analytics", "summary", "--site", "tide.test"}, {"analytics", "import", "--site", "tide.test", "--file", "numbers.json"},
 	} {
 		for _, name := range []string{"wrong.db", "empty.db"} {

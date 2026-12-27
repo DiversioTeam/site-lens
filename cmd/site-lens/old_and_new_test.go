@@ -38,6 +38,7 @@ func TestButtonBetweenCrawls(t *testing.T) {
 	for _, tc := range []struct{ name, before, after, want string }{
 		{"named", save + unnamed, save + `<div role="button" tabindex="0">Pin</div>`, "fixed"},
 		{"hidden text inside", save + unnamed, save + `<div role="button" tabindex="0"><span hidden>Pin</span></div>`, "unobserved"},
+		{"named by a style rule", save + `<button class="c"></button>`, save + `<style>.c::before{content:"Close"}</style><button class="c"></button>`, "fixed"},
 		{"removed", save + unnamed, save, "withdrawn"},
 		{"native, hidden text inside", save + "<button></button>", save + "<button><span hidden>Pin</span></button>", "unobserved"},
 		{"native, named", save + "<button></button>", save + "<button>Pin</button>", "fixed"},

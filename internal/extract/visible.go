@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -219,7 +220,7 @@ func nameUnsure(n *html.Node) bool {
 		}) {
 		return true
 	}
-	if namedElsewhere(n) {
+	if namedByScript(n, true) {
 		return true
 	}
 	if n.Data == "input" {
@@ -244,21 +245,21 @@ func nameUnsure(n *html.Node) bool {
 		if d.Type == html.TextNode && strings.TrimSpace(d.Data) != "" && !hiddenUpTo(d, n, false) {
 			continue
 		}
-		if d.Type == html.ElementNode && hasAttr(d, "hidden") && cleanText(rawTextContent(d)) != "" {
+		if d.Type == html.ElementNode && hasAttr(d, "hidden") && nameText(rawTextContent(d)) != "" {
 			return true
 		}
 	}
 	return false
 }
 
-// namedElsewhere reports a control that a script or a style rule can name. Vue,
-// Alpine, Angular and Knockout write their directives into the page.
-func namedElsewhere(n *html.Node) bool {
-	if boundName(n, true) {
+// namedByScript reports a control that a script names. Vue, Alpine, Angular and
+// Knockout write their directives into the page. Hidden parts name nothing.
+func namedByScript(n *html.Node, control bool) bool {
+	if boundName(n, control) {
 		return true
 	}
-	for d := range n.Descendants() {
-		if d.Type == html.ElementNode && boundName(d, false) {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode && !hiddenUpTo(c, n, true) && (!isConcealed(c) || isConcealed(n)) && namedByScript(c, false) {
 			return true
 		}
 	}
@@ -267,25 +268,24 @@ func namedElsewhere(n *html.Node) bool {
 
 func boundName(n *html.Node, control bool) bool {
 	for _, a := range n.Attr {
-		key := strings.TrimPrefix(a.Key, "data-")
+		key := a.Key
+		if strings.HasPrefix(key, "data-ng-") {
+			key = strings.TrimPrefix(key, "data-")
+		}
 		switch key {
-		case drawnText, "v-text", "v-html", "x-text", "x-html", "ng-bind", "ng-bind-html", "ng-bind-template", "[innertext]", "[innerhtml]", "[textcontent]",
-			"v-bind", "x-bind": // The last two set any attribute.
+		case "v-text", "v-html", "x-text", "x-html", "ng-bind", "ng-bind-html", "ng-bind-template", "[innertext]", "[innerhtml]", "[textcontent]":
 			return true
-		case "bind": // data-bind of Knockout
-			if a.Key == key {
-				continue
+		case "v-bind", "x-bind": // They can set any attribute.
+			if control || n.Data == "img" {
+				return true
 			}
-			for rule := range strings.SplitSeq(a.Val, ",") {
-				name, _, _ := strings.Cut(rule, ":")
-				if name = strings.Trim(name, " \t\r\n'\"{"); name == "text" || name == "html" || name == "attr" || control && name == "value" && inputButton(n) {
-					return true
-				}
+		case "data-bind":
+			if knockoutName(a.Val, inputButton(n)) {
+				return true
 			}
-			continue
 		}
 		bound := false
-		for _, prefix := range []string{":", "v-bind:", "x-bind:", "ng-attr-", "[attr.", "["} {
+		for _, prefix := range []string{":", "v-bind:", "x-bind:", "ng-attr-", "[attr.", "bind-attr.", "["} {
 			if rest, ok := strings.CutPrefix(key, prefix); ok {
 				key, bound = strings.TrimSuffix(rest, "]"), true
 				break
@@ -296,18 +296,46 @@ func boundName(n *html.Node, control bool) bool {
 		}
 		key, _, _ = strings.Cut(key, ".") // a modifier
 		switch key {
-		case "aria-label", "aria-labelledby", "title", "alt":
+		case "aria-label", "aria-labelledby", "arialabel", "arialabelledby", "arialabelledbyelements", "title":
 			return true
+		case "alt":
+			if n.Data == "img" || n.Data == "area" || n.Data == "input" {
+				return true
+			}
 		case "id": // A label can point to it.
 			if control && (n.Data == "input" || n.Data == "select" || n.Data == "textarea") {
 				return true
 			}
 		case "value":
-			if inputButton(n) {
+			if inputButton(n) && !strings.EqualFold(strings.TrimSpace(attr(n, "type")), "image") {
 				return true
 			}
 		case "placeholder":
 			if control && takesText(n) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var knockoutAttribute = regexp.MustCompile(`(^|[\s{,'"])(aria-label|aria-labelledby|title|alt)['"]?\s*:`)
+
+// knockoutName reads the bindings between the outer commas of a data-bind.
+func knockoutName(rules string, button bool) bool {
+	for rules != "" {
+		end := cssEnd(rules, ",")
+		name, value, _ := strings.Cut(rules[:end], ":")
+		rules = rules[min(end+1, len(rules)):]
+		switch strings.Trim(name, " \t\r\n'\"") {
+		case "text", "html":
+			return true
+		case "value":
+			if button {
+				return true
+			}
+		case "attr":
+			if knockoutAttribute.MatchString(value) {
 				return true
 			}
 		}

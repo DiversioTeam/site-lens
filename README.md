@@ -459,7 +459,7 @@ site-lens project list
 site-lens crawl run <url> [--user-agent <name>] [--max-urls <n>] [--depth <n>] [--delay <s>] [--workers <n>] \
   [--profile <profile.json>] [--discover-sitemaps] [--sitemap <url>] [--inventory <file.json>] \
   [--revision <id>] [--pause-after <n>] [--revalidate <run-id>]
-site-lens crawl resume --run <id>
+site-lens crawl resume --run <id> [--read-again]
 site-lens crawl ai-readiness <url> [--format text|json]
 site-lens crawl rules [--rule <code>]
 site-lens crawl issues --run <id> [--rule <code>] [--url <page-url>]

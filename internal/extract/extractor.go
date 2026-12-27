@@ -1003,7 +1003,27 @@ func presentationConflict(n *html.Node) bool {
 // Follow explicit references once. Referenced labels can be hidden, but
 // their own labelledby references cannot start another traversal.
 func accessibleName(n *html.Node, ids map[string]*html.Node) string {
-	return nameFrom(n, ids, false)
+	return cmp.Or(nameFrom(n, ids, false), drawnName(n))
+}
+
+// drawnName gives the words that style rules add, for an element that has no
+// other name.
+func drawnName(n *html.Node) string {
+	if n.Type != html.ElementNode || skippedTextElements[n.Data] {
+		return ""
+	}
+	if name := nameText(attr(n, drawnText)); name != "" && n.Data != "input" && n.Data != "img" && n.Data != "textarea" && n.Data != "select" {
+		return name
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if hiddenUpTo(c, n, true) || isConcealed(c) && !isConcealed(n) {
+			continue
+		}
+		if name := drawnName(c); name != "" {
+			return name
+		}
+	}
+	return ""
 }
 
 // sameWord reports text that runs on into an inline element, as in S<b>t</b>.
@@ -1103,11 +1123,16 @@ func buttonText(n *html.Node) string {
 	return ""
 }
 
+// silent characters that Unicode does not put among the format characters.
+const silent = "\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0\ufffc"
+
 // nameText is empty for a name that nobody hears: invisible characters, and
 // the private ones that an icon font draws.
 func nameText(s string) string {
 	s = cleanText(s)
-	if strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.In(r, unicode.Cf, unicode.Co) }) == "" {
+	if strings.TrimFunc(s, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.In(r, unicode.Cc, unicode.Cf, unicode.Co, unicode.Variation_Selector) || strings.ContainsRune(silent, r)
+	}) == "" {
 		return ""
 	}
 	return s

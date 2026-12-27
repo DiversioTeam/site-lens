@@ -32,6 +32,11 @@ were added or retired.
   a sign-in or turned the crawl away. Reports list them apart (`closed_urls`),
   and they do not lower the score. A report on an older run keeps its verdict.
 
+- A control has a name when `::before` or `::after` in the page's own styles adds
+  words. If a directive of Vue, Alpine, Angular or Knockout fills in the name,
+  the control is left out. Invisible characters and icon-font characters are no
+  name.
+
 A page can get a finding that it did not have before, without any change to
 the page. `compare --re-eval` with an older run calls it first seen and leaves
 the scores out, because the older run did not save these facts. Raise

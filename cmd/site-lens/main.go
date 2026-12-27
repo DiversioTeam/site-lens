@@ -56,6 +56,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime/debug"
 	"slices"
 	"sort"
@@ -725,10 +726,12 @@ func validProjectSlug(slug string) bool {
 	return filepath.IsLocal(slug) && filepath.Base(slug) == slug && slug != "." && !strings.ContainsAny(slug, "\\\x00") && len(slug) <= 255
 }
 
+var reservedName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)`)
+
 // checkNewSlug also refuses what Windows does not allow in a folder name.
 // Projects from older versions can have a colon and keep working.
 func checkNewSlug(slug string) error {
-	if !validProjectSlug(slug) || strings.ContainsAny(slug, `:*?"<>|`) {
+	if !validProjectSlug(slug) || strings.ContainsAny(slug, `:*?"<>|`) || strings.TrimRight(slug, ". ") != slug || reservedName.MatchString(slug) {
 		return fmt.Errorf("%q cannot be a project folder. Use letters, digits and hyphens in the slug, such as my-site", slug)
 	}
 	return nil
@@ -967,7 +970,11 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		return err
 	}
 
-	db, cfg, err := openDB(globalFlags)
+	open := openDB
+	if flags["revalidate"] != "" {
+		open = openSavedDB
+	}
+	db, cfg, err := open(globalFlags)
 	if err != nil {
 		return err
 	}

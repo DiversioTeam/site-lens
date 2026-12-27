@@ -110,7 +110,7 @@ Usage:
 
 Usage:
   site-lens check --base <id> --target <id> --contract <file.json>
-                  [--format json|markdown] [--out <new-file.json>] [--re-eval]
+                  [--format json|markdown] [--out <new-file.json>] [--read-only] [--re-eval]
 
 Exit codes:
   0  pass             All required checks passed and met minimum coverage
