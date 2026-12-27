@@ -25,7 +25,7 @@ func RenderMarkdown(data ReportData) string {
 	fmt.Fprintf(&b, "- **Coverage:** %d HTML pages saved (%d attempted, %d broken URLs, %s)\n",
 		data.Coverage.SavedHTMLPages, data.Run.Attempted, data.Coverage.BrokenURLCount, words)
 	if n := data.Coverage.UnreadOmitted; n > 0 {
-		fmt.Fprintf(&b, "%d unread addresses left out of the report. See the database for the full list.\n\n", n)
+		fmt.Fprintf(&b, "- **Unread addresses:** %d left out of the report. See the database for the full list.\n", n)
 	}
 	fmt.Fprintf(&b, "- **Rule Engine:** `%s` | **Score Model:** `%s`\n\n",
 		data.Provenance.RuleVersion, data.Provenance.ScoreModel)
@@ -53,11 +53,14 @@ func RenderMarkdown(data ReportData) string {
 		fmt.Fprintf(&b, "Site scores unavailable. %s.\n\n", data.Health.UnavailableReason)
 		if data.SampleHealth.Overall != nil {
 			fmt.Fprintln(&b, data.SampleScoreText())
-			fmt.Fprintln(&b, strings.Join(data.SampleHealth.Causes["overall"], " "))
 			b.WriteString("\n")
 		}
 	}
-	b.WriteString("| Dimension | Score |")
+	health, column := data.Health, "Score"
+	if data.Health.UnavailableReason != "" && data.SampleHealth.Overall != nil {
+		health, column = data.SampleHealth, "Sample score"
+	}
+	b.WriteString("| Dimension | " + column + " |")
 	if data.Diff != nil {
 		b.WriteString(" Delta vs Run #" + fmt.Sprintf("%d", data.Diff.BaseRunID) + " |")
 	}
@@ -67,11 +70,11 @@ func RenderMarkdown(data ReportData) string {
 	}
 	b.WriteString("\n")
 
-	writeScoreRow(&b, "Overall", data.Health.Overall, data.Health.Causes["overall"], data.Diff != nil, func() *int { return data.Diff.OverallScoreDelta })
-	writeScoreRow(&b, "SEO", data.Health.SEO, data.Health.Causes["seo"], data.Diff != nil, func() *int { return data.Diff.SEOScoreDelta })
-	writeScoreRow(&b, "Technical", data.Health.Technical, data.Health.Causes["technical"], data.Diff != nil, func() *int { return data.Diff.TechnicalScoreDelta })
-	writeScoreRow(&b, "Accessibility", data.Health.Accessibility, data.Health.Causes["accessibility"], data.Diff != nil, func() *int { return data.Diff.A11yScoreDelta })
-	writeScoreRow(&b, "AI / GEO Readiness", data.Health.AIGEO, data.Health.Causes["ai_geo"], data.Diff != nil, func() *int { return data.Diff.AIGEOScoreDelta })
+	writeScoreRow(&b, "Overall", health.Overall, health.Causes["overall"], data.Diff != nil, func() *int { return data.Diff.OverallScoreDelta })
+	writeScoreRow(&b, "SEO", health.SEO, health.Causes["seo"], data.Diff != nil, func() *int { return data.Diff.SEOScoreDelta })
+	writeScoreRow(&b, "Technical", health.Technical, health.Causes["technical"], data.Diff != nil, func() *int { return data.Diff.TechnicalScoreDelta })
+	writeScoreRow(&b, "Accessibility", health.Accessibility, health.Causes["accessibility"], data.Diff != nil, func() *int { return data.Diff.A11yScoreDelta })
+	writeScoreRow(&b, "AI / GEO Readiness", health.AIGEO, health.Causes["ai_geo"], data.Diff != nil, func() *int { return data.Diff.AIGEOScoreDelta })
 	b.WriteString("\n")
 
 	fmt.Fprintln(&b, data.Accessibility.Scope)

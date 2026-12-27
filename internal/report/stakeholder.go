@@ -482,6 +482,12 @@ func changeLines(d RunDiff) (lines []string) {
 	for _, text := range order {
 		if n := len(pages[text]); n > 1 {
 			text += fmt.Sprintf(" (%d pages)", n)
+		} else {
+			for page := range pages[text] {
+				if name := addressName(page); name != "" {
+					text += " (" + name + ")"
+				}
+			}
 		}
 		lines = append(lines, text)
 	}
@@ -534,10 +540,14 @@ func addressName(s string) string {
 	if err != nil {
 		return s
 	}
+	name := u.Host + u.Path
 	if u.Path == "/" {
-		return u.Host
+		name = u.Host
 	}
-	return u.Host + u.Path
+	if u.RawQuery != "" {
+		name = u.Host + u.Path + "?" + u.RawQuery // another page than the one without it
+	}
+	return name
 }
 
 func webAddress(s string) bool {

@@ -3,6 +3,11 @@
 ## Unreleased
 
 - Old `http://` links and sitemap entries of an `https://` site are followed. The crawl reads the `https://` address and never asks for the plain one. Before, such pages were missing from an audit without a notice. An audit of such a site now reads more pages, and the link graph and the list of failed addresses count these links.
+- When only the pages read have a score, `summary.md` shows it for each area. The table said "N/A".
+- "What changed" in the owner report names the page if a change is about one page.
+- `stakeholder.html` and `technical.html` have a content security policy. The browser loads nothing from outside and runs only the filter script of the technical report.
+- `analytics summary --format markdown` gives a heading and a list.
+- A new project for an address with a port, such as `localhost:8080`, gets a folder name without a colon, because Windows does not allow one. Projects you already have keep their names.
 
 ## 0.4.1 · 2026-12-27
 

@@ -528,7 +528,7 @@ func sitemapURLsFromFlags(flags map[string]string) ([]string, error) {
 func resolveProject(db *storage.DB, flags map[string]string, domain string) (*storage.Project, error) {
 	slug := flags["project"]
 	if slug == "" {
-		slug = strings.ReplaceAll(domain, ".", "-")
+		slug = siteSlug(domain)
 	}
 
 	if flags["project"] == "" {
@@ -577,6 +577,12 @@ func resolveProject(db *storage.DB, flags map[string]string, domain string) (*st
 	return proj, nil
 }
 
+// siteSlug also names the folder of the reports. Windows allows no colon there,
+// and a host with a port has one. Version 0.4.0 kept it.
+func siteSlug(domain string) string {
+	return strings.NewReplacer(".", "-", ":", "-").Replace(domain)
+}
+
 // siteOwner finds the project that has this site. Of several, the one named
 // after the site wins. Without such a name the choice stays open.
 func siteOwner(db *storage.DB, domain string) (*storage.Project, error) {
@@ -590,7 +596,7 @@ func siteOwner(db *storage.DB, domain string) (*storage.Project, error) {
 		if err != nil {
 			return nil, err
 		}
-		if known && p.Slug == strings.ReplaceAll(domain, ".", "-") {
+		if known && (p.Slug == siteSlug(domain) || p.Slug == strings.ReplaceAll(domain, ".", "-")) {
 			return p, nil
 		}
 		if known {
