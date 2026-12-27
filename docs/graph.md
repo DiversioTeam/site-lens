@@ -29,7 +29,9 @@ submits forms or interprets a path as evidence of a conversion.
   pages have a null click count. Sitemap entries and owner inventory
   can start at crawl depth zero without having any inbound navigation.
 - **Graph boundaries.** The graph uses saved successful HTML on the seed
-  origin, allowing a same-host upgrade from default HTTP to HTTPS. Every
+  origin, allowing a same-host upgrade from default HTTP to HTTPS. An old
+  `http://` link from an HTTPS page to its own host leads to the HTTPS page.
+  It is no entry in `redirect_sources`, because nobody saw a redirect. Every
   source and effective destination pair counts once. Self links, external
   pages and non-HTML assets do not create routes. HTML links containing
   images count as links. The extraction placement `image` takes precedence

@@ -127,3 +127,30 @@ func TestQueryHexCase(t *testing.T) {
 		t.Error("same bytes, different keys")
 	}
 }
+
+func TestSecureKey(t *testing.T) {
+	const page = "https://example.test/start"
+	for _, tc := range []struct{ source, target, want string }{
+		{page, "http://example.test/a?b=1#c", "https://example.test/a?b=1"},
+		{page, "http://EXAMPLE.test:80/a%2Fb", "https://example.test/a%2Fb"},
+		{page, "http://example.test", "https://example.test/"},
+		{"https://example.test:443/", "http://example.test/", "https://example.test/"},
+		{"https://b\u00fccher.test/", "http://xn--bcher-kva.test/a", "https://xn--bcher-kva.test/a"},
+		{page, "https://example.test/a", ""},
+		{page, "http://www.example.test/a", ""},
+		{page, "http://example.test:8080/a", ""},
+		{page, "http://example.test:443/a", ""},
+		{page, "http://name:word@example.test/a", ""},
+		{page, "http://other.test/a", ""},
+		{page, "ftp://example.test/a", ""},
+		{page, "/a", ""},
+		{page, "http://", ""},
+		{"https://example.test:8443/", "http://example.test/a", ""},
+		{"http://example.test/", "http://example.test/a", ""},
+		{"", "http://example.test/a", ""},
+	} {
+		if got := SecureKey(tc.source, tc.target); got != tc.want {
+			t.Errorf("%s from %s: got %q, want %q", tc.target, tc.source, got, tc.want)
+		}
+	}
+}

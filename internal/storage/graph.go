@@ -52,7 +52,7 @@ ON CONFLICT(link_id,position) DO NOTHING`)
 func (db *DB) VisitGraphAnchors(runID int64, visit func(seo.GraphAnchor)) (bool, error) {
 	rows, err := db.conn.Query(`SELECT l.source_url,l.target_url,l.placement,COALESCE(o.position,0),COALESCE(o.anchor_text,l.anchor_text,'')
 FROM links l LEFT JOIN link_occurrences o ON o.link_id=l.id
-WHERE l.run_id=? AND l.is_internal=1 ORDER BY l.id,o.position`, runID)
+WHERE l.run_id=? AND (l.is_internal=1 OR l.source_url LIKE 'https:%' AND l.target_url LIKE 'http:%') ORDER BY l.id,o.position`, runID)
 	if err != nil {
 		if isMissingTableError(err, "link_occurrences") {
 			return false, nil

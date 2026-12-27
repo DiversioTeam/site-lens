@@ -294,7 +294,7 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 	referrers := make(map[string][]string)
 	seenRef := make(map[string]map[string]bool)
 	for _, l := range e.run.Links {
-		if !l.IsInternal {
+		if l.TargetURL = l.ReadURL(); l.TargetURL == "" {
 			continue
 		}
 		if seenRef[l.TargetURL] == nil {

@@ -258,7 +258,8 @@ func (g *graphBuilder) connect(links []report.LinkFact) {
 	}
 	unseen := map[missing]bool{}
 	for _, l := range links {
-		if !l.IsInternal {
+		target := l.ReadURL()
+		if target == "" {
 			continue
 		}
 		from, ok := g.index[l.SourceURL]
@@ -267,12 +268,17 @@ func (g *graphBuilder) connect(links []report.LinkFact) {
 		}
 		to, ok := g.index[l.TargetURL]
 		if !ok {
-			key := missing{from, l.TargetURL}
-			if unseen[key] || g.results[l.TargetURL] == "non_html" || !g.internal(l.TargetURL) {
+			if to, ok = g.index[target]; ok {
+				g.index[l.TargetURL] = to
+			}
+		}
+		if !ok {
+			key := missing{from, target}
+			if unseen[key] || g.results[target] == "non_html" || !g.internal(target) {
 				continue
 			}
 			unseen[key] = true
-			if g.results[l.TargetURL] == "broken" {
+			if g.results[target] == "broken" {
 				a.Rows[from].Broken++
 			} else {
 				a.Rows[from].Unobserved++
@@ -341,7 +347,7 @@ func (g *graphBuilder) anchors(db *storage.DB, runID int64, links []report.LinkF
 	}
 	if !used {
 		for _, l := range links {
-			if l.IsInternal {
+			if l.ReadURL() != "" {
 				accept(seo.GraphAnchor{Source: l.SourceURL, Target: l.TargetURL, Placement: l.Placement, Text: normalize.Redact(l.AnchorText)})
 			}
 		}

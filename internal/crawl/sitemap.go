@@ -442,8 +442,13 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 			}
 		}
 		modified := entry.modified(m.Kind)
+		// An old HTTP entry is read at its HTTPS address. The entry stays as written.
+		read := loc
+		if secure := normalize.Secure(base, loc); secure != "" && !s.config.CrawlExternal {
+			read = secure
+		}
 		if m.Kind == "sitemapindex" {
-			children = append(children, manifestRef{url: loc, parent: base, lastmod: modified, locationErrors: warnings})
+			children = append(children, manifestRef{url: read, parent: base, lastmod: modified, locationErrors: warnings})
 			return nil
 		}
 		if len(d.Memberships) >= maxRunMemberships {
@@ -475,7 +480,7 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 			member.Alternates = append(member.Alternates, ref)
 		}
 		d.Memberships = append(d.Memberships, member)
-		if err := s.schedule(loc, 0, false, true); err != nil {
+		if err := s.schedule(read, 0, false, true); err != nil {
 			return err
 		}
 		return nil

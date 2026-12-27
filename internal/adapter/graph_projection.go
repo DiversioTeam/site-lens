@@ -129,8 +129,8 @@ func projectGraph(snap report.RunSnapshot, original *seo.GraphAudit, f QueryFilt
 		limit("excluded_sensitive_links")
 	}
 	for _, l := range snap.Links {
-		if l.IsInternal {
-			delete(mapped, projectionEdge{l.SourceURL, final[l.TargetURL]})
+		if target := l.ReadURL(); target != "" {
+			delete(mapped, projectionEdge{l.SourceURL, final[target]})
 		}
 	}
 	p.AddedPairs = len(mapped)
