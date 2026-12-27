@@ -334,7 +334,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 			TargetURL:  normalize.RedactURL(l.TargetURL),
 			IsInternal: l.IsInternal,
 			Placement:  l.Placement,
-			AsWritten:  settings.CrawlExternal,
+			AsWritten:  settings.CrawlExternal || oldRules(ruleVersion),
 		})
 	}
 

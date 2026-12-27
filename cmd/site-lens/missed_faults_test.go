@@ -65,7 +65,7 @@ func TestOldLinksInFindings(t *testing.T) {
 	})
 	ordinaryCLI(t, "crawl", "run", "https://tide.test/", "--delay", "0")
 	found, _ := linkFindings(t, 1, nil)
-	if got := found["broken_internal_link"]; len(got) != 1 || !strings.HasPrefix(got[0], "/ ") || !strings.Contains(got[0], "http://tide.test/gone (404)") || strings.Contains(got[0], "/fine") {
+	if got := found["broken_internal_link"]; len(got) != 1 || !strings.HasPrefix(got[0], "/ ") || !strings.Contains(got[0], "https://tide.test/gone (404; linked as http://tide.test/gone)") || strings.Contains(got[0], "/fine") {
 		t.Errorf("broken: %q", got)
 	}
 	if got := found["internal_link_to_redirect"]; len(got) != 1 || !strings.Contains(got[0], "http://tide.test/old") {

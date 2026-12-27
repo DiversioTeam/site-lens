@@ -907,7 +907,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 		}
 	}
 	// Show the links that nothing else on the page names. They matter most.
-	alone := func(l unnamedLink) bool { return scriptTarget(l.target) || !slices.Contains(named, l.target) }
+	alone := func(l unnamedLink) bool { return ScriptTarget(l.target) || !slices.Contains(named, l.target) }
 	if slices.ContainsFunc(unnamed, alone) {
 		delete(out.Accessibility.Elements, IssueCodeUnlabelledLink)
 		for _, want := range []bool{true, false} {
@@ -925,6 +925,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	}
 	hasMain := mainCount > 0
 	out.Accessibility = seo.AccessibilitySignals{
+		Capture:      seo.CaptureVersion,
 		LinkLocators: out.Accessibility.LinkLocators, Locators: out.Accessibility.Locators, Elements: out.Accessibility.Elements, LinkElements: out.Accessibility.LinkElements,
 		EmailLinks:    out.Accessibility.EmailLinks,
 		Controls:      controls,
@@ -1053,7 +1054,7 @@ func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 	}
 	switch n.Data {
 	case "img", "area":
-		if n.Data == "img" && !hasAttr(n, "alt") {
+		if !hasAttr(n, "alt") {
 			return cleanText(attr(n, "title"))
 		}
 		return cleanText(attr(n, "alt"))

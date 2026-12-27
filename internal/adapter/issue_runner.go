@@ -545,6 +545,7 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 		}
 		inputs[sourceIdx].OutboundLinks = append(inputs[sourceIdx].OutboundLinks, extract.IssueLink{
 			TargetURL:          link.TargetURL,
+			ReadURL:            read,
 			AnchorText:         link.AnchorText,
 			Placement:          link.Placement,
 			IsInternal:         internal,

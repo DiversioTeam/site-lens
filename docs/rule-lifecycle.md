@@ -33,7 +33,12 @@ were added or retired.
   and they do not lower the score. A report on an older run keeps its verdict.
 
 A page can get a finding that it did not have before, without any change to
-the page. Review a fresh baseline before using one for a release decision.
+the page. `compare --re-eval` with an older run calls it first seen and leaves
+the scores out, because the older run did not save these facts. Raise
+`seo.CaptureVersion` together with the rules version. An older program then
+refuses the run and does not misread it.
+
+Review a fresh baseline before using one for a release decision.
 
 ## Version 26
 

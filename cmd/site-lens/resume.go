@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -309,6 +311,8 @@ func finishedRun(db *storage.DB, run *storage.Run) error {
 		why = "It reached a limit on requests, bytes or time. To read more, raise max_requests, max_requests_per_origin, max_bytes or max_duration_seconds and start a new crawl"
 	case progress.Reason == "rate_limited" || not.Later > 0:
 		why = "The site limited requests. Start a new crawl later"
+	case slices.Contains(slices.Collect(maps.Values(coverage.Dispositions)), "depth"):
+		why = "Pages further from the start were left out. Start a new crawl with a higher --depth to read them"
 	case progress.Waiting > 0: // An old version did not note why the run ended.
 		why = "Some addresses were not read. Start a new crawl to read them"
 	}

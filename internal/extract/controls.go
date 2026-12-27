@@ -110,9 +110,11 @@ func observeControl(n *html.Node, ids map[string]*html.Node, native map[*html.No
 	// A <label> names form controls only, not an element with a role.
 	named := native[n] && !actsAsButton(n) || accessibleName(n, ids) != ""
 	if !named && (nameUnsure(n) || spamTrap(n)) {
+		if n.Data == "button" || actsAsButton(n) {
+			c.UnsureButtons++
+		}
 		return
 	}
-	c.Roles = true
 	if n.Data == "button" || actsAsButton(n) {
 		c.Buttons++
 		if !named {

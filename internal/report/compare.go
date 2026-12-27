@@ -96,6 +96,8 @@ func compare(base, target evidence) RunDiff {
 		diff.ScoreUnavailableReason = "Target run — " + target.unavailableReason()
 	case diff.ComparablePages == 0:
 		diff.ScoreUnavailableReason = "No shared HTML pages"
+	case slices.ContainsFunc(target.run.Pages, func(p PageFact) bool { return base.capturedLess(target, p.URL) }):
+		diff.ScoreUnavailableReason = "The newer crawl checks more of each page. Use it as the base of the next comparison"
 	case diff.URLCounts.Unobserved > 0 && !onlyOmittedAliases(base, target, diff):
 		diff.ScoreUnavailableReason = "Some baseline URLs were not retested"
 	default:
@@ -439,7 +441,7 @@ func (e evidence) linkFailed(code, url string, l linkTarget) bool {
 	case extract.IssueCodeBrokenInternalLink:
 		return e.broken(a)
 	case extract.IssueCodeInternalLinkToRedirect:
-		return redirected(a)
+		return redirected(a) && !e.broken(a) && a.status() < 400 && (a.StatusCode != nil || a.ErrorType == "")
 	case extract.IssueCodeInternalLinkToNoncanonical:
 		canonical := e.pages[url].CanonicalURL
 		return canonical != "" && canonical != url
@@ -463,11 +465,33 @@ func (e evidence) knows(pages map[string]PageFact) bool {
 
 // A missing finding can mean an improvement, a removed subject, or missing
 // facts. Only the first is a verified fix.
-// withoutRoles reports that only the later capture of a page looked at buttons
-// by role.
-func (e evidence) withoutRoles(later evidence, url string) bool {
-	before, after := e.pages[url].Accessible.Controls, later.pages[url].Accessible.Controls
-	return after != nil && after.Roles && (before == nil || !before.Roles)
+// capturedLess reports that only the later capture of a page has the facts that
+// rules version 27 added, such as buttons by role.
+func (e evidence) capturedLess(later evidence, url string) bool {
+	before, known := e.pages[url]
+	return known && before.Accessible.Capture < 27 && later.pages[url].Accessible.Capture >= 27
+}
+
+// repaired checks a repair that another part of the page can feign. Buttons are
+// only counted, and links to a script share one address.
+func (e evidence) repaired(k FindingChange, before PageFact) string {
+	page := e.pages[k.URL]
+	switch k.Code {
+	case extract.IssueCodeUnnamedButton:
+		was, is := before.Accessible.Controls, page.Accessible.Controls
+		switch {
+		case was == nil || is == nil:
+		case is.UnsureButtons > was.UnsureButtons:
+			return "unobserved"
+		case is.Buttons-(was.Buttons-was.UnnamedButtons) < was.UnnamedButtons:
+			return "withdrawn"
+		}
+	case extract.IssueCodeUnlabelledLink:
+		if extract.ScriptTarget(k.Target) && slices.Contains(before.Accessible.NamedTargets, k.Target) {
+			return "withdrawn"
+		}
+	}
+	return "fixed"
 }
 
 func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
@@ -633,6 +657,9 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 			if state := target.missingFinding(k, known); state != "fixed" {
 				return state
 			}
+			if state := target.repaired(k, base.pages[u]); state != "fixed" {
+				return state
+			}
 			return target.replacement(k)
 		}
 		for _, u := range before.pages[page] {
@@ -679,7 +706,7 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 			continue
 		}
 		k.URL = u
-		if k.Code == extract.IssueCodeUnnamedButton && base.withoutRoles(target, u) {
+		if k.Code == extract.IssueCodeUnnamedButton && base.capturedLess(target, u) {
 			add(k, "first_seen") // The base may have had it without a check.
 			continue
 		}

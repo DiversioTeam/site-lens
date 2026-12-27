@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Old `http://` links and sitemap entries of an `https://` site are followed. The crawl reads the `https://` address and never asks for the plain one. Before, pages that only such links name were missing from an audit without a notice. The reports say how many addresses the links and the sitemap still name with `http://`. An audit of such a site now reads more pages, and the link graph and the list of failed addresses count these links.
+- Old `http://` links and sitemap entries of an `https://` site are followed. The crawl reads the `https://` address and never asks for the plain one, unless `crawl_external` is on. Before, pages that only such links name were missing from an audit without a notice. The reports say how many addresses the links and the sitemap still name with `http://`. An audit of such a site now reads more pages, and the link graph and the list of failed addresses count these links.
 - When only the pages read have a score, `summary.md` shows it for each area. The table said "N/A".
 - "What changed" in the owner report names the page if a change is about one page.
 - `stakeholder.html` and `technical.html` have a content security policy. The browser loads nothing from outside and runs only the filter script of the technical report.
@@ -11,8 +11,9 @@
 - `query --status error` no longer lists an address that answered 429, as `broken` and `audit` already did. `--status rate_limited` lists it.
 - `crawl resume` on a finished run says why the run ended and what to do. It only said "must be paused".
 - The line with route counts in the reports leaves out zeros. "0 consistent" looked like a verdict on a site that gave nothing to compare.
-- The rules (`extraction-issues-v27`) find three more faults, so an unchanged page can get a new finding and another score. A link with an empty address and an element with `role="button"` need a name. An old `http://` link to a page that fails or forwards counts as a broken or forwarding link. After the update, start with a fresh crawl. `--revalidate`, `compare` and "What changed" need two runs with the same rules (`compare --re-eval` judges old runs again), and `check` ends with exit code 3 until its base run is new, or with 2 when it finds a regression. A crawl that 0.4 paused cannot continue, and `crawl resume` says so.
+- The rules (`extraction-issues-v27`) find three more faults, so an unchanged page can get a new finding and another score. A link with an empty address and an element with `role="button"` need a name. An old `http://` link to a page that fails or forwards counts as a broken or forwarding link. After the update, start with a fresh crawl. `--revalidate`, `compare` and "What changed" need two runs with the same rules (`compare --re-eval` judges old runs again, but not their scores), and `check` ends with exit code 3 until its base run is new, or with 2 when it finds a regression. A crawl that 0.4 paused cannot continue, and `crawl resume` says so. Version 0.4 refuses new runs, so back up the database if you may go back.
 - An address that answers 401 or 403 no longer counts as broken. It needs a sign-in, or the site turned the crawl away. Such addresses have their own list in the reports and do not lower the score. `query --status 403` finds them.
+- A comparison no longer calls an unnamed button repaired when it was removed or when its name may be hidden. The same goes for a link without a destination when another such link has a name.
 - If the connection to an address with a port fails, the message suggests `http://`, because test servers often have no certificate.
 - An audit reads linked pages whose address ends in `.js` or `.mjs`, such as `/docs/node.js`.
 

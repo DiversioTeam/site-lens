@@ -858,6 +858,7 @@ type IssuePage struct {
 
 type IssueLink struct {
 	RedirectStatus     int
+	ReadURL            string // where the crawl read the target, if not as written
 	TargetURL          string
 	AnchorText         string
 	Placement          string
@@ -1502,7 +1503,7 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 			for _, u := range a.NamedTargets {
 				named[u] = true
 			}
-			if !slices.ContainsFunc(a.UnnamedTargets, func(u string) bool { return scriptTarget(u) || !named[u] }) {
+			if !slices.ContainsFunc(a.UnnamedTargets, func(u string) bool { return ScriptTarget(u) || !named[u] }) {
 				issue.Severity = seo.IssueInfo
 			}
 		}
@@ -1871,7 +1872,8 @@ func hiddenAtFirst(issue seo.DetectedIssue, hidden, all int) seo.DetectedIssue {
 	return issue
 }
 
-func scriptTarget(u string) bool {
+// ScriptTarget reports a link that runs a script and names no destination.
+func ScriptTarget(u string) bool {
 	return u == "" || strings.HasSuffix(u, "#") || strings.HasPrefix(strings.ToLower(u), "javascript:")
 }
 
@@ -2041,18 +2043,28 @@ func internalLinksToNoncanonicalTargets(links []IssueLink) []IssueLink {
 	return noncanonical
 }
 
+// answered names a link target with its answer. The answer to an old HTTP link
+// came from the HTTPS address, so both are named.
+func (l IssueLink) answered(answer string) string {
+	written := strings.TrimSpace(l.TargetURL)
+	if read := strings.TrimSpace(l.ReadURL); read != "" && read != written {
+		return fmt.Sprintf("%s (%s; linked as %s)", read, answer, written)
+	}
+	if answer == "" {
+		return written
+	}
+	return fmt.Sprintf("%s (%s)", written, answer)
+}
+
 func brokenInternalLinkDetails(links []IssueLink) string {
 	return issueLinkDetails("broken_internal_links", links, func(link IssueLink) string {
 		if seo.AttemptStatus(link.TargetErrorType).IsRedirectFailure() || link.TargetFailed {
-			return fmt.Sprintf("%s (%s)", strings.TrimSpace(link.TargetURL), link.TargetErrorType)
+			return link.answered(link.TargetErrorType)
 		}
 		if link.TargetStatusCode != nil {
-			return fmt.Sprintf("%s (%d)", strings.TrimSpace(link.TargetURL), *link.TargetStatusCode)
+			return link.answered(strconv.Itoa(*link.TargetStatusCode))
 		}
-		if errorType := strings.TrimSpace(link.TargetErrorType); errorType != "" {
-			return fmt.Sprintf("%s (%s)", strings.TrimSpace(link.TargetURL), errorType)
-		}
-		return strings.TrimSpace(link.TargetURL)
+		return link.answered(strings.TrimSpace(link.TargetErrorType))
 	})
 }
 
@@ -2061,7 +2073,7 @@ func internalLinkToRedirectDetails(links []IssueLink) string {
 		if link.TargetStatusCode == nil {
 			return strings.TrimSpace(link.TargetURL)
 		}
-		return fmt.Sprintf("%s (%d)", strings.TrimSpace(link.TargetURL), *link.TargetStatusCode)
+		return link.answered(strconv.Itoa(*link.TargetStatusCode))
 	})
 }
 

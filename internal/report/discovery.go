@@ -180,7 +180,7 @@ func auditDiscovery(e evidence) *DiscoveryAudit {
 	// report to every navigation edge in the corpus.
 	counted := map[[2]string]bool{}
 	for _, l := range e.run.Links {
-		target := l.ReadURL()
+		target := e.linkAddress(l)
 		edge := [2]string{l.SourceURL, target}
 		if row := rows[target]; row != nil && l.SourceURL != target && !counted[edge] {
 			counted[edge] = true

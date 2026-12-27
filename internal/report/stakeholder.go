@@ -540,12 +540,16 @@ func addressName(s string) string {
 	if err != nil {
 		return s
 	}
-	name := u.Host + u.Path
+	path := u.Path
+	if u.RawPath != "" {
+		path = u.RawPath // An encoded slash makes it another page.
+	}
+	name := u.Host + path
 	if u.Path == "/" {
 		name = u.Host
 	}
 	if u.RawQuery != "" {
-		name = u.Host + u.Path + "?" + u.RawQuery // another page than the one without it
+		name = u.Host + path + "?" + u.RawQuery // another page than the one without it
 	}
 	return name
 }

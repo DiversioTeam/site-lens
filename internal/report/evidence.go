@@ -489,12 +489,14 @@ func (e evidence) otherForm() (host string, links, own int) {
 	seen := map[string]bool{}
 	hosts := map[string]int{}
 	for _, l := range e.run.Links {
-		if seen[l.TargetURL] {
+		if read := e.linkAddress(l); read != "" {
+			if !seen[read] {
+				seen[read] = true
+				own++
+			}
 			continue
 		}
-		if l.IsInternal {
-			seen[l.TargetURL] = true
-			own++
+		if seen[l.TargetURL] {
 			continue
 		}
 		if e.attempts[l.TargetURL].URL != "" || !onlyWWWDiffers(l.SourceURL, l.TargetURL) {

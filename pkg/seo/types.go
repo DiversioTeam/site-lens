@@ -356,16 +356,18 @@ type ExtractedLink struct {
 type ControlNames struct {
 	PlaceholderOnly int `json:"placeholder_only,omitempty"`
 	Buttons         int `json:"buttons"`
-	// Roles notes that Buttons includes elements that only a role makes a
-	// button. Captures before rules version 27 left them out.
-	Roles            bool `json:"roles,omitempty"`
-	UnnamedButtons   int  `json:"unnamed_buttons"`
-	Fields           int  `json:"fields"`
-	UnlabelledFields int  `json:"unlabelled_fields"`
+	// Buttons left out because a script or a style may show or name them.
+	UnsureButtons    int `json:"unsure_buttons,omitempty"`
+	UnnamedButtons   int `json:"unnamed_buttons"`
+	Fields           int `json:"fields"`
+	UnlabelledFields int `json:"unlabelled_fields"`
 	// The page's own style rules hide these when it opens.
 	HiddenButtons int `json:"hidden_buttons,omitempty"`
 	HiddenFields  int `json:"hidden_fields,omitempty"`
 }
+
+// CaptureVersion is raised together with the rules version.
+const CaptureVersion = 27
 
 // AccessibilitySignals stores deterministic HTML accessibility facts captured
 // during extraction so issue rules can evaluate landmarks, heading hierarchy,
@@ -374,6 +376,10 @@ type ControlNames struct {
 // Pointer/evaluated flags preserve fail-closed semantics for older SQLite rows
 // created before these fields existed.
 type AccessibilitySignals struct {
+	// Capture is the number of the rules version whose facts were saved. It is 0
+	// before version 27. A program that does not know the field refuses the run
+	// and does not misread it.
+	Capture                  int                 `json:"capture,omitempty"`
 	ClientTemplate           *bool               `json:"client_template,omitempty"` // replaced by ContentSignals.Unfilled
 	HasNavigation            *bool               `json:"has_navigation,omitempty"`
 	SkipLink                 bool                `json:"skip_link,omitempty"`
