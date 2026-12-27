@@ -98,7 +98,12 @@ func runsOn(a, b *html.Node) bool {
 	if a == nil || strings.TrimRight(a.Data, " \t\r\n\f") != a.Data || strings.TrimLeft(b.Data, " \t\r\n\f") != b.Data {
 		return false
 	}
-	if digit(a.Data[len(a.Data)-1]) && digit(b.Data[0]) {
+	last, first := a.Data[len(a.Data)-1], b.Data[0]
+	if digit(last) && digit(first) {
+		return false
+	}
+	// A badge beside a price: 899.00<span>In stock</span>, or In stock<span>USD.
+	if digit(last) && letter(first) || letter(last) && digit(first) || lower(last) && letter(first) && !lower(first) {
 		return false
 	}
 	for a.NextSibling == nil && a.Parent != nil && inline(a.Parent) {
@@ -110,7 +115,9 @@ func runsOn(a, b *html.Node) bool {
 	return a.NextSibling == b && (a.Type == html.TextNode || b.Type == html.TextNode)
 }
 
-func digit(c byte) bool { return '0' <= c && c <= '9' }
+func digit(c byte) bool  { return '0' <= c && c <= '9' }
+func lower(c byte) bool  { return 'a' <= c && c <= 'z' }
+func letter(c byte) bool { return lower(c | 0x20) }
 
 func (w *passageWriter) walk(n *html.Node) {
 	if n.Type == html.TextNode {

@@ -157,16 +157,20 @@ func TestOfferEvidenceUsesMatchingUnitsAndVisiblePassages(t *testing.T) {
 // A definite answer needs a page that says one clear thing about this product.
 func TestStockNeedsOneClearAnswer(t *testing.T) {
 	const table = "<table><tr><th>Availability</th><td>In stock</td></tr></table>"
-	const related = "</main><aside><a href=/paddle>Carbon paddle</a> <span>Out of stock</span></aside><main>"
+	const related = "</main><aside><a href=/paddle>Wooden paddle</a> <span>Out of stock</span></aside><main>"
 	for _, tc := range []struct{ name, body, inStock, outOfStock string }{
 		{"one statement", "<p>In stock</p>", "matched", "conflict"},
 		{"two that agree", "<p>In stock</p><p>Kayak in stock, ships today</p>", "matched", "unverified"},
 		{"sold out twice", "<p>Sold out</p><p>Out of stock</p>", "unverified", "matched"},
+		{"both names in one line", "<p>Sold out, out of stock</p>", "conflict", "matched"},
 		{"related product", "<p>In stock</p>" + related, "unverified", "unverified"},
 		{"related product and a table", table + related, "unverified", "unverified"},
 		{"a count", "<div><p>In stock:</p><p>0</p></div>", "unverified", "unverified"},
 		{"a label in a paragraph", "<dl><dt><p>In stock</p></dt><dd>0</dd></dl>", "unverified", "unverified"},
 		{"a list", "<ul><li>In stock:<div>0</div></li></ul>", "unverified", "unverified"},
+		{"a count before its label", "<div><div>0</div><div>in stock</div></div>", "unverified", "unverified"},
+		{"a count with a unit", "<div><div>In stock:</div><div>0 units</div></div>", "unverified", "unverified"},
+		{"only a related product", related, "unverified", "unverified"},
 		{"a question", "<p>In stock</p><p>Is it in stock in the shop?</p>", "unverified", "unverified"},
 		{"another product", "<p>In stock</p><h2>Paddle</h2><p>Out of stock</p>", "matched", "conflict"},
 	} {
@@ -182,6 +186,25 @@ func TestStockNeedsOneClearAnswer(t *testing.T) {
 			}
 			if got != want {
 				t.Errorf("%s, %s: got %q, want %q", tc.name, state, got, want)
+			}
+		}
+	}
+}
+
+// A badge can stand beside the price without a space in the source.
+func TestBadgeBesideThePrice(t *testing.T) {
+	const related = `</main><aside><a href="/paddle">Wooden paddle</a> <span>USD 149.00</span></aside>`
+	for _, own := range []string{`USD 899.00<span class="badge">In stock</span>`, `<span>In stock</span><span>USD 899.00</span>`, `In stock<span>USD 899.00</span>`} {
+		for price, want := range map[string]string{"899.00": "matched", "149.00": "conflict"} {
+			p := entityFixture(t, []string{`{"@context":"https://schema.org","@type":"Product","name":"Kayak","offers":{"@type":"Offer","price":"` + price + `","priceCurrency":"USD","availability":"https://schema.org/InStock"}}`}, "<main><h1>Kayak</h1><div>"+own+"</div>"+related)
+			got := map[string]string{}
+			for _, n := range p.Nodes {
+				for _, f := range n.Fields {
+					got[f.Name] = f.State
+				}
+			}
+			if got["price"] != want || got["availability"] != "matched" {
+				t.Error(own, price, got)
 			}
 		}
 	}

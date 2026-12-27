@@ -175,9 +175,10 @@ before using scores in automation. A missing observation is distinct from
 a measured zero. Resolve analytics site references using the exact host
 (including a leading `www.`) or numeric site ID. Use an ID when the same
 host belongs to multiple projects. Ambiguous domain lookups are rejected.
-If no site has the exact
-host, `example.com` also finds `www.example.com` when you read, and the other way
-round. An import or a fetch needs the exact host or the number of the site.
+If no site has the exact host, `example.com` also finds `www.example.com` when
+you read, and the other way round. An import or a fetch needs the exact host or
+the number of the site. If `example.com` forwards to `www.example.com`, the first
+crawl can give the site that name, and later imports need `--site www.example.com`.
 
 ## 4. Search visibility observations
 

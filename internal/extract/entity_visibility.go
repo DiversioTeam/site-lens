@@ -80,15 +80,22 @@ var question = regexp.MustCompile(`[^.!?;]*\?["'”’)]*(\s|$)`)
 // "In stock: no" is an answer. "In stock, no minimum order" is not.
 var stockDenied = regexp.MustCompile(`(?i)\bin[ -]?stock["'”’)]*\s*[:?–—-]+["'”’)]*\s*no\b`)
 
-// noAnswer matches a whole element, such as <div>No</div>.
-var noAnswer = regexp.MustCompile(`(?i)^\s*(no|none|0|zero|false|not (?:available|in stock)|n/a|unavailable|[-–—✗✘×])[.!]?\s*$`)
+// These match a whole element, such as <div>No</div> or <div>0 units</div>.
+var (
+	noAnswer = regexp.MustCompile(`(?i)^\s*(no|none|(0|zero)( [a-z]+){0,2}|false|not (?:available|in stock)|n/a|unavailable|[-–—✗✘×])[.!]?\s*$`)
+	noCount  = regexp.MustCompile(`(?i)^\s*(no|none|not|0|zero)\s*$`)
+)
 
-// answeredNo reports that the next visible element can be a denial. A zero can
-// also belong to an empty cart. Then a person decides.
-func answeredNo(next []seo.Passage) bool {
-	for _, n := range next {
-		if !n.Excluded && !n.Hidden && n.Text != "" {
-			return noAnswer.MatchString(n.Text)
+// answeredNo reports that the visible element before or after passage i can be
+// a denial. A zero can also belong to an empty cart. Then a person decides.
+func answeredNo(items []seo.Passage, i int) bool {
+	seen := func(p seo.Passage) bool { return !p.Excluded && !p.Hidden && p.Text != "" }
+	if next := slices.IndexFunc(items[i+1:], seen); next >= 0 && noAnswer.MatchString(items[i+1+next].Text) {
+		return true
+	}
+	for i--; i >= 0; i-- {
+		if seen(items[i]) {
+			return noCount.MatchString(items[i].Text)
 		}
 	}
 	return false
@@ -185,7 +192,7 @@ func stock(text string) string {
 					len(near) > 0 && near[len(near)-1] == "back" && !slices.Contains([]string{"|", "now", "today", "add", "buy"}, next[0]) {
 					return ""
 				}
-				if found != "" && found != v {
+				if found != "" && !sameStock(found, v) {
 					return ""
 				}
 				found = v
@@ -243,7 +250,7 @@ func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 		b.mentionsStock = mentionsStock(b.words)
 		if p.Kind != "dt" && p.Kind != "table_header" && p.Kind != "tr" { // These hold labels, and the answer stands elsewhere: <dt>In stock</dt><dd>No</dd>.
 			b.availability = stock(p.Text)
-			if b.availability != "" && answeredNo(passages.Items[i+1:]) {
+			if b.availability != "" && answeredNo(passages.Items, i) {
 				b.availability = ""
 			}
 		}
@@ -321,6 +328,14 @@ func witness(b visibleBlock) *seo.EntityWitness {
 	return &seo.EntityWitness{Passage: b.p.Order, Hash: b.p.Hash, Text: normalize.Redact(b.p.Text)}
 }
 
+func offerKey(key string) bool {
+	switch key {
+	case "price", "lowPrice", "highPrice", "minPrice", "maxPrice", "priceCurrency", "unitText", "unitCode", "billingDuration", "availability":
+		return true
+	}
+	return false
+}
+
 func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, blocks []visibleBlock) {
 	if v.value == "" {
 		return
@@ -359,6 +374,10 @@ func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, block
 		}
 		matched, mismatch := false, false
 		anchored := anchor != "  " && anchor != "" && strings.Contains(b.context, anchor)
+		// A linked card can be another product below the same heading.
+		if offerKey(key) && anchored && len(b.p.Links) > 0 && !strings.Contains(b.words, anchor) {
+			continue
+		}
 		sameUnit := (expectedPeriod == "" || b.period == expectedPeriod) && (expectedBasis == "" || expectedBasis == b.basis)
 		switch key {
 		case "name", "headline", "identifier", "sku", "gtin", "isbn", "mpn", "author":
