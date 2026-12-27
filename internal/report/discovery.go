@@ -478,6 +478,23 @@ func DiscoveryQueryMarkdown(d *DiscoveryAudit) string {
 	return discoveryMarkdown(d, len(d.Rows))
 }
 
+// routeCounts leaves out what did not occur. "0 consistent" reads like a
+// verdict on a site that gave nothing to compare.
+func routeCounts(counts map[string]int) string {
+	var parts []string
+	for _, c := range []struct{ key, one, many string }{{"conflict", "conflict", "conflicts"}, {"unknown", "unknown", "unknown"}, {"consistent", "consistent", "consistent"}} {
+		if n := counts[c.key]; n == 1 {
+			parts = append(parts, "1 "+c.one)
+		} else if n > 1 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, c.many))
+		}
+	}
+	if len(parts) == 0 {
+		return "nothing to compare"
+	}
+	return strings.Join(parts, " · ")
+}
+
 func discoveryMarkdown(d *DiscoveryAudit, limit int) string {
 	if d == nil {
 		return ""
@@ -485,9 +502,9 @@ func discoveryMarkdown(d *DiscoveryAudit, limit int) string {
 	var b strings.Builder
 	b.WriteString("## Inventory, sitemaps and preferred URLs\n\n")
 	if d.InventoryCount > 0 {
-		fmt.Fprintf(&b, "Owner inventory · %d routes · %d conflicts · %d unknown · %d consistent\n\n", d.InventoryCount, d.InventoryCounts["conflict"], d.InventoryCounts["unknown"], d.InventoryCounts["consistent"])
+		fmt.Fprintf(&b, "Owner inventory · %d routes · %s\n\n", d.InventoryCount, routeCounts(d.InventoryCounts))
 	}
-	fmt.Fprintf(&b, "All routes · %d conflicts · %d unknown · %d consistent\n\n", d.Counts["conflict"], d.Counts["unknown"], d.Counts["consistent"])
+	fmt.Fprintf(&b, "All routes · %s\n\n", routeCounts(d.Counts))
 	if d.Partial {
 		b.WriteString("Some discovery sources are incomplete. Missing entries cannot be confirmed.\n\n")
 	}

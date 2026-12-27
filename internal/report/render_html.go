@@ -13,6 +13,7 @@ import (
 const priorityGuide = "P0 · Fix first. These are errors or broken key pages. Key pages are the starting page and pages given a positive priority in the inventory. P1 · Plan a fix for warnings and other broken pages. P2 · Review these notes when useful."
 
 var htmlFuncs = template.FuncMap{
+	"routeCounts":    routeCounts,
 	"webAddress":     webAddress,
 	"startAddress":   startAddress,
 	"addressName":    addressName,
@@ -490,8 +491,8 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
 
   {{with .Discovery}}
   <h2 id="inventory">Inventory, sitemaps and preferred URLs</h2>
-  {{if .InventoryCount}}<p>Owner inventory · {{.InventoryCount}} routes · {{index .InventoryCounts "conflict"}} conflicts · {{index .InventoryCounts "unknown"}} unknown · {{index .InventoryCounts "consistent"}} consistent</p>{{end}}
-  <p>All routes · {{index .Counts "conflict"}} conflicts · {{index .Counts "unknown"}} unknown · {{index .Counts "consistent"}} consistent</p>
+  {{if .InventoryCount}}<p>Owner inventory · {{.InventoryCount}} routes · {{routeCounts .InventoryCounts}}</p>{{end}}
+  <p>All routes · {{routeCounts .Counts}}</p>
   {{if .Partial}}<p><strong>Incomplete discovery.</strong> Missing entries cannot be confirmed.</p>{{end}}
   {{range .Manifests}}{{if .LocationErrors}}<p>{{.URL}} {{range .LocationErrors}}{{.}} {{end}}</p>{{end}}{{if or .PartialReason .InvalidLastmod}}<p class="mono">{{.URL}} · {{.PartialReason}}{{if .InvalidLastmod}} · Invalid lastmod{{end}}</p>{{end}}{{end}}
   <div class="toolbar">
@@ -579,8 +580,8 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   {{end}}
   {{with .Discovery}}
   <h2>Inventory and discovery</h2>
-  {{if .InventoryCount}}<p>Owner inventory · {{.InventoryCount}} routes · {{index .InventoryCounts "conflict"}} conflicts · {{index .InventoryCounts "unknown"}} unknown · {{index .InventoryCounts "consistent"}} consistent</p>{{end}}
-  <p>All routes · {{index .Counts "conflict"}} conflicts · {{index .Counts "unknown"}} unknown · {{index .Counts "consistent"}} consistent</p>
+  {{if .InventoryCount}}<p>Owner inventory · {{.InventoryCount}} routes · {{routeCounts .InventoryCounts}}</p>{{end}}
+  <p>All routes · {{routeCounts .Counts}}</p>
   {{if .Partial}}<p>Incomplete discovery sources. Check the technical report before drawing conclusions about missing URLs.</p>{{end}}
   {{end}}
   {{with .ProviderPolicy}}
