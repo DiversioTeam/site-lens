@@ -25,7 +25,7 @@ type visibleBlock struct {
 	words, context                              string
 	price, currency, period, availability, date string
 	basis                                       string
-	qualified, mentionsStock                    bool
+	qualified, mentionsStock, unclearPrice      bool
 }
 
 func billingBasis(words string) string {
@@ -271,6 +271,7 @@ func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 			if v[1] != "" && !strings.Contains(v[2], ".") && digitAfter.MatchString(p.Text[end:]) || v[1] != "" && cutDecimal.MatchString(p.Text[start:]) || v[3] != "" && digitBefore.MatchString(p.Text[:start]) ||
 				end == len(p.Text) && splitByHidden(passages.Items[i+1:]) {
 				b.currency, b.price = "", ""
+				b.unclearPrice = true
 			}
 			b.qualified = strings.Contains(b.words, " from ") || strings.Contains(b.words, " starting at ") || strings.Contains(b.words, " starts at ") || strings.Contains(b.words, " as low as ")
 		}
@@ -358,7 +359,7 @@ func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, block
 	expected := entityWords(v.value)
 	var disagreement *seo.EntityWitness
 	conflicting := 0
-	seenSubject := false
+	seenSubject, unclear := false, false
 	agrees := key != "availability" || stockAgrees(blocks, anchor, v.locale)
 	for _, b := range blocks {
 		if !sameLanguage(b.p.Locale, v.locale) {
@@ -366,6 +367,9 @@ func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, block
 		}
 		matched, mismatch := false, false
 		anchored := anchor != "  " && anchor != "" && strings.Contains(b.context, anchor)
+		// "USD 899 2 in stock" can be 899 or 899.2. Then the shipping cost
+		// below it says nothing about the price of the product.
+		unclear = unclear || anchored && b.unclearPrice
 		sameUnit := (expectedPeriod == "" || b.period == expectedPeriod) && (expectedBasis == "" || expectedBasis == b.basis)
 		switch key {
 		case "name", "headline", "identifier", "sku", "gtin", "isbn", "mpn", "author":
@@ -427,7 +431,7 @@ func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, block
 	}
 	if f.Visible == nil {
 		f.State = "unverified"
-		if seenSubject && conflicting == 1 && !g.page.Truncated {
+		if seenSubject && conflicting == 1 && !g.page.Truncated && (key == "availability" || !unclear) {
 			f.State = "conflict"
 			f.Visible = disagreement
 			g.finding(seo.EntityFinding{Layer: "visible", Source: v.source, Field: key, Value: v.value, Visible: f.Visible, State: "review", Code: "visible_conflict", Reason: "One same-subject passage differs. Verify the entity, period and conditions against both sources."})

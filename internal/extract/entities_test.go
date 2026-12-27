@@ -194,7 +194,7 @@ func TestStockNeedsOneClearAnswer(t *testing.T) {
 // A badge can stand beside the price without a space in the source.
 func TestBadgeBesideThePrice(t *testing.T) {
 	const related = `</main><aside><a href="/paddle">Wooden paddle</a> <span>USD 149.00</span></aside>`
-	for _, own := range []string{`USD 899.00<span class="badge">In stock</span>`, `<span>In stock</span><span>USD 899.00</span>`, `In stock<span>USD 899.00</span>`, `899.00 USD<span>In stock</span>`, `USD 899.00 <a href="/shipping">Shipping policy</a></div><div>In stock</div><div>Standard shipping: USD 25.00`} {
+	for _, own := range []string{`USD 899.00<span class="badge">In stock</span>`, `<span>In stock</span><span>USD 899.00</span>`, `In stock<span>USD 899.00</span>`, `899.00 USD<span>In stock</span>`, `899.00 USD<span>in stock</span>`, `USD 899.00&nbsp;<span>In stock</span>`, `<span>In stock</span>&nbsp;USD 899.00`, `<span>In stock.</span>&nbsp;USD 899.00`, `USD 899.00 <a href="/shipping">Shipping policy</a></div><div>In stock</div><div>Standard shipping: USD 25.00`} {
 		for price, want := range map[string]string{"899.00": "matched", "500.00": "unverified"} {
 			p := entityFixture(t, []string{`{"@context":"https://schema.org","@type":"Product","name":"Kayak","offers":{"@type":"Offer","price":"` + price + `","priceCurrency":"USD","availability":"https://schema.org/InStock"}}`}, "<main><h1>Kayak</h1><div>"+own+"</div>"+related)
 			got := map[string]string{}
@@ -205,6 +205,26 @@ func TestBadgeBesideThePrice(t *testing.T) {
 			}
 			if got["price"] != want || got["availability"] != "matched" {
 				t.Error(own, price, got)
+			}
+		}
+	}
+}
+
+// An amount that cannot be read must not leave the word to the shipping cost.
+func TestUnclearPriceIsNoConflict(t *testing.T) {
+	const more = `<p><a href="/shipping">Standard shipping</a>: USD 25.00</p>`
+	for _, own := range []string{`USD 899 <span>2 in stock</span>`, `USD 899&nbsp;<span>2 in stock</span>`, `USD 899&#8201;<span>2 in stock</span>`, `USD 899<span>2 in stock</span>`, `USD 899 <sup>00</sup>`, `<s>Was USD 1,000</s></p><p>USD 899 <b>10% off</b>`} {
+		for _, price := range []string{"899.00", "8992", "899.2"} {
+			p := entityFixture(t, []string{`{"@context":"https://schema.org","@type":"Product","name":"Kayak","offers":{"@type":"Offer","price":"` + price + `","priceCurrency":"USD"}}`}, "<h1>Kayak</h1><p>"+own+"</p>"+more)
+			if f := entityFinding(p, "visible_conflict", "price"); f != nil {
+				t.Error(own, price, f.Visible.Text)
+			}
+			for _, n := range p.Nodes {
+				for _, f := range n.Fields {
+					if f.Name == "price" && f.State == "matched" && price != "899.00" {
+						t.Error("invented a price", own, price)
+					}
+				}
 			}
 		}
 	}

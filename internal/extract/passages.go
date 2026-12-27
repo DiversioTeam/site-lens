@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"strings"
+	"unicode"
 
 	"golang.org/x/net/html"
 
@@ -84,9 +85,9 @@ func (w *passageWriter) flush() {
 	}
 }
 
-// runsOn reports text without a space in front of the next one, as in 8<b>9</b>.
-// Two elements side by side can still be apart on the screen. Digits that meet
-// say nothing: the cents in 8<b>99</b> often stand higher.
+// runsOn reports a mark that belongs to the text beside it, as in 8<b>.99</b>.
+// Where letters or digits meet, the two elements can still be apart on the
+// screen: a badge beside a price, or raised cents in 8<b>99</b>.
 func runsOn(a, b *html.Node) bool {
 	inline := func(n *html.Node) bool {
 		switch n.Data {
@@ -95,15 +96,10 @@ func runsOn(a, b *html.Node) bool {
 		}
 		return false
 	}
-	if a == nil || strings.TrimRight(a.Data, " \t\r\n\f") != a.Data || strings.TrimLeft(b.Data, " \t\r\n\f") != b.Data {
+	if a == nil || strings.TrimRightFunc(a.Data, unicode.IsSpace) != a.Data || strings.TrimLeftFunc(b.Data, unicode.IsSpace) != b.Data {
 		return false
 	}
-	last, first := a.Data[len(a.Data)-1], b.Data[0]
-	if digit(last) && digit(first) {
-		return false
-	}
-	// A badge beside a price: 899.00<span>In stock</span>, or In stock<span>USD.
-	if digit(last) && letter(first) || letter(last) && digit(first) || letter(last) && letter(first) && !lower(first) {
+	if word(a.Data[len(a.Data)-1]) && word(b.Data[0]) {
 		return false
 	}
 	for a.NextSibling == nil && a.Parent != nil && inline(a.Parent) {
@@ -115,9 +111,10 @@ func runsOn(a, b *html.Node) bool {
 	return a.NextSibling == b && (a.Type == html.TextNode || b.Type == html.TextNode)
 }
 
-func digit(c byte) bool  { return '0' <= c && c <= '9' }
-func lower(c byte) bool  { return 'a' <= c && c <= 'z' }
-func letter(c byte) bool { return lower(c | 0x20) }
+// word is true for a letter of any script and for a digit.
+func word(c byte) bool {
+	return c >= 0x80 || '0' <= c && c <= '9' || 'a' <= c|0x20 && c|0x20 <= 'z'
+}
 
 func (w *passageWriter) walk(n *html.Node) {
 	if n.Type == html.TextNode {
