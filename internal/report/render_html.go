@@ -250,7 +250,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   {{with .Diff}}{{with changeLines .}}
   <section class="card"><h2>What changed</h2>
   {{range .}}<p>{{.}}</p>{{end}}
-  </section>{{end}}{{if and .ScoreUnavailableReason .A11yScoreDelta}}<p>We cannot compare the overall and search scores with the ones before. The pages open to search changed, or there were none.</p>{{else if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews differ in their pages, settings or checks, or one is unfinished.</p>{{end}}{{end}}
+  </section>{{end}}{{if and .ScoreUnavailableReason .A11yScoreDelta}}<p>We cannot compare the overall and search scores with the ones before. The pages open to search changed, or there were none.</p>{{else if and .ScoreUnavailableReason .TechnicalScoreDelta}}<p>We cannot compare the overall and accessibility scores with the ones before. A script or a style may now name a control that had no name. Check it in a browser.</p>{{else if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews differ in their pages, settings or checks, or one is unfinished.</p>{{end}}{{end}}
  <h2>What we checked</h2>
   <p>We read each page as the server sent it, before any scripts ran. We did not test speed, forms, payments or how the pages look.</p>
   <section class="grid grid-3">
@@ -463,7 +463,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
     {{with .Diff.DiscoveryNote}}<p>{{.}}</p>{{end}}
     {{with .Diff.Totals}}<p>Pages {{.BasePages}} → {{.TargetPages}} · Issues {{.BaseIssues}} → {{.TargetIssues}}</p>{{end}}
     Changes in totals · Pages {{signedDelta .Diff.SavedPagesDelta}} &middot; Broken: {{signedDelta .Diff.BrokenURLsDelta}} &middot; Issues: {{signedDelta .Diff.TotalIssuesDelta}} &middot; Overall: {{scoreDelta .Diff.OverallScoreDelta}} &middot; SEO: {{scoreDelta .Diff.SEOScoreDelta}} · Technical: {{scoreDelta .Diff.TechnicalScoreDelta}} &middot; A11y: {{scoreDelta .Diff.A11yScoreDelta}} &middot; AI/GEO: {{scoreDelta .Diff.AIGEOScoreDelta}}
-    {{if .Diff.ScoreUnavailableReason}}<p>{{if .Diff.A11yScoreDelta}}Some score{{else}}Score{{end}} changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
+    {{if .Diff.ScoreUnavailableReason}}<p>{{if or .Diff.A11yScoreDelta .Diff.TechnicalScoreDelta}}Some score{{else}}Score{{end}} changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
     <p>{{.Diff.ComparablePages}} shared HTML addresses · {{.Diff.URLCounts.FixedBroken}} broken URLs fixed · {{.Diff.URLCounts.StillBroken}} still broken · {{.Diff.URLCounts.UnobservedBroken}} broken URLs unobserved · {{.Diff.URLCounts.Moved}} moved URLs{{with .Diff.NowClosedURLs}} · {{$.Diff.URLCounts.NowClosed}} now ask for a sign-in or refuse the crawl: {{range $i, $u := .}}{{if lt $i 3}}{{if $i}}, {{end}}{{$u}}{{end}}{{end}}{{end}}</p>
     {{if .Diff.CountsTargets}}<p>Issue totals group findings. Changes count individual links and other affected items separately.</p>{{end}}
     {{with .Diff.FindingCounts}}<p>New {{index . "introduced"}} · Fixed {{index . "fixed"}} · Still there {{index . "still_failing"}} · Not looked at again {{index . "unobserved"}} · Excluded from search {{index . "excluded_from_search"}} · First seen {{index . "first_seen"}} · Moved {{index . "moved"}} · Withdrawn {{index . "withdrawn"}}</p>{{end}}

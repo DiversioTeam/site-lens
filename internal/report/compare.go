@@ -491,7 +491,7 @@ func namesOnly(code string) bool {
 func (e evidence) repaired(k FindingChange, before PageFact) string {
 	page := e.pages[k.URL]
 	switch k.Code {
-	case extract.IssueCodeUnnamedButton, extract.IssueCodeUnlabelledFormField:
+	case extract.IssueCodeUnnamedButton, extract.IssueCodeUnlabelledFormField, "placeholder_only_field":
 		was, is := before.Accessible.Controls, page.Accessible.Controls
 		if was == nil || is == nil {
 			break
@@ -499,6 +499,9 @@ func (e evidence) repaired(k FindingChange, before PageFact) string {
 		all, faults, left, unsure := was.Buttons, was.UnnamedButtons, is.Buttons, is.UnsureButtons-was.UnsureButtons
 		if k.Code != extract.IssueCodeUnnamedButton {
 			all, faults, left, unsure = was.Fields, was.UnlabelledFields, is.Fields, is.UnsureFields-was.UnsureFields
+		}
+		if k.Code == "placeholder_only_field" {
+			faults = was.PlaceholderOnly
 		}
 		switch {
 		case unsure > 0:

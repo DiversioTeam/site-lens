@@ -855,7 +855,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 				judged[n] = true
 				if accessibleName(n, labels) != "" {
 					named = append(named, target)
-				} else if nameUnsure(n) {
+				} else if nameUnsure(n, labels) {
 					judged[n] = false
 				} else {
 					unlabelledCount++

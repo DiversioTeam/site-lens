@@ -249,7 +249,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		ruleVersion = resolveReportRuleVersion(issues, evaluations)
 	}
 
-	linkRules := linkRuleVersion(issues, ruleVersion)
+	linkRules := linkRuleVersion(issues, evaluations, ruleVersion)
 
 	coverage, err := db.RunCoverage(runID)
 	if err != nil {
@@ -432,12 +432,17 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 	return snap, nil
 }
 
-// linkRuleVersion gives the rules behind the findings about links. They can run
-// again without the others.
-func linkRuleVersion(issues []seo.DetectedIssue, all string) string {
+// linkRuleVersion gives the rules behind the verdicts about links. The check for
+// broken links can run again without the others, and may then find nothing.
+func linkRuleVersion(issues []seo.DetectedIssue, evaluations []storage.IssueEvaluation, all string) string {
+	for _, e := range evaluations {
+		if e.Links {
+			return e.RuleVersion
+		}
+	}
 	var versions []string
 	for _, i := range issues {
-		if (i.Code == extract.IssueCodeBrokenInternalLink || i.Code == extract.IssueCodeInternalLinkToRedirect) && !slices.Contains(versions, i.RuleVersion) {
+		if i.Code == extract.IssueCodeBrokenInternalLink && !slices.Contains(versions, i.RuleVersion) {
 			versions = append(versions, i.RuleVersion)
 		}
 	}

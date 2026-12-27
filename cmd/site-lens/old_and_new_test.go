@@ -41,6 +41,9 @@ func TestButtonBetweenCrawls(t *testing.T) {
 		{"named by a style rule", save + `<button class="c"></button>`, save + `<style>.c::before{content:"Close"}</style><button class="c"></button>`, "unobserved"},
 		{"field, value from a script", save + `<input id="e"><input aria-label="Search">`, save + `<input id="e" v-bind="attributes"><input aria-label="Search">`, "unobserved"},
 		{"field, length from a script", save + `<input id="e"><input aria-label="Search">`, save + `<input id="e" v-bind="{ maxlength: 40 }"><input aria-label="Search">`, "still_failing"},
+		{"field, label from a style rule", save + `<label for="e" class="c"></label><input id="e">`, save + `<style>.c::before{content:"Email"}</style><label for="e" class="c"></label><input id="e">`, "unobserved"},
+		{"placeholder, name from a script", save + `<input placeholder="Email"><input aria-label="Search">`, save + `<input placeholder="Email" v-bind="attributes"><input aria-label="Search">`, "unobserved"},
+		{"placeholder, removed", save + `<input placeholder="Email"><input aria-label="Search">`, save + `<input aria-label="Search">`, "withdrawn"},
 		{"field, labelled", save + `<input id="e">`, save + `<label for="e">Email</label><input id="e">`, "fixed"},
 		{"removed", save + unnamed, save, "withdrawn"},
 		{"native, hidden text inside", save + "<button></button>", save + "<button><span hidden>Pin</span></button>", "unobserved"},
@@ -69,7 +72,7 @@ func TestButtonBetweenCrawls(t *testing.T) {
 				t.Errorf("score change %v, reason %q", diff.A11yScoreDelta, diff.ScoreUnavailableReason)
 			}
 			for _, f := range diff.FindingChanges {
-				if f.Code == "unnamed_button" || f.Code == "unlabelled_form_field" {
+				if f.Code == "unnamed_button" || f.Code == "unlabelled_form_field" || f.Code == "placeholder_only_field" {
 					got = append(got, f.Change)
 				}
 			}

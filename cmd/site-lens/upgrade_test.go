@@ -195,3 +195,29 @@ func TestOneRuleAgainOnAnOlderRun(t *testing.T) {
 		t.Errorf("%d broken, %d closed", len(data.BrokenURLs), len(data.ClosedURLs))
 	}
 }
+
+// The new check can find nothing, and an old finding about redirects can stay.
+func TestLinkRuleAgainFindsNothing(t *testing.T) {
+	t.Chdir(t.TempDir())
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			html(w, 200, `<main><h1>Tides</h1><a href="/x">X</a> <a href="/moved">Moved</a></main>`)
+		case "/x":
+			w.WriteHeader(403)
+		case "/moved":
+			http.Redirect(w, r, "/", 301)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	ordinaryCLI(t, "crawl", "run", "https://tide.test/", "--delay", "0")
+	changeSQL(t, `UPDATE issues SET rule_version='extraction-issues-v26'`, `UPDATE issue_evaluations SET rule_version='extraction-issues-v26'`)
+	if data := loadReport(t, 1, nil); len(data.BrokenURLs) != 1 || len(data.ClosedURLs) != 0 {
+		t.Errorf("before: %d broken, %d closed", len(data.BrokenURLs), len(data.ClosedURLs))
+	}
+	ordinaryCLI(t, "crawl", "issues", "--run", "1", "--rule", "broken_internal_link")
+	if data := loadReport(t, 1, nil); len(data.BrokenURLs) != 0 || len(data.ClosedURLs) != 1 {
+		t.Errorf("after: %d broken, %d closed", len(data.BrokenURLs), len(data.ClosedURLs))
+	}
+}

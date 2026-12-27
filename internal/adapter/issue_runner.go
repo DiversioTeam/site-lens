@@ -593,7 +593,7 @@ func LinksAsWritten(db *storage.DB, id int64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return oldRules(linkRuleVersion(issues, resolveReportRuleVersion(issues, evaluations))), nil
+	return oldRules(linkRuleVersion(issues, evaluations, resolveReportRuleVersion(issues, evaluations))), nil
 }
 
 type attemptTargetState struct {

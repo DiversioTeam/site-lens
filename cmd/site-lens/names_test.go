@@ -47,6 +47,12 @@ func TestNamesFromScriptsAndStyles(t *testing.T) {
 		`<button class="arrow"></button>`,
 		`<button class="kana"></button>`,
 		`<button class="kept"></button>`,
+		`<button v-bind="{ class: c, 'aria-label': l }"></button>`,
+		`<button v-bind="{ class: c, ...rest }"></button>`,
+		`<button x-bind="{ 'x-text'() { return l } }"></button>`,
+		`<button x-bind="{ ':aria-label'() { return l } }"></button>`,
+		`<label for="e" v-text="l"></label><input id="e">`,
+		`<span id="s" class="word"></span><button aria-labelledby="s"></button>`,
 		`<div role="button" [ariaLabel]="l"></div>`,
 		`<button data-bind="attr: { 'aria-label': l, id: i }"></button>`,
 		`<button>&#x2764;&#xfe0f;</button>`,
@@ -70,7 +76,9 @@ func TestNamesFromScriptsAndStyles(t *testing.T) {
 		`<button class="gone"></button>`,
 		`<button class="unseen"></button>`,
 		`<button class="quiet"></button>`,
-		`<button class="tag"></button>`,
+		`<button class="other"></button>`, // Rules that we read partly must not name everything.
+		`<button v-bind="{ id: i }"></button>`,
+		`<button v-bind="{ name: item.id, class: { title: on } }"></button>`,
 		`<button><i class="word" aria-hidden="true"></i></button>`,
 		`<button><span aria-hidden="true" v-html="svg"></span></button>`,
 		`<button><svg v-bind="icon"><path/></svg></button>`,
@@ -95,7 +103,8 @@ func TestNamesFromScriptsAndStyles(t *testing.T) {
 	)
 	add("unlabelled_link_element", "flag", `<a href="/x">&shy;</a>`, `<a href="/x" :href="u"></a>`, `<a href=""><img src="/i.png" alt=""></a>`)
 	add("unlabelled_form_field", "flag", `<input type="text" :class="c">`, `<input type="text" :value="v">`, `<textarea :value="v"></textarea>`,
-		`<select :value="v" :placeholder="p"></select>`, `<input type="text" data-bind="textInput: v">`, `<input type="checkbox" data-bind="value: v">`, `<input type="text" placeholder="&#8203;">`)
+		`<select :value="v" :placeholder="p"></select>`, `<input type="text" data-bind="textInput: v">`, `<input type="checkbox" data-bind="value: v">`, `<input type="text" placeholder="&#8203;">`,
+		`<input v-bind="{ type: 'text' }">`, `<input v-bind="{ name: item.id }">`, `<input type="text" v-bind="{ value: v }">`)
 
 	t.Chdir(t.TempDir())
 	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
