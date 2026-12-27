@@ -210,27 +210,20 @@ var (
 	digitBefore = regexp.MustCompile(`[0-9]\s*[.,]?\s*$`)
 )
 
-// signedAmount also finds an amount that names no currency code.
-var signedAmount = regexp.MustCompile(`[$€£¥]\s*[0-9]`)
+// Money in the rest of a line, once its one amount with a currency code is taken out.
+var (
+	signedAmount  = regexp.MustCompile(`\p{Sc}\s*[0-9]|[0-9]\s*\p{Sc}`)
+	codedAmount   = regexp.MustCompile(`[0-9]\s*([A-Z]{3})\b`)
+	decimalAmount = regexp.MustCompile(`[0-9]\s*[.,]\s*[0-9]{2}\b`)
+)
+
+func namesMoney(text string) bool {
+	return signedAmount.MatchString(text) || slices.ContainsFunc(codedAmount.FindAllStringSubmatch(text, -1), func(v []string) bool { return validCurrency(v[1]) })
+}
 
 func hasCurrency(amount string) bool {
 	v := entityPrice.FindStringSubmatch(amount)
 	return v != nil && validCurrency(v[1]+v[4])
-}
-
-// splitByHidden reports that a hidden part stands in the middle of a number.
-func splitByHidden(next []seo.Passage) bool {
-	hidden := false
-	for _, p := range next {
-		if digitAfter.MatchString(p.Text) {
-			return p.Hidden || hidden
-		}
-		if !p.Hidden {
-			return false
-		}
-		hidden = true
-	}
-	return false
 }
 
 func amount(raw string) string {
@@ -247,8 +240,13 @@ func amount(raw string) string {
 
 func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 	var out []visibleBlock
+	hiddenCode := false // A hidden "USD" stands in or just before this line.
 	for i, p := range passages.Items {
-		if p.Excluded || p.Hidden || p.Text == "" {
+		if p.Hidden {
+			hiddenCode = hiddenCode || validCurrency(p.Text)
+			continue
+		}
+		if p.Excluded || p.Text == "" {
 			continue
 		}
 		b := visibleBlock{p: p, words: entityWords(p.Text)}
@@ -266,13 +264,19 @@ func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 		values := entityPrice.FindAllStringIndex(p.Text, -1)
 		// "Updated DEC 25, 2026" is no price.
 		values = slices.DeleteFunc(values, func(at []int) bool { return !hasCurrency(p.Text[at[0]:at[1]]) })
-		signs := len(signedAmount.FindAllStringIndex(p.Text, -1))
-		for _, at := range values {
-			signs -= len(signedAmount.FindAllStringIndex(p.Text[at[0]:at[1]], -1))
+		// A second amount, or one without a currency code, such as "Was USD 999, now $899",
+		// leaves the price open. The sign in "$899 USD" belongs to the amount.
+		switch len(values) {
+		case 0:
+			b.unclearPrice = namesMoney(p.Text) || hiddenCode && strings.ContainsAny(p.Text, "0123456789")
+		case 1:
+			rest := p.Text[:values[0][0]] + "x" + p.Text[values[0][1]:]
+			b.unclearPrice = namesMoney(rest) || decimalAmount.MatchString(rest) || hiddenCode && strings.ContainsAny(rest, "0123456789")
+		default:
+			b.unclearPrice = true
 		}
-		// Two amounts, or one without a currency code, such as "Was USD 999, now $899".
-		b.unclearPrice = len(values) > 1 || signs > 0
-		if len(values) == 1 && signs == 0 {
+		hiddenCode = false
+		if len(values) == 1 && !b.unclearPrice {
 			start, end := values[0][0], values[0][1]
 			v := entityPrice.FindStringSubmatch(p.Text[start:end])
 			b.currency, b.price = v[1], v[2]
@@ -281,9 +285,7 @@ func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 			}
 			b.price = amount(strings.ReplaceAll(b.price, ",", ""))
 			if end+1 < len(p.Text) && p.Text[end] == ',' && p.Text[end+1] >= '0' && p.Text[end+1] <= '9' ||
-				start >= 2 && p.Text[start-1] == ',' && p.Text[start-2] >= '0' && p.Text[start-2] <= '9' ||
-				v[1] != "" && !strings.Contains(v[2], ".") && digitAfter.MatchString(p.Text[end:]) || v[1] != "" && cutDecimal.MatchString(p.Text[start:]) || v[3] != "" && digitBefore.MatchString(p.Text[:start]) ||
-				end == len(p.Text) && splitByHidden(passages.Items[i+1:]) {
+				v[1] != "" && !strings.Contains(v[2], ".") && digitAfter.MatchString(p.Text[end:]) || v[1] != "" && cutDecimal.MatchString(p.Text[start:]) || digitBefore.MatchString(p.Text[:start]) || v[3] != "" && !strings.Contains(v[3], ".") && digitAfter.MatchString(p.Text[end:]) {
 				b.currency, b.price = "", ""
 				b.unclearPrice = true
 			}

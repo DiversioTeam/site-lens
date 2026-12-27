@@ -261,6 +261,19 @@ func TestHiddenLabelKeepsThePriceLine(t *testing.T) {
 		{"<span>USD</span>" + off + "$</span><span>899.95</span>", "500.00", "unverified"},
 		{"$899.95 " + off + "USD</span>", "899.95", "unverified"},
 		{"Was USD 999.95, now $899.95", "999.95", "unverified"},
+		{"$899.95 USD, was $999.95", "899.95", "unverified"},
+		{"$899.95 USD", "899.95", "matched"},
+		{"$899.95 USD 2 in stock", "899.95", "matched"},
+		{"$999.95 USD 899.95", "999.95", "unverified"},
+		{"<del>USD 999.95</del> <ins>" + off + "USD</span> 899.95</ins>", "999.95", "unverified"},
+		{"<del>999.95 USD</del> <ins>NOW 899.95 USD</ins>", "999.95", "unverified"},
+		{"<del>999 USD</del> <ins>NOW 899 USD</ins>", "999", "unverified"},
+		{"NOW 899 USD <del>999 USD</del>", "999", "unverified"},
+		{"<del>USD 999.95</del> <ins>" + off + "USD</span> 899</ins>", "999.95", "unverified"},
+		{"₹899.95 " + off + "USD</span>", "899.95", "unverified"},
+		{"899.95 € " + off + "USD</span>", "899.95", "unverified"},
+		{"USD 899.95</p><p>In stock" + off + "0</span>", "899.95", "matched"},
+		{"USD 899" + off + "0</span>.95", "899.95", "unverified"},
 	} {
 		p := entityFixture(t, []string{`{"@context":"https://schema.org","@type":"Product","name":"Kayak","offers":{"@type":"Offer","price":"` + tc.price + `","priceCurrency":"USD"}}`}, "<h1>Kayak</h1><p>"+tc.line+"</p><p>Standard shipping: USD 25.00</p>")
 		for _, n := range p.Nodes {
@@ -270,6 +283,14 @@ func TestHiddenLabelKeepsThePriceLine(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestDollarSignBeforeAnAmountWithItsCode(t *testing.T) {
+	ld := `{"@context":"https://schema.org","@type":"Product","name":"Kayak","offers":{"@type":"Offer","price":"500.00","priceCurrency":"USD"}}`
+	p := entityFixture(t, []string{ld}, "<h1>Kayak</h1><p>Regular price $899.95 USD</p>")
+	if entityFinding(p, "visible_conflict", "price") == nil {
+		t.Error("a wrong price went missing")
 	}
 }
 
