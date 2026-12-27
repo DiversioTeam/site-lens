@@ -205,7 +205,7 @@ func stock(text string) string {
 // An amount without a currency code that entityPrice reads, such as "$899" or "NOW 899 USD".
 var (
 	signedAmount = regexp.MustCompile(`\p{Sc}\s*[0-9]|[0-9]\s*\p{Sc}`)
-	saving       = regexp.MustCompile(` (save|saves|saved|saving|savings) `)
+	saving       = regexp.MustCompile(` (save|saves|saved|saving|savings|discount) `)
 	currencyCode = regexp.MustCompile(`\b[A-Z]{3}\b`)
 	percentage   = regexp.MustCompile(`[0-9]+(?:[.,][0-9]+)?\s*%`)
 	codedAmount  = regexp.MustCompile(`[0-9]\s*([A-Z]{3})\b`)
@@ -416,8 +416,9 @@ func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, block
 			if b.availability == "" || s == "" || !agrees {
 				continue
 			}
-			matched = sameStock(b.availability, s)
-			mismatch = anchored && !matched
+			matched = b.availability == s
+			// "Large - Sold out" can be one size of a product, so it neither confirms nor contradicts OutOfStock.
+			mismatch = anchored && !sameStock(b.availability, s)
 		default:
 			at, _ := parseDirectiveDate(v.value)
 			d := at.Format(time.DateOnly)

@@ -179,7 +179,7 @@ func (w *passageWriter) walk(n *html.Node) {
 		}
 	}
 	outer := w.struck
-	w.struck = outer || name == "del" || name == "s" || name == "strike"
+	w.struck = outer || name == "del" || name == "s" || name == "strike" || strings.Contains(strings.ToLower(attr(n, "style")), "line-through")
 	for child := n.FirstChild; child != nil; child = child.NextSibling {
 		w.walk(child)
 	}
