@@ -38,6 +38,7 @@ type RunSnapshot struct {
 	State                string
 	ConfigJSON           string `json:"-"`
 	RuleVersion          string
+	LinkRules            string // rules that judged the links, if one rule ran again
 	NormalizationVersion string
 	CompletionReason     string
 	Dispositions         map[string]string

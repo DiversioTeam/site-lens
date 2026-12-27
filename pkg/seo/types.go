@@ -356,8 +356,9 @@ type ExtractedLink struct {
 type ControlNames struct {
 	PlaceholderOnly int `json:"placeholder_only,omitempty"`
 	Buttons         int `json:"buttons"`
-	// Buttons left out because a script or a style may show or name them.
+	// Controls left out because a script or a style may show or name them.
 	UnsureButtons    int `json:"unsure_buttons,omitempty"`
+	UnsureFields     int `json:"unsure_fields,omitempty"`
 	UnnamedButtons   int `json:"unnamed_buttons"`
 	Fields           int `json:"fields"`
 	UnlabelledFields int `json:"unlabelled_fields"`

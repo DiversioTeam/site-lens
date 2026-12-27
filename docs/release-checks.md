@@ -52,7 +52,8 @@ route pairs with testable outcomes on both sides, including observed errors.
 Every route is critical unless marked `optional: true`. An optional route
 still counts in the denominator and a known failure still blocks. A budget
 stop outside the cohort is acceptable. An unobserved critical route, a
-previous broken link still present but untested, or lost required provider
+previous broken link still present but untested, a broken link that the base run had
+but never tested, or lost required provider
 evidence blocks approval. Partial manifest discovery is conservative even if
 the named routes were all observed. URL identity changes need a fresh crawl.
 Use `--re-eval` to evaluate both sides under the current rules when versions

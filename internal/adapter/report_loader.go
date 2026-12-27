@@ -249,6 +249,8 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		ruleVersion = resolveReportRuleVersion(issues, evaluations)
 	}
 
+	linkRules := linkRuleVersion(issues, ruleVersion)
+
 	coverage, err := db.RunCoverage(runID)
 	if err != nil {
 		return report.RunSnapshot{}, fmt.Errorf("read run coverage: %w", err)
@@ -334,7 +336,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 			TargetURL:  normalize.RedactURL(l.TargetURL),
 			IsInternal: l.IsInternal,
 			Placement:  l.Placement,
-			AsWritten:  settings.CrawlExternal || oldRules(ruleVersion),
+			AsWritten:  settings.CrawlExternal || oldRules(linkRules),
 		})
 	}
 
@@ -389,6 +391,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		Dispositions:         dispositions,
 		NormalizationVersion: coverage.NormalizationVersion,
 		RuleVersion:          ruleVersion,
+		LinkRules:            linkRules,
 		ProjectSlug:          projectSlug,
 		ProjectName:          projectName,
 		SiteID:               site.ID,
@@ -427,6 +430,18 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		snap.CompletedAt = *run.CompletedAt
 	}
 	return snap, nil
+}
+
+// linkRuleVersion gives the rules behind the findings about links. They can run
+// again without the others.
+func linkRuleVersion(issues []seo.DetectedIssue, all string) string {
+	var versions []string
+	for _, i := range issues {
+		if (i.Code == extract.IssueCodeBrokenInternalLink || i.Code == extract.IssueCodeInternalLinkToRedirect) && !slices.Contains(versions, i.RuleVersion) {
+			versions = append(versions, i.RuleVersion)
+		}
+	}
+	return cmp.Or(strings.Join(versions, ", "), all)
 }
 
 // A scoped pass can contribute a rule version even if it left no finding.

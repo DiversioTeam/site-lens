@@ -88,7 +88,7 @@ func nativeLabels(root *html.Node, ids map[string]*html.Node) map[*html.Node]boo
 			}
 		}
 		// The standard for names reads a hidden label too, however it is hidden.
-		if target != nil && accessibleName(label, ids) != "" {
+		if target != nil && (accessibleName(label, ids) != "" || drawnName(label) != "") {
 			named[target] = true
 		}
 	}
@@ -113,6 +113,8 @@ func observeControl(n *html.Node, ids map[string]*html.Node, native map[*html.No
 	if !named && (nameUnsure(n) || spamTrap(n)) {
 		if button {
 			c.UnsureButtons++
+		} else {
+			c.UnsureFields++
 		}
 		return
 	}

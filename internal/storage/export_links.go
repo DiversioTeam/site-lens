@@ -107,8 +107,8 @@ func scanExportLink(rows *sql.Rows, id int64) (LinkExportRow, error) {
 		}
 		if len(a.Hops) > 0 {
 			last := a.Hops[len(a.Hops)-1]
+			asked = asked || a.Hops[0].StatusCode > 0
 			if last.StatusCode > 0 {
-				asked = true
 				r.WireStatus = &last.StatusCode
 			}
 			r.Conditional = last.Conditional

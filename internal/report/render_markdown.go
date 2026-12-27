@@ -228,12 +228,21 @@ func RenderMarkdown(data ReportData) string {
 		b.WriteString("## Longitudinal Crawl Trend\n\n")
 		b.WriteString("| Date | Run | Pages | Broken | Issues | Overall | SEO | A11y | AI/GEO |\n")
 		b.WriteString("|---|---:|---:|---:|---:|---:|---:|---:|---:|\n")
+		broken := false
 		for _, pt := range data.Trend {
-			fmt.Fprintf(&b, "| %s | #%d | %d | %d | %d | %s | %s | %s | %s |\n",
-				pt.Date, pt.RunID, pt.SavedPages, pt.BrokenURLs, pt.TotalIssues,
+			run := fmt.Sprintf("#%d", pt.RunID)
+			if pt.BreakReason != "" {
+				run += " ¹"
+				broken = true
+			}
+			fmt.Fprintf(&b, "| %s | %s | %d | %d | %d | %s | %s | %s | %s |\n",
+				pt.Date, run, pt.SavedPages, pt.BrokenURLs, pt.TotalIssues,
 				FormatScore(pt.Health.Overall), FormatScore(pt.Health.SEO), FormatScore(pt.Health.Accessibility), FormatScore(pt.Health.AIGEO))
 		}
 		b.WriteString("\n")
+		if broken {
+			b.WriteString("¹ Not comparable with the row before. The rules, settings or version of the crawl changed.\n\n")
+		}
 	}
 
 	if data.Analytics != nil && data.Analytics.Latest != nil {

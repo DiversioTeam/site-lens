@@ -68,7 +68,7 @@ func (db *DB) RunDiscovery(runID int64) (*seo.Discovery, error) {
 	}
 	for i := range d.Manifests {
 		m := &d.Manifests[i]
-		hide(&m.URL, &m.FinalURL, &m.Parent)
+		hide(&m.URL, &m.WrittenURL, &m.FinalURL, &m.Parent)
 	}
 	for i := range d.Memberships {
 		m := &d.Memberships[i]

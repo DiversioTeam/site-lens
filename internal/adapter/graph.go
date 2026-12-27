@@ -58,7 +58,7 @@ func AuditGraph(db *storage.DB, runID int64, snap report.RunSnapshot) (*seo.Grap
 		h, err := normalize.HTTPHost(u)
 		return err == nil && h == host
 	}
-	g := graphBuilder{audit: a, internal: internal, limit: limit, asWritten: cfg.CrawlExternal || oldRules(snap.RuleVersion)}
+	g := graphBuilder{audit: a, internal: internal, limit: limit, asWritten: cfg.CrawlExternal || oldRules(snap.LinkRules)}
 	g.coverage(cfg, snap)
 	g.documents(snap)
 	if a.Pages == 0 {
@@ -159,7 +159,7 @@ func (g *graphBuilder) destinations(snap report.RunSnapshot) {
 			results[key] = "broken" // It forwards from HTTPS to HTTP.
 			continue
 		}
-		if seo.AttemptStatus(attempt.ErrorType).IsRedirectFailure() && !oldRules(snap.RuleVersion) {
+		if seo.AttemptStatus(attempt.ErrorType).IsRedirectFailure() && !oldRules(snap.LinkRules) {
 			results[key] = "broken"
 			continue
 		}
@@ -167,7 +167,7 @@ func (g *graphBuilder) destinations(snap report.RunSnapshot) {
 			continue
 		}
 		code := *attempt.StatusCode
-		if seo.AsksForAccess(code) && !oldRules(snap.RuleVersion) {
+		if seo.AsksForAccess(code) && !oldRules(snap.LinkRules) {
 			results[key] = "closed"
 			continue
 		}

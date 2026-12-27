@@ -33,9 +33,10 @@ were added or retired.
   and they do not lower the score. A report on an older run keeps its verdict.
   A preferred address, a sitemap entry or a language version with such an answer
   counts as not verified.
-- A control has a name when `::before` or `::after` in the page's own styles adds
-  words. If a directive of Vue, Alpine, Angular or Knockout fills in the name,
-  the control is left out. Invisible characters and icon-font characters are no
+- A control is left out when `::before` or `::after` in the page's own styles may
+  add words, or when a directive of Vue, Alpine, Angular or Knockout may fill in
+  the name. Only a browser knows the result, so a comparison says "unobserved"
+  and never "fixed". Invisible characters and icon-font characters are no
   name.
 
 A page can get a finding that it did not have before, without any change to

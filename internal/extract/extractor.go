@@ -1003,11 +1003,11 @@ func presentationConflict(n *html.Node) bool {
 // Follow explicit references once. Referenced labels can be hidden, but
 // their own labelledby references cannot start another traversal.
 func accessibleName(n *html.Node, ids map[string]*html.Node) string {
-	return cmp.Or(nameFrom(n, ids, false), drawnName(n))
+	return nameFrom(n, ids, false)
 }
 
-// drawnName gives the words that style rules add, for an element that has no
-// other name.
+// drawnName gives the words that style rules may add. Only a browser knows which
+// rule wins, so they stop a warning but never prove a name.
 func drawnName(n *html.Node) string {
 	if n.Type != html.ElementNode || skippedTextElements[n.Data] {
 		return ""

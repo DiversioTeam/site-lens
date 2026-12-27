@@ -49,6 +49,39 @@ func TestReleaseAfterAnUpgrade(t *testing.T) {
 	}
 }
 
+// A larger crawl can find an old fault. That is no regression.
+func TestReleaseAfterALargerCrawl(t *testing.T) {
+	t.Chdir(t.TempDir())
+	link := `<a href="/x">Try</a>`
+	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		html(w, 200, "<main><h1>Tides</h1>"+link+"</main>")
+	})
+	ordinaryCLI(t, "crawl", "run", "https://tide.test/", "--delay", "0", "--max-urls", "1")
+	ordinaryCLI(t, "crawl", "run", "https://tide.test/", "--delay", "0")
+	link += ` <a href="/y">Also</a>`
+	ordinaryCLI(t, "crawl", "run", "https://tide.test/", "--delay", "0")
+	contract := `{"version":1,"environment":"production","base_origin":"https://tide.test","target_origin":"https://tide.test","minimum_coverage_percent":100,"routes":[{"path":"/","family":"home","owner":"web","visibility":"public"}]}`
+	if err := os.WriteFile("contract.json", []byte(contract), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ target, want, not string }{
+		{"2", "link_not_retested:/x", "New finding"},
+		{"3", "New finding on https://tide.test/ → /y", "→ /x"},
+	} {
+		out, err := command(t, "check", "--base", "1", "--target", tc.target, "--contract", "contract.json")
+		if err == nil || !strings.Contains(out, tc.want) || strings.Contains(out, tc.not) {
+			t.Errorf("run %s: %s %v", tc.target, out, err)
+		}
+	}
+	if out, err := command(t, "check", "--base", "2", "--target", "2", "--contract", "contract.json"); err == nil {
+		t.Error(out)
+	}
+}
+
 // The older version did not know every name. A name that was there before is no
 // repair, and the scores do not belong to one line.
 func TestNameThatOnlyThisVersionReads(t *testing.T) {
@@ -134,7 +167,7 @@ func TestOneRuleAgainOnAnOlderRun(t *testing.T) {
 	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/":
-			html(w, 200, `<main><h1>Tides</h1><a href="/x">X</a> <a href="http://tide.test/y">Y</a></main>`)
+			html(w, 200, `<main><h1>Tides</h1><a href="/x">X</a> <a href="http://tide.test/y">Y</a> <a href="http://tide.test/gone">Gone</a></main>`)
 		case "/x":
 			w.WriteHeader(403)
 		case "/robots.txt":
@@ -145,13 +178,20 @@ func TestOneRuleAgainOnAnOlderRun(t *testing.T) {
 	})
 	ordinaryCLI(t, "crawl", "run", "https://tide.test/", "--delay", "0")
 	ordinaryCLI(t, "report", "export-links", "--run", "1", "--out", "links.jsonl")
-	if b, err := os.ReadFile("links.jsonl"); err != nil || strings.Contains(string(b), "read_url") {
+	if b, err := os.ReadFile("links.jsonl"); err != nil || strings.Contains(string(b), `"read_url":"https://tide.test/y"`) || !strings.Contains(string(b), `"read_url":"https://tide.test/gone"`) {
 		t.Errorf("nobody asked for /y: %s %v", b, err)
 	}
 	changeSQL(t, `UPDATE issues SET rule_version='extraction-issues-v26'`, `UPDATE issue_evaluations SET rule_version='extraction-issues-v26'`)
 	ordinaryCLI(t, "crawl", "issues", "--run", "1", "--rule", "missing_title")
 	data := loadReport(t, 1, nil)
-	if len(data.BrokenURLs) != 1 || len(data.ClosedURLs) != 0 || data.Run.OldLinks != 0 {
+	if len(data.BrokenURLs) != 2 || len(data.ClosedURLs) != 0 || data.Run.OldLinks != 0 {
 		t.Errorf("%s: %d broken, %d closed, %d old links", data.Provenance.RuleVersion, len(data.BrokenURLs), len(data.ClosedURLs), data.Run.OldLinks)
+	}
+
+	// The fresh findings about links come with fresh link facts.
+	ordinaryCLI(t, "crawl", "issues", "--run", "1", "--rule", "broken_internal_link")
+	data = loadReport(t, 1, nil)
+	if len(data.BrokenURLs) != 1 || data.BrokenURLs[0].ReferringCount != 1 || len(data.ClosedURLs) != 1 {
+		t.Errorf("%d broken, %d closed", len(data.BrokenURLs), len(data.ClosedURLs))
 	}
 }

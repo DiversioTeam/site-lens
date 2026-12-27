@@ -220,7 +220,7 @@ func nameUnsure(n *html.Node) bool {
 		}) {
 		return true
 	}
-	if namedByScript(n, true) {
+	if namedByScript(n, true) || drawnName(n) != "" {
 		return true
 	}
 	if n.Data == "input" {
@@ -276,7 +276,8 @@ func boundName(n *html.Node, control bool) bool {
 		case "v-text", "v-html", "x-text", "x-html", "ng-bind", "ng-bind-html", "ng-bind-template", "[innertext]", "[innerhtml]", "[textcontent]":
 			return true
 		case "v-bind", "x-bind": // They can set any attribute.
-			if control || n.Data == "img" {
+			// An object in the page itself says which ones.
+			if (control || n.Data == "img") && (!strings.HasPrefix(strings.TrimSpace(a.Val), "{") || strings.Contains(a.Val, "...") || objectName.MatchString(a.Val)) {
 				return true
 			}
 		case "data-bind":
@@ -299,7 +300,7 @@ func boundName(n *html.Node, control bool) bool {
 		case "aria-label", "aria-labelledby", "arialabel", "arialabelledby", "arialabelledbyelements", "title":
 			return true
 		case "alt":
-			if n.Data == "img" || n.Data == "area" || n.Data == "input" {
+			if n.Data == "img" || n.Data == "area" || n.Data == "input" && strings.EqualFold(strings.TrimSpace(attr(n, "type")), "image") {
 				return true
 			}
 		case "id": // A label can point to it.
@@ -318,6 +319,8 @@ func boundName(n *html.Node, control bool) bool {
 	}
 	return false
 }
+
+var objectName = regexp.MustCompile(`(?i)(^|[\s{,'"\[:.])(aria-?label|aria-?labelledby|title|alt|id|value|placeholder|(v-|x-)?(text|html)|innertext|innerhtml|textcontent)['"\]]*\s*[:,}(]`)
 
 var knockoutAttribute = regexp.MustCompile(`(^|[\s{,'"])(aria-label|aria-labelledby|title|alt)['"]?\s*:`)
 

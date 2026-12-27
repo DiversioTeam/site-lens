@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"encoding/hex"
 	"net/url"
 	"slices"
@@ -142,10 +143,14 @@ func indexRun(run RunSnapshot) evidence {
 // linkAddress is the address that the rules of this run judged for a link, or
 // "". Before version 27 they left out the old HTTP links of an HTTPS site.
 func (e evidence) linkAddress(l LinkFact) string {
-	if v := extract.OldestRules(e.ruleVersion()); !l.IsInternal && v > 0 && v < 27 {
+	if v := e.linkRules(); !l.IsInternal && v > 0 && v < 27 {
 		return ""
 	}
 	return l.ReadURL()
+}
+
+func (e evidence) linkRules() int {
+	return extract.OldestRules(cmp.Or(e.run.LinkRules, e.ruleVersion()))
 }
 
 func (e evidence) ruleVersion() string {
@@ -269,7 +274,7 @@ func (a AttemptFact) refused() bool {
 // Nobody can tell from outside whether its page works. Before version 27 the
 // rules called it broken.
 func (e evidence) closed(a AttemptFact) bool {
-	v := extract.OldestRules(e.ruleVersion())
+	v := e.linkRules()
 	return seo.AsksForAccess(a.status()) && (v == 0 || v >= 27)
 }
 

@@ -38,7 +38,10 @@ func TestButtonBetweenCrawls(t *testing.T) {
 	for _, tc := range []struct{ name, before, after, want string }{
 		{"named", save + unnamed, save + `<div role="button" tabindex="0">Pin</div>`, "fixed"},
 		{"hidden text inside", save + unnamed, save + `<div role="button" tabindex="0"><span hidden>Pin</span></div>`, "unobserved"},
-		{"named by a style rule", save + `<button class="c"></button>`, save + `<style>.c::before{content:"Close"}</style><button class="c"></button>`, "fixed"},
+		{"named by a style rule", save + `<button class="c"></button>`, save + `<style>.c::before{content:"Close"}</style><button class="c"></button>`, "unobserved"},
+		{"field, value from a script", save + `<input id="e"><input aria-label="Search">`, save + `<input id="e" v-bind="attributes"><input aria-label="Search">`, "unobserved"},
+		{"field, length from a script", save + `<input id="e"><input aria-label="Search">`, save + `<input id="e" v-bind="{ maxlength: 40 }"><input aria-label="Search">`, "still_failing"},
+		{"field, labelled", save + `<input id="e">`, save + `<label for="e">Email</label><input id="e">`, "fixed"},
 		{"removed", save + unnamed, save, "withdrawn"},
 		{"native, hidden text inside", save + "<button></button>", save + "<button><span hidden>Pin</span></button>", "unobserved"},
 		{"native, named", save + "<button></button>", save + "<button>Pin</button>", "fixed"},
@@ -61,8 +64,12 @@ func TestButtonBetweenCrawls(t *testing.T) {
 			body = tc.after
 			ordinaryCLI(t, "crawl", "run", "https://tide.test/", "--delay", "0")
 			var got []string
-			for _, f := range loadReport(t, 2, new(int64(1))).Diff.FindingChanges {
-				if f.Code == "unnamed_button" {
+			diff := loadReport(t, 2, new(int64(1))).Diff
+			if tc.want == "unobserved" && (diff.A11yScoreDelta != nil || diff.ScoreUnavailableReason == "") {
+				t.Errorf("score change %v, reason %q", diff.A11yScoreDelta, diff.ScoreUnavailableReason)
+			}
+			for _, f := range diff.FindingChanges {
+				if f.Code == "unnamed_button" || f.Code == "unlabelled_form_field" {
 					got = append(got, f.Change)
 				}
 			}
@@ -107,7 +114,7 @@ func TestOlderCaptureHasNoVerdict(t *testing.T) {
 	ordinaryCLI(t, "crawl", "issues", "--run", "2")
 	diff = loadReport(t, 2, new(int64(1))).Diff
 	for _, f := range diff.FindingChanges {
-		if f.Change == "fixed" || f.Change == "withdrawn" {
+		if f.Change == "fixed" || f.Change == "withdrawn" || f.Change == "introduced" {
 			t.Errorf("%s counts as %s", f.Code, f.Change)
 		}
 	}

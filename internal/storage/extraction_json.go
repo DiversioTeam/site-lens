@@ -98,7 +98,7 @@ func (p SavedPage) ExtractionPayloads() (ExtractionPayloads, error) {
 	if accessibility.Capture > seo.CaptureVersion {
 		return ExtractionPayloads{}, fmt.Errorf("accessibility_json: %w", ErrUnknownField)
 	}
-	if c := accessibility.Controls; c != nil && (c.UnsureButtons < 0 || c.UnnamedButtons < 0 || c.UnnamedButtons > c.Buttons || c.UnlabelledFields < 0 || c.UnlabelledFields > c.Fields || c.PlaceholderOnly < 0 || c.PlaceholderOnly > c.Fields-c.UnlabelledFields || c.HiddenButtons < 0 || c.HiddenButtons > c.UnnamedButtons || c.HiddenFields < 0 || c.HiddenFields > c.UnlabelledFields) {
+	if c := accessibility.Controls; c != nil && (c.UnsureButtons < 0 || c.UnsureFields < 0 || c.UnnamedButtons < 0 || c.UnnamedButtons > c.Buttons || c.UnlabelledFields < 0 || c.UnlabelledFields > c.Fields || c.PlaceholderOnly < 0 || c.PlaceholderOnly > c.Fields-c.UnlabelledFields || c.HiddenButtons < 0 || c.HiddenButtons > c.UnnamedButtons || c.HiddenFields < 0 || c.HiddenFields > c.UnlabelledFields) {
 		return ExtractionPayloads{}, fmt.Errorf("accessibility_json: invalid control counts")
 	}
 	if n := accessibility.HiddenLinksCount; n < 0 || n > accessibility.UnlabelledLinksCount {

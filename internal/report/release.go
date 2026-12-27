@@ -138,6 +138,7 @@ type releaseEvidence struct {
 	indexing  map[string]seo.IndexingDecision
 	findings  map[string]map[string][]string
 	providers map[string][]seo.ProviderDecision
+	untested  map[string]map[string]bool // links of a page that the crawl did not settle
 }
 
 func releaseInputs(run RunSnapshot, origin string) (releaseEvidence, error) {
@@ -166,6 +167,25 @@ func releaseInputs(run RunSnapshot, origin string) (releaseEvidence, error) {
 		}
 		values := e.findings[k.URL]
 		values[k.Code] = append(values[k.Code], relativeTo(origin, k.Target))
+	}
+	e.untested = map[string]map[string]bool{}
+	for _, l := range run.Links {
+		read := l.TargetURL
+		if !l.IsInternal {
+			read = normalize.SecureKey(l.SourceURL, l.TargetURL)
+		}
+		if read == "" {
+			continue
+		}
+		link, known := e.links[l.SourceURL][read]
+		if known && e.linkObserved(extract.IssueCodeBrokenInternalLink, read, link) {
+			continue
+		}
+		key := releaseKey(l.SourceURL)
+		if e.untested[key] == nil {
+			e.untested[key] = map[string]bool{}
+		}
+		e.untested[key][relativeTo(origin, read)] = true
 	}
 	if run.ProviderPolicy != nil {
 		for _, d := range run.ProviderPolicy.Decisions {
@@ -380,7 +400,8 @@ func (d *ReleaseDecision) checkNewIssues(base, target releaseRouteEvidence) {
 		}
 		slices.Sort(after)
 		for _, v := range slices.Compact(after) {
-			if code == extract.IssueCodeBrokenInternalLink && !previous[v] && base.leftOut(v) {
+			if code == extract.IssueCodeBrokenInternalLink && !previous[v] && base.untested[base.key][v] {
+				// The link was there before, and it may have been broken then.
 				d.Unknown = append(d.Unknown, "link_not_retested:"+v)
 				continue
 			}
@@ -396,22 +417,6 @@ func (d *ReleaseDecision) checkNewIssues(base, target releaseRouteEvidence) {
 			}
 		}
 	}
-}
-
-// leftOut reports an old http:// link that the page had before, in a crawl by an
-// older version that did not follow it. The link may have been broken then.
-func (e releaseRouteEvidence) leftOut(target string) bool {
-	if p, ok := e.pages[e.key]; !ok || p.Accessible.Capture >= 27 {
-		return false
-	}
-	return slices.ContainsFunc(e.run.Links, func(l LinkFact) bool {
-		read := normalize.SecureKey(l.SourceURL, l.TargetURL)
-		if l.IsInternal || read == "" || releaseKey(l.SourceURL) != e.key || relativeTo(e.runInfo.Origin, read) != target {
-			return false
-		}
-		link, known := e.links[e.key][read]
-		return !known || !e.linkObserved(extract.IssueCodeBrokenInternalLink, read, link)
-	})
 }
 
 // delivered looks at the title itself where the rules leave the finding out. A

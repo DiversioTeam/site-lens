@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 // IssueEvaluation records which rules ran even when they found nothing.
@@ -79,17 +81,17 @@ func (db *DB) ListIssueEvaluations(runID int64) ([]IssueEvaluation, error) {
 	return records, rows.Err()
 }
 
-// IssueRuleVersions lists the rule versions of the findings that a run has.
-func (db *DB) IssueRuleVersions(runID int64) ([]string, error) {
-	rows, err := db.conn.Query("SELECT DISTINCT COALESCE(rule_version,'') FROM issues WHERE run_id=? ORDER BY 1", runID)
+// IssueRuleVersions lists each code that a run has with its rule version.
+func (db *DB) IssueRuleVersions(runID int64) ([]seo.DetectedIssue, error) {
+	rows, err := db.conn.Query("SELECT DISTINCT issue_code, COALESCE(rule_version,'') FROM issues WHERE run_id=? ORDER BY 1, 2", runID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var versions []string
+	var versions []seo.DetectedIssue
 	for rows.Next() {
-		var v string
-		if err := rows.Scan(&v); err != nil {
+		var v seo.DetectedIssue
+		if err := rows.Scan(&v.Code, &v.RuleVersion); err != nil {
 			return nil, err
 		}
 		versions = append(versions, v)

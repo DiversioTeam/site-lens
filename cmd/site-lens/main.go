@@ -64,6 +64,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/DiversioTeam/site-lens/internal/adapter"
 	"github.com/DiversioTeam/site-lens/internal/config"
@@ -731,7 +732,7 @@ var reservedName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9])(
 // checkNewSlug also refuses what Windows does not allow in a folder name.
 // Projects from older versions can have a colon and keep working.
 func checkNewSlug(slug string) error {
-	if !validProjectSlug(slug) || strings.ContainsAny(slug, `:*?"<>|`) || strings.TrimRight(slug, ". ") != slug || reservedName.MatchString(slug) {
+	if !validProjectSlug(slug) || strings.ContainsAny(slug, `:*?"<>|`) || strings.ContainsFunc(slug, unicode.IsControl) || strings.TrimRight(slug, ". ") != slug || reservedName.MatchString(slug) {
 		return fmt.Errorf("%q cannot be a project folder. Use letters, digits and hyphens in the slug, such as my-site", slug)
 	}
 	return nil

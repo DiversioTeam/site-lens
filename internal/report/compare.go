@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
 	"net/url"
@@ -115,6 +116,11 @@ func compare(base, target evidence) RunDiff {
 		diff.A11yScoreDelta = new(*after.Accessibility - *before.Accessibility)
 		if diff.SEOScoreDelta != nil && before.AIGEO != nil && after.AIGEO != nil {
 			diff.AIGEOScoreDelta = new(*after.AIGEO - *before.AIGEO)
+		}
+		// A warning that only became uncertain must not look like progress.
+		if *after.Accessibility > *before.Accessibility && slices.ContainsFunc(diff.FindingChanges, func(k FindingChange) bool { return namesOnly(k.Code) && k.Change == "unobserved" }) {
+			diff.A11yScoreDelta, diff.OverallScoreDelta = nil, nil
+			diff.ScoreUnavailableReason = cmp.Or(diff.ScoreUnavailableReason, "A script or a style rule may name a control that had no name. Check it in a browser")
 		}
 	}
 	return diff
@@ -477,21 +483,27 @@ func (e evidence) capturedLess(later evidence, url string) bool {
 }
 
 func namesOnly(code string) bool {
-	return code == extract.IssueCodeUnnamedButton || code == extract.IssueCodeUnlabelledLink || code == extract.IssueCodeUnlabelledFormField
+	return code == extract.IssueCodeUnnamedButton || code == extract.IssueCodeUnlabelledLink || code == extract.IssueCodeUnlabelledFormField || code == "placeholder_only_field"
 }
 
-// repaired checks a repair that another part of the page can feign. Buttons are
+// repaired checks a repair that another part of the page can feign. Controls are
 // only counted, and links to a script share one address.
 func (e evidence) repaired(k FindingChange, before PageFact) string {
 	page := e.pages[k.URL]
 	switch k.Code {
-	case extract.IssueCodeUnnamedButton:
+	case extract.IssueCodeUnnamedButton, extract.IssueCodeUnlabelledFormField:
 		was, is := before.Accessible.Controls, page.Accessible.Controls
+		if was == nil || is == nil {
+			break
+		}
+		all, faults, left, unsure := was.Buttons, was.UnnamedButtons, is.Buttons, is.UnsureButtons-was.UnsureButtons
+		if k.Code != extract.IssueCodeUnnamedButton {
+			all, faults, left, unsure = was.Fields, was.UnlabelledFields, is.Fields, is.UnsureFields-was.UnsureFields
+		}
 		switch {
-		case was == nil || is == nil:
-		case is.UnsureButtons > was.UnsureButtons:
+		case unsure > 0:
 			return "unobserved"
-		case is.Buttons-(was.Buttons-was.UnnamedButtons) < was.UnnamedButtons:
+		case left-(all-faults) < faults:
 			return "withdrawn"
 		}
 	case extract.IssueCodeUnlabelledLink:
@@ -722,8 +734,8 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 			continue
 		}
 		k.URL = u
-		if namesOnly(k.Code) && base.capturedLess(target, u) {
-			add(k, "first_seen") // The base may have had it without a check.
+		if namesOnly(k.Code) && (base.capturedLess(target, u) || target.capturedLess(base, u)) {
+			add(k, "first_seen") // The other crawl judged names in another way.
 			continue
 		}
 		switch base.missingFinding(k, base.run.Exhausted() || base.knows(target.pages)) {
