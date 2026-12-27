@@ -8,6 +8,9 @@
 - `stakeholder.html` and `technical.html` have a content security policy. The browser loads nothing from outside and runs only the filter script of the technical report.
 - `analytics summary --format markdown` gives a heading and a list.
 - A new project for an address with a port, such as `localhost:8080`, gets a folder name without a colon, because Windows does not allow one. Projects you already have keep their names.
+- `query --status error` no longer lists an address that answered 429, as `broken` and `audit` already did. `--status rate_limited` lists it.
+- `crawl resume` on a finished run says why the run ended and what to do. It only said "must be paused".
+- The line with route counts in the reports leaves out zeros. "0 consistent" looked like a verdict on a site that gave nothing to compare.
 
 ## 0.4.1 · 2026-12-27
 

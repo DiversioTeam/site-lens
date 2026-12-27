@@ -117,6 +117,9 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 		return fmt.Errorf("crawl resume: there is no run %d in this database (%s). Check --db and --run", id, db.Path())
 	}
 	ended := run.State == "failed" || run.State == "stopped"
+	if run.State == string(seo.RunCompleted) {
+		return finishedRun(db, run)
+	}
 	if run.State != string(seo.RunPaused) && !ended {
 		return fmt.Errorf("crawl resume: run %d must be paused", id)
 	}
@@ -269,6 +272,35 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 		return db.UpdateDiscovery(id, discovery)
 	}
 	return executeCrawl(ctx, db, cfg, run, *settings, scheduler, renderer, priorities, progress, audit)
+}
+
+// finishedRun says why a finished run cannot be resumed and what to do instead.
+func finishedRun(db *storage.DB, run *storage.Run) error {
+	coverage, err := db.RunCoverage(run.ID)
+	if err != nil {
+		return err
+	}
+	settings, err := storage.UnmarshalConfig(run.ConfigJSON)
+	if err != nil {
+		return err
+	}
+	progress := seo.SummarizeCrawl(run.Scheduled, run.Attempted, run.SavedPages, coverage.CompletionReason, coverage.Dispositions)
+	not, err := db.NotFailed(run.ID)
+	if err != nil {
+		return err
+	}
+	why := "There is nothing left to read"
+	switch {
+	case progress.Reason == "budget" && progress.Waiting > 0 && settings.MaxURLs > 0 && run.Attempted >= settings.MaxURLs:
+		why = fmt.Sprintf("It reached --max-urls %d. To read more, start a new crawl with a higher number", settings.MaxURLs)
+	case progress.Reason == "budget" && len(progress.Notices) > 0:
+		why = strings.TrimSuffix(strings.Join(progress.Notices, " "), ".")
+	case progress.Reason == "budget":
+		why = "It reached a limit on requests or time. To read more, raise max_requests, max_requests_per_origin or max_duration_seconds and start a new crawl"
+	case progress.Reason == "rate_limited" || not.Later > 0:
+		why = "The site limited requests. Start a new crawl later"
+	}
+	return fmt.Errorf("crawl resume: run %d is finished and cannot continue. %s", run.ID, why)
 }
 
 func matchesSavedSeed(domain string, cfg seo.RuntimeConfig) bool {

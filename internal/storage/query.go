@@ -122,7 +122,7 @@ func (db *DB) QueryAttempts(id int64, status, contains string, limit int) ([]URL
  WHEN error_type='out_of_scope' AND ?4 IN ('broken','error','blocked') THEN lens_fails(error_type,status_code,raw_url,` + hops + `)=(?4!='blocked')
  WHEN error_type IN ('budget_exceeded','robots_unavailable','robots_denied','filtered_out','out_of_scope','rate_limited')
  THEN ?4 IN ('blocked',error_type) OR status_code/100 BETWEEN 4 AND 5 AND ?4 IN (CAST(status_code AS TEXT),(status_code/100)||'xx')
- WHEN ?4='broken' AND status_code=429 THEN 0
+ WHEN ?4 IN ('broken','error') AND status_code=429 THEN 0
  WHEN ?4 IN ('broken','error') THEN status_code IS NULL OR status_code>=400 OR error_type IN ('redirect_loop','redirect_limit','invalid_redirect','extraction_failed')
  WHEN status_code IS NULL THEN ?4 IN ('network','0')
  WHEN ?4 IN ('2xx','3xx','4xx','5xx') THEN (status_code/100)||'xx'=?4
