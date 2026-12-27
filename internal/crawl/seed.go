@@ -139,6 +139,20 @@ func (look *Scheduler) LookupSeed(ctx context.Context, seed string, base http.Ro
 	return result.FinalURL
 }
 
+// plainHost spells the host the way the caller stores an accepted address: in
+// lowercase and without the usual port.
+func plainHost(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	host, err := normalize.HTTPHost(u)
+	if err != nil || host == u.Host {
+		return raw
+	}
+	return strings.Replace(raw, "//"+u.Host, "//"+host, 1)
+}
+
 // BindSeed updates the origin after the caller accepts a redirect.
 // Call before adding any URLs or starting workers.
 func (s *Scheduler) BindSeed(cfg seo.RuntimeConfig) error {
@@ -149,7 +163,16 @@ func (s *Scheduler) BindSeed(cfg seo.RuntimeConfig) error {
 	if a := s.seedResult; a != nil {
 		if cfg.RevalidateRunID != 0 {
 			s.seedResult = nil
-		} else if cfg.SeedURL == normalize.RedactURL(a.FinalURL) && a.RawURL != a.FinalURL {
+		} else if cfg.SeedURL == normalize.RedactURL(plainHost(a.FinalURL)) && a.RawURL != a.FinalURL {
+			a.FinalURL = plainHost(a.FinalURL)
+			final, _ := url.Parse(a.FinalURL)
+			home, homeErr := requestOrigin(final)
+			for _, h := range a.Hops[:len(a.Hops)-1] {
+				next, _ := url.Parse(h.RequestURL)
+				if origin, err := requestOrigin(next); err == nil && homeErr == nil && origin == home && h.StatusCode/100 == 3 {
+					s.seedVia = append(s.seedVia, h.RequestURL)
+				}
+			}
 			a.RawURL = a.FinalURL
 			a.RedirectChain = nil
 			last := a.Hops[len(a.Hops)-1]

@@ -346,7 +346,7 @@ func TestRecoveryAsksFirst(t *testing.T) {
 	// The plan changes nothing. A write that fails while the run resumes keeps
 	// every page too, and the same plan works once the disk does.
 	cp, plan, err := f.db.PlanRecovery(f.id, accept)
-	if err != nil || plan == nil || plan.Pages != 1 || plan.Errors != 0 || !reflect.DeepEqual(plan.Requests, []string{later + "?1", later, social}) {
+	if err != nil || plan == nil || plan.Pages != 1 || plan.Answers != 3 || plan.Attempts != 1 || !reflect.DeepEqual(plan.Requests, []string{later + "?1", later, social}) {
 		t.Fatal(plan, err)
 	}
 	if _, err := f.db.conn.Exec("CREATE TRIGGER full BEFORE UPDATE OF resumed_at ON runs BEGIN SELECT RAISE(ABORT,'disk full'); END"); err != nil {
@@ -373,7 +373,7 @@ func TestRecoveryAsksFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := f.db.RecoverRun(f.id, accept)
-	if err != nil || got == nil || got.Pages != 0 || got.Errors != 0 || len(got.Requests) != 0 {
+	if err != nil || got == nil || got.Pages != 0 || got.Answers != 0 || len(got.Requests) != 0 {
 		t.Fatal(got, err)
 	}
 	f.check(t, f.db, true)

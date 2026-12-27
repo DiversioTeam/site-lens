@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"strings"
+	"unicode"
 
 	"golang.org/x/net/html"
 
@@ -20,8 +21,9 @@ type passageWriter struct {
 	set       seo.PassageSet
 	remaining int
 	base      string
-	text      strings.Builder
+	text      *strings.Builder
 	last      *html.Node // the last text in this passage
+	struck    bool       // inside <del> or <s>
 	current   seo.Passage
 }
 
@@ -41,7 +43,7 @@ func sourceDate(tags []seo.MetaTag) string {
 }
 
 func extractPassages(root *html.Node, baseURL, locale string, tags []seo.MetaTag, limit int) *seo.PassageSet {
-	w := passageWriter{remaining: limit, base: baseURL}
+	w := passageWriter{remaining: limit, base: baseURL, text: new(strings.Builder)}
 	w.current = seo.Passage{Kind: "body", Locale: locale, SourceDate: sourceDate(tags)}
 	body := findElement(root, "body")
 	if body == nil {
@@ -60,7 +62,7 @@ func (w *passageWriter) flush() {
 	text := normalize.Redact(w.text.String())
 	w.text.Reset()
 	item := w.current
-	w.current.Links = nil
+	w.current.Links, w.current.Struck = nil, false
 	if len(w.set.Items) >= maxPassages || len(text) > w.remaining || len(text) > maxPassageBytes {
 		// Never present a truncated price, qualifier or negation as a quote.
 		w.set.Truncated = true
@@ -84,21 +86,21 @@ func (w *passageWriter) flush() {
 	}
 }
 
-// runsOn reports text without a space in front of the next one, as in 8<b>9</b>.
-// Two elements side by side can still be apart on the screen. Digits that meet
-// say nothing: the cents in 8<b>99</b> often stand higher.
+// runsOn reports a mark that belongs to the text beside it, as in 8<b>.99</b>.
+// Where letters or digits meet, the two elements can still be apart on the
+// screen: a badge beside a price, or raised cents in 8<b>99</b>.
 func runsOn(a, b *html.Node) bool {
 	inline := func(n *html.Node) bool {
 		switch n.Data {
-		case "span", "b", "i", "em", "strong", "small", "u", "mark", "abbr", "font":
+		case "span", "b", "i", "em", "strong", "small", "u", "mark", "abbr", "font", "sup", "sub":
 			return n.Type == html.ElementNode
 		}
 		return false
 	}
-	if a == nil || strings.TrimRight(a.Data, " \t\r\n\f") != a.Data || strings.TrimLeft(b.Data, " \t\r\n\f") != b.Data {
+	if a == nil || strings.TrimRightFunc(a.Data, unicode.IsSpace) != a.Data || strings.TrimLeftFunc(b.Data, unicode.IsSpace) != b.Data {
 		return false
 	}
-	if digit(a.Data[len(a.Data)-1]) && digit(b.Data[0]) {
+	if word(a.Data[len(a.Data)-1]) && word(b.Data[0]) {
 		return false
 	}
 	for a.NextSibling == nil && a.Parent != nil && inline(a.Parent) {
@@ -110,7 +112,10 @@ func runsOn(a, b *html.Node) bool {
 	return a.NextSibling == b && (a.Type == html.TextNode || b.Type == html.TextNode)
 }
 
-func digit(c byte) bool { return '0' <= c && c <= '9' }
+// word is true for a letter of any script and for a digit.
+func word(c byte) bool {
+	return c >= 0x80 || '0' <= c && c <= '9' || 'a' <= c|0x20 && c|0x20 <= 'z'
+}
 
 func (w *passageWriter) walk(n *html.Node) {
 	if n.Type == html.TextNode {
@@ -119,6 +124,7 @@ func (w *passageWriter) walk(n *html.Node) {
 				w.text.WriteByte(' ')
 			}
 			w.text.WriteString(part)
+			w.current.Struck = w.current.Struck || w.struck && strings.ContainsAny(part, "0123456789")
 			w.last = n
 		}
 		return
@@ -143,7 +149,13 @@ func (w *passageWriter) walk(n *html.Node) {
 	language := firstAttr(n, "lang", "xml:lang")
 	hidden := w.current.Hidden || isConcealed(n) || visuallyHidden(n)
 	boundary := block || hidden != w.current.Hidden || hasAttr(n, "data-nosnippet") || language != "" && !strings.EqualFold(language, locale)
-	if boundary {
+	// Nobody sees a hidden label inside a line, so it does not cut the line:
+	// <del>USD 999</del> <span hidden>Sale price</span> <ins>USD 899</ins>.
+	line, last, links, struck := w.text, w.last, w.current.Links, w.current.Struck
+	aside := hidden && !wasHidden && !block
+	if aside {
+		w.text, w.current.Links, w.current.Struck = new(strings.Builder), nil, false
+	} else if boundary {
 		w.flush()
 	}
 	if block {
@@ -166,11 +178,17 @@ func (w *passageWriter) walk(n *html.Node) {
 			w.current.Links = append(w.current.Links, normalize.RedactURL(u))
 		}
 	}
+	outer := w.struck
+	w.struck = outer || name == "del" || name == "s" || name == "strike" || strings.Contains(strings.ToLower(attr(n, "style")), "line-through")
 	for child := n.FirstChild; child != nil; child = child.NextSibling {
 		w.walk(child)
 	}
+	w.struck = outer
 	if boundary {
 		w.flush()
+	}
+	if aside {
+		w.text, w.last, w.current.Links, w.current.Struck = line, last, links, struck
 	}
 	if name == "table" {
 		w.current.TableHeader = previousHeader

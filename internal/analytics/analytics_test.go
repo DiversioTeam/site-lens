@@ -180,3 +180,45 @@ func TestTrendNeedsOneProperty(t *testing.T) {
 		}
 	}
 }
+
+// The second import of a month replaces the first.
+func TestOneSnapshotForEachPeriod(t *testing.T) {
+	var snaps []seo.AnalyticsSnapshot
+	for i, in := range []struct{ month, metrics string }{{"07", `{"sessions":3}`}, {"08", `{"sessions":5}`}, {"08", `{"sessions":6,"clicks":0}`}} {
+		s, err := ParseSnapshotJSON(fmt.Appendf(nil, `{"source":"ga4","period_start":"2026-%s-01","period_end":"2026-%s-31","metrics":%s}`, in.month, in.month, in.metrics), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.ID = int64(i + 1)
+		snaps = append(snaps, s)
+	}
+	got := SummarizeLongitudinal(snaps)
+	if got.SnapshotCount != 2 || got.Latest.ID != 3 || got.Deltas != nil || got.Previous != nil {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestMeasuredRateStays(t *testing.T) {
+	for metrics, want := range map[string]float64{`{"ai_referral_sessions":80,"ai_referral_key_events":5,"ai_referral_conversion_rate":0}`: 0, `{"ai_referral_sessions":80,"ai_referral_key_events":4}`: 0.05} {
+		s, err := ParseSnapshotJSON([]byte(`{"source":"ga4","period_start":"2026-08-01","period_end":"2026-08-31","metrics":`+metrics+`}`), "")
+		if err != nil || s.Metrics.AIReferralConvRate != want {
+			t.Error(metrics, s.Metrics.AIReferralConvRate, err)
+		}
+	}
+}
+
+// Half a month is no month before.
+func TestTrendSkipsOverlappingPeriods(t *testing.T) {
+	var snaps []seo.AnalyticsSnapshot
+	for i, in := range [][3]string{{"2026-07-01", "2026-07-31", "500"}, {"2026-07-03", "2026-08-01", "700"}, {"2026-08-01", "2026-08-29", "900"}, {"2026-08-01", "2026-08-31", "960"}} {
+		s, err := ParseSnapshotJSON(fmt.Appendf(nil, `{"source":"gsc","period_start":%q,"period_end":%q,"metrics":{"clicks":%s,"impressions":2000}}`, in[0], in[1], in[2]), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.ID = int64(i + 1)
+		snaps = append(snaps, s)
+	}
+	if got := SummarizeLongitudinal(snaps); got.Previous == nil || got.Previous.ID != 1 || *got.Deltas.Clicks != 460 {
+		t.Errorf("%+v", got)
+	}
+}

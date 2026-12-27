@@ -119,6 +119,7 @@ type Scheduler struct {
 	sampleEntries int
 	budgetSkipped int
 	seedResult    *FetchResult
+	seedVia       []string                         // addresses of the new site that the seed went through
 	privateAccess map[string][]seo.AICrawlerPolicy // guarded by robots.mu
 	// Discovery producers may perform network work. Never hold mu while reading a manifest.
 	discoveryMu   sync.Mutex

@@ -98,6 +98,11 @@ func hideUserInfo(s string, one bool) string {
 	}
 	return userInfo.ReplaceAllStringFunc(s, func(match string) string {
 		start := strings.Index(match, "//") + 2
+		// In ?to=https://a.test&contact=info@b.test the next parameter begins
+		// before the @. A name with a password has its colon first.
+		if name, _, ok := strings.Cut(match[start:], "&"); one && ok && !strings.Contains(name, ":") {
+			return match
+		}
 		if besideEmail(match[start:len(match)-1], one) {
 			return match
 		}
@@ -197,12 +202,15 @@ func secretStart(part string, encoded bool) int {
 		start += len(name) + 1
 		// Another pair can stand in front of it, as in mode=1,token=secret.
 		name = unescape(name)
-		name = name[strings.LastIndexAny(name, ",;:|+ ")+1:]
+		name = name[strings.LastIndexAny(name, pairStart)+1:]
 		if credential(name, value) {
 			return start
 		}
 	}
 }
+
+// pairStart lists what can stand in front of a name inside a value.
+const pairStart = ",;:|+ \t\r\n{(['\""
 
 func secretName(name, value string) bool {
 	key, err := url.QueryUnescape(name)
@@ -238,6 +246,7 @@ func encodedSecret(value string, one bool) bool {
 						break
 					}
 					start, v = start+len(key)+1, rest
+					key = key[strings.LastIndexAny(key, pairStart)+1:]
 					if credential(key, v) && field[start:] != opaque(field[start:]) {
 						return true
 					}

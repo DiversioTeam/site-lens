@@ -32,6 +32,7 @@ func TestSchemaTypes(t *testing.T) {
 	for body, want := range map[string]bool{
 		`<div vocab="https://schema.org/"><span typeof="Article"></span></div>`:    true,
 		`<meta itemscope itemtype="https://schema.org/Article">`:                   true,
+		`<meta itemscope itemtype="https://www.schema.org/Article">`:               true,
 		`<div typeof="schema:Article"></div>`:                                      true,
 		`<div prefix="schema: https://other.test/" typeof="schema:Article"></div>`: false,
 		`<div itemtype="https://schema.org.other.test/Article"></div>`:             false,
@@ -543,17 +544,18 @@ func TestClosedCopiesAreHints(t *testing.T) {
 
 func TestFrameworkTemplatesInScripts(t *testing.T) {
 	for markup, leaks := range map[string]bool{
-		`<h1>Offers for {{ customer }}</h1>`:                                                                   true,
-		`<div id="app"><h1>Offers for {{ customer }}</h1></div><script src="/app.js"></script>`:                false,
-		`<div id="app"><h1>Offers for {{ customer }}</h1></div>`:                                               true,
-		`<div id="app" data-reactroot><h1>Offers for {{ customer }}</h1></div><script src="/app.js"></script>`: true,
-		`<h1>Offers for {{ customer }}</h1><script type="text/x-template"><p>x</p></script>`:                   false,
-		`<h1>Offers for {{ customer }}</h1><script type="text/template"><p>x</p></script>`:                     false,
-		`<h1>Offers for {{ customer }}</h1><script type="text/mustache"><p>x</p></script>`:                     false,
-		`<h1>Offers for {{ customer }}</h1><script type="text/x-handlebars-template"><p>x</p></script>`:        false,
-		`<h1>Offers for {{ customer }}</h1><script type="text/ng-template"><p>x</p></script>`:                  false,
-		`<h1>Offers for {{ customer }}</h1><script type="text/javascript">run()</script>`:                      true,
-		`<title>Offers for {{ customer }}</title><script type="text/x-template"><p>x</p></script>`:             true,
+		`<h1>Offers for {{ customer }}</h1>`:                                                                                           true,
+		`<div id="app"><h1>Offers for {{ customer }}</h1></div><script src="/app.js"></script>`:                                        false,
+		`<div id="app"><h1>Offers for {{ customer }}</h1></div>`:                                                                       true,
+		`<div id="app" data-reactroot><h1>Offers for {{ customer }}</h1></div><script src="/app.js"></script>`:                         true,
+		`<h1>Offers for {{ customer }}</h1><script type="text/x-template"><p>x</p></script><script src="/app.js"></script>`:            false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/template"><p>x</p></script><script src="/app.js"></script>`:              false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/mustache"><p>x</p></script><script src="/app.js"></script>`:              false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/x-handlebars-template"><p>x</p></script><script src="/app.js"></script>`: false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/ng-template"><p>x</p></script><script src="/app.js"></script>`:           false,
+		`<h1>Offers for {{ customer }}</h1><script type="text/template"><p>x</p></script>`:                                             true,
+		`<h1>Offers for {{ customer }}</h1><script type="text/javascript">run()</script>`:                                              true,
+		`<title>Offers for {{ customer }}</title><script type="text/x-template"><p>x</p></script>`:                                     true,
 	} {
 		d, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte(markup))
 		if err != nil {
@@ -1084,6 +1086,7 @@ func TestCopiesShowTheSameMedia(t *testing.T) {
 		`<img src="data:image/png;base64,AAAA" alt="Step">`: `<img src="data:image/png;base64,BBBB" alt="Step">`,
 		`<video poster="1.png"></video>`:                    `<video poster="2.png"></video>`, `<svg><use href="#cat"/></svg>`: `<svg><use href="#dog"/></svg>`,
 		`<iframe src="/play?v=1"></iframe>`:                                      `<iframe src="/play?v=2"></iframe>`,
+		`<iframe src="/play#t=10,20"></iframe>`:                                  `<iframe src="/play#t=30,40"></iframe>`,
 		`<iframe src="/view?url=https%3A%2F%2Fsite.test%2Fa%3Fid%3D1"></iframe>`: `<iframe src="/view?url=https%3A%2F%2Fsite.test%2Fb%3Fid%3D2"></iframe>`,
 	} {
 		one, two, same := identity("/a", a), identity("/b", b), identity("/c", a)
@@ -1095,7 +1098,7 @@ func TestCopiesShowTheSameMedia(t *testing.T) {
 
 // A space in the source of a page does not end an address.
 func TestKeyBeforeASpace(t *testing.T) {
-	page, err := (&HTMLExtractor{}).Extract(context.Background(), "https://site.test/", []byte(`<meta property="og:image" content="HTTPS://site.test/a.png?token=part1 secret"><meta name="twitter:image:src" content="/a.png?token=part1 secret"><link rel="canonical" href="/x?token=part1 secret"><link rel="alternate" hreflang="de" href="/de?token=part1 secret"><main><a href="/y?token=part1 secret"></a><a href="/y?token=part1 secret">Go</a><img src="/z.png?token=part1 secret"></main>`))
+	page, err := (&HTMLExtractor{}).Extract(context.Background(), "https://site.test/", []byte(`<meta property="og:image" content="HTTPS://site.test/a.png?token=part1 secret"><meta property="custom:img" name="twitter:image" content="/d.png?token=part1 secret"><meta itemprop="image" content="/i.png?token=part1 secret"><meta name="msapplication-TileImage" content="/t.png?token=part1 secret"><meta name="twitter:image:src" content="/a.png?token=part1 secret"><link rel="canonical" href="/x?token=part1 secret"><link rel="alternate" hreflang="de" href="/de?token=part1 secret"><main><a href="/y?token=part1 secret"></a><a href="/y?token=part1 secret">Go</a><img src="/z.png?token=part1 secret"></main>`))
 	page.Links, page.Images = nil, nil // The crawler requests these. Saving hides their keys.
 	raw, _ := json.Marshal(page)
 	if err != nil || strings.Contains(string(raw), "secret") {
@@ -1167,15 +1170,20 @@ func TestSpellingsOfTheVocabulary(t *testing.T) {
 // Only the part that a script fills may hold template text.
 func TestTemplateTextOutsideOfAnApp(t *testing.T) {
 	for page, want := range map[string]string{
-		`<main><h1>{{ page.title }}</h1></main>`:                                                               "h1",
-		`<main><h1>Tides</h1><h2>{{ page.part | escape }}</h2></main>`:                                         "heading",
-		`<main x-data="{on:1}"><button @click="on=0" :class="x">Menu</button><h1>{{ page.title }}</h1></main>`: "h1",
-		`<div><h1>{{ page.title }}</h1></div><div><p v-if="on">Menu</p></div>`:                                 "h1",
-		`<main v-cloak><h1>{{ page.title }}</h1></main>`:                                                       "",
-		`<div id="app"><h1>{{ page.title }}</h1></div><script src="/app.js"></script>`:                         "",
-		`<main><h1>Tides</h1><img src="/a.png" alt="{{ image.alt }}"></main>`:                                  "image_alt",
-		`<main ng-app="shop"><h1>{{ page.title }}</h1><img src="/a.png" alt="{{ image.alt }}"></main>`:         "",
-		`<main><h1>How to write {{ in a template</h1></main>`:                                                  "",
+		`<main><h1>{{ page.title }}</h1></main>`:                                                                                      "h1",
+		`<main><h1>Tides</h1><h2>{{ page.part | escape }}</h2></main>`:                                                                "heading",
+		`<main x-data="{on:1}"><button @click="on=0" :class="x">Menu</button><h1>{{ page.title }}</h1></main>`:                        "h1",
+		`<div><h1>{{ page.title }}</h1></div><div><p v-if="on">Menu</p></div>`:                                                        "h1",
+		`<script src="/app.js"></script><main v-cloak><h1>{{ page.title }}</h1></main>`:                                               "",
+		`<div id="app"><h1>{{ page.title }}</h1></div><script src="/app.js"></script>`:                                                "",
+		`<main><h1>Tides</h1><img src="/a.png" alt="{{ image.alt }}"></main>`:                                                         "image_alt",
+		`<main ng-app="shop"><h1>{{ page.title }}</h1></main>`:                                                                        "h1",
+		`<h1>Rules | dates</h1><img src="/a.png" alt="|"><h2>Liquid template syntax for {{ item.name | escape }}</h2>`:                "",
+		`<h1>Variable rate mortgages in {{ city.name }}</h1>`:                                                                         "h1",
+		`<h1>Using the variable {{ city.name }} in headings</h1>`:                                                                     "",
+		`<h1>Resume templates for {{ job.title | escape }}</h1>`:                                                                      "h1",
+		`<script src="/app.js"></script><main ng-app="shop"><h1>{{ page.title }}</h1><img src="/a.png" alt="{{ image.alt }}"></main>`: "",
+		`<main><h1>How to write {{ in a template</h1></main>`:                                                                         "",
 	} {
 		p, err := NewHTMLExtractor().Extract(t.Context(), "https://site.test/", []byte("<title>Tide tables</title><body>"+page))
 		if err != nil {

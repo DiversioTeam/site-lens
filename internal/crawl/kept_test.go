@@ -58,7 +58,7 @@ func TestChargedCheckpointKeepsTheCount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := ChargeCheckpoint(cfg, nil, cp, []string{"https://site.test/a", "https://site.test/b"}, true)
+	next, err := ChargeCheckpoint(cfg, nil, cp, []string{"https://site.test/a", "https://site.test/b"}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,10 +66,10 @@ func TestChargedCheckpointKeepsTheCount(t *testing.T) {
 	if err != nil || again.scheduler.policy.remaining != 3 {
 		t.Fatal(again.scheduler.policy.remaining, err)
 	}
-	if _, err := ChargeCheckpoint(cfg, nil, next, []string{"https://site.test/a", "https://site.test/b"}, true); !errors.Is(err, ErrNoRequestsLeft) {
+	if _, err := ChargeCheckpoint(cfg, nil, next, []string{"https://site.test/a", "https://site.test/b"}, nil, true); !errors.Is(err, ErrNoRequestsLeft) {
 		t.Error(err)
 	}
-	if _, err := ChargeCheckpoint(cfg, nil, next, []string{"https://site.test/a", "https://site.test/b"}, false); err != nil {
+	if _, err := ChargeCheckpoint(cfg, nil, next, []string{"https://site.test/a", "https://site.test/b"}, nil, false); err != nil {
 		t.Error(err)
 	}
 }

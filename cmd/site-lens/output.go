@@ -247,7 +247,26 @@ func writePackage(database string, data report.ReportData, dir string, current b
 			return nil, err
 		}
 	}
-	return report.WritePackage(data, dir, current)
+	// A person can write into the folder while the report is made.
+	return report.WritePackage(data, dir, current, confirmFolder(dir, data))
+}
+
+// confirmFolder looks at the folder now and returns the check for the moment
+// before the files change. A folder without a manifest belongs to nobody yet.
+func confirmFolder(dir string, data report.ReportData) func() error {
+	if _, err := os.Lstat(filepath.Join(dir, report.FileManifestJSON)); err == nil {
+		return func() error { return checkReportFolder(dir, data) }
+	}
+	return func() error {
+		entries, err := os.ReadDir(dir)
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil || holdsReport(entries) || slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.Name() == report.FileManifestJSON }) {
+			return errors.Join(err, fmt.Errorf("%s holds files that this report did not write. Choose a new or empty folder with --out", dir))
+		}
+		return nil
+	}
 }
 
 // A single warning covers the database and all existing SQLite side files.

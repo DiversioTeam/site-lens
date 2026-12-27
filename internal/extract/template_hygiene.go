@@ -30,13 +30,13 @@ var (
 
 	// Explicit documentation/teaching cues around template syntax.
 	templateDocCuePattern = regexp.MustCompile(
-		`(?i)\b(?:templates?|variables?|placeholders?|syntax|shortcodes?)\b`,
+		`(?i)\b(?:templates? (?:tags?|engines?|languages?|strings?|literals?|files?)|in (?:an? |the |your )?(?:\w+ )?templates?|variables|(?:templates?|liquid|theme|title|the|a|this) variable|variable names?|placeholders?|syntax|shortcodes?)\b`,
 	)
 
 	// Strict syntax-teaching cue required on a prefix segment before the token segment,
 	// so product categories like "Liquid Soap" or "Resume Templates" cannot exempt leaks.
 	templatePrefixSyntaxCuePattern = regexp.MustCompile(
-		`(?i)\b(?:syntax|variables?|placeholders?|shortcodes?)\b`,
+		`(?i)\b(?:syntax|variables|(?:templates?|liquid|theme|title) variable|variable names?|placeholders?|shortcodes?)\b`,
 	)
 
 	// Explicit stale guide suffix forms like "(2024 Guide)", "- 2024 Guide", ": 2024 Guide".
@@ -110,7 +110,8 @@ func isLikelyIntentionalTemplateDocExample(raw string, matches []string) bool {
 	if len(matches) != 1 {
 		return false
 	}
-	trimmed := strings.TrimSpace(raw)
+	// A filter such as {{ name | escape }} holds no brand delimiter.
+	trimmed := strings.TrimSpace(templateVariablePattern.ReplaceAllString(raw, "{{token}}"))
 
 	// Split on spaced title/brand delimiters independently of stale-year brand rules
 	// and inspect the specific segment that holds the template token.
@@ -274,7 +275,7 @@ func headingPlaceholders(text string, h1, filled bool) []string {
 // AltPlaceholder reports a description that is all template. Others can teach
 // syntax.
 func AltPlaceholder(alt string) bool {
-	return strings.TrimSpace(alt) != "" && isPlaceholderOnlyText(alt)
+	return templateVariablePattern.MatchString(alt) && isPlaceholderOnlyText(alt)
 }
 
 // filledByScripts finds the parts of a page where a framework replaces
@@ -283,25 +284,29 @@ func filledByScripts(root *html.Node) func(*html.Node) bool {
 	parts := map[*html.Node]bool{}
 	var directives []*html.Node
 	var app *html.Node
-	scripts, react, alpine := false, false, false
+	scripts, react, alpine, templates := false, false, false, false
 	for n := range root.Descendants() {
 		if n.Type != html.ElementNode {
 			continue
 		}
 		scripts = scripts || executable(n)
+		templates = templates || scriptTemplate(n)
 		react = react || hasAttr(n, "data-reactroot")
 		alpine = alpine || hasAttr(n, "x-data")
 		if app == nil && strings.EqualFold(attr(n, "id"), "app") {
 			app = n
 		}
-		if scriptTemplate(n) {
-			parts[root] = true
-		}
 		if clientBinding(n) {
 			directives = append(directives, n)
 		}
 	}
-	if app != nil && scripts && !react { // The usual place for Vue.
+	if !scripts { // Nothing on this page can fill anything in.
+		return func(*html.Node) bool { return false }
+	}
+	if templates { // Any part can come from one of them.
+		parts[root] = true
+	}
+	if app != nil && !react { // The usual place for Vue.
 		parts[app] = true
 	}
 	for _, n := range directives {

@@ -364,7 +364,7 @@ Crawl commands:
   profile validate    --file <profile.json> [--as-of <YYYY-MM-DD>]
   audit               <url> [--no-sitemaps] [--user-agent <name>] [--max-urls <n>] [--delay <s>] [--out <new-folder>]
   crawl run           <url> [--user-agent <name>] [--profile <profile.json>] [--workers <n>] [--capture-validators] [--revalidate <run-id>] [--pause-after <n>] [--pause-on-interrupt] [--project <slug>] [--max-urls <n>] [--depth <n>] [--delay <s>] [--sitemap <url>[,<url>...]] [--discover-sitemaps] [--inventory <file.json>] [--revision <id>] [--locale-profile <name>] [--render-plan <file.json> --render-worker <trusted-worker.mjs>]
-  crawl resume        --run <id> [--pause-after <n>] [--pause-on-interrupt] [--revision <expected>] [--render-worker <trusted-worker.mjs>]
+  crawl resume        --run <id> [--read-again] [--pause-after <n>] [--pause-on-interrupt] [--revision <expected>] [--render-worker <trusted-worker.mjs>]
   crawl ai-readiness  <url> [--format text|json]
   crawl issues        --run <id> [--rule <code>] [--url <page-url>]
   crawl rules         [--rule <code>]
@@ -531,43 +531,36 @@ func resolveProject(db *storage.DB, flags map[string]string, domain string) (*st
 		slug = strings.ReplaceAll(domain, ".", "-")
 	}
 
-	proj, err := db.GetProjectBySlug(slug)
-	if err != nil {
-		return nil, fmt.Errorf("lookup project %q: %w", slug, err)
-	}
-	if proj != nil {
-		return proj, nil
-	}
 	if flags["project"] == "" {
+		// The project that has the site comes first, whatever its name is.
 		// example.com and www.example.com are one site to its owner.
-		other := otherName(domain)
-		proj, err = db.GetProjectBySlug(strings.ReplaceAll(other, ".", "-"))
-		if err != nil {
-			return nil, err
-		}
-		if proj != nil {
-			if known, err := hasSite(db, proj.ID, other, domain); err != nil || known {
+		for _, name := range []string{domain, otherName(domain)} {
+			if proj, err := siteOwner(db, name); err != nil || proj != nil {
 				return proj, err
 			}
 		}
-		// The owner may have given the project a name of its own.
-		projects, err := db.ListProjects()
+	}
+	var proj *storage.Project
+	var err error
+	for i, base := 2, slug; ; i++ {
+		if proj, err = db.GetProjectBySlug(slug); err != nil {
+			return nil, fmt.Errorf("lookup project %q: %w", slug, err)
+		}
+		if proj == nil {
+			break
+		}
+		if flags["project"] != "" {
+			return proj, nil
+		}
+		// Another site can have a project with this name already.
+		sites, err := db.ListSites(proj.ID)
 		if err != nil {
 			return nil, err
 		}
-		var owners []*storage.Project
-		for _, p := range projects {
-			known, err := hasSite(db, p.ID, domain, other)
-			if err != nil {
-				return nil, err
-			}
-			if known {
-				owners = append(owners, p)
-			}
+		if len(sites) == 0 || slices.ContainsFunc(sites, func(s *storage.Site) bool { return s.BaseDomain == domain || s.BaseDomain == otherName(domain) }) {
+			return proj, nil
 		}
-		if len(owners) == 1 {
-			return owners[0], nil
-		}
+		slug = fmt.Sprintf("%s-%d", base, i)
 	}
 
 	name := flags["name"]
@@ -584,6 +577,32 @@ func resolveProject(db *storage.DB, flags map[string]string, domain string) (*st
 	return proj, nil
 }
 
+// siteOwner finds the project that has this site. Of several, the one named
+// after the site wins. Without such a name the choice stays open.
+func siteOwner(db *storage.DB, domain string) (*storage.Project, error) {
+	projects, err := db.ListProjects()
+	if err != nil {
+		return nil, err
+	}
+	var owners []*storage.Project
+	for _, p := range projects {
+		known, err := hasSite(db, p.ID, domain)
+		if err != nil {
+			return nil, err
+		}
+		if known && p.Slug == strings.ReplaceAll(domain, ".", "-") {
+			return p, nil
+		}
+		if known {
+			owners = append(owners, p)
+		}
+	}
+	if len(owners) != 1 {
+		return nil, nil
+	}
+	return owners[0], nil
+}
+
 // ownerProject finds the project that has the other form of the address
 // already. An earlier version could give each form a project of its own.
 func ownerProject(db *storage.DB, proj *storage.Project, typed, settled string) (*storage.Project, error) {
@@ -593,11 +612,8 @@ func ownerProject(db *storage.DB, proj *storage.Project, typed, settled string) 
 	if known, err := hasSite(db, proj.ID, settled); err != nil || known {
 		return proj, err
 	}
-	owner, err := db.GetProjectBySlug(strings.ReplaceAll(settled, ".", "-"))
+	owner, err := siteOwner(db, settled)
 	if err != nil || owner == nil {
-		return proj, err
-	}
-	if known, err := hasSite(db, owner.ID, settled); err != nil || !known {
 		return proj, err
 	}
 	return owner, nil
@@ -768,7 +784,7 @@ func cmdCrawl(args []string, globalFlags map[string]string) error {
 	}
 	switch sub {
 	case "resume":
-		if err := validateFlags(args, "run revision pause-after render-worker", "pause-on-interrupt", 1); err != nil {
+		if err := validateFlags(args, "run revision pause-after render-worker", "pause-on-interrupt read-again", 1); err != nil {
 			return fmt.Errorf("crawl resume: %w", err)
 		}
 		return cmdCrawlResume(fl, globalFlags)
@@ -1149,6 +1165,11 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 				return err
 			}
 		}
+		if parsedURL.Host == otherName(domain) {
+			if err := db.MoveSite(proj.ID, run.ID, domain, normalize.RedactURL(rawURL), parsedURL.Host); err != nil {
+				return err
+			}
+		}
 		site, err = resolveSite(db, proj.ID, normalize.RedactURL(rawURL), parsedURL.Host)
 		if err != nil {
 			return err
@@ -1404,7 +1425,7 @@ func executeCrawl(ctx context.Context, db *storage.DB, cfg *config.Config, run *
 			// everything as it is. Only a resume that passed its checks may read
 			// pages again, and it counts the requests that were already sent.
 			got, recoveryErr := db.RecoverRun(run.ID, func(c seo.CrawlCheckpoint, r storage.Recovery) (seo.CrawlCheckpoint, error) {
-				if r.Pages > 0 || len(r.Requests) > 0 {
+				if r.Pages+r.Answers > 0 || len(r.Requests) > 0 {
 					return c, errWorkAtStake
 				}
 				return c, nil

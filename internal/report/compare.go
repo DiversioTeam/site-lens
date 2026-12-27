@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
-	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
@@ -383,7 +382,7 @@ func (e evidence) findingKeys() map[FindingChange]bool {
 			}
 		case extract.IssueCodeMissingImageAlt:
 			for url, alt := range e.imageAlt[k.URL] {
-				if !alt {
+				if alt == altMissing {
 					record(url)
 				}
 			}
@@ -513,6 +512,9 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 			return "unobserved"
 		}
 	case "canonical_target_chain", "canonical_target_redirect", "canonical_target_return", extract.IssueCodeCanonicalTargetBroken:
+		if page.CanonicalURL == "" && page.CanonicalCount > 0 {
+			return "unobserved" // Nobody can read the new address.
+		}
 		if page.CanonicalURL == "" || page.CanonicalURL == page.URL {
 			return "fixed" // The page points nowhere else.
 		}
@@ -527,11 +529,15 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 		if !page.Accessible.LinkNamesEvaluated || k.Target == "" || !page.Accessible.LinkTargetsObserved {
 			return "unobserved"
 		}
+		if slices.Contains(page.Accessible.SkippedTargets, k.Target) {
+			return "unobserved" // Such as a link that screen readers skip now.
+		}
 		if !slices.Contains(page.Accessible.NamedTargets, k.Target) {
 			return "withdrawn"
 		}
 	case extract.IssueCodeMissingImageAlt:
-		if e.imageAlt[k.URL][k.Target] {
+		// A template can be a leftover, or a script fills it in later.
+		if e.imageAlt[k.URL][k.Target] == altPresent {
 			return "fixed"
 		}
 		return "unobserved"
@@ -572,19 +578,21 @@ func (e evidence) replacement(k FindingChange) string {
 		if extract.EmptyTitle(page.Title) || len(extract.TemplateFields(page.Title, "")) > 0 {
 			return "still_failing"
 		}
-	case extract.IssueCodeMissingImageAlt:
-		for _, img := range page.Images {
-			if extract.AltPlaceholder(img.Alt) && normalize.RedactURL(img.URL) == k.Target {
-				return "still_failing"
-			}
+	case extract.IssueCodeCanonicalTargetBroken, "canonical_target_chain", "canonical_target_redirect", "canonical_target_return", extract.IssueCodeCanonicalCycle, extract.IssueCodeCanonicalConflict, extract.IssueCodeCanonicalInvalid:
+		if page.CanonicalURL == "" && !e.misdirected[page.URL] {
+			break // The page names no other address any more.
 		}
+		fallthrough
 	case extract.IssueCodeCanonicalMissing:
 		a, asked := e.attempts[page.CanonicalURL]
+		other, read := e.pages[page.CanonicalURL]
 		switch {
-		case page.CanonicalURL == page.URL:
-		case page.CanonicalURL == "" || asked && e.broken(a):
+		case e.misdirected[page.URL]:
 			return "still_failing"
-		case !redirected(a) && !e.observedSuccess(page.CanonicalURL):
+		case page.CanonicalURL == page.URL:
+		case page.CanonicalURL == "" || asked && (e.broken(a) || redirected(a)):
+			return "still_failing"
+		case !read || other.NoIndex || !e.observedSuccess(page.CanonicalURL):
 			return "unobserved"
 		}
 	case "page_alias":
@@ -604,30 +612,57 @@ func (e evidence) replacement(k FindingChange) string {
 
 func (d *RunDiff) compareFindings(base, target evidence) {
 	before, after := base.comparison(target), target.comparison(base)
-	d.FindingCounts = make(map[string]int)
+	d.FindingCounts, d.open = make(map[string]int), make(map[string]bool)
 	add := func(k FindingChange, change string) {
 		k.Change = change
 		d.FindingCounts[change]++
 		d.FindingChanges = append(d.FindingChanges, k)
 	}
+	known := target.knows(base.pages)
 	for k, u := range before.chosen {
 		page := k
-		if still, ok := before.remains(k, after); ok {
+		judge := func(u string) string {
+			k.URL = u
+			if state := target.missingFinding(k, known); state != "fixed" {
+				return state
+			}
+			return target.replacement(k)
+		}
+		for _, u := range before.pages[page] {
+			k.URL = u
+			open := after.rows[k]
+			if !open {
+				state := judge(u) // A link that was removed leaves nothing open.
+				open = state == "still_failing" || state == "unobserved"
+			}
+			if open {
+				d.open[k.Code+" "+u] = true
+			}
+		}
+		if still, ok := before.remains(page, after); ok {
 			k.URL = still
 			add(k, "still_failing")
 		} else {
-			k.URL = u
-			change := target.missingFinding(k, target.knows(base.pages))
-			if change == "fixed" {
-				change = target.replacement(k)
+			change, copies := judge(u), before.pages[page]
+			if k.Code == "page_alias" {
+				copies = nil
 			}
+			slices.Sort(copies)
+			// Begin with a copy that was repaired, whatever its address.
+			for _, other := range copies {
+				if (change == "still_failing" || change == "unobserved") && target.pages[other].URL != "" && judge(other) == "fixed" {
+					u, change = other, "fixed"
+				}
+			}
+			k.URL = u
 			add(k, change)
 			// A repair at one address says nothing about a copy that nobody read.
-			for _, other := range before.pages[page] {
-				copied := k
-				copied.URL = other
-				if change == "fixed" && k.Code != "page_alias" && other != u && target.missingFinding(copied, false) == "unobserved" {
-					add(copied, "unobserved")
+			for _, other := range copies {
+				if change != "fixed" || other == u {
+					continue
+				}
+				if state := judge(other); state == "unobserved" || state == "still_failing" {
+					add(k, state)
 				}
 			}
 		}

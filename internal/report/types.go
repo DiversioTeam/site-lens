@@ -357,6 +357,10 @@ type AccessibilitySummary struct {
 
 // RunDiff describes confirmed changes between a baseline run and a target run.
 type RunDiff struct {
+	// Findings, by code and address, that are not repaired there. The
+	// list of changes names a page once and can leave such an address out.
+	open map[string]bool
+
 	ScoreModel             string            `json:"score_model,omitempty"`
 	DiscoveryNote          string            `json:"discovery_note,omitempty"`
 	Totals                 *ComparisonTotals `json:"totals,omitempty"`

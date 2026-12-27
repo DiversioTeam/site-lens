@@ -698,7 +698,8 @@ func (s *pageStyles) winner(n *html.Node, property int) (hides, set bool) {
 			return false, true
 		}
 	}
-	return hides && !s.animated(n), set
+	// An animation cannot run while display is none.
+	return hides && (property != visibilityRule || !s.animated(n)), set
 }
 
 // animated reports an animation from either place. It may show the element.

@@ -324,7 +324,8 @@ The table gives the default severity. The following checks use page evidence.
 - `template_variable_leak` is an error only in the title, description,
   `og:title` or `og:description`. A match in a heading is a warning.
   A sign of a script template, such as `v-show`, `ng-model`, `x-data` or
-  an app root, suppresses `{{…}}` in headings. Metadata stays in view.
+  an app root, suppresses `{{…}}` in headings if a script runs on the page.
+  Metadata stays in view.
   Body text is not checked, because a page may explain the syntax.
 - `main_landmark_missing` is informational without navigation. Look for
   a navigation element or role, header links, or a list with more than

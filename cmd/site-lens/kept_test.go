@@ -282,7 +282,7 @@ func TestResumeKeepsBrokenAddressesAndTheLimit(t *testing.T) {
 				t.Fatal(err)
 			}
 			before, _ := db.ListAttempts(1)
-			if err := run([]string{"--db", "run.db", "--config", "c.json", "crawl", "resume", "--run", "1"}); err == nil || !strings.Contains(err.Error(), c.refusal) {
+			if err := run([]string{"--db", "run.db", "--config", "c.json", "crawl", "resume", "--run", "1", "--read-again"}); err == nil || !strings.Contains(err.Error(), c.refusal) {
 				t.Error(err)
 			}
 			if after, err := db.ListAttempts(1); err != nil || len(after) != len(before) || len(after) < 2 || hits > 4 {

@@ -242,7 +242,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   {{with .Diff}}{{with changeLines .}}
   <section class="card"><h2>What changed</h2>
   {{range .}}<p>{{.}}</p>{{end}}
-  </section>{{end}}{{if and .ScoreUnavailableReason .A11yScoreDelta}}<p>We cannot compare the overall and search scores with the ones before. The pages open to search changed.</p>{{else if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews differ in their pages, settings or checks, or one is unfinished.</p>{{end}}{{end}}
+  </section>{{end}}{{if and .ScoreUnavailableReason .A11yScoreDelta}}<p>We cannot compare the overall and search scores with the ones before. The pages open to search changed, or there were none.</p>{{else if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews differ in their pages, settings or checks, or one is unfinished.</p>{{end}}{{end}}
  <h2>What we checked</h2>
   <p>We read each page as the server sent it, before any scripts ran. We did not test speed, forms, payments or how the pages look.</p>
   <section class="grid grid-3">

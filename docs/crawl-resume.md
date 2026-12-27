@@ -96,10 +96,13 @@ original browser limit.
 
 Resume needs a valid pause or recovery point.
 A killed process, power failure, stopped or failed run may lack a
-recovery point. Its saved pages stay in the database until a resume passes
-every check. Then the pages after the recovery point are read again, and
-the command says how many. If the request limit leaves no room for that,
-the resume is refused and the pages stay. Going back and starting again are
+recovery point. Its saved pages stay in the database. To continue, the
+addresses after the recovery point must be read again. The site can refuse
+them the second time, or a limit can end the crawl first, and then they are
+missing from the run. So the resume stops, says how many there are, and
+changes nothing. Add `--read-again` to go on, or make a report of what is
+saved. If the request limit leaves no room to read them again, the resume is
+refused in any case. Going back and starting again are
 one step in the database, so a full disk cannot leave half of it. Requests
 that were open when the process ended count as sent, one for each worker at
 most. If a sitemap address holds a key, an interrupted preparation cannot
@@ -132,7 +135,8 @@ robots expiry, redirected URLs, unavailable renderers and denied requests.
 
 ## Recovering a write error
 
-Fix the write error, then use the printed resume command. A resumed crawl
+Fix the write error, then use the printed resume command. It asks for
+`--read-again` when saved work must be read once more. A resumed crawl
 keeps its last checkpoint. A first crawl tries to save a recovery point
 after its first attempt, then every 10 attempts, or every 50 while 5,000 or
 more addresses wait.

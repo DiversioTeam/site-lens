@@ -19,10 +19,13 @@ func TestComparisonJudgesTheReplacement(t *testing.T) {
 		{"title is a template", "", "<title>{{ page.title }}</title>", "missing_title", "still_failing"},
 		{"title works", "", "<title>Opening hours of the harbour</title>", "missing_title", "fixed"},
 		{"preferred page is gone", "", canonical(site + "/gone"), "canonical_missing", "still_failing"},
+		{"preferred page returns here", "", canonical(site + "/back"), "canonical_missing", "still_failing"},
+		{"preferred page is closed to search", "", canonical(site + "/hidden"), "canonical_missing", "unobserved"},
+		{"no address after a dead one", canonical(site + "/gone"), canonical("http://["), "canonical_target_broken", "unobserved"},
 		{"preferred page was not read", "", canonical(site + "/closed"), "canonical_missing", "unobserved"},
 		{"preferred page works", "", canonical(site + "/page"), "canonical_missing", "fixed"},
 		{"preferred page is a copy of itself", canonical(site + "/other"), canonical(site + "/page?x=1"), "canonical_points_to_different_url", "fixed"},
-		{"description is a template", `<img src="/a.png">`, `<img src="/a.png" alt="{{ image.alt }}">`, "missing_image_alt", "still_failing"},
+		{"description is a template", `<img src="/a.png">`, `<img src="/a.png" alt="{{ image.alt }}">`, "missing_image_alt", "unobserved"},
 		{"description works", `<img src="/a.png">`, `<img src="/a.png" alt="Boats at low tide">`, "missing_image_alt", "fixed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -33,7 +36,11 @@ func TestComparisonJudgesTheReplacement(t *testing.T) {
 				w.Header().Set("Content-Type", "text/html")
 				switch r.URL.Path {
 				case "/":
-					html(w, 200, `<a href="/page">P</a><a href="/page?x=1">C</a><a href="/other">O</a><a href="/gone">G</a><a href="/closed">C</a>`)
+					html(w, 200, `<a href="/page">P</a><a href="/page?x=1">C</a><a href="/other">O</a><a href="/gone">G</a><a href="/closed">C</a><a href="/back">B</a><a href="/hidden">H</a>`)
+				case "/back":
+					http.Redirect(w, r, "/page", 301)
+				case "/hidden":
+					html(w, 200, `<meta name="robots" content="noindex"><h1>Hidden</h1>`)
 				case "/page":
 					note := r.URL.RawQuery
 					if strings.Contains(tc.name, "copy") {
@@ -90,11 +97,14 @@ func TestListsAgreeOnFailures(t *testing.T) {
 	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/":
-			html(w, 200, `<a href="/plain">P</a><a href="/port">O</a><a href="/large">L</a><a href="/later">T</a>`)
+			html(w, 200, `<a href="/plain">P</a><a href="/port">O</a><a href="/large">L</a><a href="/secure">S</a><a href="/torn">B</a><a href="/later">T</a>`)
 		case "/plain":
 			http.Redirect(w, r, "http://harbour.example/x", 302)
 		case "/port":
 			http.Redirect(w, r, "https://harbour.example:8443/x", 302)
+		case "/torn":
+			w.Header().Set("Content-Encoding", "gzip")
+			html(w, 200, "<p>not packed</p>")
 		case "/large":
 			html(w, 200, strings.Repeat("<p>long</p>", 1<<20))
 		case "/later":
@@ -105,10 +115,14 @@ func TestListsAgreeOnFailures(t *testing.T) {
 		}
 	})
 	out, err := command(t, "audit", "https://harbour.example/", "--no-sitemaps", "--delay", "0", "--out", "review")
-	if err != nil || !strings.Contains(out, "1 failed") || !strings.Contains(out, "1 on another site") {
+	if err != nil || !strings.Contains(out, "3 failed") || !strings.Contains(out, "1 on another site") {
 		t.Error(out, err)
 	}
-	for status, path := range map[string]string{"broken": "/plain", "blocked": "/port", "file_too_large": "/large", "rate_limited": "/later"} {
+	broken, err := command(t, "query", "--run", "1", "--status", "broken")
+	if err != nil || !strings.Contains(broken, "3 total matched") || !strings.Contains(broken, "/plain") || !strings.Contains(broken, "/torn") || !strings.Contains(broken, "/secure") {
+		t.Error(broken, err)
+	}
+	for status, path := range map[string]string{"blocked": "/port", "file_too_large": "/large", "rate_limited": "/later"} {
 		out, err := command(t, "query", "--run", "1", "--status", status)
 		if err != nil || !strings.Contains(out, "1 total matched") || !strings.Contains(out, "harbour.example"+path) {
 			t.Error(status, out, err)
@@ -119,7 +133,7 @@ func TestListsAgreeOnFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := regexp.MustCompile(`<[^>]*>`).ReplaceAllString(string(page), " ")
-	if !regexp.MustCompile(`Addresses that failed\s+1\s`).MatchString(text) || !regexp.MustCompile(`Broken addresses\W+1 of`).MatchString(text) {
+	if !regexp.MustCompile(`Addresses that failed\s+3\s`).MatchString(text) || !regexp.MustCompile(`Broken addresses\W+2 of`).MatchString(text) {
 		t.Error("the owner report counts otherwise", regexp.MustCompile(`(Broken addresses|Addresses that failed).{0,60}`).FindAllString(text, -1))
 	}
 }
@@ -147,6 +161,20 @@ func TestAuditFindsTheProjectOfTheSite(t *testing.T) {
 		}
 	}
 	if out, err := command(t, "project", "list"); err != nil || strings.Contains(out, "harbour-example") {
+		t.Error(out, err)
+	}
+	// Another project has the name that the address would get.
+	for _, args := range [][]string{
+		{"project", "init", "--slug", "www-harbour-example", "--url", "https://quay.example"},
+		{"project", "init", "--slug", "harbour-example", "--url", "https://pier.example"},
+		{"audit", "harbour.example", "--no-sitemaps", "--delay", "0"},
+	} {
+		interruptRun(t)
+		if out, err := command(t, args...); err != nil {
+			t.Fatal(args, out, err)
+		}
+	}
+	if out, err := command(t, "crawl", "list", "--project", "tides"); err != nil || strings.Count(out, "completed") != 2 {
 		t.Error(out, err)
 	}
 }
@@ -255,8 +283,19 @@ func TestScheduleReportsLostOutput(t *testing.T) {
 	stdout := os.Stdout
 	os.Stdout = closed
 	defer func() { os.Stdout = stdout; outputErr = nil }()
-	err = run([]string{"schedule", "--file", "plan.json", "--dir", "state", "--once", "--dry-run"})
-	if outputErr == nil {
-		t.Error("the lost notice went unnoticed", err)
+	args := []string{"schedule", "--file", "plan.json", "--dir", "state", "--once", "--dry-run"}
+	if err = run(args); err == nil {
+		t.Error("the lost notice went unnoticed")
+	}
+	// Nobody reads the notices any more.
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	reader.Close()
+	os.Stdout = writer
+	if err = run(args); err == nil {
+		t.Error("the closed pipe went unnoticed")
 	}
 }

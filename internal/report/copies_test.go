@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -561,6 +562,102 @@ func TestMoveToPlainHTTPIsAFault(t *testing.T) {
 	}
 }
 
+func TestMoveToHTTPSElsewhereLeavesTheSite(t *testing.T) {
+	for next, want := range map[string]bool{"https://site.test:8443/x": true, "https://site.test/x": true, "http://site.test:3000/x": false} {
+		hops := []seo.ResponseHop{{RequestURL: "http://site.test:3000/go", StatusCode: 302, ResolvedURL: next}}
+		if seo.LeavesSite(seo.AttemptOutOfScope, "http://site.test:3000/go", hops) != want {
+			t.Error(next)
+		}
+	}
+}
+
+// Two copies got different titles. Each one is judged by its own.
+func TestEachCopyIsJudgedAlone(t *testing.T) {
+	pages := []string{"https://site.test/a", "https://site.test/b"}
+	for good, a := range pages {
+		b := pages[1-good]
+		before, after := sampledRun(1, pages...), sampledRun(2, pages...)
+		for i := range before.Pages {
+			before.Pages[i].TextHash, before.Pages[i].Title = strings.Repeat("a", 64), ""
+			before.Issues = append(before.Issues, finding(before.Pages[i].URL, "missing_title"))
+		}
+		after.Pages[good].Title, after.Pages[1-good].Title = "Opening hours", "{{ title }}"
+		after.Issues = []seo.DetectedIssue{finding(b, "template_variable_leak")}
+		titles := func() map[string]string {
+			got := map[string]string{}
+			for _, c := range Compare(before, after).FindingChanges {
+				if c.Code == "missing_title" {
+					got[c.URL] = c.Change
+				}
+			}
+			return got
+		}
+		if got := titles(); got[a] != "fixed" || got[b] != "still_failing" {
+			t.Error(a, got)
+		}
+		// Forwarding a copy gives nobody a title.
+		after.Pages = slices.Delete(after.Pages, good, good+1)
+		after.Attempts = slices.DeleteFunc(after.Attempts, func(f AttemptFact) bool { return f.URL == a })
+		after.Attempts = append(after.Attempts, AttemptFact{URL: a, StatusCode: new(200), Redirected: true, FinalURL: b})
+		if got := titles(); got[a] == "fixed" || got[b] != "still_failing" {
+			t.Error(a, got)
+		}
+	}
+}
+
+// A comparison that covers every page knows that both copies are repaired.
+func TestRepairOfEveryCopyLeavesNothingOpen(t *testing.T) {
+	const a, b, c = "https://site.test/a", "https://site.test/b", "https://site.test/c"
+	for _, code := range []string{"duplicate_title", "duplicate_meta_description", "duplicate_content_normalized", "canonical_cycle"} {
+		for _, open := range []string{"", a, b} {
+			before, after := sampledRun(1, a, b, c), sampledRun(2, a, b, c)
+			for i := range before.Pages[:2] {
+				before.Pages[i].TextHash = strings.Repeat("a", 64)
+				before.Issues = append(before.Issues, finding(before.Pages[i].URL, code))
+			}
+			for i := range after.Pages {
+				p, digit := &after.Pages[i], fmt.Sprint(i+1)
+				p.Title, p.MetaDescription, p.WordCount = "Boats "+digit, "Boats for hire "+digit, 500
+				p.NormalizedTokenHash, p.CanonicalURL, p.CanonicalCount = strings.Repeat(digit, 64), p.URL, 1
+			}
+			want := map[string]string{a: "fixed"}
+			if open != "" && code == "canonical_cycle" {
+				for i := range after.Pages {
+					if after.Pages[i].URL == open {
+						after.Pages[i].CanonicalURL, after.Pages[i].CanonicalCount = c, 1
+						after.Issues = []seo.DetectedIssue{finding(open, "canonical_target_redirect")}
+					}
+				}
+				want = map[string]string{a: "fixed", b: "fixed"}
+				want[open] = "still_failing"
+			}
+			got := map[string]string{}
+			for _, f := range Compare(before, after).FindingChanges {
+				if f.Code == code {
+					got[f.URL] = f.Change
+				}
+			}
+			if !maps.Equal(got, want) {
+				t.Error(code, open, got)
+			}
+		}
+	}
+}
+
+func TestPreferredPageClosedToSearch(t *testing.T) {
+	const a, b = "https://site.test/a", "https://site.test/b"
+	before, after := sampledRun(1, a, b), sampledRun(2, a, b)
+	before.Issues = []seo.DetectedIssue{finding(a, "canonical_missing")}
+	after.Pages[0].CanonicalURL, after.Pages[0].CanonicalCount = b, 1
+	for _, closed := range []bool{false, true} {
+		after.Pages[1].NoIndex = closed
+		want := map[bool]string{false: "fixed", true: "unobserved"}[closed]
+		if d := Compare(before, after); d.FindingCounts[want] != 1 {
+			t.Error(closed, d.FindingCounts)
+		}
+	}
+}
+
 func TestMenuSentenceFitsThePages(t *testing.T) {
 	const home, about = "https://site.test/", "https://site.test/about"
 	for _, tc := range []struct {
@@ -819,5 +916,64 @@ func TestMedianIsRoundedUp(t *testing.T) {
 	r.Pages[0].WordCount, r.Pages[1].WordCount = 5, 24
 	if m := Build(r, BuildOptions{}).Coverage.MedianWordCount; m == nil || *m != 15 {
 		t.Error(m)
+	}
+}
+
+// The next preferred address must work, whatever was wrong with the last one.
+func TestNextPreferredAddressMustWork(t *testing.T) {
+	const a, b, c = "https://site.test/a", "https://site.test/b", "https://site.test/c"
+	for name, tc := range map[string]struct {
+		change func(*RunSnapshot)
+		want   string
+	}{
+		"works":        {func(*RunSnapshot) {}, "fixed"},
+		"closed":       {func(r *RunSnapshot) { r.Pages[1].NoIndex = true }, "unobserved"},
+		"never read":   {func(r *RunSnapshot) { r.Pages[0].CanonicalURL = "https://site.test/far" }, "unobserved"},
+		"in circles":   {func(r *RunSnapshot) { r.Issues = []seo.DetectedIssue{finding(a, "canonical_cycle")} }, "still_failing"},
+		"redirects":    {func(r *RunSnapshot) { r.Issues = []seo.DetectedIssue{finding(a, "canonical_target_redirect")} }, "still_failing"},
+		"names itself": {func(r *RunSnapshot) { r.Pages[0].CanonicalURL = a }, "fixed"},
+		"a second one": {func(r *RunSnapshot) {
+			r.Pages[0].CanonicalURL, r.Pages[0].CanonicalCount = a, 2
+			r.Issues = []seo.DetectedIssue{finding(a, "canonical_invalid")}
+		}, "still_failing"},
+		"is gone": {func(r *RunSnapshot) { r.Pages[0].CanonicalURL, r.Pages[0].CanonicalCount = "", 0 }, "fixed"},
+	} {
+		before, after := sampledRun(1, a, b, c), sampledRun(2, a, b, c)
+		before.Pages[0].CanonicalURL, before.Pages[0].CanonicalCount = c, 1
+		before.Issues = []seo.DetectedIssue{finding(a, "canonical_target_broken")}
+		after.Pages[0].CanonicalURL, after.Pages[0].CanonicalCount = b, 1
+		tc.change(&after)
+		for _, f := range Compare(before, after).FindingChanges {
+			if f.Code == "canonical_target_broken" && f.Change != tc.want {
+				t.Error(name, f.Change)
+			}
+		}
+	}
+}
+
+func TestConflictingAddressNeedsOneThatWorks(t *testing.T) {
+	const a, b, c = "https://site.test/a", "https://site.test/b", "https://site.test/c"
+	for _, code := range []string{"canonical_conflict", "canonical_invalid"} {
+		for closed, want := range map[bool]string{false: "fixed", true: "unobserved"} {
+			before, after := sampledRun(1, a, b, c), sampledRun(2, a, b, c)
+			before.Pages[0].CanonicalCount = 2
+			before.Issues = []seo.DetectedIssue{finding(a, code)}
+			after.Pages[0].CanonicalURL, after.Pages[0].CanonicalCount, after.Pages[1].NoIndex = b, 1, closed
+			for _, f := range Compare(before, after).FindingChanges {
+				if f.Code == code && f.Change != want {
+					t.Error(code, closed, f.Change)
+				}
+			}
+		}
+	}
+}
+
+func TestHalfRepairedPicturesStayOpen(t *testing.T) {
+	d := RunDiff{FindingChanges: []FindingChange{
+		{URL: "https://site.test/a", Code: "missing_image_alt", Target: "https://site.test/1.png", Change: "fixed"},
+		{URL: "https://site.test/a", Code: "missing_image_alt", Target: "https://site.test/2.png", Change: "unobserved"},
+	}}
+	if got := changeLines(d); len(got) != 0 {
+		t.Error(got)
 	}
 }

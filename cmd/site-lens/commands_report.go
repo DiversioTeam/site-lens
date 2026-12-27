@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -134,10 +135,8 @@ func cmdReport(args []string, globalFlags map[string]string) error {
 	}
 	switch sub {
 	case "export-links":
-		if args[0] != "export-links" {
-			return fmt.Errorf("report export-links: put flags after subcommand")
-		}
-		return cmdExportLinks(args[1:], globalFlags)
+		i := slices.Index(args, sub)
+		return cmdExportLinks(slices.Concat(args[:i], args[i+1:]), globalFlags)
 	case "generate":
 		if err := validateFlags(args, "run compare format out", "read-only re-eval update-current", 1); err != nil {
 			return err
@@ -767,7 +766,7 @@ func cmdAnalyticsImport(flags map[string]string, globalFlags map[string]string) 
 	}
 	defer db.Close()
 
-	site, err := lookupSiteByRef(db, siteRef)
+	site, err := lookupSiteToChange(db, siteRef)
 	if err != nil {
 		return err
 	}
@@ -837,6 +836,19 @@ func cmdAnalyticsSummary(flags map[string]string, globalFlags map[string]string)
 		fmt.Fprintf(&out, "  %s: %s\n", line.Name, line.Text)
 	}
 	return printAll(out.String())
+}
+
+// lookupSiteToChange takes the exact name or the number alone. Numbers under the
+// other form of the address could belong to another site.
+func lookupSiteToChange(db *storage.DB, ref string) (*storage.Site, error) {
+	site, err := lookupSiteByRef(db, ref)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := strconv.ParseInt(ref, 10, 64); err != nil && !strings.EqualFold(strings.TrimSpace(ref), site.BaseDomain) {
+		return nil, fmt.Errorf("site %q not found. To import for %s, use --site %s", ref, site.BaseDomain, site.BaseDomain)
+	}
+	return site, nil
 }
 
 func lookupSiteByRef(db *storage.DB, ref string) (*storage.Site, error) {

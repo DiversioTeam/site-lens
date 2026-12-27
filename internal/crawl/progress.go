@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
@@ -180,7 +181,7 @@ func restored(cfg seo.RuntimeConfig, filters *filter.CompiledSet, c seo.CrawlChe
 // crawl that ends again right away still knows them. With again, the limit must
 // also leave room to repeat them. Nobody recorded the requests that were on
 // their way at the end, so one for each worker counts as sent.
-func ChargeCheckpoint(cfg seo.RuntimeConfig, filters *filter.CompiledSet, c seo.CrawlCheckpoint, spent []string, again bool) (seo.CrawlCheckpoint, error) {
+func ChargeCheckpoint(cfg seo.RuntimeConfig, filters *filter.CompiledSet, c seo.CrawlCheckpoint, spent, closed []string, again bool) (seo.CrawlCheckpoint, error) {
 	repeated := len(spent)
 	for range max(1, cfg.Concurrency) {
 		spent = append(spent, cfg.SeedURL)
@@ -190,7 +191,11 @@ func ChargeCheckpoint(cfg seo.RuntimeConfig, filters *filter.CompiledSet, c seo.
 		if err != nil {
 			return c, err
 		}
-		if probe.scheduler.ChargeRequests(spent) < len(spent) || probe.scheduler.ChargeRequests(spent[:repeated]) < repeated {
+		// A crawl without a request left ends before it looks at an address that
+		// robots.txt closed, so one more must fit.
+		next := append(slices.Clone(spent[:repeated]), cfg.SeedURL)
+		if probe.scheduler.ChargeRequests(spent) < len(spent) || probe.scheduler.charge(closed, 0) < len(closed) ||
+			probe.scheduler.charge(closed, 0) < len(closed) || probe.scheduler.ChargeRequests(next) < len(next) {
 			return c, ErrNoRequestsLeft
 		}
 	}
@@ -199,6 +204,7 @@ func ChargeCheckpoint(cfg seo.RuntimeConfig, filters *filter.CompiledSet, c seo.
 		return c, err
 	}
 	o.scheduler.ChargeRequests(spent)
+	o.scheduler.charge(closed, 0)
 	return o.checkpoint()
 }
 

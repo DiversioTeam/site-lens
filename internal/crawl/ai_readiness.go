@@ -192,7 +192,7 @@ func (s *Scheduler) CountPageAccess(check *seo.SiteAIReadiness, start string, pa
 	s.robots.mu.Lock()
 	defer s.robots.mu.Unlock()
 	check.Crawlers = slices.Clone(s.pageAccess(start))
-	for _, address := range via {
+	for _, address := range slices.Concat(s.seedVia, via) {
 		// A crawler that may not open one of them never learns where it leads.
 		for i, d := range s.pageAccess(address) {
 			if d.Blocked() && !check.Crawlers[i].Blocked() {

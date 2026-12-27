@@ -118,7 +118,7 @@ func (db *DB) QueryAttempts(id int64, status, contains string, limit int) ([]URL
  WHERE j.value->>'status_code' BETWEEN 300 AND 399 AND
  (CAST(j.value->>'status_code' AS TEXT)=?4 OR
  (?4='3xx' AND j.value->>'status_code'!=304 AND j.value->>'try'= ` + hops + `->>'$[#-1].try'))) THEN 1
- WHEN error_type='robots_unavailable' AND ?4 IN ('broken','error') THEN 1
+ WHEN ?4 IN ('broken','error') AND lens_fails(error_type,status_code,raw_url,` + hops + `) THEN 1
  WHEN error_type='out_of_scope' AND ?4 IN ('broken','error','blocked') THEN lens_fails(error_type,status_code,raw_url,` + hops + `)=(?4!='blocked')
  WHEN error_type IN ('budget_exceeded','robots_unavailable','robots_denied','filtered_out','out_of_scope','rate_limited')
  THEN ?4 IN ('blocked',error_type) OR status_code/100 BETWEEN 4 AND 5 AND ?4 IN (CAST(status_code AS TEXT),(status_code/100)||'xx')

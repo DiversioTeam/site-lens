@@ -442,7 +442,11 @@ func (s *Scheduler) Restore(raw json.RawMessage) error {
 
 // ChargeRequests counts requests that a site received after the restored
 // point. Reading those pages again must not lift the limits of the crawl.
-func (s *Scheduler) ChargeRequests(urls []string) (charged int) {
+func (s *Scheduler) ChargeRequests(urls []string) int { return s.charge(urls, 1) }
+
+// charge takes page requests for each address, and one more where the site wants
+// robots.txt read again each time.
+func (s *Scheduler) charge(urls []string, page int) (charged int) {
 	p := s.policy
 	for _, raw := range urls {
 		u, err := url.Parse(raw)
@@ -453,17 +457,19 @@ func (s *Scheduler) ChargeRequests(urls []string) (charged int) {
 		if err != nil {
 			continue
 		}
-		cost := 1
+		cost := page
 		if s.config.RespectRobots {
 			s.robots.mu.Lock()
 			r := s.robots.rules[origin]
 			if r == nil || r.failure == "expired" || robotsRulesExpired(s.robots.currentTime(), r.fetchedAt, min(r.maxAge, s.robots.ttl)) {
-				cost = 2 // The site wants robots.txt read again each time.
+				cost++
 			}
 			s.robots.mu.Unlock()
 		}
 		p.mu.Lock()
-		if n := min(cost, p.remaining, p.perOrigin-p.requests[origin]); n > 0 {
+		if cost == 0 {
+			charged++
+		} else if n := min(cost, p.remaining, p.perOrigin-p.requests[origin]); n > 0 {
 			p.requests[origin] += n
 			p.remaining -= n
 			if n == cost {

@@ -27,7 +27,11 @@ func cmdObservations(sub string, flags, globalFlags map[string]string) error {
 		return err
 	}
 	defer db.Close()
-	site, err := lookupSiteByRef(db, flags["site"])
+	lookup := lookupSiteToChange
+	if sub == "observations" || sub == "compare" {
+		lookup = lookupSiteByRef
+	}
+	site, err := lookup(db, flags["site"])
 	if err != nil {
 		return err
 	}

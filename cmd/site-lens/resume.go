@@ -23,6 +23,21 @@ import (
 	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
+// Going back to a recovery point removes the records after it. A site can
+// refuse them the second time, so only the user can decide that.
+const readAgainFlag = "read-again"
+
+func addressCount(r storage.Recovery) string {
+	text := "address"
+	if n := max(r.Answers, r.Pages); n > 1 {
+		text = fmt.Sprintf("%d addresses", n)
+	}
+	if r.Pages > 0 {
+		text += fmt.Sprintf(" (%s saved)", pageCount(r.Pages))
+	}
+	return text
+}
+
 func pauseAfter(flags map[string]string) (int, error) {
 	s, ok := flags["pause-after"]
 	if !ok {
@@ -183,7 +198,11 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 		if err := sameSettings(c); err != nil {
 			return c, err
 		}
-		next, err := crawl.ChargeCheckpoint(*settings, filters, c, r.Requests, r.Pages+r.Errors > 0)
+		if r.Pages+r.Answers > 0 && !boolFlag(flags, readAgainFlag) {
+			return c, fmt.Errorf("run %d ended without a pause. To continue, the last %s must be read again. What cannot be read again is then missing from this run. Nothing has changed so far.\n"+
+				"To continue, add --%s. To keep everything, make a report with %s --db=%s report generate --run %d", id, addressCount(r), readAgainFlag, programName(), shellQuote(db.Path()), id)
+		}
+		next, err := crawl.ChargeCheckpoint(*settings, filters, c, r.Requests, r.Closed, r.Pages+r.Answers > 0)
 		if errors.Is(err, crawl.ErrNoRequestsLeft) {
 			return c, fmt.Errorf("run %d cannot continue: %w. Its pages are kept. Make a report with %s --db=%s report generate --run %d", id, err, programName(), shellQuote(db.Path()), id)
 		}
@@ -233,6 +252,9 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	status.clear()
 	printf("Resuming run %d for %s\n", id, normalize.RedactURL(raw))
 	progress.ResumeCommand = resumeCommand(id, globalFlags, flags)
+	if recovered != nil {
+		run.Attempted = recovered.Attempts // The speed counts from there.
+	}
 	if recovered != nil && recovered.Pages > 0 {
 		printf("The run ended without a pause. The last %s will be read again.\n", pageCount(recovered.Pages))
 	}

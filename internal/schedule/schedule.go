@@ -48,13 +48,14 @@ type Options struct {
 	Foreground bool
 	DryRun     bool
 	Now        func() time.Time
-	Notify     func(Notice)
+	Notify     func(Notice) error
 }
 
-func (o Options) notify(n Notice) {
-	if o.Notify != nil {
-		o.Notify(n)
+func (o Options) notify(n Notice) error {
+	if o.Notify == nil {
+		return nil
 	}
+	return o.Notify(n)
 }
 
 // Run holds an exclusive lock throughout execution, including during a
@@ -105,12 +106,19 @@ func Run(ctx context.Context, p Plan, o Options, execute Execute) error {
 	if s.Last > (time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC).Unix()-start.Unix())/(int64(p.EveryMinutes)*60) {
 		return errors.New("invalid schedule slot")
 	}
+	// A lost notice ends the command, but it must not cost a crawl that is due.
+	var lost error
+	tell := func(n Notice) {
+		if err := o.notify(n); lost == nil {
+			lost = err
+		}
+	}
 	if s.Status == "running" && !o.DryRun {
 		n := Notice{ID: p.ID, At: o.Now().UTC().Format(time.RFC3339), Status: "interrupted", Due: s.Notices[len(s.Notices)-1].Due}
 		if err = w.save(&s, n); err != nil {
 			return err
 		}
-		o.notify(n)
+		tell(n)
 	}
 	for {
 		if err = context.Cause(ctx); err != nil {
@@ -125,26 +133,29 @@ func Run(ctx context.Context, p Plan, o Options, execute Execute) error {
 		switch {
 		case o.DryRun:
 			n.Status = "preview_" + n.Status
-			o.notify(n)
-			return nil
+			return o.notify(n)
 		case d.Action == "not_due":
-			o.notify(n)
+			tell(n)
 		case d.Action == "skipped":
 			s.Last = d.Slot
 			if err = w.save(&s, n); err != nil {
 				return err
 			}
-			o.notify(n)
+			tell(n)
 		default:
 			s.Last = d.Slot
 			n.Status = "running"
 			if err = w.save(&s, n); err != nil {
 				return err
 			}
-			o.notify(n)
-			if err = w.dispatch(ctx, p, o, database, &s, n, execute); err != nil {
-				return err
+			tell(n)
+			n, err = w.dispatch(ctx, p, o, database, &s, n, execute)
+			if n.Status != "" {
+				tell(n)
 			}
+		}
+		if err = errors.Join(err, lost); err != nil {
+			return err
 		}
 		if !o.Foreground {
 			return nil
@@ -159,7 +170,7 @@ func Run(ctx context.Context, p Plan, o Options, execute Execute) error {
 	}
 }
 
-func (w *workspace) dispatch(ctx context.Context, p Plan, o Options, database string, s *state, n Notice, execute Execute) error {
+func (w *workspace) dispatch(ctx context.Context, p Plan, o Options, database string, s *state, n Notice, execute Execute) (Notice, error) {
 	task := Job{Plan: p, Database: database}
 	if len(s.Reports) > 0 {
 		task.PreviousRunID = s.Reports[len(s.Reports)-1].RunID
@@ -204,10 +215,9 @@ func (w *workspace) dispatch(ctx context.Context, p Plan, o Options, database st
 		_ = w.root.Remove(bundleName(s.Last))
 	}
 	if saveErr := w.save(s, n); saveErr != nil {
-		return errors.Join(err, fmt.Errorf("record schedule state: %w", saveErr))
+		return Notice{}, errors.Join(err, fmt.Errorf("record schedule state: %w", saveErr))
 	}
-	o.notify(n)
-	return err
+	return n, err
 }
 
 // PrepareDatabase refuses aliases, preserves existing file permissions and

@@ -84,11 +84,12 @@ func (n NotFailed) Failed(all int) int { return max(0, all-n.Sum()) }
 // Sum returns all attempts that count here.
 func (n NotFailed) Sum() int { return n.Denied + n.Elsewhere + n.Limited + n.Later }
 
-// Fails reports an attempt without a page that every list counts as failed.
+// Fails reports an attempt without a page that every list counts as failed. A
+// redirect that the settings left alone is an answer.
 func Fails(status AttemptStatus, code int, address string, hops []ResponseHop) bool {
 	var not NotFailed
 	not.Add(status, code, address, hops)
-	return status != "" && status != AttemptSuccess && not.Sum() == 0
+	return status != "" && status != AttemptSuccess && status != AttemptRedirect && not.Sum() == 0
 }
 
 // LeavesSite reports a redirect to another host or port that the crawl did not
@@ -108,7 +109,7 @@ func LeavesSite(status AttemptStatus, address string, hops []ResponseHop) bool {
 				start = from
 			}
 			next, err := url.Parse(h.ResolvedURL)
-			return err == nil && next.Hostname() != "" && (!strings.EqualFold(next.Hostname(), start.Hostname()) || port(next) != port(start) && next.Scheme == start.Scheme)
+			return err == nil && next.Hostname() != "" && (!strings.EqualFold(next.Hostname(), start.Hostname()) || port(next) != port(start) && !(start.Scheme == "https" && next.Scheme == "http"))
 		}
 	}
 	return true

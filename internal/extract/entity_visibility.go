@@ -2,6 +2,7 @@ package extract
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -24,7 +25,7 @@ type visibleBlock struct {
 	words, context                              string
 	price, currency, period, availability, date string
 	basis                                       string
-	qualified                                   bool
+	qualified, mentionsStock, unclearPrice      bool
 }
 
 func billingBasis(words string) string {
@@ -72,15 +73,89 @@ func period(words string) string {
 
 var sentenceEnd = regexp.MustCompile(`[.!?;]\s+`)
 
+// A question states nothing, and its answer can stand in the next element.
+// Beside a link such as "Need help?" the stock is no part of the question.
+var question = regexp.MustCompile(`[^.!?;]*\?["'”’)]*(\s|$)`)
+
+// "In stock: no" is an answer. "In stock, no minimum order" is not.
+var stockDenied = regexp.MustCompile(`(?i)\bin[ -]?stock["'”’)]*\s*[:?–—-]+["'”’)]*\s*no\b`)
+
+// These match a whole element, such as <div>No</div> or <div>0 units</div>.
+var (
+	noAnswer = regexp.MustCompile(`(?i)^\s*(no|none|(0|zero)( [a-z]+){0,2}|false|not (?:available|in stock)|n/a|unavailable|[-–—✗✘×])[.!]?\s*$`)
+	noCount  = regexp.MustCompile(`(?i)^\s*(no|none|not|(0|zero)( [a-z]+){0,2})\s*$`)
+)
+
+// answeredNo reports that the visible element before or after passage i can be
+// a denial. A zero can also belong to an empty cart. Then a person decides.
+func answeredNo(items []seo.Passage, i int) bool {
+	seen := func(p seo.Passage) bool { return !p.Excluded && !p.Hidden && p.Text != "" }
+	if next := slices.IndexFunc(items[i+1:], seen); next >= 0 && noAnswer.MatchString(items[i+1+next].Text) {
+		return true
+	}
+	for i--; i >= 0; i-- {
+		if seen(items[i]) {
+			return noCount.MatchString(items[i].Text)
+		}
+	}
+	return false
+}
+
+var stockStates = []string{"in stock", "out of stock", "sold out", "pre order", "discontinued", "limited availability", "back order"}
+
+func mentionsStock(words string) bool {
+	return slices.ContainsFunc(stockStates, func(state string) bool {
+		return strings.Contains(words, " "+state+" ") || strings.Contains(words, " "+strings.ReplaceAll(state, " ", "")+" ")
+	})
+}
+
+// sameStock knows two names for one state.
+func sameStock(a, b string) bool {
+	gone := []string{"out of stock", "sold out"}
+	return a == b || slices.Contains(gone, a) && slices.Contains(gone, b)
+}
+
+// stockAgrees reports that everything the page says about the stock of this
+// subject is clear and names one state. A label, a question, a table or a
+// related product below the same heading leaves the answer to a person.
+func stockAgrees(blocks []visibleBlock, anchor, locale string) bool {
+	state := ""
+	for _, b := range blocks {
+		if !b.mentionsStock || !sameLanguage(b.p.Locale, locale) || !strings.Contains(b.context, anchor) {
+			continue
+		}
+		if b.availability == "" || state != "" && !sameStock(state, b.availability) {
+			return false
+		}
+		state = b.availability
+	}
+	return true
+}
+
+func dropStockQuestion(text string) string {
+	asked := strings.TrimSpace(entityWords(text))
+	verb, _, _ := strings.Cut(asked, " ")
+	for _, now := range []string{" today", " now", " again", " yet"} {
+		asked = strings.TrimSuffix(asked, now)
+	}
+	if slices.Contains([]string{"", "is", "are", "do", "does", "when", "will", "can"}, verb) || strings.HasSuffix(asked, "stock") || strings.HasSuffix(asked, "sold out") {
+		return " "
+	}
+	return text
+}
+
 // stock returns "" for a sentence that denies a state, sets a condition for it
 // or names two of them.
 func stock(text string) string {
+	if stockDenied.MatchString(text) {
+		return ""
+	}
 	words := ""
-	for _, sentence := range sentenceEnd.Split(text, -1) {
+	for _, sentence := range sentenceEnd.Split(question.ReplaceAllStringFunc(text, dropStockQuestion), -1) {
 		words += entityWords(sentence) + "|" // No word reaches into the next sentence.
 	}
 	found := ""
-	for _, v := range []string{"in stock", "out of stock", "sold out", "pre order", "discontinued", "limited availability", "back order"} {
+	for _, v := range stockStates {
 		for _, form := range []string{v, strings.ReplaceAll(v, " ", "")} {
 			for rest := words; ; {
 				before, after, ok := strings.Cut(rest, " "+form+" ")
@@ -89,18 +164,35 @@ func stock(text string) string {
 				}
 				rest = " " + after
 				near := strings.Fields(before[strings.LastIndex(before, "|")+1:])
+				// "Notify me when this item is back in stock" can be long.
+				if slices.ContainsFunc(near, func(w string) bool {
+					return slices.Contains([]string{"notify", "when", "once", "if", "until", "unless"}, w)
+				}) {
+					return ""
+				}
 				near = near[max(0, len(near)-4):]
 				for i, word := range near {
 					switch word {
-					case "not", "no", "never", "cannot", "without", "when", "once", "if", "until", "unless", "were", "was":
+					case "not", "no", "never", "cannot", "without", "0", "zero", "were", "was":
 						return ""
+					case "will": // It will be in stock, but not "We will ship today, in stock".
+						if i+1 < len(near) && near[i+1] == "be" {
+							return ""
+						}
 					case "t": // isn't and can't, but not T-shirt
 						if i > 0 && strings.HasSuffix(near[i-1], "n") {
 							return ""
 						}
 					}
 				}
-				if found != "" && found != v {
+				// As in "In stock: 0" and "In stock soon". "Back in stock" is good
+				// news. "Back in stock in May" and "back in stock alerts" are not.
+				if next := append(strings.Fields(after), "|"); slices.Contains([]string{"0", "soon", "false", "tomorrow"}, next[0]) ||
+					next[0] == "no" && strings.HasPrefix(next[1], "|") ||
+					len(near) > 0 && near[len(near)-1] == "back" && !slices.Contains([]string{"|", "now", "today", "add", "buy"}, next[0]) {
+					return ""
+				}
+				if found != "" && !sameStock(found, v) {
 					return ""
 				}
 				found = v
@@ -110,27 +202,24 @@ func stock(text string) string {
 	return found
 }
 
-// Part of a number can stand in an element of its own, as in 8 .99. An amount
-// with two decimals is complete, so "USD 12.00 2 left" keeps its price.
+// An amount without a currency code that entityPrice reads, such as "$899" or "NOW 899 USD".
 var (
-	digitAfter  = regexp.MustCompile(`^\s*[.,]?\s*[0-9]`)
-	cutDecimal  = regexp.MustCompile(`^[A-Z]{3}[\s$]*[0-9,]+\.[0-9]\s+[0-9]`)
-	digitBefore = regexp.MustCompile(`[0-9]\s*[.,]?$|[0-9]\s+$`)
+	signedAmount = regexp.MustCompile(`\p{Sc}\s*[0-9]|[0-9]\s*\p{Sc}`)
+	saving       = regexp.MustCompile(` (save|saves|saved|saving|savings|discount) `)
+	currencyCode = regexp.MustCompile(`\b[A-Z]{3}\b`)
+	percentage   = regexp.MustCompile(`[0-9]+(?:[.,][0-9]+)?\s*%`)
+	codedAmount  = regexp.MustCompile(`[0-9]\s*([A-Z]{3})\b`)
 )
 
-// splitByHidden reports that a hidden part stands in the middle of a number.
-func splitByHidden(next []seo.Passage) bool {
-	hidden := false
-	for _, p := range next {
-		if digitAfter.MatchString(p.Text) {
-			return p.Hidden || hidden
-		}
-		if !p.Hidden {
-			return false
-		}
-		hidden = true
-	}
-	return false
+const digits = "0123456789"
+
+func namesMoney(text string) bool {
+	return signedAmount.MatchString(text) || slices.ContainsFunc(codedAmount.FindAllStringSubmatch(text, -1), func(v []string) bool { return validCurrency(v[1]) })
+}
+
+func hasCurrency(amount string) bool {
+	v := entityPrice.FindStringSubmatch(amount)
+	return v != nil && validCurrency(v[1]+v[4])
 }
 
 func amount(raw string) string {
@@ -147,33 +236,49 @@ func amount(raw string) string {
 
 func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 	var out []visibleBlock
+	var hiddenCode, hiddenAmount bool // A hidden "USD" or "USD 20" stands in or just before this line.
 	for i, p := range passages.Items {
-		if p.Excluded || p.Hidden || p.Text == "" {
+		if p.Hidden {
+			code := slices.ContainsFunc(currencyCode.FindAllString(p.Text, -1), validCurrency)
+			hiddenCode, hiddenAmount = hiddenCode || code, hiddenAmount || code && strings.ContainsAny(p.Text, digits)
+			continue
+		}
+		if p.Excluded || p.Text == "" {
 			continue
 		}
 		b := visibleBlock{p: p, words: entityWords(p.Text)}
 		b.context = entityWords(p.Section+" "+p.TableHeader) + b.words
 		b.period = period(b.context)
 		b.basis = billingBasis(b.context)
-		b.availability = stock(p.Text)
+		b.mentionsStock = mentionsStock(b.words)
+		if p.Kind != "dt" && p.Kind != "table_header" && p.Kind != "tr" { // These hold labels, and the answer stands elsewhere: <dt>In stock</dt><dd>No</dd>.
+			b.availability = stock(p.Text)
+			if b.availability != "" && answeredNo(passages.Items, i) {
+				b.availability = ""
+			}
+		}
 		b.date = entityVisibleDate.FindString(p.Text)
-		if values := entityPrice.FindAllStringIndex(p.Text, 2); len(values) == 1 {
-			start, end := values[0][0], values[0][1]
-			v := entityPrice.FindStringSubmatch(p.Text[start:end])
-			b.currency, b.price = v[1], v[2]
-			if b.price == "" {
-				b.price, b.currency = v[3], v[4]
-			}
-			b.price = amount(strings.ReplaceAll(b.price, ",", ""))
-			// Ignore ambiguous decimal commas and unrelated capitalized IDs.
-			if !validCurrency(b.currency) || (end+1 < len(p.Text) && p.Text[end] == ',' && p.Text[end+1] >= '0' && p.Text[end+1] <= '9') ||
-				(start >= 2 && p.Text[start-1] == ',' && p.Text[start-2] >= '0' && p.Text[start-2] <= '9') {
-				b.currency, b.price = "", ""
-			}
-			if v[1] != "" && !strings.Contains(v[2], ".") && digitAfter.MatchString(p.Text[end:]) || v[1] != "" && cutDecimal.MatchString(p.Text[start:]) || v[3] != "" && digitBefore.MatchString(p.Text[:start]) ||
-				end == len(p.Text) && splitByHidden(passages.Items[i+1:]) {
-				b.currency, b.price = "", ""
-			}
+		values := entityPrice.FindAllStringIndex(p.Text, -1)
+		// "Updated DEC 25, 2026" is no price.
+		values = slices.DeleteFunc(values, func(at []int) bool { return !hasCurrency(p.Text[at[0]:at[1]]) })
+		// An amount counts only as the one number on its line. In "$99 USD NOW 79", "899,50 USD",
+		// "USD 899 2 in stock" or "was USD 999, now $899" another number could be the price.
+		// A percentage, as in "incl. 19% VAT", cannot.
+		switch len(values) {
+		case 0:
+			b.unclearPrice = namesMoney(p.Text) || hiddenCode && strings.ContainsAny(p.Text, digits)
+		case 1:
+			rest := p.Text[:values[0][0]] + "x" + p.Text[values[0][1]:]
+			b.unclearPrice = hiddenAmount || strings.ContainsAny(percentage.ReplaceAllString(rest, ""), digits)
+		default:
+			b.unclearPrice = true
+		}
+		hiddenCode, hiddenAmount = false, false
+		// A crossed-out amount or a saving is no price of today.
+		b.unclearPrice = b.unclearPrice || p.Struck || len(values) > 0 && saving.MatchString(b.words)
+		if len(values) == 1 && !b.unclearPrice {
+			v := entityPrice.FindStringSubmatch(p.Text[values[0][0]:values[0][1]])
+			b.currency, b.price = v[1]+v[4], amount(strings.ReplaceAll(v[2]+v[3], ",", ""))
 			b.qualified = strings.Contains(b.words, " from ") || strings.Contains(b.words, " starting at ") || strings.Contains(b.words, " starts at ") || strings.Contains(b.words, " as low as ")
 		}
 		out = append(out, b)
@@ -230,6 +335,14 @@ func witness(b visibleBlock) *seo.EntityWitness {
 	return &seo.EntityWitness{Passage: b.p.Order, Hash: b.p.Hash, Text: normalize.Redact(b.p.Text)}
 }
 
+func priceKey(key string) bool {
+	switch key {
+	case "price", "lowPrice", "highPrice", "minPrice", "maxPrice", "priceCurrency", "unitText", "unitCode", "billingDuration":
+		return true
+	}
+	return false
+}
+
 func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, blocks []visibleBlock) {
 	if v.value == "" {
 		return
@@ -260,13 +373,17 @@ func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, block
 	expected := entityWords(v.value)
 	var disagreement *seo.EntityWitness
 	conflicting := 0
-	seenSubject := false
+	seenSubject, unclear := false, false
+	agrees := key != "availability" || stockAgrees(blocks, anchor, v.locale)
 	for _, b := range blocks {
 		if !sameLanguage(b.p.Locale, v.locale) {
 			continue
 		}
 		matched, mismatch := false, false
 		anchored := anchor != "  " && anchor != "" && strings.Contains(b.context, anchor)
+		// "USD 899 2 in stock" can be 899 or 899.2. Then the shipping cost
+		// below it says nothing about the price of the product.
+		unclear = unclear || anchored && b.unclearPrice
 		sameUnit := (expectedPeriod == "" || b.period == expectedPeriod) && (expectedBasis == "" || expectedBasis == b.basis)
 		switch key {
 		case "name", "headline", "identifier", "sku", "gtin", "isbn", "mpn", "author":
@@ -296,11 +413,12 @@ func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, block
 			mismatch = anchored && comparable && !matched && (expectedPeriod != "" && b.period != "" && expectedPeriod != b.period || expectedBasis != "" && b.basis != "" && expectedBasis != b.basis)
 		case "availability":
 			s := stock(v.value)
-			if b.availability == "" || s == "" {
+			if b.availability == "" || s == "" || !agrees {
 				continue
 			}
 			matched = b.availability == s
-			mismatch = anchored && !matched
+			// "Large - Sold out" can be one size of a product, so it neither confirms nor contradicts OutOfStock.
+			mismatch = anchored && !sameStock(b.availability, s)
 		default:
 			at, _ := parseDirectiveDate(v.value)
 			d := at.Format(time.DateOnly)
@@ -328,7 +446,7 @@ func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, block
 	}
 	if f.Visible == nil {
 		f.State = "unverified"
-		if seenSubject && conflicting == 1 && !g.page.Truncated {
+		if seenSubject && conflicting == 1 && !g.page.Truncated && !(unclear && priceKey(key)) {
 			f.State = "conflict"
 			f.Visible = disagreement
 			g.finding(seo.EntityFinding{Layer: "visible", Source: v.source, Field: key, Value: v.value, Visible: f.Visible, State: "review", Code: "visible_conflict", Reason: "One same-subject passage differs. Verify the entity, period and conditions against both sources."})

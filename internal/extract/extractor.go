@@ -2,7 +2,6 @@ package extract
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -317,7 +316,7 @@ func extractDocumentMetadata(root *html.Node, baseURL string, body []byte, out *
 	out.Analytics = detectAnalytics(body)
 }
 
-var addressTag = regexp.MustCompile(`^((og|twitter):)?(url|image|video|audio|player)(:(url|secure_url|src|stream))?$`)
+var addressTag = regexp.MustCompile(`^((og|twitter):)?(url|image|video|audio|player|see_also|thumbnail)(:(url|secure_url|src|stream))?$|^msapplication-.*(image|logo)$|^al:.*url$`)
 
 func metaTagFromNode(n *html.Node) (seo.MetaTag, bool) {
 	tag := seo.MetaTag{
@@ -329,7 +328,7 @@ func metaTagFromNode(n *html.Node) (seo.MetaTag, bool) {
 	}
 	// A shared picture is one address, so a space does not end its key. A
 	// description is prose, also when it starts with an address.
-	if addressTag.MatchString(cmp.Or(tag.Property, tag.Name)) {
+	if slices.ContainsFunc([]string{tag.Property, tag.Name, strings.ToLower(strings.TrimSpace(attr(n, "itemprop")))}, addressTag.MatchString) {
 		tag.Content = normalize.RedactURL(strings.TrimSpace(attr(n, "content")))
 	}
 	ok := tag.Name != "" || tag.Property != "" || tag.HTTPEquiv != "" || tag.Charset != "" || tag.Content != ""
@@ -713,6 +712,21 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 		return false
 	}
 
+	judged := map[*html.Node]bool{}
+	linkTo := func(rawHref string) string {
+		target := normalize.RedactURL(rawHref)
+		if resolved, _, ok := resolveHTTPLinkMustParse(baseURL, rawHref); ok {
+			if key, err := normalize.Normalize(resolved); err == nil {
+				target = key
+				// A section is a destination of its own.
+				if i := strings.IndexByte(rawHref, '#'); i >= 0 {
+					target += normalize.RedactURL(rawHref[i:])
+				}
+			}
+		}
+		return target
+	}
+
 	var walk func(*html.Node, bool)
 	walk = func(n *html.Node, ariaHidden bool) {
 		if n.Type == html.ElementNode {
@@ -829,19 +843,13 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 			if (tag == "a" || tag == "area") && hasAttr(n, "href") {
 				rawHref := strings.TrimSpace(attr(n, "href"))
 				if rawHref != "" {
-					target := normalize.RedactURL(rawHref)
-					if resolved, _, ok := resolveHTTPLinkMustParse(baseURL, rawHref); ok {
-						if key, err := normalize.Normalize(resolved); err == nil {
-							target = key
-							// A section is a destination of its own.
-							if i := strings.IndexByte(rawHref, '#'); i >= 0 {
-								target += normalize.RedactURL(rawHref[i:])
-							}
-						}
-					}
+					target := linkTo(rawHref)
+					judged[n] = true
 					if accessibleName(n, labels) != "" {
 						named = append(named, target)
-					} else if !nameUnsure(n) {
+					} else if nameUnsure(n) {
+						judged[n] = false
+					} else {
 						unlabelledCount++
 						if remember(IssueCodeUnlabelledLink, n) {
 							hiddenTargets = append(hiddenTargets, target)
@@ -863,6 +871,27 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 		}
 	}
 	walk(root, false)
+	// Links without a name that nobody judged, such as aria-hidden ones.
+	var skipped []string
+	seenSkipped := map[string]bool{}
+	var unjudged func(*html.Node)
+	unjudged = func(n *html.Node) {
+		if n.Type == html.ElementNode {
+			if skippedTextElements[strings.ToLower(n.Data)] {
+				return
+			}
+			if href := strings.TrimSpace(attr(n, "href")); (n.Data == "a" || n.Data == "area") && href != "" && !judged[n] && accessibleName(n, labels) == "" {
+				if target := linkTo(href); !seenSkipped[target] {
+					seenSkipped[target] = true
+					skipped = append(skipped, target)
+				}
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			unjudged(c)
+		}
+	}
+	unjudged(root)
 
 	for code, nodes := range later {
 		if len(out.Accessibility.Elements[code]) == 0 {
@@ -897,7 +926,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 		MainLandmarkCount:       mainCount,
 		HeadingOutlineEvaluated: true, LowHeadings: low,
 		HeadingLevelSkips:  headingSkips,
-		LinkNamesEvaluated: true, UnnamedTargets: targets, NamedTargets: named, LinkTargetsObserved: true, UnlabelledLinksEvaluated: true,
+		LinkNamesEvaluated: true, UnnamedTargets: targets, NamedTargets: named, SkippedTargets: skipped, LinkTargetsObserved: true, UnlabelledLinksEvaluated: true,
 		UnlabelledLinksCount:   unlabelledCount,
 		HiddenLinksCount:       len(hiddenTargets),
 		HiddenTargets:          hiddenTargets,

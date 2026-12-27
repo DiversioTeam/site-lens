@@ -69,8 +69,9 @@ func (m PackageManifest) Edited(raw []byte, read func(name string) ([]byte, erro
 // WritePackage writes report.json, summary.md, stakeholder.html,
 // technical.html, and manifest.json into packageDir. If updateCurrentPointer is
 // true, it also updates a sibling `current` symlink pointing to packageDir's
-// base name (matching the project-local dated package layout).
-func WritePackage(data ReportData, packageDir string, updateCurrentPointer bool) (*PackageManifest, error) {
+// base name (matching the project-local dated package layout). Right before the
+// first file changes, each confirm can still stop it.
+func WritePackage(data ReportData, packageDir string, updateCurrentPointer bool, confirm ...func() error) (*PackageManifest, error) {
 	if strings.TrimSpace(packageDir) == "" {
 		return nil, fmt.Errorf("package directory is required")
 	}
@@ -189,6 +190,11 @@ func WritePackage(data ReportData, packageDir string, updateCurrentPointer bool)
 	for _, file := range files {
 		if err := createReportFile(dir, prefix+file.name, file.data); err != nil {
 			return nil, fmt.Errorf("write %s: %w", file.name, err)
+		}
+	}
+	for _, check := range confirm {
+		if err := check(); err != nil {
+			return nil, err
 		}
 	}
 	for _, file := range files {
