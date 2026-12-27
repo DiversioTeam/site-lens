@@ -40,7 +40,8 @@ It does not guarantee that the crawl tested every target.
   null position. Its original multiplicity is unknown.
 - `read_url` appears on an old `http://` link of an `https://` page. The crawl
   read that link at this address, and the status belongs to it. The link keeps
-  its written address and `is_internal: false`.
+  its written address and `is_internal: false`. The field is absent if nobody
+  asked for the address, for example because robots.txt forbids it.
 - A `summary` row includes `state`, `completion_reason`,
   `normalization_version`, `attempts`, `saved_pages`, `unique_edges`,
   `link_rows`, `edges_without_positions` and `edges_without_http_status`.

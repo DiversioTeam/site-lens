@@ -242,6 +242,7 @@ func BuildTrend(runs []RunSnapshot) []TrendPoint {
 type TrendBuilder struct {
 	Points   []TrendPoint
 	previous RunSnapshot
+	older    bool // the previous run saved less of each page
 }
 
 // Add accepts a run in chronological order.
@@ -251,6 +252,11 @@ func (t *TrendBuilder) Add(run RunSnapshot) {
 	if len(t.Points) > 0 {
 		breakReason, _ = compatibility(evidence{run: t.previous}, e)
 	}
+	older := slices.ContainsFunc(run.Pages, func(p PageFact) bool { return p.Accessible.Capture < 27 })
+	if len(t.Points) > 0 && breakReason == "" && older != t.older {
+		breakReason = olderCrawl
+	}
+	t.older = older
 	t.previous = RunSnapshot{SiteID: run.SiteID, BaseDomain: run.BaseDomain, RuleVersion: e.ruleVersion(), NormalizationVersion: run.NormalizationVersion, ConfigJSON: run.ConfigJSON}
 	cov, _, _ := buildCoverage(e)
 	_, _, codeCounts, groups := buildIssueGroups(e)

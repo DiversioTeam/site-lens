@@ -97,7 +97,7 @@ func compare(base, target evidence) RunDiff {
 	case diff.ComparablePages == 0:
 		diff.ScoreUnavailableReason = "No shared HTML pages"
 	case slices.ContainsFunc(target.run.Pages, func(p PageFact) bool { return base.capturedLess(target, p.URL) || target.capturedLess(base, p.URL) }):
-		diff.ScoreUnavailableReason = "One of the two crawls comes from an older version that checked less of each page. Compare two crawls of this version"
+		diff.ScoreUnavailableReason = olderCrawl
 	case diff.URLCounts.Unobserved > 0 && !onlyOmittedAliases(base, target, diff):
 		diff.ScoreUnavailableReason = "Some baseline URLs were not retested"
 	default:
@@ -466,6 +466,8 @@ func (e evidence) knows(pages map[string]PageFact) bool {
 	return true
 }
 
+const olderCrawl = "One of the two crawls comes from an older version that checked less of each page. Compare two crawls of this version"
+
 // capturedLess reports that only the later capture of a page has the facts that
 // rules version 27 added: buttons by role, and names that are only invisible
 // characters or icons.
@@ -670,6 +672,9 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 			}
 			if state := target.repaired(k, base.pages[u]); state != "fixed" {
 				return state
+			}
+			if namesOnly(k.Code) && base.capturedLess(target, u) {
+				return "unobserved" // This version may know a name that was there before.
 			}
 			return target.replacement(k)
 		}

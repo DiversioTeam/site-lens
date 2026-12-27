@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/DiversioTeam/site-lens/internal/normalize"
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 // LinkExportRow preserves edge identity across repeated anchor occurrences.
@@ -92,6 +93,7 @@ func scanExportLink(rows *sql.Rows, id int64) (LinkExportRow, error) {
 	if r.Position != nil && *r.Position < 1 {
 		return r, fmt.Errorf("invalid anchor position for link %d", r.EdgeID)
 	}
+	asked := seo.AttemptStatus(r.ErrorType).IsNetworkError()
 	switch {
 	case r.AttemptID != nil:
 		// A failed latest fetch with no HTTP response supersedes old successes.
@@ -106,6 +108,7 @@ func scanExportLink(rows *sql.Rows, id int64) (LinkExportRow, error) {
 		if len(a.Hops) > 0 {
 			last := a.Hops[len(a.Hops)-1]
 			if last.StatusCode > 0 {
+				asked = true
 				r.WireStatus = &last.StatusCode
 			}
 			r.Conditional = last.Conditional
@@ -128,7 +131,8 @@ func scanExportLink(rows *sql.Rows, id int64) (LinkExportRow, error) {
 		return r, fmt.Errorf("invalid HTTP status for link %d", r.EdgeID)
 	}
 	r.Source = normalize.RedactURL(r.Source)
-	if r.Read == r.Target || r.StatusSource == "unobserved" || r.StatusSource == "stored_link" {
+	// robots.txt or a limit can stop the crawl before it asks for the address.
+	if r.Read == r.Target || r.TargetStatus == nil && !asked || r.StatusSource == "unobserved" || r.StatusSource == "stored_link" {
 		r.Read = ""
 	}
 	r.Target = normalize.RedactURL(r.Target)

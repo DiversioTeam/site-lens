@@ -543,7 +543,7 @@ func addressName(s string) string {
 	if err != nil {
 		return s
 	}
-	path := u.Path
+	path := strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23").Replace(u.Path)
 	if u.RawPath != "" {
 		path = u.RawPath // An encoded slash makes it another page.
 	}

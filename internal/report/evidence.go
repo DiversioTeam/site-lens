@@ -142,7 +142,7 @@ func indexRun(run RunSnapshot) evidence {
 // linkAddress is the address that the rules of this run judged for a link, or
 // "". Before version 27 they left out the old HTTP links of an HTTPS site.
 func (e evidence) linkAddress(l LinkFact) string {
-	if v := ruleNumber(e.ruleVersion()); !l.IsInternal && v > 0 && v < 27 {
+	if v := extract.OldestRules(e.ruleVersion()); !l.IsInternal && v > 0 && v < 27 {
 		return ""
 	}
 	return l.ReadURL()
@@ -269,7 +269,7 @@ func (a AttemptFact) refused() bool {
 // Nobody can tell from outside whether its page works. Before version 27 the
 // rules called it broken.
 func (e evidence) closed(a AttemptFact) bool {
-	v := ruleNumber(e.ruleVersion())
+	v := extract.OldestRules(e.ruleVersion())
 	return seo.AsksForAccess(a.status()) && (v == 0 || v >= 27)
 }
 
@@ -376,7 +376,7 @@ func (e evidence) eligible(p PageFact, code string) bool {
 		return p.AlternateCount > 0
 	case "canonical_target_chain", "canonical_target_redirect", "canonical_target_return", extract.IssueCodeCanonicalTargetBroken:
 		a := e.attempts[p.CanonicalURL]
-		return p.CanonicalURL != "" && p.CanonicalURL != p.URL && (e.observedSuccess(p.CanonicalURL) || a.StatusCode != nil && *a.StatusCode >= 300 && *a.StatusCode < 400 || seo.AttemptStatus(a.ErrorType).IsNetworkError() || a.StatusCode != nil && *a.StatusCode >= 400 && !seo.RetryLater(*a.StatusCode, a.ErrorType) || seo.AttemptStatus(a.ErrorType).IsRedirectFailure())
+		return p.CanonicalURL != "" && p.CanonicalURL != p.URL && !e.closed(a) && (e.observedSuccess(p.CanonicalURL) || a.StatusCode != nil && *a.StatusCode >= 300 && *a.StatusCode < 400 || seo.AttemptStatus(a.ErrorType).IsNetworkError() || a.StatusCode != nil && *a.StatusCode >= 400 && !seo.RetryLater(*a.StatusCode, a.ErrorType) || seo.AttemptStatus(a.ErrorType).IsRedirectFailure())
 	case extract.IssueCodeCanonicalCycle:
 		_, ok := e.pages[p.CanonicalURL]
 		return ok

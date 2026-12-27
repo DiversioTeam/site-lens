@@ -198,8 +198,8 @@ func TestOwnerReportKeepsAnEncodedSlash(t *testing.T) {
 	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.EscapedPath() {
 		case "/":
-			html(w, 200, `<main><h1>Tides</h1><a href="/a%2Fb">One</a> <a href="/a/b">Two</a></main>`)
-		case "/a%2Fb":
+			html(w, 200, `<main><h1>Tides</h1><a href="/a%2Fb">One</a> <a href="/a%3Fb=c">Three</a> <a href="/a/b">Two</a></main>`)
+		case "/a%2Fb", "/a%3Fb=c":
 			html(w, 200, "<main><h1>One page</h1>"+name+"</main>")
 		case "/a/b":
 			html(w, 200, "<main><h1>Another page</h1><button>Save</button></main>")
@@ -211,7 +211,10 @@ func TestOwnerReportKeepsAnEncodedSlash(t *testing.T) {
 	name = "<button></button>"
 	ordinaryCLI(t, "crawl", "run", "https://tide.test/", "--delay", "0")
 	ordinaryCLI(t, "report", "generate", "--run", "2", "--compare", "1", "--out", "second")
-	if b, err := os.ReadFile("second/stakeholder.html"); err != nil || !strings.Contains(string(b), "(tide.test/a%2Fb)") {
-		t.Errorf("the owner report names another page (%v)", err)
+	b, err := os.ReadFile("second/stakeholder.html")
+	for _, want := range []string{"tide.test/a%2Fb", "tide.test/a%3Fb=c"} {
+		if err != nil || !strings.Contains(string(b), want) {
+			t.Errorf("the owner report does not name %s (%v)", want, err)
+		}
 	}
 }

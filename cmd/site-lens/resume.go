@@ -151,7 +151,11 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	if err != nil || site == nil || raw != settings.SeedURL || !matchesSavedSeed(site.BaseDomain, *settings) {
 		return fmt.Errorf("run %d has inconsistent seed and site", id)
 	}
+	older := fmt.Errorf("run %d was paused by an older version of Site Lens with other checks, so it cannot continue. Start a new crawl. Its pages are kept. Make a report with %s --db=%s report generate --run %d", id, programName(), shellQuote(db.Path()), id)
 	if settings.RevalidateRunID > 0 {
+		if settings.ValidatorVersion != validatorVersion {
+			return older
+		}
 		if err := validateSource(db, *settings, site.ID); err != nil {
 			return err
 		}
@@ -202,7 +206,7 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 			// Only the version differs if the hash fits earlier rules.
 			for v := extract.RuleNumber(extract.DefaultIssueRuleVersion) - 1; v > 0; v-- {
 				if old, err := progressHashFor(extract.RuleVersion(v), cfg, *settings, flags["render-worker"]); err == nil && old == c.ConfigHash {
-					return fmt.Errorf("run %d was paused by an older version of Site Lens with other checks, so it cannot continue. Start a new crawl. Its pages are kept. Make a report with %s --db=%s report generate --run %d", id, programName(), shellQuote(db.Path()), id)
+					return older
 				}
 			}
 			return fmt.Errorf("run %d has different crawl settings, versions or worker; supply the original --config and --render-worker when applicable", id)

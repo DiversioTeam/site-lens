@@ -31,7 +31,8 @@ were added or retired.
 - `broken_internal_link` leaves out addresses that answer 401 or 403. They need
   a sign-in or turned the crawl away. Reports list them apart (`closed_urls`),
   and they do not lower the score. A report on an older run keeps its verdict.
-
+  A preferred address, a sitemap entry or a language version with such an answer
+  counts as not verified.
 - A control has a name when `::before` or `::after` in the page's own styles adds
   words. If a directive of Vue, Alpine, Angular or Knockout fills in the name,
   the control is left out. Invisible characters and icon-font characters are no
@@ -42,6 +43,10 @@ the page. `compare --re-eval` with an older run calls it first seen and leaves
 the scores out, because the older run did not save these facts. Raise
 `seo.CaptureVersion` together with the rules version. An older program then
 refuses the run and does not misread it.
+
+An older program still reads the runs that it made. Its `crawl issues` then puts
+the findings of its own rules in place of newer ones. Do not go back to an older
+version on a database that you use for release checks.
 
 Review a fresh baseline before using one for a release decision.
 

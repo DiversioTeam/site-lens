@@ -76,7 +76,7 @@ func AuditGraph(db *storage.DB, runID int64, snap report.RunSnapshot) (*seo.Grap
 // oldRules reports a run whose rules left out old HTTP links and called every
 // refused address broken. Its report keeps that view.
 func oldRules(version string) bool {
-	n := extract.RuleNumber(version)
+	n := extract.OldestRules(version)
 	return n > 0 && n < 27
 }
 
@@ -157,6 +157,10 @@ func (g *graphBuilder) destinations(snap report.RunSnapshot) {
 		key := attempt.URL
 		if attempt.ErrorType == string(seo.AttemptOutOfScope) && seo.Fails(seo.AttemptOutOfScope, 0, key, attempt.Hops) {
 			results[key] = "broken" // It forwards from HTTPS to HTTP.
+			continue
+		}
+		if seo.AttemptStatus(attempt.ErrorType).IsRedirectFailure() && !oldRules(snap.RuleVersion) {
+			results[key] = "broken"
 			continue
 		}
 		if attempt.StatusCode == nil {
@@ -251,7 +255,7 @@ func (g *graphBuilder) destinations(snap report.RunSnapshot) {
 			row.CanonicalState = "self"
 		case !internal(canonical):
 			row.CanonicalState = "external"
-		case results[canonical] == "broken" || results[canonical] == "closed":
+		case results[canonical] == "broken":
 			row.CanonicalState = "broken"
 		case !known:
 			row.CanonicalState = "unverified"

@@ -1853,7 +1853,7 @@ func (p IssuePage) canonicalStatus() int {
 
 func (p IssuePage) canonicalFails() bool {
 	failure, status := seo.AttemptStatus(p.CanonicalError), p.canonicalStatus()
-	return failure.IsRedirectFailure() || failure.IsNetworkError() || status >= 400 && !seo.RetryLater(status, p.CanonicalError)
+	return failure.IsRedirectFailure() || failure.IsNetworkError() || status >= 400 && !seo.RetryLater(status, p.CanonicalError) && !seo.AsksForAccess(status)
 }
 
 // Scripts give each such link a purpose of its own.
@@ -2180,4 +2180,18 @@ func RuleVersion(n int) string { return ruleVersionPrefix + strconv.Itoa(n) }
 func RuleNumber(version string) int {
 	n, _ := strconv.Atoi(strings.TrimPrefix(version, ruleVersionPrefix))
 	return n
+}
+
+var ruleVersions = regexp.MustCompile(regexp.QuoteMeta(ruleVersionPrefix) + `([0-9]+)`)
+
+// OldestRules also reads the text for a run whose rules ran in parts. A check of
+// one rule must not change what the others say. It returns 0 for other text.
+func OldestRules(version string) int {
+	oldest := 0
+	for _, m := range ruleVersions.FindAllStringSubmatch(version, -1) {
+		if n, _ := strconv.Atoi(m[1]); oldest == 0 || n < oldest {
+			oldest = n
+		}
+	}
+	return oldest
 }

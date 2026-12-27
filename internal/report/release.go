@@ -380,6 +380,10 @@ func (d *ReleaseDecision) checkNewIssues(base, target releaseRouteEvidence) {
 		}
 		slices.Sort(after)
 		for _, v := range slices.Compact(after) {
+			if code == extract.IssueCodeBrokenInternalLink && !previous[v] && base.leftOut(v) {
+				d.Unknown = append(d.Unknown, "link_not_retested:"+v)
+				continue
+			}
 			if !previous[v] {
 				note := "New finding on " + d.Target.URL
 				if v != "" {
@@ -392,6 +396,22 @@ func (d *ReleaseDecision) checkNewIssues(base, target releaseRouteEvidence) {
 			}
 		}
 	}
+}
+
+// leftOut reports an old http:// link that the page had before, in a crawl by an
+// older version that did not follow it. The link may have been broken then.
+func (e releaseRouteEvidence) leftOut(target string) bool {
+	if p, ok := e.pages[e.key]; !ok || p.Accessible.Capture >= 27 {
+		return false
+	}
+	return slices.ContainsFunc(e.run.Links, func(l LinkFact) bool {
+		read := normalize.SecureKey(l.SourceURL, l.TargetURL)
+		if l.IsInternal || read == "" || releaseKey(l.SourceURL) != e.key || relativeTo(e.runInfo.Origin, read) != target {
+			return false
+		}
+		link, known := e.links[e.key][read]
+		return !known || !e.linkObserved(extract.IssueCodeBrokenInternalLink, read, link)
+	})
 }
 
 // delivered looks at the title itself where the rules leave the finding out. A
