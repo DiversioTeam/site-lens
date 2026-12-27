@@ -52,7 +52,8 @@ route pairs with testable outcomes on both sides, including observed errors.
 Every route is critical unless marked `optional: true`. An optional route
 still counts in the denominator and a known failure still blocks. A budget
 stop outside the cohort is acceptable. An unobserved critical route, a
-previous broken link still present but untested, or lost required provider
+previous broken link still present but untested, a broken link that the base run had
+but never tested, or lost required provider
 evidence blocks approval. Partial manifest discovery is conservative even if
 the named routes were all observed. URL identity changes need a fresh crawl.
 Use `--re-eval` to evaluate both sides under the current rules when versions
@@ -88,6 +89,9 @@ needs `path`, `family`, `owner` and `visibility`. A redirect also needs
 | `visibility: redirect` | Supply a distinct `migration_target` path. Expect a single permanent 301 or 308 ending in HTTP 200 on the mapped target origin. Include a separate public destination row to test its index directives. |
 | `allowed_differences` | Preview only. `preview_noindex` tolerates a deliberate preview exclusion on that public route. `production_canonical` accepts the corresponding production canonical while retaining the expected path. Never valid for a redirect route. |
 | `waivers` | Each entry names one route path, one code, owner, reason and `expires` date. The waiver stops applying at the start of that UTC date. Its presence cannot waive missing evidence or an incompatible run. |
+
+A route in the contract that answers 401 or 403 has an `http_failure`, also
+when an audit lists that address under "sign-in or access refused".
 
 The check combines direct expectations with changes relative to the
 baseline. HTTP failures, missing required exclusions, public noindex, wrong

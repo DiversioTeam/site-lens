@@ -545,6 +545,7 @@ func issuePagesFromRunData(pages []storage.SavedPage, links []storage.Link, atte
 		}
 		inputs[sourceIdx].OutboundLinks = append(inputs[sourceIdx].OutboundLinks, extract.IssueLink{
 			TargetURL:          link.TargetURL,
+			ReadURL:            read,
 			AnchorText:         link.AnchorText,
 			Placement:          link.Placement,
 			IsInternal:         internal,
@@ -570,6 +571,29 @@ func linksAsWritten(config string) (bool, error) {
 		return false, fmt.Errorf("invalid saved run settings: %w", err)
 	}
 	return settings.CrawlExternal, nil
+}
+
+// LinksAsWritten reports a run whose report leaves old HTTP links apart from
+// their HTTPS address.
+func LinksAsWritten(db *storage.DB, id int64) (bool, error) {
+	run, err := db.GetRun(id)
+	if err != nil {
+		return false, err
+	}
+	written, err := linksAsWritten(run.ConfigJSON)
+	if err != nil || written {
+		return written, err
+	}
+	evaluations, err := db.ListIssueEvaluations(id)
+	if err != nil {
+		return false, err
+	}
+	// A large run has too many findings to load them for this.
+	issues, err := db.IssueRuleVersions(id)
+	if err != nil {
+		return false, err
+	}
+	return oldRules(linkRuleVersion(issues, evaluations, resolveReportRuleVersion(issues, evaluations))), nil
 }
 
 type attemptTargetState struct {

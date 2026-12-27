@@ -178,6 +178,9 @@ func (a auditOptions) write(db *storage.DB, id int64, stats *crawl.OrchestratorS
 	if data.Run.Refused > 0 {
 		printf(" %d asked us to come later.", data.Run.Refused)
 	}
+	if data.Run.Closed > 0 {
+		printf(" %d need a sign-in or refused us.", data.Run.Closed)
+	}
 	if data.Run.NotAllowed > 0 {
 		printf(" %d not allowed by robots.txt.", data.Run.NotAllowed)
 	}

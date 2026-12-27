@@ -727,7 +727,7 @@ func FormatProgress(attempted, limit, saved, waiting, failed int, not seo.NotFai
 	for _, part := range []struct {
 		n    int
 		text string
-	}{{not.Denied, "not allowed"}, {not.Elsewhere, "on another site"}, {not.Limited, "cut short by a limit"}, {not.Later, "asked us to come later"}} {
+	}{{not.Denied, "not allowed"}, {not.Elsewhere, "on another site"}, {not.Limited, "cut short by a limit"}, {not.Later, "asked us to come later"}, {not.Closed, "need a sign-in or refused us"}} {
 		if part.n > 0 {
 			failure += fmt.Sprintf(", %d %s", part.n, part.text)
 		}

@@ -275,7 +275,13 @@ func TestUnknownFilters(t *testing.T) {
 		{"crawl rules --rule missing_titl", "missing_title", "missing_h1"},
 		{"crawl issues --run 1 --rule missing_h1,missing_titl", "missing_title", "missing_h1"},
 	} {
-		err := run(append([]string{"--db", filepath.Join(t.TempDir(), "absent.db")}, strings.Fields(tt.args)...))
+		path := filepath.Join(t.TempDir(), "run.db")
+		db, err := storage.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		db.Close()
+		err = run(append([]string{"--db", path}, strings.Fields(tt.args)...))
 		if err == nil || !strings.Contains(err.Error(), "Did you mean "+tt.nearest+"?") || !strings.Contains(err.Error(), tt.other) {
 			t.Errorf("%s: %v", tt.args, err)
 		}

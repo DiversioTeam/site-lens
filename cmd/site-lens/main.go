@@ -56,6 +56,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime/debug"
 	"slices"
 	"sort"
@@ -63,6 +64,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/DiversioTeam/site-lens/internal/adapter"
 	"github.com/DiversioTeam/site-lens/internal/config"
@@ -382,7 +384,7 @@ Report, Compare, Query & Analytics commands:
   desk retest --run <id> --file <plan.json> --id <control-id> --target <later-id> [--as-of <YYYY-MM-DD>] [--revision <id>] [--out <new-plan.json>]
   desk contract --file <plan.json> --out <new-contract.json>
   desk share --run <id> --file <plan.json> --out <new-directory>
-  check --base <id> --target <id> --contract <file.json> [--format json|markdown] [--out <new-file.json>] [--re-eval]
+  check --base <id> --target <id> --contract <file.json> [--format json|markdown] [--out <new-file.json>] [--read-only] [--re-eval]
   experience import --run <id> --file <experience.json>
   experience summary --run <id> [--format json|markdown|html] [--read-only]
   benchmark --run <id> --questions <panel.json> [--recorded <recordings.json>] [--split holdout|development|all] [--format markdown|json] [--read-only]
@@ -391,7 +393,7 @@ Report, Compare, Query & Analytics commands:
   report generate --run <id> [--compare <base-id>] [--out <dir>] [--format all|json|markdown|stakeholder|technical] [--read-only] [--re-eval]
     For report generate, use a new or empty folder with --out, or a report for the same run in the same database.
   compare         --base <id> --target <id> [--locales] [--format markdown|json] [--read-only] [--re-eval]
-  query           --run <id> [--indexing|--policy|--inventory|--locales|--entities|--render|--overlap|--graph [--project-origin <https-origin>] [--to <url>|--simulate-links <plan.json>]] [--issue <code>] [--category <cat>] [--severity <sev>] [--url-contains <substr>] [--status <all|code|3xx|4xx|5xx|broken|blocked>] [--limit <n>] [--format text|markdown|json] [--read-only] [--re-eval]
+  query           --run <id> [--indexing|--policy|--inventory|--locales|--entities|--render|--overlap|--graph [--project-origin <https-origin>] [--to <url>|--simulate-links <plan.json>]] [--issue <code>] [--category <cat>] [--severity <sev>] [--url-contains <substr>] [--status <all|code|2xx|3xx|4xx|5xx|broken|blocked|error|network|rate_limited|…>] [--limit <n>] [--format text|markdown|json] [--read-only] [--re-eval]
   analytics import-observations --site <domain-or-id> --file <manifest.json> [--data <export.json|citations.csv>]
   analytics fetch --site <domain-or-id> --file <manifest.json> --token-env <name>
   analytics observations --site <domain-or-id> [--source <source>] [--scope <scope>] [--history] [--read-only]
@@ -412,7 +414,32 @@ Examples:
 `)
 }
 
+// noDatabase is the path of a database that does not exist.
+type noDatabase string
+
+func (path noDatabase) Error() string {
+	return fmt.Sprintf("there is no Site Lens database at %s. Check --db, or start with site-lens audit <url>", string(path))
+}
+
+func (noDatabase) Is(target error) bool { return target == fs.ErrNotExist }
+
+// openSavedDB serves commands that need earlier results. A typing error in --db
+// must not leave a new, empty database behind.
+func openSavedDB(globalFlags map[string]string) (*storage.DB, *config.Config, error) {
+	return openDBAt(globalFlags, func(path string) error {
+		info, err := os.Stat(path)
+		if errors.Is(err, fs.ErrNotExist) || err == nil && info.Size() == 0 {
+			return noDatabase(path)
+		}
+		return err
+	})
+}
+
 func openDB(globalFlags map[string]string) (*storage.DB, *config.Config, error) {
+	return openDBAt(globalFlags, func(string) error { return nil })
+}
+
+func openDBAt(globalFlags map[string]string, check func(path string) error) (*storage.DB, *config.Config, error) {
 	cfg := config.Default()
 	if p, ok := globalFlags["config"]; ok {
 		var err error
@@ -427,6 +454,9 @@ func openDB(globalFlags map[string]string) (*storage.DB, *config.Config, error) 
 		dbPath = p
 	}
 
+	if err := check(dbPath); err != nil {
+		return nil, nil, err
+	}
 	db, err := storage.Open(dbPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open database %s: %w", dbPath, err)
@@ -567,6 +597,9 @@ func resolveProject(db *storage.DB, flags map[string]string, domain string) (*st
 	if name == "" {
 		name = domain
 	}
+	if err := checkNewSlug(slug); err != nil {
+		return nil, err
+	}
 	proj, err = db.CreateProject(slug, name, "")
 	if err != nil {
 		if winner, lookup := db.GetProjectBySlug(slug); lookup == nil && winner != nil {
@@ -694,14 +727,25 @@ func validProjectSlug(slug string) bool {
 	return filepath.IsLocal(slug) && filepath.Base(slug) == slug && slug != "." && !strings.ContainsAny(slug, "\\\x00") && len(slug) <= 255
 }
 
+var reservedName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)`)
+
+// checkNewSlug also refuses what Windows does not allow in a folder name.
+// Projects from older versions can have a colon and keep working.
+func checkNewSlug(slug string) error {
+	if !validProjectSlug(slug) || strings.ContainsAny(slug, `:*?"<>|`) || strings.ContainsFunc(slug, unicode.IsControl) || strings.TrimRight(slug, ". ") != slug || reservedName.MatchString(slug) {
+		return fmt.Errorf("%q cannot be a project folder. Use letters, digits and hyphens in the slug, such as my-site", slug)
+	}
+	return nil
+}
+
 func cmdProjectInit(flags map[string]string, globalFlags map[string]string) error {
 	slug := flags["slug"]
 	if slug == "" {
 		return fmt.Errorf("project init: --slug is required")
 	}
 
-	if !validProjectSlug(slug) {
-		return fmt.Errorf("use one folder name for --slug, such as my-site")
+	if err := checkNewSlug(slug); err != nil {
+		return err
 	}
 	var normalizedURL string
 	var u *url.URL
@@ -927,7 +971,11 @@ func cmdCrawlRun(flags map[string]string, positional []string, globalFlags map[s
 		return err
 	}
 
-	db, cfg, err := openDB(globalFlags)
+	open := openDB
+	if flags["revalidate"] != "" {
+		open = openSavedDB
+	}
+	db, cfg, err := open(globalFlags)
 	if err != nil {
 		return err
 	}
@@ -1567,7 +1615,7 @@ func cmdCrawlIssues(flags map[string]string, globalFlags map[string]string) erro
 		return err
 	}
 
-	db, _, err := openDB(globalFlags)
+	db, _, err := openSavedDB(globalFlags)
 	if err != nil {
 		return err
 	}

@@ -1,10 +1,10 @@
 package report
 
 import (
+	"cmp"
 	"encoding/hex"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
@@ -143,10 +143,14 @@ func indexRun(run RunSnapshot) evidence {
 // linkAddress is the address that the rules of this run judged for a link, or
 // "". Before version 27 they left out the old HTTP links of an HTTPS site.
 func (e evidence) linkAddress(l LinkFact) string {
-	if v := ruleNumber(e.ruleVersion()); !l.IsInternal && v > 0 && v < 27 {
+	if v := e.linkRules(); !l.IsInternal && v > 0 && v < 27 {
 		return ""
 	}
 	return l.ReadURL()
+}
+
+func (e evidence) linkRules() int {
+	return extract.OldestRules(cmp.Or(e.run.LinkRules, e.ruleVersion()))
 }
 
 func (e evidence) ruleVersion() string {
@@ -242,10 +246,7 @@ const (
 	altMissing
 )
 
-func ruleNumber(version string) int {
-	v, _ := strconv.Atoi(strings.TrimPrefix(version, "extraction-issues-v"))
-	return v
-}
+func ruleNumber(version string) int { return extract.RuleNumber(version) }
 
 func incompleteRules(version string) bool {
 	return version == "unknown" || strings.HasPrefix(version, "mixed (") || strings.HasPrefix(version, "partial (")
@@ -269,8 +270,45 @@ func (a AttemptFact) refused() bool {
 	return seo.RetryLater(a.status(), a.ErrorType)
 }
 
+// closed reports an address that needs a sign-in or that turned the crawl away.
+// Nobody can tell from outside whether its page works. Before version 27 the
+// rules called it broken.
+func (e evidence) closed(a AttemptFact) bool {
+	v := e.linkRules()
+	return seo.AsksForAccess(a.status()) && (v == 0 || v >= 27)
+}
+
+// oldAddresses counts the addresses that links and sitemaps of an HTTPS site
+// still name with http://. The files of a sitemap count too.
+func (e evidence) oldAddresses() (links, entries int) {
+	linked, listed := map[string]bool{}, map[string]bool{}
+	for _, l := range e.run.Links {
+		if !l.IsInternal && e.linkAddress(l) != "" {
+			linked[l.TargetURL] = true
+		}
+	}
+	if d := e.run.Discovery; d != nil {
+		for _, m := range d.Memberships {
+			if m.ReadURL != "" {
+				listed[m.URL] = true
+			}
+		}
+		for _, m := range d.Manifests {
+			if m.WrittenURL != "" {
+				listed[m.WrittenURL] = true
+			}
+		}
+	}
+	return len(linked), len(listed)
+}
+
 func (e evidence) excluded(a AttemptFact) bool {
-	// A deferred host was not asked, so its page has no answer of its own.
+	return e.closed(a) || e.unanswered(a)
+}
+
+// unanswered reports an address that gave no answer of its own.
+func (e evidence) unanswered(a AttemptFact) bool {
+	// A deferred host was not asked.
 	if a.refused() {
 		return true
 	}
@@ -343,7 +381,7 @@ func (e evidence) eligible(p PageFact, code string) bool {
 		return p.AlternateCount > 0
 	case "canonical_target_chain", "canonical_target_redirect", "canonical_target_return", extract.IssueCodeCanonicalTargetBroken:
 		a := e.attempts[p.CanonicalURL]
-		return p.CanonicalURL != "" && p.CanonicalURL != p.URL && (e.observedSuccess(p.CanonicalURL) || a.StatusCode != nil && *a.StatusCode >= 300 && *a.StatusCode < 400 || seo.AttemptStatus(a.ErrorType).IsNetworkError() || a.StatusCode != nil && *a.StatusCode >= 400 && !seo.RetryLater(*a.StatusCode, a.ErrorType) || seo.AttemptStatus(a.ErrorType).IsRedirectFailure())
+		return p.CanonicalURL != "" && p.CanonicalURL != p.URL && !e.closed(a) && (e.observedSuccess(p.CanonicalURL) || a.StatusCode != nil && *a.StatusCode >= 300 && *a.StatusCode < 400 || seo.AttemptStatus(a.ErrorType).IsNetworkError() || a.StatusCode != nil && *a.StatusCode >= 400 && !seo.RetryLater(*a.StatusCode, a.ErrorType) || seo.AttemptStatus(a.ErrorType).IsRedirectFailure())
 	case extract.IssueCodeCanonicalCycle:
 		_, ok := e.pages[p.CanonicalURL]
 		return ok
@@ -466,12 +504,14 @@ func (e evidence) otherForm() (host string, links, own int) {
 	seen := map[string]bool{}
 	hosts := map[string]int{}
 	for _, l := range e.run.Links {
-		if seen[l.TargetURL] {
+		if read := e.linkAddress(l); read != "" {
+			if !seen[read] {
+				seen[read] = true
+				own++
+			}
 			continue
 		}
-		if l.IsInternal {
-			seen[l.TargetURL] = true
-			own++
+		if seen[l.TargetURL] {
 			continue
 		}
 		if e.attempts[l.TargetURL].URL != "" || !onlyWWWDiffers(l.SourceURL, l.TargetURL) {

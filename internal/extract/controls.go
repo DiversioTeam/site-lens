@@ -61,7 +61,8 @@ func srcsetSource(base, set string) string {
 }
 
 // Associate explicit labels by ID and wrapping labels with the first
-// labelable child. A field's current value and its options are not labels.
+// labelable child. A field's current value and its options are not labels. The
+// value is false if only a script or a style rule may give the label words.
 func nativeLabels(root *html.Node, ids map[string]*html.Node) map[*html.Node]bool {
 	named := map[*html.Node]bool{}
 	for label := range root.Descendants() {
@@ -90,6 +91,8 @@ func nativeLabels(root *html.Node, ids map[string]*html.Node) map[*html.Node]boo
 		// The standard for names reads a hidden label too, however it is hidden.
 		if target != nil && accessibleName(label, ids) != "" {
 			named[target] = true
+		} else if target != nil && labelUnsure(label) {
+			named[target] = named[target] // known, but no proof
 		}
 	}
 	return named
@@ -109,30 +112,22 @@ func observeControl(n *html.Node, ids map[string]*html.Node, native map[*html.No
 	}
 	// A <label> names form controls only, not an element with a role.
 	named := native[n] && !actsAsButton(n) || accessibleName(n, ids) != ""
-	if !named && (nameUnsure(n) || spamTrap(n)) {
+	button := n.Data == "button" || inputButton(n) || actsAsButton(n)
+	_, labelled := native[n]
+	if !named && (labelled && !actsAsButton(n) || nameUnsure(n, ids) || spamTrap(n)) {
+		if button {
+			c.UnsureButtons++
+		} else {
+			c.UnsureFields++
+		}
 		return
 	}
-	if n.Data == "button" || actsAsButton(n) {
+	if button {
 		c.Buttons++
 		if !named {
 			c.UnnamedButtons++
 		}
 		return
-	}
-	if n.Data == "input" {
-		switch kind {
-		case "image", "button", "submit", "reset":
-			c.Buttons++
-			if kind == "image" {
-				named = named || strings.TrimSpace(attr(n, "alt")) != ""
-			} else {
-				named = named || strings.TrimSpace(attr(n, "value")) != "" || kind != "button" && !hasAttr(n, "value")
-			}
-			if !named {
-				c.UnnamedButtons++
-			}
-			return
-		}
 	}
 	c.Fields++
 	// HTML-AAM uses the placeholder as a last resort for text entries.
@@ -158,18 +153,31 @@ func actsAsButton(n *html.Node) bool {
 	return len(roles) > 0 && roles[0] == "button"
 }
 
+func inputButton(n *html.Node) bool {
+	if n.Data != "input" {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(attr(n, "type"))) {
+	case "image", "button", "submit", "reset":
+		return true
+	}
+	return false
+}
+
 func placeholderName(n *html.Node) string {
-	if n.Data == "textarea" {
-		return cmp.Or(cleanText(attr(n, "placeholder")), cleanText(attr(n, "aria-placeholder")))
+	if !takesText(n) {
+		return ""
 	}
-	if n.Data == "input" {
-		switch strings.ToLower(strings.TrimSpace(attr(n, "type"))) {
-		case "hidden", "date", "month", "week", "time", "datetime-local", "range", "color", "checkbox", "radio", "file", "submit", "image", "reset", "button":
-			return ""
-		default:
-			// Unknown input types fall back to text.
-			return cmp.Or(cleanText(attr(n, "placeholder")), cleanText(attr(n, "aria-placeholder")))
-		}
+	return cmp.Or(nameText(attr(n, "placeholder")), nameText(attr(n, "aria-placeholder")))
+}
+
+func takesText(n *html.Node) bool {
+	if n.Data != "input" {
+		return n.Data == "textarea"
 	}
-	return ""
+	switch strings.ToLower(strings.TrimSpace(attr(n, "type"))) {
+	case "hidden", "date", "month", "week", "time", "datetime-local", "range", "color", "checkbox", "radio", "file", "submit", "image", "reset", "button":
+		return false
+	}
+	return true // Unknown input types fall back to text.
 }

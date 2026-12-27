@@ -289,7 +289,7 @@ successful 2xx saved page + HTML content type + stored extraction facts
 That means failed attempts, robots-denied URLs, and non-HTML attempts are not
 fed through metadata/content rules.
 
-Current rules:
+The main rules (`site-lens crawl rules` lists every one):
 
 | Code | When it fires |
 |---|---|
@@ -308,7 +308,7 @@ Current rules:
 | `og_description_missing` | stored Open Graph tags do not contain a meaningful `og:description`. |
 | `og_image_missing` | stored Open Graph tags do not contain a meaningful `og:image`. |
 | `twitter_card_missing` | stored Twitter tags do not contain a meaningful `twitter:card`. |
-| `broken_internal_link` | one or more internal links point to a target URL with a known broken exact-target outcome in this run. |
+| `broken_internal_link` | one or more internal links point to a target URL with a known broken exact-target outcome in this run. 401 and 403 are not broken. |
 | `internal_link_to_redirect` | one or more internal links point to a target URL that returned 3xx in this run. |
 | `empty_anchor_text` | only when the page lacks name checks, one or more non-image internal links have no meaningful stored anchor text. |
 | `internal_link_to_noncanonical_url` | one or more internal links point to a saved target URL whose own canonical points elsewhere. |
@@ -556,6 +556,10 @@ then recomputes internal/external from normalized URLs before storage,
 scheduling, and saved-page link-count persistence. That second check is
 deliberate defense-in-depth: storage and scheduling should not blindly trust an
 extractor payload.
+
+An old `http://` link to the same host of an `https://` page is stored as
+external and as written. The crawl still reads it, at its `https://` address,
+unless `crawl_external` is on.
 
 ### Placement
 

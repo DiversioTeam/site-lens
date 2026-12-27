@@ -18,7 +18,8 @@ files and results outside the repository.
 
 ## Version 27
 
-Three checks look at more of a page. No codes were added or retired.
+Three checks look at more of a page, and one leaves something out. No codes
+were added or retired.
 
 - `unlabelled_link_element` also covers a link with an empty address
   (`<a href="">`). Like a bare `#`, another link never counts as its name.
@@ -27,9 +28,28 @@ Three checks look at more of a page. No codes were added or retired.
 - `broken_internal_link` and `internal_link_to_redirect` also cover an old
   `http://` link on an `https://` page. The crawl reads such a link at its
   `https://` address. With `crawl_external` the link counts as external.
+- `broken_internal_link` leaves out addresses that answer 401 or 403. They need
+  a sign-in or turned the crawl away. Reports list them apart (`closed_urls`),
+  and they do not lower the score. A report on an older run keeps its verdict.
+  A preferred address, a sitemap entry or a language version with such an answer
+  counts as not verified.
+- A control is left out when `::before` or `::after` in the page's own styles may
+  add words, or when a directive of Vue, Alpine, Angular or Knockout may fill in
+  the name. Only a browser knows the result, so a comparison says "unobserved"
+  and never "fixed". Invisible characters and icon-font characters are no
+  name.
 
 A page can get a finding that it did not have before, without any change to
-the page. Review a fresh baseline before using one for a release decision.
+the page. `compare --re-eval` with an older run calls it first seen and leaves
+the scores out, because the older run did not save these facts. Raise
+`seo.CaptureVersion` together with the rules version. An older program then
+refuses the run and does not misread it.
+
+An older program still reads the runs that it made. Its `crawl issues` then puts
+the findings of its own rules in place of newer ones. Do not go back to an older
+version on a database that you use for release checks.
+
+Review a fresh baseline before using one for a release decision.
 
 ## Version 26
 

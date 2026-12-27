@@ -377,7 +377,7 @@ func TestDeferredAddresses(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for status, want := range map[string]int{"broken": 0, "network": 0, "0": 0, "blocked": 1, "rate_limited": 2, "4xx": 1} {
+	for status, want := range map[string]int{"broken": 0, "network": 0, "0": 0, "blocked": 2, "rate_limited": 2, "4xx": 1} {
 		got, err := QueryRun(db, QueryFilter{RunID: id, StatusFilter: status, URLContains: "a.test"})
 		if err != nil || got.TotalMatched != want {
 			t.Errorf("%s: %d, want %d, %v", status, got.TotalMatched, want, err)

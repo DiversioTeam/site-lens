@@ -19,6 +19,7 @@ type Manifest struct {
 	LocationErrors []string `json:"location_errors,omitempty"`
 	Format         string   `json:"format,omitempty"`
 	URL            string   `json:"url"`
+	WrittenURL     string   `json:"written_url,omitempty"` // an old HTTP address in robots.txt or a sitemap index
 	FinalURL       string   `json:"final_url,omitempty"`
 	Parent         string   `json:"parent,omitempty"`
 	Kind           string   `json:"kind,omitempty"`

@@ -105,6 +105,10 @@ func noPagesReason(attempts []storage.URLAttempt, includeServerText bool, reason
 	case seo.AttemptTimeout:
 		return "It did not answer in time. Try again later, or raise crawl.timeout in the configuration."
 	case seo.AttemptConnRefused, seo.AttemptConnError:
+		// A server for tests often has no certificate, and https is the default.
+		if u, err := url.Parse(first.RawURL); err == nil && u.Scheme == "https" && u.Port() != "" {
+			return "The connection failed. Check that the site is up. If it has no certificate, try http://" + u.Host + "."
+		}
 		return "The connection failed. Check the address, and that the site is up."
 	case seo.AttemptSSLError:
 		return "Its certificate could not be verified, so the connection was closed. Check its date, its name and that the server sends the whole certificate chain. Some browsers can fill in a missing part."

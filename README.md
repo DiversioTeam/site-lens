@@ -459,7 +459,7 @@ site-lens project list
 site-lens crawl run <url> [--user-agent <name>] [--max-urls <n>] [--depth <n>] [--delay <s>] [--workers <n>] \
   [--profile <profile.json>] [--discover-sitemaps] [--sitemap <url>] [--inventory <file.json>] \
   [--revision <id>] [--pause-after <n>] [--revalidate <run-id>]
-site-lens crawl resume --run <id>
+site-lens crawl resume --run <id> [--read-again]
 site-lens crawl ai-readiness <url> [--format text|json]
 site-lens crawl rules [--rule <code>]
 site-lens crawl issues --run <id> [--rule <code>] [--url <page-url>]
@@ -472,9 +472,9 @@ site-lens report export --run <id> --out <new-dir> [--re-eval]
 site-lens report export-links --run <id> --out <new-file.jsonl> [--read-only]
 site-lens compare --base <id> --target <id> [--locales] [--format markdown|json] [--read-only] [--re-eval]
 site-lens query --run <id> [--indexing|--policy|--inventory|--locales|--entities|--render|--overlap|--graph] \
-  [--issue <code>] [--category <cat>] [--severity <sev>] [--status <all|code|2xx|3xx|4xx|5xx|broken|blocked|network|error>] \
+  [--issue <code>] [--category <cat>] [--severity <sev>] [--status <all|code|2xx|3xx|4xx|5xx|broken|blocked|network|error|rate_limited|…>] \
   [--format text|markdown|json] [--read-only] [--re-eval]
-site-lens check --base <id> --target <id> --contract <file.json> [--format json|markdown] [--out <new-file.json>] [--re-eval]
+site-lens check --base <id> --target <id> --contract <file.json> [--format json|markdown] [--out <new-file.json>] [--read-only] [--re-eval]
 
 # Profiles, Reviews, Benchmarks, Analytics & Scheduling
 site-lens profile validate --file <profile.json>
@@ -483,7 +483,7 @@ site-lens review answers --run <id> --questions <panel.json> --file <answers.jso
 site-lens desk init|explain|assign|waive|retest|contract|share ...
 site-lens benchmark --run <id> --questions <panel.json> [--recorded <file.json>] [--split holdout|development|all]
 site-lens experience import|summary --run <id> ...
-site-lens analytics import|summary|import-observations|observations|compare --site <domain-or-id> ...
+site-lens analytics import|summary|import-observations|fetch|observations|compare --site <domain-or-id> ...
 site-lens schedule --file <plan.json> --dir <root> (--once | --foreground) [--dry-run]
 site-lens version
 ```

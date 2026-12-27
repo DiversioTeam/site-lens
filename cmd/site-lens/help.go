@@ -110,7 +110,7 @@ Usage:
 
 Usage:
   site-lens check --base <id> --target <id> --contract <file.json>
-                  [--format json|markdown] [--out <new-file.json>] [--re-eval]
+                  [--format json|markdown] [--out <new-file.json>] [--read-only] [--re-eval]
 
 Exit codes:
   0  pass             All required checks passed and met minimum coverage
@@ -131,7 +131,10 @@ Usage:
                   [--indexing|--policy|--inventory|--locales|--entities|--render|--overlap|--graph]
                   [--project-origin <https-origin>] [--to <url>|--simulate-links <plan.json>]
                   [--issue <code>] [--category <cat>] [--severity <sev>]
-                  [--url-contains <substr>] [--status <all|code|3xx|4xx|5xx|broken|blocked>]
+                  [--url-contains <substr>]
+                  [--status <code|all|2xx|3xx|4xx|5xx|broken|blocked|error|network|rate_limited|
+                             file_too_large|robots_denied|robots_unavailable|out_of_scope|
+                             filtered_out|budget_exceeded>]
                   [--limit <n>] [--format text|markdown|json] [--read-only] [--re-eval]
 `,
 	"analytics": `site-lens analytics — Import and summarize search, web, and AI referral data

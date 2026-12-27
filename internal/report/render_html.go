@@ -45,6 +45,8 @@ var htmlFuncs = template.FuncMap{
 	"signedDelta":    signedDelta,
 	"outsideStart":   outsideStart,
 	"closedPages":    closedPages,
+	"oldAddressNote": oldAddressNote,
+	"firstURLs":      firstURLs,
 	"emptyPages":     func(d ReportData) bool { return d.SampleHealth.UnavailableReason == scriptOnlyReason },
 	"scoreDelta":     scoreDelta,
 	"score":          FormatScore,
@@ -248,7 +250,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
   {{with .Diff}}{{with changeLines .}}
   <section class="card"><h2>What changed</h2>
   {{range .}}<p>{{.}}</p>{{end}}
-  </section>{{end}}{{if and .ScoreUnavailableReason .A11yScoreDelta}}<p>We cannot compare the overall and search scores with the ones before. The pages open to search changed, or there were none.</p>{{else if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews differ in their pages, settings or checks, or one is unfinished.</p>{{end}}{{end}}
+  </section>{{end}}{{if and .ScoreUnavailableReason .A11yScoreDelta}}<p>We cannot compare the overall and search scores with the ones before. The pages open to search changed, or there were none.</p>{{else if and .ScoreUnavailableReason .TechnicalScoreDelta}}<p>We cannot compare the overall and accessibility scores with the ones before. A script or a style may now name a control that had no name. Check it in a browser.</p>{{else if .ScoreUnavailableReason}}<p>We cannot compare this score with the one before. The two reviews differ in their pages, settings or checks, or one is unfinished.</p>{{end}}{{end}}
  <h2>What we checked</h2>
   <p>We read each page as the server sent it, before any scripts ran. We did not test speed, forms, payments or how the pages look.</p>
   <section class="grid grid-3">
@@ -259,11 +261,15 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>Addresses that failed</span><strong>{{.Run.Failed}}</strong></div>
       {{with .Run.Elsewhere}}<div class="kv"><span>Addresses that lead to another site</span><strong>{{.}}</strong></div>{{end}}{{with .Run.Limited}}<div class="kv"><span>Addresses that our own limit cut short</span><strong>{{.}}</strong></div>{{end}}
       {{with .Run.ReadLater}}<div class="kv"><span>Addresses the site asked us to read later</span><strong>{{.}}</strong></div>{{end}}
+      {{with .Run.Closed}}<div class="kv"><span>Addresses that need a sign-in or refused us</span><strong>{{.}}</strong></div>{{end}}
       <div class="kv"><span>Addresses the site asked us to skip</span><strong>{{.Run.NotAllowed}}</strong></div>
  <p>We count each page once. An address can also lead to a copy, to another page or to a file, such as a PDF.</p>
  {{with outsideStart .}}<p>{{.}}</p>{{end}}
  {{with closedPages .}}<div>These pages ask search engines not to list them. That is right for a basket or an old archive. A page that customers look for should be open.</div>
  <ul class="clean">{{range .}}<li>{{if webAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{.}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>{{end}}
+ {{with .ClosedURLs}}<div>These addresses need a sign-in or refused our program. That is right for a members’ area. Open them in a private window if every visitor should see them.</div>
+ <ul class="clean">{{range firstURLs . 5}}<li>{{if webAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{.}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>{{if gt (len .) 5}}<p>The technical report lists all {{len .}}.</p>{{end}}{{end}}
+ {{with oldAddressNote .Run}}<p>{{.}}</p>{{end}}
  {{if .Run.OtherFormLinks}}<p>The pages link to {{.Run.OtherFormLinks}} {{if eq .Run.OtherFormLinks 1}}address{{else}}addresses{{end}} at {{.Run.OtherForm}}, the other form of this address. {{if eq .Run.OtherFormLinks 1}}We did not read it.{{else}}We did not read them.{{end}} Start the review there.</p>{{end}}
  {{if .Run.LeftOut}}<p>{{.Run.LeftOut}} {{if eq .Run.LeftOut 1}}address{{else}}addresses{{end}} left out because of the limit on requests.</p>{{end}}
  {{with .Run.Waiting}}<p>The site names at least {{.}} more {{if eq . 1}}address{{else}}addresses{{end}}. {{with $.Coverage.PageCount}}This report covers the first {{.}} {{if eq . 1}}page{{else}}pages{{end}}.{{end}}</p>{{end}}
@@ -457,8 +463,8 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
     {{with .Diff.DiscoveryNote}}<p>{{.}}</p>{{end}}
     {{with .Diff.Totals}}<p>Pages {{.BasePages}} → {{.TargetPages}} · Issues {{.BaseIssues}} → {{.TargetIssues}}</p>{{end}}
     Changes in totals · Pages {{signedDelta .Diff.SavedPagesDelta}} &middot; Broken: {{signedDelta .Diff.BrokenURLsDelta}} &middot; Issues: {{signedDelta .Diff.TotalIssuesDelta}} &middot; Overall: {{scoreDelta .Diff.OverallScoreDelta}} &middot; SEO: {{scoreDelta .Diff.SEOScoreDelta}} · Technical: {{scoreDelta .Diff.TechnicalScoreDelta}} &middot; A11y: {{scoreDelta .Diff.A11yScoreDelta}} &middot; AI/GEO: {{scoreDelta .Diff.AIGEOScoreDelta}}
-    {{if .Diff.ScoreUnavailableReason}}<p>{{if .Diff.A11yScoreDelta}}Some score{{else}}Score{{end}} changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
-    <p>{{.Diff.ComparablePages}} shared HTML addresses · {{.Diff.URLCounts.FixedBroken}} broken URLs fixed · {{.Diff.URLCounts.StillBroken}} still broken · {{.Diff.URLCounts.UnobservedBroken}} broken URLs unobserved · {{.Diff.URLCounts.Moved}} moved URLs</p>
+    {{if .Diff.ScoreUnavailableReason}}<p>{{if or .Diff.A11yScoreDelta .Diff.TechnicalScoreDelta}}Some score{{else}}Score{{end}} changes unavailable. {{.Diff.ScoreUnavailableReason}}.</p>{{end}}
+    <p>{{.Diff.ComparablePages}} shared HTML addresses · {{.Diff.URLCounts.FixedBroken}} broken URLs fixed · {{.Diff.URLCounts.StillBroken}} still broken · {{.Diff.URLCounts.UnobservedBroken}} broken URLs unobserved · {{.Diff.URLCounts.Moved}} moved URLs{{with .Diff.NowClosedURLs}} · {{$.Diff.URLCounts.NowClosed}} now ask for a sign-in or refuse the crawl: {{range $i, $u := .}}{{if lt $i 3}}{{if $i}}, {{end}}{{$u}}{{end}}{{end}}{{end}}</p>
     {{if .Diff.CountsTargets}}<p>Issue totals group findings. Changes count individual links and other affected items separately.</p>{{end}}
     {{with .Diff.FindingCounts}}<p>New {{index . "introduced"}} · Fixed {{index . "fixed"}} · Still there {{index . "still_failing"}} · Not looked at again {{index . "unobserved"}} · Excluded from search {{index . "excluded_from_search"}} · First seen {{index . "first_seen"}} · Moved {{index . "moved"}} · Withdrawn {{index . "withdrawn"}}</p>{{end}}
     {{end}}
@@ -488,6 +494,24 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   {{else}}
   <div class="card muted">{{if .Coverage.SavedHTMLPages}}No broken URLs detected.{{else}}No pages to check. Review the saved attempts.{{end}}</div>
   {{end}}
+  {{with .ClosedURLs}}
+  <h2 id="closed">Sign-in or access refused ({{len .}})</h2>
+  <p>Not counted as broken. Check in a private window whether visitors should see these pages.</p>
+  <table>
+    <thead><tr><th>URL</th><th>Outcome</th><th>Referring Pages</th><th>Sample Internal Referrers</th></tr></thead>
+    <tbody>
+      {{range .}}
+      <tr>
+        <td class="mono">{{.URL}}</td>
+        <td class="mono">{{statusLabel .StatusCode .ErrorType}}</td>
+        <td class="mono">{{.ReferringCount}}</td>
+        <td class="mono muted">{{join .ReferringPages ", "}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{end}}
+  {{with oldAddressNote .Run}}<p>{{.}}</p>{{end}}
 
   {{with .Discovery}}
   <h2 id="inventory">Inventory, sitemaps and preferred URLs</h2>

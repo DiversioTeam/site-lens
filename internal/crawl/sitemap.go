@@ -125,6 +125,9 @@ func sitemapAddress(rawURL string) string {
 	}
 	u.Scheme = strings.ToLower(u.Scheme)
 	u.Host = strings.ToLower(u.Host)
+	if port := u.Port(); port != "" && port == map[string]string{"http": "80", "https": "443"}[u.Scheme] {
+		u.Host = strings.TrimSuffix(u.Host, ":"+port)
+	}
 	u.Fragment = ""
 	return u.String()
 }
@@ -221,6 +224,10 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 			continue
 		}
 		abs = MoveSitemap(abs, s.config.OriginalSeedURL, s.config.SeedURL)
+		written := ""
+		if normalize.Secure(robotsURL, abs) != "" {
+			written = abs
+		}
 		// Only rewrite declarations. Keep redirects and child requests under
 		// the normal policy. Compare hosts without default ports.
 		declared, _ := url.Parse(abs)
@@ -238,7 +245,7 @@ func (s *Scheduler) DiscoverSitemaps(ctx context.Context, seed string) error {
 			}
 			continue
 		}
-		if err = s.loadManifest(ctx, manifestRef{url: abs, parent: robotsURL}, s.manifestsSeen, 0, true); err != nil {
+		if err = s.loadManifest(ctx, manifestRef{url: abs, parent: robotsURL, written: written}, s.manifestsSeen, 0, true); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -281,6 +288,7 @@ func otherOwner(site, other *url.URL) bool {
 type manifestRef struct {
 	locationErrors       []string
 	url, parent, lastmod string
+	written              string // the old HTTP address, if the file names one
 }
 
 // endSample records why reading stopped, unless the file already had a fault.
@@ -319,7 +327,7 @@ func (s *Scheduler) loadManifest(ctx context.Context, ref manifestRef, visited m
 	}
 	phase(ctx, fmt.Sprintf("Reading sitemaps, file %d", len(d.Manifests)+1), 0)
 	id := len(d.Manifests)
-	d.Manifests = append(d.Manifests, seo.Manifest{LocationErrors: ref.locationErrors, URL: normalize.RedactURL(sitemapAddress(ref.url)), Parent: normalize.RedactURL(ref.parent), Lastmod: ref.lastmod, InvalidLastmod: !validLastmod(ref.lastmod, "sitemapindex")})
+	d.Manifests = append(d.Manifests, seo.Manifest{LocationErrors: ref.locationErrors, URL: normalize.RedactURL(sitemapAddress(ref.url)), WrittenURL: normalize.RedactURL(ref.written), Parent: normalize.RedactURL(ref.parent), Lastmod: ref.lastmod, InvalidLastmod: !validLastmod(ref.lastmod, "sitemapindex")})
 	manifest := &d.Manifests[id]
 	fail := func(reason string, err error) error {
 		d.Partial = true
@@ -448,7 +456,11 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 			read = secure
 		}
 		if m.Kind == "sitemapindex" {
-			children = append(children, manifestRef{url: read, parent: base, lastmod: modified, locationErrors: warnings})
+			child := manifestRef{url: read, parent: base, lastmod: modified, locationErrors: warnings}
+			if read != loc {
+				child.written = loc
+			}
+			children = append(children, child)
 			return nil
 		}
 		if len(d.Memberships) >= maxRunMemberships {

@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,7 +28,7 @@ import (
 
 func openDBMode(globalFlags map[string]string, readOnly bool) (*storage.DB, *config.Config, error) {
 	if !readOnly {
-		return openDB(globalFlags)
+		return openSavedDB(globalFlags)
 	}
 	cfg := config.Default()
 	if p, ok := globalFlags["config"]; ok {
@@ -41,6 +43,9 @@ func openDBMode(globalFlags map[string]string, readOnly bool) (*storage.DB, *con
 		dbPath = p
 	}
 	db, err := storage.OpenReadOnly(dbPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, noDatabase(dbPath)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("open read-only database %s: %w", dbPath, err)
 	}
@@ -760,7 +765,7 @@ func cmdAnalyticsImport(flags map[string]string, globalFlags map[string]string) 
 		return err
 	}
 
-	db, _, err := openDB(globalFlags)
+	db, _, err := openSavedDB(globalFlags)
 	if err != nil {
 		return err
 	}

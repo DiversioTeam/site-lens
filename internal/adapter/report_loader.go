@@ -249,6 +249,8 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		ruleVersion = resolveReportRuleVersion(issues, evaluations)
 	}
 
+	linkRules := linkRuleVersion(issues, evaluations, ruleVersion)
+
 	coverage, err := db.RunCoverage(runID)
 	if err != nil {
 		return report.RunSnapshot{}, fmt.Errorf("read run coverage: %w", err)
@@ -334,7 +336,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 			TargetURL:  normalize.RedactURL(l.TargetURL),
 			IsInternal: l.IsInternal,
 			Placement:  l.Placement,
-			AsWritten:  settings.CrawlExternal,
+			AsWritten:  settings.CrawlExternal || oldRules(linkRules),
 		})
 	}
 
@@ -389,6 +391,7 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		Dispositions:         dispositions,
 		NormalizationVersion: coverage.NormalizationVersion,
 		RuleVersion:          ruleVersion,
+		LinkRules:            linkRules,
 		ProjectSlug:          projectSlug,
 		ProjectName:          projectName,
 		SiteID:               site.ID,
@@ -427,6 +430,23 @@ func LoadRunSnapshot(db *storage.DB, runID int64, evaluateInMemory bool) (report
 		snap.CompletedAt = *run.CompletedAt
 	}
 	return snap, nil
+}
+
+// linkRuleVersion gives the rules behind the verdicts about links. The check for
+// broken links can run again without the others, and may then find nothing.
+func linkRuleVersion(issues []seo.DetectedIssue, evaluations []storage.IssueEvaluation, all string) string {
+	for _, e := range evaluations {
+		if e.Links {
+			return e.RuleVersion
+		}
+	}
+	var versions []string
+	for _, i := range issues {
+		if i.Code == extract.IssueCodeBrokenInternalLink && !slices.Contains(versions, i.RuleVersion) {
+			versions = append(versions, i.RuleVersion)
+		}
+	}
+	return cmp.Or(strings.Join(versions, ", "), all)
 }
 
 // A scoped pass can contribute a rule version even if it left no finding.

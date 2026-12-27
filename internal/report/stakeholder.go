@@ -457,6 +457,9 @@ func changeLines(d RunDiff) (lines []string) {
 	for _, u := range d.NewlyBrokenURLs {
 		lines = append(lines, "No longer opens — "+u)
 	}
+	for _, u := range d.NowClosedURLs {
+		lines = append(lines, "Now asks for a sign-in or refuses us, open it in a private window — "+u)
+	}
 	pages := map[string]map[string]bool{}
 	var order []string
 	open := map[string]bool{}
@@ -540,12 +543,16 @@ func addressName(s string) string {
 	if err != nil {
 		return s
 	}
-	name := u.Host + u.Path
+	path := strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23").Replace(u.Path)
+	if u.RawPath != "" {
+		path = u.RawPath // An encoded slash makes it another page.
+	}
+	name := u.Host + path
 	if u.Path == "/" {
 		name = u.Host
 	}
 	if u.RawQuery != "" {
-		name = u.Host + u.Path + "?" + u.RawQuery // another page than the one without it
+		name = u.Host + path + "?" + u.RawQuery // another page than the one without it
 	}
 	return name
 }
@@ -633,6 +640,37 @@ func eligiblePages(code string) string {
 		return " that we could check"
 	}
 	return " open to search"
+}
+
+// oldAddressNote names old http:// addresses, which cost visitors a detour.
+func oldAddressNote(r RunSummary) string {
+	addresses := func(n int) string {
+		if n == 1 {
+			return "1 address"
+		}
+		return fmt.Sprintf("%d addresses", n)
+	}
+	var where string
+	switch {
+	case r.OldLinks > 0 && r.OldSitemapEntries > 0:
+		where = fmt.Sprintf("Links still use http:// for %s of this site, and the sitemap for %s.", addresses(r.OldLinks), addresses(r.OldSitemapEntries))
+	case r.OldLinks > 0:
+		where = fmt.Sprintf("Links still use http:// for %s of this site.", addresses(r.OldLinks))
+	case r.OldSitemapEntries > 0:
+		where = fmt.Sprintf("The sitemap still uses http:// for %s of this site.", addresses(r.OldSitemapEntries))
+	default:
+		return ""
+	}
+	return where + " Our crawl uses the https:// form. Change them to https:// to save visitors a detour."
+}
+
+// firstURLs returns a few addresses to show in a report.
+func firstURLs(list []BrokenURLEntry, n int) []string {
+	var out []string
+	for _, entry := range list[:min(n, len(list))] {
+		out = append(out, entry.URL)
+	}
+	return out
 }
 
 // closedPages lists pages that ask to stay out of search. A few are normal, but

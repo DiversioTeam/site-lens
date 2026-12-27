@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
@@ -23,6 +24,11 @@ func init() {
 	sqlite.MustRegisterDeterministicScalarFunction("lens_url", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		raw, _ := args[0].(string)
 		return normalize.RedactURL(raw), nil
+	})
+	sqlite.MustRegisterDeterministicScalarFunction("lens_read", 2, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		source, _ := args[0].(string)
+		target, _ := args[1].(string)
+		return cmp.Or(normalize.SecureKey(source, target), target), nil
 	})
 	sqlite.MustRegisterDeterministicScalarFunction("lens_lower", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		raw, _ := args[0].(string)
@@ -110,7 +116,7 @@ func (db *DB) QueryAttempts(id int64, status, contains string, limit int) ([]URL
  FROM observed JOIN url_attempts ON latest_id=id ` + historyJoin + `
  WHERE (?='' OR instr(lens_lower(address),?)>0) AND CASE
  WHEN ?4='all' THEN 1
- WHEN ?4='rate_limited' AND status_code=429 THEN 1
+ WHEN ?4 IN ('rate_limited','blocked') AND status_code=429 THEN 1
  WHEN ?4='file_too_large' THEN ifnull(error_type,'')='file_too_large'
  WHEN ?4='3xx' AND (json_array_length(NULLIF(redirect_chain_json,''))>0 OR (status_code BETWEEN 300 AND 399 AND status_code!=304)) THEN 1
  WHEN ?4 LIKE '3__' AND EXISTS(
@@ -122,7 +128,7 @@ func (db *DB) QueryAttempts(id int64, status, contains string, limit int) ([]URL
  WHEN error_type='out_of_scope' AND ?4 IN ('broken','error','blocked') THEN lens_fails(error_type,status_code,raw_url,` + hops + `)=(?4!='blocked')
  WHEN error_type IN ('budget_exceeded','robots_unavailable','robots_denied','filtered_out','out_of_scope','rate_limited')
  THEN ?4 IN ('blocked',error_type) OR status_code/100 BETWEEN 4 AND 5 AND ?4 IN (CAST(status_code AS TEXT),(status_code/100)||'xx')
- WHEN ?4 IN ('broken','error') AND status_code=429 THEN 0
+ WHEN ?4 IN ('broken','error') AND status_code IN (401,403,429) THEN 0
  WHEN ?4 IN ('broken','error') THEN status_code IS NULL OR status_code>=400 OR error_type IN ('redirect_loop','redirect_limit','invalid_redirect','extraction_failed')
  WHEN status_code IS NULL THEN ?4 IN ('network','0')
  WHEN ?4 IN ('2xx','3xx','4xx','5xx') THEN (status_code/100)||'xx'=?4

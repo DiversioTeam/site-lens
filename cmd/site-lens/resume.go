@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -66,7 +68,11 @@ func normalContext(flags map[string]string) (context.Context, func(), <-chan str
 // operator's original crawl inputs. Exclude local DB paths, analytics,
 // administrative settings and the invocation's chunk size.
 func progressHash(cfg *config.Config, runtime seo.RuntimeConfig, worker string) (string, error) {
-	inputs := []any{1, validatorVersion, normalize.Version, extract.DefaultIssueRuleVersion, runtime, cfg.Crawl, cfg.ProviderPolicy, cfg.LocaleProfiles, cfg.LocaleThresholds, cfg.EntityProfiles}
+	return progressHashFor(extract.DefaultIssueRuleVersion, cfg, runtime, worker)
+}
+
+func progressHashFor(rules string, cfg *config.Config, runtime seo.RuntimeConfig, worker string) (string, error) {
+	inputs := []any{1, validatorPrefix + rules, normalize.Version, rules, runtime, cfg.Crawl, cfg.ProviderPolicy, cfg.LocaleProfiles, cfg.LocaleThresholds, cfg.EntityProfiles}
 	h := sha256.New()
 	if err := json.NewEncoder(h).Encode(inputs); err != nil {
 		return "", err
@@ -104,7 +110,7 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	if err != nil {
 		return err
 	}
-	db, cfg, err := openDB(globalFlags)
+	db, cfg, err := openSavedDB(globalFlags)
 	if err != nil {
 		return err
 	}
@@ -145,7 +151,11 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	if err != nil || site == nil || raw != settings.SeedURL || !matchesSavedSeed(site.BaseDomain, *settings) {
 		return fmt.Errorf("run %d has inconsistent seed and site", id)
 	}
+	older := fmt.Errorf("run %d was paused by an older version of Site Lens with other checks, so it cannot continue. Start a new crawl. Its pages are kept. Make a report with %s --db=%s report generate --run %d", id, programName(), shellQuote(db.Path()), id)
 	if settings.RevalidateRunID > 0 {
+		if settings.ValidatorVersion != validatorVersion {
+			return older
+		}
 		if err := validateSource(db, *settings, site.ID); err != nil {
 			return err
 		}
@@ -193,6 +203,12 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	}
 	sameSettings := func(c seo.CrawlCheckpoint) error {
 		if c.ConfigHash != hash {
+			// Only the version differs if the hash fits earlier rules.
+			for v := extract.RuleNumber(extract.DefaultIssueRuleVersion) - 1; v > 0; v-- {
+				if old, err := progressHashFor(extract.RuleVersion(v), cfg, *settings, flags["render-worker"]); err == nil && old == c.ConfigHash {
+					return older
+				}
+			}
 			return fmt.Errorf("run %d has different crawl settings, versions or worker; supply the original --config and --render-worker when applicable", id)
 		}
 		return nil
@@ -299,6 +315,8 @@ func finishedRun(db *storage.DB, run *storage.Run) error {
 		why = "It reached a limit on requests, bytes or time. To read more, raise max_requests, max_requests_per_origin, max_bytes or max_duration_seconds and start a new crawl"
 	case progress.Reason == "rate_limited" || not.Later > 0:
 		why = "The site limited requests. Start a new crawl later"
+	case slices.Contains(slices.Collect(maps.Values(coverage.Dispositions)), "depth"):
+		why = "Pages further from the start were left out. Start a new crawl with a higher --depth to read them"
 	case progress.Waiting > 0: // An old version did not note why the run ended.
 		why = "Some addresses were not read. Start a new crawl to read them"
 	}

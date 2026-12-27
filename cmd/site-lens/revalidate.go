@@ -13,7 +13,10 @@ import (
 )
 
 // Bump on any incompatible change to typed extraction or its replay.
-const validatorVersion = "html-v1/" + extract.DefaultIssueRuleVersion
+const (
+	validatorPrefix  = "html-v1/"
+	validatorVersion = validatorPrefix + extract.DefaultIssueRuleVersion
+)
 
 func configureValidation(db *storage.DB, runtime *seo.RuntimeConfig, flags map[string]string) error {
 	runtime.CaptureValidators = boolFlag(flags, "capture-validators")

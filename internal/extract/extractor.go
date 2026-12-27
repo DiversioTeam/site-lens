@@ -2,6 +2,7 @@ package extract
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -854,7 +855,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 				judged[n] = true
 				if accessibleName(n, labels) != "" {
 					named = append(named, target)
-				} else if nameUnsure(n) {
+				} else if nameUnsure(n, labels) {
 					judged[n] = false
 				} else {
 					unlabelledCount++
@@ -907,7 +908,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 		}
 	}
 	// Show the links that nothing else on the page names. They matter most.
-	alone := func(l unnamedLink) bool { return scriptTarget(l.target) || !slices.Contains(named, l.target) }
+	alone := func(l unnamedLink) bool { return ScriptTarget(l.target) || !slices.Contains(named, l.target) }
 	if slices.ContainsFunc(unnamed, alone) {
 		delete(out.Accessibility.Elements, IssueCodeUnlabelledLink)
 		for _, want := range []bool{true, false} {
@@ -925,6 +926,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 	}
 	hasMain := mainCount > 0
 	out.Accessibility = seo.AccessibilitySignals{
+		Capture:      seo.CaptureVersion,
 		LinkLocators: out.Accessibility.LinkLocators, Locators: out.Accessibility.Locators, Elements: out.Accessibility.Elements, LinkElements: out.Accessibility.LinkElements,
 		EmailLinks:    out.Accessibility.EmailLinks,
 		Controls:      controls,
@@ -1004,6 +1006,26 @@ func accessibleName(n *html.Node, ids map[string]*html.Node) string {
 	return nameFrom(n, ids, false)
 }
 
+// drawnName gives the words that style rules may add. Only a browser knows which
+// rule wins, so they stop a warning but never prove a name.
+func drawnName(n *html.Node) string {
+	if n.Type != html.ElementNode || skippedTextElements[n.Data] {
+		return ""
+	}
+	if name := nameText(attr(n, drawnText)); name != "" && n.Data != "input" && n.Data != "img" && n.Data != "textarea" && n.Data != "select" {
+		return name
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if hiddenUpTo(c, n, true) || isConcealed(c) && !isConcealed(n) {
+			continue
+		}
+		if name := drawnName(c); name != "" {
+			return name
+		}
+	}
+	return ""
+}
+
 // sameWord reports text that runs on into an inline element, as in S<b>t</b>.
 func sameWord(a, b *html.Node) bool {
 	inline := func(n *html.Node) bool {
@@ -1044,21 +1066,21 @@ func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 				names = append(names, accessibleName(label, nil))
 			}
 		}
-		if name := cleanText(strings.Join(names, " ")); name != "" {
+		if name := nameText(strings.Join(names, " ")); name != "" {
 			return name
 		}
 	}
-	if name := cleanText(attr(n, "aria-label")); name != "" {
+	if name := nameText(attr(n, "aria-label")); name != "" {
 		return name
 	}
 	switch n.Data {
 	case "img", "area":
-		if n.Data == "img" && !hasAttr(n, "alt") {
-			return cleanText(attr(n, "title"))
+		if !hasAttr(n, "alt") {
+			return nameText(attr(n, "title"))
 		}
-		return cleanText(attr(n, "alt"))
+		return nameText(attr(n, "alt"))
 	case "input", "textarea", "select":
-		return cleanText(attr(n, "title"))
+		return cmp.Or(buttonText(n), nameText(attr(n, "title")))
 	}
 	var parts []string
 	var last *html.Node
@@ -1066,7 +1088,7 @@ func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 		if hiddenUpTo(c, n, true) || isConcealed(c) && !isConcealed(n) {
 			continue
 		}
-		if n.Namespace == "svg" && slices.Contains(drawingGroups, n.Data) && c.Data != "title" && c.Data != "text" && !slices.Contains(drawingGroups, c.Data) {
+		if n.Namespace == "svg" && slices.Contains(drawingGroups, n.Data) && c.Data != "title" && c.Data != "text" && c.Data != "foreignObject" && !slices.Contains(drawingGroups, c.Data) {
 			continue
 		}
 		if part := nameFrom(c, ids, inLabel || n.Data == "label"); part != "" {
@@ -1078,10 +1100,42 @@ func nameFrom(n *html.Node, ids map[string]*html.Node, inLabel bool) string {
 			last = c
 		}
 	}
-	if name := cleanText(strings.Join(parts, " ")); name != "" {
+	if name := nameText(strings.Join(parts, " ")); name != "" {
 		return name
 	}
-	return cleanText(attr(n, "title"))
+	return nameText(attr(n, "title"))
+}
+
+// buttonText is the text on an <input> that is a button.
+func buttonText(n *html.Node) string {
+	if n.Data != "input" {
+		return ""
+	}
+	switch kind := strings.ToLower(strings.TrimSpace(attr(n, "type"))); kind {
+	case "image":
+		return nameText(attr(n, "alt"))
+	case "button", "submit", "reset":
+		if kind != "button" && !hasAttr(n, "value") {
+			return kind // The browser writes its own word.
+		}
+		return nameText(attr(n, "value"))
+	}
+	return ""
+}
+
+// silent characters that Unicode does not put among the format characters.
+const silent = "\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0\ufffc"
+
+// nameText is empty for a name that nobody hears: invisible characters, and
+// the private ones that an icon font draws.
+func nameText(s string) string {
+	s = cleanText(s)
+	if strings.TrimFunc(s, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.In(r, unicode.Cc, unicode.Cf, unicode.Co, unicode.Variation_Selector) || strings.ContainsRune(silent, r)
+	}) == "" {
+		return ""
+	}
+	return s
 }
 
 // extractDocumentText produces bounded text signals. Word count and text hash

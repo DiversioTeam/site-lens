@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/DiversioTeam/site-lens/internal/extract"
 	"github.com/DiversioTeam/site-lens/internal/normalize"
 	"github.com/DiversioTeam/site-lens/internal/report"
 	"github.com/DiversioTeam/site-lens/internal/storage"
@@ -57,7 +58,7 @@ func AuditGraph(db *storage.DB, runID int64, snap report.RunSnapshot) (*seo.Grap
 		h, err := normalize.HTTPHost(u)
 		return err == nil && h == host
 	}
-	g := graphBuilder{audit: a, internal: internal, limit: limit, asWritten: cfg.CrawlExternal}
+	g := graphBuilder{audit: a, internal: internal, limit: limit, asWritten: cfg.CrawlExternal || oldRules(snap.LinkRules)}
 	g.coverage(cfg, snap)
 	g.documents(snap)
 	if a.Pages == 0 {
@@ -70,6 +71,13 @@ func AuditGraph(db *storage.DB, runID int64, snap report.RunSnapshot) (*seo.Grap
 		return nil, err
 	}
 	return a, nil
+}
+
+// oldRules reports a run whose rules left out old HTTP links and called every
+// refused address broken. Its report keeps that view.
+func oldRules(version string) bool {
+	n := extract.OldestRules(version)
+	return n > 0 && n < 27
 }
 
 type graphBuilder struct {
@@ -147,10 +155,22 @@ func (g *graphBuilder) destinations(snap report.RunSnapshot) {
 	}
 	for _, attempt := range snap.Attempts {
 		key := attempt.URL
+		if attempt.ErrorType == string(seo.AttemptOutOfScope) && seo.Fails(seo.AttemptOutOfScope, 0, key, attempt.Hops) {
+			results[key] = "broken" // It forwards from HTTPS to HTTP.
+			continue
+		}
+		if seo.AttemptStatus(attempt.ErrorType).IsRedirectFailure() && !oldRules(snap.LinkRules) {
+			results[key] = "broken"
+			continue
+		}
 		if attempt.StatusCode == nil {
 			continue
 		}
 		code := *attempt.StatusCode
+		if seo.AsksForAccess(code) && !oldRules(snap.LinkRules) {
+			results[key] = "closed"
+			continue
+		}
 		if code >= 400 && !seo.RetryLater(code, attempt.ErrorType) {
 			results[key] = "broken"
 			continue
@@ -271,7 +291,7 @@ func (g *graphBuilder) connect(links []report.LinkFact) {
 		to, ok := g.index[target]
 		if !ok {
 			key := missing{from, target}
-			if unseen[key] || g.results[target] == "non_html" || !g.internal(target) {
+			if unseen[key] || g.results[target] == "non_html" || g.results[target] == "closed" || !g.internal(target) {
 				continue
 			}
 			unseen[key] = true

@@ -137,6 +137,19 @@ func RenderMarkdown(data ReportData) string {
 		}
 		b.WriteString("\n")
 	}
+	if n := len(data.ClosedURLs); n > 0 {
+		fmt.Fprintf(&b, "Sign-in or access refused: %d. Not counted as broken. Check in a private window whether visitors should see these pages.\n\n", n)
+		for _, entry := range data.ClosedURLs[:min(n, 15)] {
+			fmt.Fprintf(&b, "- `%s` (%s)\n", entry.URL, statusLabel(entry.StatusCode, entry.ErrorType))
+		}
+		if n > 15 {
+			fmt.Fprintf(&b, "\n_Showing 15 of %d._\n", n)
+		}
+		b.WriteString("\n")
+	}
+	if note := oldAddressNote(data.Run); note != "" {
+		b.WriteString(note + "\n\n")
+	}
 
 	b.WriteString("## AI / GEO Readiness Snapshot\n\n")
 	if data.Coverage.Content() == 0 {
@@ -215,12 +228,21 @@ func RenderMarkdown(data ReportData) string {
 		b.WriteString("## Longitudinal Crawl Trend\n\n")
 		b.WriteString("| Date | Run | Pages | Broken | Issues | Overall | SEO | A11y | AI/GEO |\n")
 		b.WriteString("|---|---:|---:|---:|---:|---:|---:|---:|---:|\n")
+		broken := false
 		for _, pt := range data.Trend {
-			fmt.Fprintf(&b, "| %s | #%d | %d | %d | %d | %s | %s | %s | %s |\n",
-				pt.Date, pt.RunID, pt.SavedPages, pt.BrokenURLs, pt.TotalIssues,
+			run := fmt.Sprintf("#%d", pt.RunID)
+			if pt.BreakReason != "" {
+				run += " ¹"
+				broken = true
+			}
+			fmt.Fprintf(&b, "| %s | %s | %d | %d | %d | %s | %s | %s | %s |\n",
+				pt.Date, run, pt.SavedPages, pt.BrokenURLs, pt.TotalIssues,
 				FormatScore(pt.Health.Overall), FormatScore(pt.Health.SEO), FormatScore(pt.Health.Accessibility), FormatScore(pt.Health.AIGEO))
 		}
 		b.WriteString("\n")
+		if broken {
+			b.WriteString("¹ Not comparable with the row before. The rules, settings or version of the crawl changed.\n\n")
+		}
 	}
 
 	if data.Analytics != nil && data.Analytics.Latest != nil {
@@ -302,6 +324,9 @@ func RenderDiffMarkdown(diff RunDiff) string {
 		diff.ComparablePages, u.Added, u.Removed, u.Moved, u.Withdrawn, u.Unobserved)
 	fmt.Fprintf(&b, "- **Broken URLs** · %d newly broken, %d first seen broken, %d still broken, %d fixed, %d unobserved\n",
 		u.NewlyBroken, u.FirstSeenBroken, u.StillBroken, u.FixedBroken, u.UnobservedBroken)
+	if u.NowClosed > 0 {
+		fmt.Fprintf(&b, "- **Now ask for a sign-in or refuse the crawl** · %d: %s\n", u.NowClosed, strings.Join(diff.NowClosedURLs[:min(3, len(diff.NowClosedURLs))], ", "))
+	}
 	if len(diff.IssueCodeDeltas) > 0 {
 		b.WriteString("\n| Check | Before | After | Change |\n|---|---:|---:|---:|\n")
 		limit := len(diff.IssueCodeDeltas)

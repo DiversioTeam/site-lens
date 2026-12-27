@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
 	"net/url"
@@ -77,8 +78,8 @@ func compare(base, target evidence) RunDiff {
 		diff.ScoreUnavailableReason = reason
 		return diff
 	}
-	baseCov, oldBroken := buildCoverage(base)
-	targetCov, newBroken := buildCoverage(target)
+	baseCov, oldBroken, _ := buildCoverage(base)
+	targetCov, newBroken, _ := buildCoverage(target)
 	_, _, baseCodes, baseGroups := buildIssueGroups(base)
 	_, _, targetCodes, targetGroups := buildIssueGroups(target)
 	diff.Totals = &ComparisonTotals{BasePages: len(base.distinct), TargetPages: len(target.distinct), BaseIssues: issueCount(baseCodes), TargetIssues: issueCount(targetCodes)}
@@ -96,6 +97,8 @@ func compare(base, target evidence) RunDiff {
 		diff.ScoreUnavailableReason = "Target run — " + target.unavailableReason()
 	case diff.ComparablePages == 0:
 		diff.ScoreUnavailableReason = "No shared HTML pages"
+	case slices.ContainsFunc(target.run.Pages, func(p PageFact) bool { return base.capturedLess(target, p.URL) || target.capturedLess(base, p.URL) }):
+		diff.ScoreUnavailableReason = olderCrawl
 	case diff.URLCounts.Unobserved > 0 && !onlyOmittedAliases(base, target, diff):
 		diff.ScoreUnavailableReason = "Some baseline URLs were not retested"
 	default:
@@ -113,6 +116,11 @@ func compare(base, target evidence) RunDiff {
 		diff.A11yScoreDelta = new(*after.Accessibility - *before.Accessibility)
 		if diff.SEOScoreDelta != nil && before.AIGEO != nil && after.AIGEO != nil {
 			diff.AIGEOScoreDelta = new(*after.AIGEO - *before.AIGEO)
+		}
+		// A warning that only became uncertain must not look like progress.
+		if *after.Accessibility > *before.Accessibility && slices.ContainsFunc(diff.FindingChanges, func(k FindingChange) bool { return namesOnly(k.Code) && k.Change == "unobserved" }) {
+			diff.A11yScoreDelta, diff.OverallScoreDelta = nil, nil
+			diff.ScoreUnavailableReason = cmp.Or(diff.ScoreUnavailableReason, "A script or a style rule may name a control that had no name. Check it in a browser")
 		}
 	}
 	return diff
@@ -323,6 +331,9 @@ func (d *RunDiff) compareURLs(base, target evidence, oldBroken, newBroken []Brok
 			}
 		default:
 			d.UnobservedURLs = append(d.UnobservedURLs, u)
+			if wasPage && target.closed(a) {
+				d.NowClosedURLs = append(d.NowClosedURLs, u)
+			}
 			if oldFailures[u] {
 				d.UnobservedBrokenURLs = append(d.UnobservedBrokenURLs, u)
 			}
@@ -333,11 +344,11 @@ func (d *RunDiff) compareURLs(base, target evidence, oldBroken, newBroken []Brok
 		Withdrawn: len(d.WithdrawnURLs), Unobserved: len(d.UnobservedURLs),
 		NewlyBroken: len(d.NewlyBrokenURLs), FirstSeenBroken: len(d.FirstSeenBrokenURLs),
 		StillBroken: len(d.StillBrokenURLs), FixedBroken: len(d.FixedBrokenURLs),
-		UnobservedBroken: len(d.UnobservedBrokenURLs),
+		UnobservedBroken: len(d.UnobservedBrokenURLs), NowClosed: len(d.NowClosedURLs),
 	}
 	for _, list := range []*[]string{
 		&d.AddedURLs, &d.RemovedURLs, &d.WithdrawnURLs, &d.UnobservedURLs,
-		&d.NewlyBrokenURLs, &d.FirstSeenBrokenURLs, &d.StillBrokenURLs, &d.FixedBrokenURLs, &d.UnobservedBrokenURLs,
+		&d.NewlyBrokenURLs, &d.FirstSeenBrokenURLs, &d.StillBrokenURLs, &d.FixedBrokenURLs, &d.UnobservedBrokenURLs, &d.NowClosedURLs,
 	} {
 		sort.Strings(*list)
 		if len(*list) > maxDiffURLExamples {
@@ -439,7 +450,7 @@ func (e evidence) linkFailed(code, url string, l linkTarget) bool {
 	case extract.IssueCodeBrokenInternalLink:
 		return e.broken(a)
 	case extract.IssueCodeInternalLinkToRedirect:
-		return redirected(a)
+		return redirected(a) && !e.broken(a) && a.status() < 400 && (a.StatusCode != nil || a.ErrorType == "")
 	case extract.IssueCodeInternalLinkToNoncanonical:
 		canonical := e.pages[url].CanonicalURL
 		return canonical != "" && canonical != url
@@ -459,6 +470,51 @@ func (e evidence) knows(pages map[string]PageFact) bool {
 		}
 	}
 	return true
+}
+
+const olderCrawl = "One of the two crawls comes from an older version that checked less of each page. Compare two crawls of this version"
+
+// capturedLess reports that only the later capture of a page has the facts that
+// rules version 27 added: buttons by role, and names that are only invisible
+// characters or icons.
+func (e evidence) capturedLess(later evidence, url string) bool {
+	before, known := e.pages[url]
+	return known && before.Accessible.Capture < 27 && later.pages[url].Accessible.Capture >= 27
+}
+
+func namesOnly(code string) bool {
+	return code == extract.IssueCodeUnnamedButton || code == extract.IssueCodeUnlabelledLink || code == extract.IssueCodeUnlabelledFormField || code == "placeholder_only_field"
+}
+
+// repaired checks a repair that another part of the page can feign. Controls are
+// only counted, and links to a script share one address.
+func (e evidence) repaired(k FindingChange, before PageFact) string {
+	page := e.pages[k.URL]
+	switch k.Code {
+	case extract.IssueCodeUnnamedButton, extract.IssueCodeUnlabelledFormField, "placeholder_only_field":
+		was, is := before.Accessible.Controls, page.Accessible.Controls
+		if was == nil || is == nil {
+			break
+		}
+		all, faults, left, unsure := was.Buttons, was.UnnamedButtons, is.Buttons, is.UnsureButtons-was.UnsureButtons
+		if k.Code != extract.IssueCodeUnnamedButton {
+			all, faults, left, unsure = was.Fields, was.UnlabelledFields, is.Fields, is.UnsureFields-was.UnsureFields
+		}
+		if k.Code == "placeholder_only_field" {
+			faults = was.PlaceholderOnly
+		}
+		switch {
+		case unsure > 0:
+			return "unobserved"
+		case left-(all-faults) < faults:
+			return "withdrawn"
+		}
+	case extract.IssueCodeUnlabelledLink:
+		if extract.ScriptTarget(k.Target) && slices.Contains(before.Accessible.NamedTargets, k.Target) {
+			return "withdrawn"
+		}
+	}
+	return "fixed"
 }
 
 // A missing finding can mean an improvement, a removed subject, or missing
@@ -623,8 +679,17 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 		page := k
 		judge := func(u string) string {
 			k.URL = u
+			if namesOnly(k.Code) && target.capturedLess(base, u) {
+				return "unobserved" // The target did not look for it.
+			}
 			if state := target.missingFinding(k, known); state != "fixed" {
 				return state
+			}
+			if state := target.repaired(k, base.pages[u]); state != "fixed" {
+				return state
+			}
+			if namesOnly(k.Code) && base.capturedLess(target, u) {
+				return "unobserved" // This version may know a name that was there before.
 			}
 			return target.replacement(k)
 		}
@@ -672,6 +737,10 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 			continue
 		}
 		k.URL = u
+		if namesOnly(k.Code) && (base.capturedLess(target, u) || target.capturedLess(base, u)) {
+			add(k, "first_seen") // The other crawl judged names in another way.
+			continue
+		}
 		switch base.missingFinding(k, base.run.Exhausted() || base.knows(target.pages)) {
 		case "fixed":
 			add(k, "introduced")

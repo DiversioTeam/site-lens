@@ -180,7 +180,7 @@ func auditDiscovery(e evidence) *DiscoveryAudit {
 	// report to every navigation edge in the corpus.
 	counted := map[[2]string]bool{}
 	for _, l := range e.run.Links {
-		target := l.ReadURL()
+		target := e.linkAddress(l)
 		edge := [2]string{l.SourceURL, target}
 		if row := rows[target]; row != nil && l.SourceURL != target && !counted[edge] {
 			counted[edge] = true
@@ -286,7 +286,8 @@ func (ctx routeContext) evaluate(row *RouteCheck) {
 		row.flag("conflict", "product_noindex")
 	}
 	observed := (decisions[url].Crawl == "fetched" || e.observedSuccess(url)) && !e.incompleteBody(url) && row.Observed != "extraction_failed"
-	broken := a.StatusCode != nil && *a.StatusCode >= 400 && !seo.RetryLater(*a.StatusCode, a.ErrorType) || seo.AttemptStatus(a.ErrorType).IsRedirectFailure()
+	public := row.Intent != nil && row.Intent.Visibility == "public"
+	broken := a.StatusCode != nil && *a.StatusCode >= 400 && !seo.RetryLater(*a.StatusCode, a.ErrorType) && (public || !e.closed(a)) || seo.AttemptStatus(a.ErrorType).IsRedirectFailure()
 	switch {
 	case broken:
 		row.flag("conflict", "broken_destination")
@@ -378,7 +379,7 @@ func (ctx routeContext) checkCanonicalTarget(row *RouteCheck) {
 		target := row.Canonical
 		dest := e.attempts[target]
 		switch {
-		case dest.StatusCode != nil && *dest.StatusCode >= 400 && !seo.RetryLater(*dest.StatusCode, dest.ErrorType) || seo.AttemptStatus(dest.ErrorType).IsRedirectFailure():
+		case dest.StatusCode != nil && *dest.StatusCode >= 400 && !seo.RetryLater(*dest.StatusCode, dest.ErrorType) && !e.closed(dest) || seo.AttemptStatus(dest.ErrorType).IsRedirectFailure():
 			row.TargetState = "broken"
 			row.flag("conflict", "canonical_target_broken")
 		case redirected(dest):

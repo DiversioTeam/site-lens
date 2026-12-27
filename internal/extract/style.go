@@ -3,7 +3,9 @@ package extract
 import (
 	"cmp"
 	"fmt"
+	"iter"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +27,8 @@ const (
 	displayRule = iota
 	visibilityRule
 	animationRule // An animation may show the element at the end.
+	beforeRule    // Words that ::before adds.
+	afterRule
 )
 
 var styleProperties = [2]string{displayRule: "display", visibilityRule: "visibility"}
@@ -43,6 +47,13 @@ type styleRule struct {
 	selector []compound
 	weight   [4]int // !important, layer, selector, order
 	hides    bool
+	drawn    drawnContent
+}
+
+// drawnContent is what ::before or ::after shows: fixed text and attributes.
+type drawnContent struct {
+	text       string
+	attributes []string
 }
 
 type compound struct {
@@ -61,7 +72,7 @@ type styleLayer struct {
 }
 
 type pageStyles struct {
-	rules  [3]map[string][]styleRule // by property, then by the key of the last part
+	rules  [5]map[string][]styleRule // by property, then by the key of the last part
 	shown  map[*html.Node]bool       // a main area that no rule hides, and what is around it
 	hidden map[*html.Node]bool
 	unseen map[*html.Node][2]bool // visibility: hides, set
@@ -89,7 +100,7 @@ func readStyles(root *html.Node) *pageStyles {
 }
 
 func newPageStyles() *pageStyles {
-	return &pageStyles{rules: [3]map[string][]styleRule{{}, {}, {}}, hidden: map[*html.Node]bool{}, unseen: map[*html.Node][2]bool{}, names: map[*html.Node]map[string]bool{}, layers: map[styleLayer]int{}, tops: []int{0}, depths: []int{0}}
+	return &pageStyles{rules: [5]map[string][]styleRule{{}, {}, {}, {}, {}}, hidden: map[*html.Node]bool{}, unseen: map[*html.Node][2]bool{}, names: map[*html.Node]map[string]bool{}, layers: map[styleLayer]int{}, tops: []int{0}, depths: []int{0}}
 }
 
 // layer ranks a layer by its first mention. A layer in another one comes before
@@ -257,6 +268,10 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 	type value struct{ set, hides, important bool }
 	var values [2]value
 	moves := false
+	var content struct {
+		drawnContent
+		set, important bool
+	}
 	for body != "" {
 		end := cssEnd(body, ";{")
 		decl, block := body[:end], end < len(body) && body[end] == '{'
@@ -275,6 +290,9 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 			continue
 		}
 		key = strings.ToLower(strings.TrimSpace(key))
+		if key == "content" && (important || !content.important) {
+			content.drawnContent, content.set, content.important = contentValue(v), true, important
+		}
 		// A delay alone moves nothing. The name says which animation runs.
 		short := strings.TrimPrefix(key, "-webkit-")
 		moves = moves || (short == "animation" || short == "animation-name") && v != "none"
@@ -299,7 +317,10 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 			}
 		}
 	}()
-	if !values[displayRule].set && !values[visibilityRule].set && !moves {
+	if values[displayRule].hides || values[visibilityRule].hides {
+		content.drawnContent, content.set = drawnContent{}, true
+	}
+	if !values[displayRule].set && !values[visibilityRule].set && !moves && !content.set {
 		return
 	}
 	for rest := prelude; rest != "" && !s.spent(); {
@@ -307,6 +328,24 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 		raw := strings.TrimSpace(rest[:end])
 		rest = rest[min(len(rest), end+1):]
 		s.text += len(raw) + 1
+		if at := addedPart.FindStringSubmatchIndex(raw); at != nil {
+			// A selector that we read partly would name too much. A rule that
+			// removes the words must always apply.
+			selector, weight, exact, ok := parseSelector(raw[:at[0]])
+			if named := content.text != "" || content.attributes != nil; ok && exact && content.set && (named || !conditional) {
+				s.order++
+				property, rank, important := beforeRule, layer, 0
+				if strings.EqualFold(raw[at[2]:at[3]], "after") {
+					property = afterRule
+				}
+				if content.important {
+					rank, important = -layer, 1
+				}
+				key := selector[len(selector)-1].key()
+				s.rules[property][key] = append(s.rules[property][key], styleRule{selector: selector, weight: [4]int{important, rank, weight + extra, s.order}, drawn: content.drawnContent})
+			}
+			continue
+		}
 		selector, weight, exact, ok := parseSelector(raw)
 		if !ok {
 			continue
@@ -329,7 +368,7 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 			if v.important {
 				rank = -layer
 			}
-			s.rules[property][key] = append(s.rules[property][key], styleRule{selector, [4]int{important, rank, weight, s.order}, v.hides})
+			s.rules[property][key] = append(s.rules[property][key], styleRule{selector: selector, weight: [4]int{important, rank, weight, s.order}, hides: v.hides})
 		}
 	}
 }
@@ -634,6 +673,113 @@ func (s *pageStyles) showOverridden(root *html.Node) {
 	}
 }
 
+var (
+	cssEscape = regexp.MustCompile(`(?s)\\([0-9a-fA-F]{1,6}) ?|\\(.)`)
+	addedPart = regexp.MustCompile(`(?i)::?(before|after)$`)
+)
+
+// contentValue reads a content value. An address inside url() is no text. After
+// a slash comes the text for people who listen.
+func contentValue(v string) (c drawnContent) {
+	for v != "" {
+		if q := v[0]; q == '"' || q == '\'' {
+			end := 1
+			for end < len(v) && v[end] != q {
+				if v[end] == '\\' {
+					end++
+				}
+				end++
+			}
+			c.text += cssEscape.ReplaceAllStringFunc(v[1:min(end, len(v))], func(e string) string {
+				if code, err := strconv.ParseInt(strings.TrimSpace(e[1:]), 16, 32); err == nil {
+					return string(rune(code))
+				}
+				return e[1:]
+			})
+			v = v[min(end+1, len(v)):]
+			continue
+		}
+		if rest, ok := strings.CutPrefix(v, "attr("); ok {
+			name, _ := cssName(strings.TrimSpace(rest))
+			c.attributes = append(c.attributes, name)
+			v = rest
+			continue
+		}
+		if name, rest := cssName(v); name != "" {
+			if v = rest; strings.HasPrefix(v, "(") {
+				v = v[min(cssEnd(v[1:], ")")+2, len(v)):]
+			}
+			continue
+		}
+		if v[0] == '/' {
+			c = drawnContent{}
+		}
+		v = v[1:]
+	}
+	if !hasWords(c.text) {
+		c.text = ""
+	}
+	return c
+}
+
+func hasWords(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
+}
+
+// words gives the text that the content shows on one element.
+func (c drawnContent) words(n *html.Node) string {
+	if c.text != "" {
+		return c.text
+	}
+	for _, name := range c.attributes {
+		if v := attr(n, name); hasWords(v) {
+			return v
+		}
+		for _, bound := range []string{":", "v-bind:", "x-bind:"} {
+			if v := attr(n, bound+name); v != "" {
+				return v // A script writes it.
+			}
+		}
+	}
+	return ""
+}
+
+// drawnText holds the words that ::before and ::after add to an element. No HTML
+// can set an attribute with this name.
+const drawnText = "\x00drawn"
+
+func (s *pageStyles) markDrawn(root *html.Node) {
+	found := map[*html.Node]string{}
+	for _, property := range []int{beforeRule, afterRule} {
+		if len(s.rules[property]) == 0 {
+			continue
+		}
+		for n := range root.Descendants() {
+			if n.Type != html.ElementNode {
+				continue
+			}
+			var best *styleRule
+			for r := range s.candidates(n, property) {
+				s.steps++
+				if (best == nil || slices.Compare(r.weight[:], best.weight[:]) >= 0) && s.matches(n, r.selector) {
+					best = &r
+				}
+			}
+			if best != nil {
+				if words := best.drawn.words(n); words != "" {
+					found[n] += words + " "
+				}
+			}
+		}
+	}
+	if s.spent() {
+		return
+	}
+	for n, words := range found {
+		n.Attr = append(n.Attr, html.Attribute{Key: drawnText, Val: words})
+	}
+}
+
 // concealed marks an element that the page's own rules hide. No HTML can set an
 // attribute with this name.
 const concealed = "\x00concealed"
@@ -643,6 +789,7 @@ func isConcealed(n *html.Node) bool { return hasAttr(n, concealed) }
 // markConcealed lets every later step see what the style rules hide.
 func markConcealed(root *html.Node) {
 	s := readStyles(root)
+	defer s.markDrawn(root)
 	if len(s.rules[displayRule]) == 0 && len(s.rules[visibilityRule]) == 0 && len(s.rules[animationRule]) == 0 {
 		return
 	}
@@ -716,28 +863,39 @@ func (s *pageStyles) animated(n *html.Node) bool {
 
 // strongest finds the rule that wins for one property of one element.
 func (s *pageStyles) strongest(n *html.Node, property int) (best [4]int, hides, set bool) {
-	keys := []string{"*", strings.ToLower(n.Data)}
-	if id := attr(n, "id"); id != "" {
-		keys = append(keys, "#"+id)
+	for r := range s.candidates(n, property) {
+		s.steps++
+		if set && slices.Compare(r.weight[:], best[:]) < 0 {
+			continue
+		}
+		if s.matches(n, r.selector) {
+			best, hides, set = r.weight, r.hides, true
+		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(s.classes(n))) {
-		keys = append(keys, "."+name)
+	if s.spent() {
+		return best, false, false
 	}
-	for _, key := range keys {
-		for _, r := range s.rules[property][key] {
-			if s.spent() {
-				return best, false, false
-			}
-			s.steps++
-			if set && slices.Compare(r.weight[:], best[:]) < 0 {
-				continue
-			}
-			if s.matches(n, r.selector) {
-				best, hides, set = r.weight, r.hides, true
+	return best, hides, set
+}
+
+// candidates gives the rules for one property whose last part can fit.
+func (s *pageStyles) candidates(n *html.Node, property int) iter.Seq[styleRule] {
+	return func(yield func(styleRule) bool) {
+		keys := []string{"*", strings.ToLower(n.Data)}
+		if id := attr(n, "id"); id != "" {
+			keys = append(keys, "#"+id)
+		}
+		for _, name := range slices.Sorted(maps.Keys(s.classes(n))) {
+			keys = append(keys, "."+name)
+		}
+		for _, key := range keys {
+			for _, r := range s.rules[property][key] {
+				if s.spent() || !yield(r) {
+					return
+				}
 			}
 		}
 	}
-	return best, hides, set
 }
 
 // hides reports whether the page's own style rules hide an element when the

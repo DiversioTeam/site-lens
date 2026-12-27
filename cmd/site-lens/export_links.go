@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/DiversioTeam/site-lens/internal/adapter"
 	"github.com/DiversioTeam/site-lens/internal/storage"
 )
 
@@ -41,10 +42,14 @@ func cmdExportLinks(args []string, globalFlags map[string]string) error {
 	if err := requireReportPages(db, id); err != nil {
 		return err
 	}
+	asWritten, err := adapter.LinksAsWritten(db, id)
+	if err != nil {
+		return err
+	}
 	var summary storage.LinkExportSummary
 	err = writeNewPrivateFile(ctx, out, func(w io.Writer) error {
 		enc := json.NewEncoder(w)
-		s, err := db.StreamLinks(ctx, id, func(row storage.LinkExportRow) error { return enc.Encode(row) })
+		s, err := db.StreamLinks(ctx, id, asWritten, func(row storage.LinkExportRow) error { return enc.Encode(row) })
 		if err != nil {
 			return err
 		}

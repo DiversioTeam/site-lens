@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -857,6 +858,7 @@ type IssuePage struct {
 
 type IssueLink struct {
 	RedirectStatus     int
+	ReadURL            string // where the crawl read the target, if not as written
 	TargetURL          string
 	AnchorText         string
 	Placement          string
@@ -1501,7 +1503,7 @@ func (e IssueRuleEngine) pageLocalIssues(page IssuePage) []seo.DetectedIssue {
 			for _, u := range a.NamedTargets {
 				named[u] = true
 			}
-			if !slices.ContainsFunc(a.UnnamedTargets, func(u string) bool { return scriptTarget(u) || !named[u] }) {
+			if !slices.ContainsFunc(a.UnnamedTargets, func(u string) bool { return ScriptTarget(u) || !named[u] }) {
 				issue.Severity = seo.IssueInfo
 			}
 		}
@@ -1851,7 +1853,7 @@ func (p IssuePage) canonicalStatus() int {
 
 func (p IssuePage) canonicalFails() bool {
 	failure, status := seo.AttemptStatus(p.CanonicalError), p.canonicalStatus()
-	return failure.IsRedirectFailure() || failure.IsNetworkError() || status >= 400 && !seo.RetryLater(status, p.CanonicalError)
+	return failure.IsRedirectFailure() || failure.IsNetworkError() || status >= 400 && !seo.RetryLater(status, p.CanonicalError) && !seo.AsksForAccess(status)
 }
 
 // Scripts give each such link a purpose of its own.
@@ -1870,7 +1872,8 @@ func hiddenAtFirst(issue seo.DetectedIssue, hidden, all int) seo.DetectedIssue {
 	return issue
 }
 
-func scriptTarget(u string) bool {
+// ScriptTarget reports a link that runs a script and names no destination.
+func ScriptTarget(u string) bool {
 	return u == "" || strings.HasSuffix(u, "#") || strings.HasPrefix(strings.ToLower(u), "javascript:")
 }
 
@@ -1973,7 +1976,7 @@ func brokenInternalLinks(links []IssueLink) []IssueLink {
 		}
 		if link.TargetStatusCode != nil {
 			status := *link.TargetStatusCode
-			if status >= 400 && !seo.RetryLater(status, link.TargetErrorType) {
+			if status >= 400 && !seo.RetryLater(status, link.TargetErrorType) && !seo.AsksForAccess(status) {
 				broken = append(broken, link)
 			}
 			continue
@@ -2040,18 +2043,28 @@ func internalLinksToNoncanonicalTargets(links []IssueLink) []IssueLink {
 	return noncanonical
 }
 
+// answered names a link target with its answer. The answer to an old HTTP link
+// came from the HTTPS address, so both are named.
+func (l IssueLink) answered(answer string) string {
+	written := strings.TrimSpace(l.TargetURL)
+	if read := strings.TrimSpace(l.ReadURL); read != "" && read != written {
+		return fmt.Sprintf("%s (%s; linked as %s)", read, answer, written)
+	}
+	if answer == "" {
+		return written
+	}
+	return fmt.Sprintf("%s (%s)", written, answer)
+}
+
 func brokenInternalLinkDetails(links []IssueLink) string {
 	return issueLinkDetails("broken_internal_links", links, func(link IssueLink) string {
 		if seo.AttemptStatus(link.TargetErrorType).IsRedirectFailure() || link.TargetFailed {
-			return fmt.Sprintf("%s (%s)", strings.TrimSpace(link.TargetURL), link.TargetErrorType)
+			return link.answered(link.TargetErrorType)
 		}
 		if link.TargetStatusCode != nil {
-			return fmt.Sprintf("%s (%d)", strings.TrimSpace(link.TargetURL), *link.TargetStatusCode)
+			return link.answered(strconv.Itoa(*link.TargetStatusCode))
 		}
-		if errorType := strings.TrimSpace(link.TargetErrorType); errorType != "" {
-			return fmt.Sprintf("%s (%s)", strings.TrimSpace(link.TargetURL), errorType)
-		}
-		return strings.TrimSpace(link.TargetURL)
+		return link.answered(strings.TrimSpace(link.TargetErrorType))
 	})
 }
 
@@ -2060,7 +2073,7 @@ func internalLinkToRedirectDetails(links []IssueLink) string {
 		if link.TargetStatusCode == nil {
 			return strings.TrimSpace(link.TargetURL)
 		}
-		return fmt.Sprintf("%s (%d)", strings.TrimSpace(link.TargetURL), *link.TargetStatusCode)
+		return link.answered(strconv.Itoa(*link.TargetStatusCode))
 	})
 }
 
@@ -2156,4 +2169,29 @@ func wordDetails(words, threshold int, known bool) string {
 // ExcludedFromSearch reports whether the captured page opts out of search.
 func (p IssuePage) ExcludedFromSearch() bool {
 	return p.ExpiredSource != "" || p.RobotsHeader.NoIndex != "" || RobotsMetaDirectives(p.RobotsMeta, p.MetaTags).NoIndex != ""
+}
+
+const ruleVersionPrefix = "extraction-issues-v"
+
+// RuleVersion names version n of the rules, and RuleNumber reads the number
+// back. It returns 0 for any other text.
+func RuleVersion(n int) string { return ruleVersionPrefix + strconv.Itoa(n) }
+
+func RuleNumber(version string) int {
+	n, _ := strconv.Atoi(strings.TrimPrefix(version, ruleVersionPrefix))
+	return n
+}
+
+var ruleVersions = regexp.MustCompile(regexp.QuoteMeta(ruleVersionPrefix) + `([0-9]+)`)
+
+// OldestRules also reads the text for a run whose rules ran in parts. A check of
+// one rule must not change what the others say. It returns 0 for other text.
+func OldestRules(version string) int {
+	oldest := 0
+	for _, m := range ruleVersions.FindAllStringSubmatch(version, -1) {
+		if n, _ := strconv.Atoi(m[1]); oldest == 0 || n < oldest {
+			oldest = n
+		}
+	}
+	return oldest
 }

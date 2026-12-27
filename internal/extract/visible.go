@@ -211,12 +211,15 @@ func skipLink(root, n *html.Node, ids map[string]*html.Node) bool {
 
 // nameUnsure reports a control whose missing name proves no barrier: a script
 // can reveal hidden words inside it, or its class hides the control itself.
-func nameUnsure(n *html.Node) bool {
+func nameUnsure(n *html.Node, ids map[string]*html.Node) bool {
 	classes := strings.Fields(strings.ToLower(attr(n, "class")))
 	if slices.ContainsFunc(classes, func(c string) bool { return c == "d-none" || c == "display-none" || c == "hidden" || c == "is-hidden" }) &&
 		!slices.ContainsFunc(classes, func(c string) bool { // Shown again on some screens.
 			return strings.Contains(c, ":") || strings.HasPrefix(c, "d-") && c != "d-none"
 		}) {
+		return true
+	}
+	if namedByScript(n, true) || drawnName(n) != "" || slices.ContainsFunc(strings.Fields(attr(n, "aria-labelledby")), func(id string) bool { return labelUnsure(ids[id]) }) {
 		return true
 	}
 	if n.Data == "input" {
@@ -241,8 +244,125 @@ func nameUnsure(n *html.Node) bool {
 		if d.Type == html.TextNode && strings.TrimSpace(d.Data) != "" && !hiddenUpTo(d, n, false) {
 			continue
 		}
-		if d.Type == html.ElementNode && hasAttr(d, "hidden") && cleanText(rawTextContent(d)) != "" {
+		if d.Type == html.ElementNode && hasAttr(d, "hidden") && nameText(rawTextContent(d)) != "" {
 			return true
+		}
+	}
+	return false
+}
+
+// labelUnsure reports a label whose words come from a script or a style rule.
+func labelUnsure(label *html.Node) bool {
+	return label != nil && (drawnName(label) != "" || namedByScript(label, false))
+}
+
+// namedByScript reports a control that a script names. Vue, Alpine, Angular and
+// Knockout write their directives into the page. Hidden parts name nothing.
+func namedByScript(n *html.Node, control bool) bool {
+	if boundName(n, control) {
+		return true
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode && !hiddenUpTo(c, n, true) && (!isConcealed(c) || isConcealed(n)) && namedByScript(c, false) {
+			return true
+		}
+	}
+	return false
+}
+
+func boundName(n *html.Node, control bool) bool {
+	return slices.ContainsFunc(n.Attr, func(a html.Attribute) bool {
+		switch a.Key {
+		case "v-bind", "x-bind": // They can set any attribute.
+			return (control || n.Data == "img") && boundObject(n, control, a.Val)
+		case "data-bind":
+			return knockoutName(n, control, a.Val)
+		}
+		return directiveNames(n, control, a.Key)
+	})
+}
+
+// directiveNames reports a directive that writes the text or a naming attribute.
+func directiveNames(n *html.Node, control bool, key string) bool {
+	if strings.HasPrefix(key, "data-ng-") {
+		key = strings.TrimPrefix(key, "data-")
+	}
+	switch key {
+	case "v-text", "v-html", "x-text", "x-html", "ng-bind", "ng-bind-html", "ng-bind-template", "[innertext]", "[innerhtml]", "[textcontent]":
+		return true
+	}
+	for _, prefix := range []string{":", "v-bind:", "x-bind:", "ng-attr-", "[attr.", "bind-attr.", "["} {
+		if rest, ok := strings.CutPrefix(key, prefix); ok {
+			return attributeNames(n, control, strings.TrimSuffix(rest, "]"))
+		}
+	}
+	return false
+}
+
+// attributeNames reports an attribute that can name this element.
+func attributeNames(n *html.Node, control bool, key string) bool {
+	key, _, _ = strings.Cut(key, ".") // a modifier
+	image := n.Data == "input" && strings.EqualFold(strings.TrimSpace(attr(n, "type")), "image")
+	switch key {
+	case "aria-label", "aria-labelledby", "arialabel", "arialabelledby", "arialabelledbyelements", "title":
+		return true
+	case "alt":
+		return n.Data == "img" || n.Data == "area" || image
+	case "id": // A label can point to it.
+		return control && (n.Data == "input" || n.Data == "select" || n.Data == "textarea")
+	case "value":
+		return inputButton(n) && !image
+	case "placeholder":
+		return control && takesText(n)
+	}
+	return false
+}
+
+// boundObject reads the keys of an object that sets several attributes. If the
+// page does not show them, a name can be among them.
+func boundObject(n *html.Node, control bool, raw string) bool {
+	body, inPage := strings.CutPrefix(strings.TrimSpace(raw), "{")
+	if !inPage {
+		return true
+	}
+	body = strings.TrimSuffix(body, "}")
+	for body != "" {
+		end := cssEnd(body, ",")
+		entry := strings.TrimSpace(body[:end])
+		body = body[min(end+1, len(body)):]
+		if strings.HasPrefix(entry, "...") || strings.HasPrefix(entry, "[") {
+			return true
+		}
+		key := entry
+		if entry != "" && (entry[0] == '"' || entry[0] == '\'') {
+			key, _, _ = strings.Cut(entry[1:], entry[:1])
+		} else if i := strings.IndexAny(entry, ":("); i >= 0 {
+			key = entry[:i]
+		}
+		if key = strings.ToLower(strings.TrimSpace(key)); attributeNames(n, control, key) || directiveNames(n, control, key) {
+			return true
+		}
+	}
+	return false
+}
+
+// knockoutName reads the bindings between the outer commas of a data-bind.
+func knockoutName(n *html.Node, control bool, rules string) bool {
+	for rules != "" {
+		end := cssEnd(rules, ",")
+		name, value, _ := strings.Cut(rules[:end], ":")
+		rules = rules[min(end+1, len(rules)):]
+		switch strings.Trim(name, " \t\r\n'\"") {
+		case "text", "html":
+			return true
+		case "value":
+			if attributeNames(n, control, "value") {
+				return true
+			}
+		case "attr":
+			if boundObject(n, control, value) {
+				return true
+			}
 		}
 	}
 	return false

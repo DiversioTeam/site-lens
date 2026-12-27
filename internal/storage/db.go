@@ -84,6 +84,9 @@ func Open(path string) (*DB, error) {
 	for attempt := 1; ; attempt++ {
 		db, err := openOnce(path)
 		var sqliteErr *sqlite.Error
+		if errors.As(err, &sqliteErr) && sqliteErr.Code()&255 == 8 {
+			return nil, errors.New("this database or its folder is read-only. Add --read-only if the command has it, or make both writable")
+		}
 		if !errors.As(err, &sqliteErr) || sqliteErr.Code()&255 != 5 {
 			return db, err
 		}

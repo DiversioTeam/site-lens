@@ -38,6 +38,7 @@ type RunSnapshot struct {
 	State                string
 	ConfigJSON           string `json:"-"`
 	RuleVersion          string
+	LinkRules            string // rules that judged the links, if one rule ran again
 	NormalizationVersion string
 	CompletionReason     string
 	Dispositions         map[string]string
@@ -165,6 +166,7 @@ type ReportData struct {
 	Run            RunSummary                     `json:"run"`
 	Health         HealthScores                   `json:"health"`
 	Coverage       CoverageSummary                `json:"coverage"`
+	ClosedURLs     []BrokenURLEntry               `json:"closed_urls,omitempty"` // need a sign-in, or refused the crawl
 	BrokenURLs     []BrokenURLEntry               `json:"broken_urls,omitempty"`
 	SeverityCounts map[seo.IssueSeverity]int      `json:"severity_counts"`
 	CategoryCounts map[seo.IssueCategory]int      `json:"category_counts"`
@@ -228,13 +230,17 @@ type RunSummary struct {
 	NotAllowed       int                `json:"not_allowed,omitempty"`
 	// Refused counts the attempts that a site asked us to repeat later,
 	// and ReadLater the addresses still waiting for that.
-	Refused        int `json:"refused_attempts,omitempty"`
-	ReadLater      int `json:"read_later,omitempty"`
-	Failed         int `json:"failed"`
-	Elsewhere      int `json:"elsewhere,omitempty"` // forwards to another site, which the crawl did not open
-	Limited        int `json:"limited,omitempty"`   // cut short by a limit of the crawl itself
-	FailedAttempts int `json:"failed_attempts"`
-	DepthReached   int `json:"depth_reached"`
+	Refused   int `json:"refused_attempts,omitempty"`
+	ReadLater int `json:"read_later,omitempty"`
+	Failed    int `json:"failed"`
+	Elsewhere int `json:"elsewhere,omitempty"` // forwards to another site, which the crawl did not open
+	Limited   int `json:"limited,omitempty"`   // cut short by a limit of the crawl itself
+	Closed    int `json:"closed,omitempty"`    // need a sign-in, or refused the crawl
+	// Addresses of an HTTPS site that its links or its sitemaps still name with http://.
+	OldLinks          int `json:"old_http_links,omitempty"`
+	OldSitemapEntries int `json:"old_http_sitemap_entries,omitempty"`
+	FailedAttempts    int `json:"failed_attempts"`
+	DepthReached      int `json:"depth_reached"`
 }
 
 // HealthScores summarizes deterministic 0-100 category health scores.
@@ -385,6 +391,7 @@ type RunDiff struct {
 	URLCounts              URLChangeCounts   `json:"url_counts"`
 	UnobservedURLs         []string          `json:"unobserved_urls,omitempty"`
 	UnobservedBrokenURLs   []string          `json:"unobserved_broken_urls,omitempty"`
+	NowClosedURLs          []string          `json:"now_closed_urls,omitempty"` // opened before, now 401 or 403
 	StillBrokenURLs        []string          `json:"still_broken_urls,omitempty"`
 	FirstSeenBrokenURLs    []string          `json:"first_seen_broken_urls,omitempty"`
 	WithdrawnURLs          []string          `json:"withdrawn_urls,omitempty"`
@@ -430,6 +437,7 @@ type URLChangeCounts struct {
 	StillBroken      int `json:"still_broken"`
 	FixedBroken      int `json:"fixed_broken"`
 	UnobservedBroken int `json:"unobserved_broken"`
+	NowClosed        int `json:"now_closed,omitempty"`
 }
 
 type URLMove struct {

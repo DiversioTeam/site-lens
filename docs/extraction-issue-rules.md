@@ -294,6 +294,11 @@ how_to_fix       remediation checklist
 evidence_fields  saved facts used to explain/retest the rule
 ```
 
+Version 27 looks at more of a page: a link with an empty address, an element
+with `role="button"` and old `http://` links of an HTTPS site. Names from
+scripts and style rules count, invisible characters do not, and 401 and 403 are
+no longer broken. See the [rule lifecycle](rule-lifecycle.md#version-27).
+
 Use the CLI to inspect available controls:
 
 ```bash
@@ -643,11 +648,12 @@ Current Wave 2A rules:
 
 ```text
 broken_internal_link
-  -> internal target has a known broken exact-target outcome in this run
-     (HTTP 4xx except 429, HTTP 5xx except 503 with a valid Retry-After, or a stored fetch error)
+  -> internal target has a known broken outcome in this run
+     (an old http:// link of an https:// page counts by its https:// address)
+     (HTTP 4xx except 401, 403 and 429, HTTP 5xx except 503 with a valid Retry-After, or a stored fetch error)
 
 internal_link_to_redirect
-  -> internal target's exact target URL returned 3xx in this run
+  -> internal target returned 3xx in this run (old http:// links as above)
 
 empty_anchor_text
   -> non-image internal link has no meaningful stored anchor text

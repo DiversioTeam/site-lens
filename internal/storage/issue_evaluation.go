@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+
+	"github.com/DiversioTeam/site-lens/pkg/seo"
 )
 
 // IssueEvaluation records which rules ran even when they found nothing.
@@ -12,6 +14,7 @@ import (
 type IssueEvaluation struct {
 	RuleVersion string
 	Full        bool
+	Links       bool // only broken links, on every page
 }
 
 // A scoped refresh must not certify the whole run. Use a stable fingerprint
@@ -57,10 +60,10 @@ func recordIssueEvaluation(tx *sql.Tx, runID int64, prefix, version, scope strin
 // the issues themselves can establish whether a run was evaluated.
 func (db *DB) ListIssueEvaluations(runID int64) ([]IssueEvaluation, error) {
 	rows, err := db.conn.Query(`
-		SELECT DISTINCT rule_version, scope = ''
+		SELECT DISTINCT rule_version, scope = '', scope = ?
 		FROM issue_evaluations WHERE run_id = ?
 		ORDER BY rule_version, scope = '' DESC
-	`, runID)
+	`, scopeFingerprint(map[string]bool{"broken_internal_link": true}, nil), runID)
 	if err != nil {
 		if isMissingTableError(err, "issue_evaluations") {
 			return nil, nil
@@ -71,10 +74,28 @@ func (db *DB) ListIssueEvaluations(runID int64) ([]IssueEvaluation, error) {
 	var records []IssueEvaluation
 	for rows.Next() {
 		var record IssueEvaluation
-		if err := rows.Scan(&record.RuleVersion, &record.Full); err != nil {
+		if err := rows.Scan(&record.RuleVersion, &record.Full, &record.Links); err != nil {
 			return nil, err
 		}
 		records = append(records, record)
 	}
 	return records, rows.Err()
+}
+
+// IssueRuleVersions lists each code that a run has with its rule version.
+func (db *DB) IssueRuleVersions(runID int64) ([]seo.DetectedIssue, error) {
+	rows, err := db.conn.Query("SELECT DISTINCT issue_code, COALESCE(rule_version,'') FROM issues WHERE run_id=? ORDER BY 1, 2", runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var versions []seo.DetectedIssue
+	for rows.Next() {
+		var v seo.DetectedIssue
+		if err := rows.Scan(&v.Code, &v.RuleVersion); err != nil {
+			return nil, err
+		}
+		versions = append(versions, v)
+	}
+	return versions, rows.Err()
 }

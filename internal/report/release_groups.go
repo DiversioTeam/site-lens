@@ -74,7 +74,7 @@ func (r *ReleaseResult) groupFindings() {
 func ReleaseMarkdown(r ReleaseResult) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Release check · %s\n\nRuns %d → %d · %s · %s UTC\n\n", r.Verdict, r.Base.RunID, r.Target.RunID, r.Environment, r.AsOf)
-	fmt.Fprintf(&b, "Verified %d of %d route pairs · %d%% required · %d critical routes unknown · %d routes failing · %d findings waived\n\n", r.Observed, r.Total, r.RequiredPercent, r.UnknownCritical, r.Failing, r.Waived)
+	fmt.Fprintf(&b, "Verified %d of %d route pairs · %d%% required · %s unknown · %s failing · %s waived\n\n", r.Observed, r.Total, r.RequiredPercent, count(r.UnknownCritical, "critical route"), count(r.Failing, "route"), count(r.Waived, "finding"))
 	for _, reason := range r.IncompleteReasons {
 		fmt.Fprintf(&b, "- %s\n", indexCell(reason))
 	}
@@ -99,4 +99,11 @@ func ReleaseMarkdown(r ReleaseResult) string {
 	}
 	b.WriteString("\nUse the JSON result for all route evidence and bounded retest arguments.\n")
 	return b.String()
+}
+
+func count(n int, one string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %ss", n, one)
 }
