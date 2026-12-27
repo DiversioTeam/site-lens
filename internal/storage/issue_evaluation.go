@@ -78,3 +78,21 @@ func (db *DB) ListIssueEvaluations(runID int64) ([]IssueEvaluation, error) {
 	}
 	return records, rows.Err()
 }
+
+// IssueRuleVersions lists the rule versions of the findings that a run has.
+func (db *DB) IssueRuleVersions(runID int64) ([]string, error) {
+	rows, err := db.conn.Query("SELECT DISTINCT COALESCE(rule_version,'') FROM issues WHERE run_id=? ORDER BY 1", runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var versions []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		versions = append(versions, v)
+	}
+	return versions, rows.Err()
+}

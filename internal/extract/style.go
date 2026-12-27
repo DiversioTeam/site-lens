@@ -3,6 +3,7 @@ package extract
 import (
 	"cmp"
 	"fmt"
+	"iter"
 	"maps"
 	"regexp"
 	"slices"
@@ -45,6 +46,7 @@ type styleRule struct {
 	selector []compound
 	weight   [4]int // !important, layer, selector, order
 	hides    bool
+	words    []string // attributes that ::before or ::after shows, nil for fixed words
 }
 
 type compound struct {
@@ -259,6 +261,7 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 	type value struct{ set, hides, important bool }
 	var values [2]value
 	moves, words := false, false
+	var shown []string
 	for body != "" {
 		end := cssEnd(body, ";{")
 		decl, block := body[:end], end < len(body) && body[end] == '{'
@@ -277,7 +280,11 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 			continue
 		}
 		key = strings.ToLower(strings.TrimSpace(key))
-		words = words || key == "content" && addsWords(v)
+		if key == "content" {
+			fixed, attributes := contentValue(v)
+			words = words || fixed
+			shown = append(shown, attributes...)
+		}
 		// A delay alone moves nothing. The name says which animation runs.
 		short := strings.TrimPrefix(key, "-webkit-")
 		moves = moves || (short == "animation" || short == "animation-name") && v != "none"
@@ -302,7 +309,7 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 			}
 		}
 	}()
-	if !values[displayRule].set && !values[visibilityRule].set && !moves && !words {
+	if !values[displayRule].set && !values[visibilityRule].set && !moves && !words && len(shown) == 0 {
 		return
 	}
 	for rest := prelude; rest != "" && !s.spent(); {
@@ -311,10 +318,13 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 		rest = rest[min(len(rest), end+1):]
 		s.text += len(raw) + 1
 		if at := addedPart.FindStringIndex(raw); at != nil {
-			if selector, _, _, ok := parseSelector(raw[:at[0]]); words && ok {
+			if selector, _, _, ok := parseSelector(raw[:at[0]]); ok && (words || len(shown) > 0) {
+				if words {
+					shown = nil
+				}
 				s.order++
 				key := selector[len(selector)-1].key()
-				s.rules[contentRule][key] = append(s.rules[contentRule][key], styleRule{selector: selector})
+				s.rules[contentRule][key] = append(s.rules[contentRule][key], styleRule{selector: selector, words: shown})
 			}
 			continue
 		}
@@ -340,7 +350,7 @@ func (s *pageStyles) add(prelude, body string, conditional bool, layer, extra, d
 			if v.important {
 				rank = -layer
 			}
-			s.rules[property][key] = append(s.rules[property][key], styleRule{selector, [4]int{important, rank, weight, s.order}, v.hides})
+			s.rules[property][key] = append(s.rules[property][key], styleRule{selector: selector, weight: [4]int{important, rank, weight, s.order}, hides: v.hides})
 		}
 	}
 }
@@ -647,19 +657,36 @@ func (s *pageStyles) showOverridden(root *html.Node) {
 
 var addedPart = regexp.MustCompile(`(?i)::?(before|after)$`)
 
-// addsWords reports letters or digits in a content value. An escape such as
-// \f101 draws an icon.
-func addsWords(v string) bool {
-	if strings.Contains(v, "attr(") {
-		return true
-	}
-	for i, part := range strings.FieldsFunc(v, func(r rune) bool { return r == '"' || r == '\'' }) {
-		quoted := i%2 == 1 || v[0] == '"' || v[0] == '\''
-		if quoted && !strings.Contains(part, "\\") && strings.ContainsFunc(part, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
-			return true
+// contentValue reports letters or digits in a content value, and the attributes
+// that can add some. An escape such as \f101 draws an icon.
+func contentValue(v string) (words bool, attributes []string) {
+	for v != "" {
+		if q := v[0]; q == '"' || q == '\'' {
+			end := 1
+			for end < len(v) && v[end] != q {
+				if v[end] == '\\' {
+					end++
+				}
+				end++
+			}
+			text := v[1:min(end, len(v))]
+			words = words || !strings.Contains(text, "\\") && hasWords(text)
+			v = v[min(end+1, len(v)):]
+			continue
 		}
+		if rest, ok := strings.CutPrefix(v, "attr("); ok {
+			name, _ := cssName(strings.TrimSpace(rest))
+			attributes = append(attributes, name)
+			v = rest
+			continue
+		}
+		v = v[1:]
 	}
-	return false
+	return words, attributes
+}
+
+func hasWords(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
 }
 
 // drawnText marks an element that gets words from ::before or ::after.
@@ -702,8 +729,12 @@ func (s *pageStyles) markDrawn(root *html.Node) {
 		if n.Type != html.ElementNode {
 			continue
 		}
-		if _, _, drawn := s.strongest(n, contentRule); drawn {
-			n.Attr = append(n.Attr, html.Attribute{Key: drawnText})
+		for r := range s.candidates(n, contentRule) {
+			s.steps++
+			if (r.words == nil || slices.ContainsFunc(r.words, func(name string) bool { return hasWords(attr(n, name)) })) && s.matches(n, r.selector) {
+				n.Attr = append(n.Attr, html.Attribute{Key: drawnText})
+				break
+			}
 		}
 	}
 }
@@ -762,28 +793,39 @@ func (s *pageStyles) animated(n *html.Node) bool {
 
 // strongest finds the rule that wins for one property of one element.
 func (s *pageStyles) strongest(n *html.Node, property int) (best [4]int, hides, set bool) {
-	keys := []string{"*", strings.ToLower(n.Data)}
-	if id := attr(n, "id"); id != "" {
-		keys = append(keys, "#"+id)
+	for r := range s.candidates(n, property) {
+		s.steps++
+		if set && slices.Compare(r.weight[:], best[:]) < 0 {
+			continue
+		}
+		if s.matches(n, r.selector) {
+			best, hides, set = r.weight, r.hides, true
+		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(s.classes(n))) {
-		keys = append(keys, "."+name)
+	if s.spent() {
+		return best, false, false
 	}
-	for _, key := range keys {
-		for _, r := range s.rules[property][key] {
-			if s.spent() {
-				return best, false, false
-			}
-			s.steps++
-			if set && slices.Compare(r.weight[:], best[:]) < 0 {
-				continue
-			}
-			if s.matches(n, r.selector) {
-				best, hides, set = r.weight, r.hides, true
+	return best, hides, set
+}
+
+// candidates gives the rules for one property whose last part can fit.
+func (s *pageStyles) candidates(n *html.Node, property int) iter.Seq[styleRule] {
+	return func(yield func(styleRule) bool) {
+		keys := []string{"*", strings.ToLower(n.Data)}
+		if id := attr(n, "id"); id != "" {
+			keys = append(keys, "#"+id)
+		}
+		for _, name := range slices.Sorted(maps.Keys(s.classes(n))) {
+			keys = append(keys, "."+name)
+		}
+		for _, key := range keys {
+			for _, r := range s.rules[property][key] {
+				if s.spent() || !yield(r) {
+					return
+				}
 			}
 		}
 	}
-	return best, hides, set
 }
 
 // hides reports whether the page's own style rules hide an element when the

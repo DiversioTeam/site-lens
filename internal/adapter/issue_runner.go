@@ -588,9 +588,14 @@ func LinksAsWritten(db *storage.DB, id int64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	issues, err := db.ListIssues(id)
+	// A large run has too many findings to load them for this.
+	versions, err := db.IssueRuleVersions(id)
 	if err != nil {
 		return false, err
+	}
+	issues := make([]seo.DetectedIssue, len(versions))
+	for i, v := range versions {
+		issues[i].RuleVersion = v
 	}
 	return oldRules(resolveReportRuleVersion(issues, evaluations)), nil
 }

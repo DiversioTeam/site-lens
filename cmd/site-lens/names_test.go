@@ -12,7 +12,7 @@ import (
 // A script or a style rule can give a control its name. Everything else needs
 // one in the page.
 func TestNamesFromScriptsAndStyles(t *testing.T) {
-	const style = `<style>.word::before{content:"Close"} .icon:before{content:"\f101"} .cross::after{content:"×"} .data::after{content: attr(data-label)} .empty::before{content:""} .word:hover::after{content:"Now"}</style>`
+	const style = `<style>.word::before{content:"Close"} .icon:before{content:"\f101"} .cross::after{content:"×"} .data::after{content: attr(data-label)} .mixed::before{content:"" attr(none) "Go"} .empty::before{content:""} .word:hover::after{content:"Now"}</style>`
 	unnamed := map[string]string{}
 	pages := map[string]string{}
 	add := func(code, want string, bodies ...string) {
@@ -46,6 +46,7 @@ func TestNamesFromScriptsAndStyles(t *testing.T) {
 		`<button class="word"></button>`,
 		`<a href="" class="data" data-label="Menu"></a>`,
 		`<button><i class="word"></i></button>`,
+		`<button class="mixed"></button>`,
 	)
 	add("unnamed_button", "flag",
 		`<button data-bind="click: go"></button>`,
@@ -53,6 +54,8 @@ func TestNamesFromScriptsAndStyles(t *testing.T) {
 		`<button class="icon"></button>`,
 		`<button class="cross"></button>`,
 		`<button class="empty"></button>`,
+		`<button class="data"></button>`,
+		`<button class="data" data-label="→"></button>`,
 		`<button>&#8203;</button>`,
 		`<button>&#xf00d;</button>`,
 		`<div role="button" aria-label="&#65279;"></div>`,
