@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `crawl run` with `--capture-validators` or `--revalidate` works again when a page links to its own host with another scheme or port, such as an old `http://` link. Version 0.4.0 stopped at the first such page with an `ETag` and marked the crawl as failed.
+
 ## 0.4.0 · 2026-12-27
 
 ### Upgrading from 0.3.0

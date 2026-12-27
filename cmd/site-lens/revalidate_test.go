@@ -61,7 +61,9 @@ func TestConditionalCrawlReplaysTypedEvidenceAndKeepsWireStatus(t *testing.T) {
 			w.Header().Set("X-Robots-Tag", "index")
 			w.Header().Set("Content-Language", "en")
 			w.Header().Add("Link", `</>; rel="canonical"`)
-			fmt.Fprint(w, `<html lang="en"><head><title>Company products and service</title><script type="application/ld+json">{"@type":"Organization","name":"Example"}</script></head><main><h1>Example</h1><p>A sentence about the organization.</p><a href="/changed">First</a><a href="/changed">Second</a><a href="/fallback">Fallback</a><a href="/private">Private page</a><a href="/cookie">State</a><a href="/weak">Weak</a><a href="/vary">Vary</a><a href="/redirect">Moved</a></main></html>`)
+			fmt.Fprint(w, `<html lang="en"><head><title>Company products and service</title><script type="application/ld+json">{"@type":"Organization","name":"Example"}</script></head><main><h1>Example</h1><p>A sentence about the organization.</p><a href="/changed">First</a><a href="/changed">Second</a><a href="/fallback">Fallback</a><a href="/private">Private page</a><a href="/cookie">State</a><a href="/weak">Weak</a><a href="/vary">Vary</a><a href="/redirect">Moved</a>`)
+			// The same host with another scheme or port is another origin.
+			fmt.Fprintf(w, `<a href="https://%s/old">Old address</a><a href="http://%s:1/shop">Shop</a></main></html>`, r.Host, "127.0.0.1")
 			return
 		case "/private":
 			w.Header().Set("Cache-Control", "max-age=120, no-store")
@@ -144,7 +146,7 @@ func TestConditionalCrawlReplaysTypedEvidenceAndKeepsWireStatus(t *testing.T) {
 		t.Fatalf("invalid retry: %+v", a)
 	}
 	reuse, err := db.Validator(2, server.URL+"/")
-	if err != nil || reuse == nil || len(reuse.Links) != 8 || reuse.Links[1].AnchorText != "Second" || reuse.Hop.RobotsTags[0] != "noindex" {
+	if err != nil || reuse == nil || len(reuse.Links) != 10 || reuse.Links[8].IsInternal || reuse.Links[9].IsInternal || reuse.Links[1].AnchorText != "Second" || reuse.Hop.RobotsTags[0] != "noindex" {
 		t.Fatalf("could not re-use effective facts %v, %v", reuse, err)
 	}
 	data, err := adapter.LoadReportData(db, 2, adapter.ReportLoadOptions{})

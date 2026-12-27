@@ -192,8 +192,9 @@ func readValidatorSource(tx *sql.Tx, id int64, key, tag string, hop seo.Response
 	}
 	defer rows.Close()
 	v := &ValidatorSource{Tag: tag, Hop: hop, Page: page}
-	sourceHost, err := normalize.ASCIIHost(source.Hostname())
-	if err != nil {
+	// The crawl counts links by origin, so another scheme or port is external.
+	origin := normalize.Origin(source)
+	if origin == "" {
 		return nil, errors.New("invalid validator source host")
 	}
 	var internal, external int
@@ -218,7 +219,7 @@ func readValidatorSource(tx *sql.Tx, id int64, key, tag string, hop seo.Response
 		if validatorPlaceholder.MatchString(l.TargetURL) {
 			return nil, nil
 		}
-		if (l.TargetDomain != "" && l.TargetDomain != target.Hostname()) || l.IsInternal != (sourceHost == target.Hostname()) {
+		if (l.TargetDomain != "" && l.TargetDomain != target.Hostname()) || l.IsInternal != (origin == normalize.Origin(target)) {
 			return nil, errors.New("invalid validator link origin")
 		}
 		if l.IsInternal {
