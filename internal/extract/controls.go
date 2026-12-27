@@ -112,6 +112,7 @@ func observeControl(n *html.Node, ids map[string]*html.Node, native map[*html.No
 	if !named && (nameUnsure(n) || spamTrap(n)) {
 		return
 	}
+	c.Roles = true
 	if n.Data == "button" || actsAsButton(n) {
 		c.Buttons++
 		if !named {

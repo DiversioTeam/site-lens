@@ -18,7 +18,8 @@ files and results outside the repository.
 
 ## Version 27
 
-Three checks look at more of a page. No codes were added or retired.
+Three checks look at more of a page, and one leaves something out. No codes
+were added or retired.
 
 - `unlabelled_link_element` also covers a link with an empty address
   (`<a href="">`). Like a bare `#`, another link never counts as its name.
@@ -27,6 +28,9 @@ Three checks look at more of a page. No codes were added or retired.
 - `broken_internal_link` and `internal_link_to_redirect` also cover an old
   `http://` link on an `https://` page. The crawl reads such a link at its
   `https://` address. With `crawl_external` the link counts as external.
+- `broken_internal_link` leaves out addresses that answer 401 or 403. They need
+  a sign-in or turned the crawl away. Reports list them apart (`closed_urls`),
+  and they do not lower the score. A report on an older run keeps its verdict.
 
 A page can get a finding that it did not have before, without any change to
 the page. Review a fresh baseline before using one for a release decision.

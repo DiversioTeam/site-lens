@@ -43,6 +43,10 @@ func RetryLater(status int, kind string) bool {
 	return status == 429 || AttemptStatus(kind) == AttemptRateLimited
 }
 
+// AsksForAccess reports an address that is there, but not for everyone. A
+// members' area answers like this, and so does a site that turns programs away.
+func AsksForAccess(status int) bool { return status == 401 || status == 403 }
+
 // IsRedirectFailure distinguishes incomplete redirect chains from the
 // intentionally unfollowed response of a no-follow crawl.
 func (s AttemptStatus) IsRedirectFailure() bool {
@@ -62,6 +66,7 @@ type NotFailed struct {
 	Elsewhere int // forwards to another site, which the crawl did not open
 	Limited   int // cut short by a limit or setting of the crawl itself
 	Later     int // the site asked for the request to come later
+	Closed    int // needs a sign-in, or the site turned the crawl away
 }
 
 // Add counts one attempt by its error and its HTTP status.
@@ -71,6 +76,8 @@ func (n *NotFailed) Add(status AttemptStatus, code int, address string, hops []R
 		n.Later++
 	case status == AttemptRobotsDenied:
 		n.Denied++
+	case status == AttemptClientError && AsksForAccess(code):
+		n.Closed++
 	case status == AttemptBudgetExceeded, status == AttemptFileTooLarge, status == AttemptFilteredOut:
 		n.Limited++
 	case LeavesSite(status, address, hops):
@@ -82,7 +89,7 @@ func (n *NotFailed) Add(status AttemptStatus, code int, address string, hops []R
 func (n NotFailed) Failed(all int) int { return max(0, all-n.Sum()) }
 
 // Sum returns all attempts that count here.
-func (n NotFailed) Sum() int { return n.Denied + n.Elsewhere + n.Limited + n.Later }
+func (n NotFailed) Sum() int { return n.Denied + n.Elsewhere + n.Limited + n.Later + n.Closed }
 
 // Fails reports an attempt without a page that every list counts as failed. A
 // redirect that the settings left alone is an answer.

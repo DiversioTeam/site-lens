@@ -43,7 +43,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 		schemaVersion = "8"
 	}
 
-	coverage, brokenURLs := buildCoverage(currentEvidence)
+	coverage, brokenURLs, closed := buildCoverage(currentEvidence)
 	sevCounts, catCounts, codeCounts, groups := buildIssueGroups(currentEvidence)
 	scoreGroups := currentEvidence.scoreGroups(groups)
 	health := computeHealthScores(coverage.forScore(), scoreGroups, currentEvidence.unavailableReason())
@@ -91,6 +91,9 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 	later := 0
 	var not seo.NotFailed
 	for _, a := range current.Attempts {
+		if seo.AsksForAccess(a.status()) && !currentEvidence.closed(a) {
+			continue // The rules of an old run count it as failed.
+		}
 		if a.ErrorType != "" || a.refused() {
 			not.Add(seo.AttemptStatus(a.ErrorType), a.status(), a.URL, a.Hops)
 		}
@@ -100,6 +103,7 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			later++
 		}
 	}
+	oldLinks, oldEntries := currentEvidence.oldAddresses()
 	sample := health
 	if health.Overall == nil && len(currentEvidence.pages) > 0 && current.State == "completed" && !incompleteRules(ruleVersion) {
 		reason := ""
@@ -175,11 +179,17 @@ func Build(current RunSnapshot, opts BuildOptions) ReportData {
 			Failed:           not.Failed(current.FailedAttempts),
 			Limited:          not.Limited,
 			Elsewhere:        not.Elsewhere,
-			DepthReached:     current.DepthReached,
+			Closed:           not.Closed,
+
+			OldLinks:          oldLinks,
+			OldSitemapEntries: oldEntries,
+
+			DepthReached: current.DepthReached,
 		},
 		Health:         health,
 		Coverage:       coverage,
 		BrokenURLs:     brokenURLs,
+		ClosedURLs:     closed,
 		SeverityCounts: sevCounts,
 		CategoryCounts: catCounts,
 		IssueGroups:    groups,
@@ -242,7 +252,7 @@ func (t *TrendBuilder) Add(run RunSnapshot) {
 		breakReason, _ = compatibility(evidence{run: t.previous}, e)
 	}
 	t.previous = RunSnapshot{SiteID: run.SiteID, BaseDomain: run.BaseDomain, RuleVersion: e.ruleVersion(), NormalizationVersion: run.NormalizationVersion, ConfigJSON: run.ConfigJSON}
-	cov, _ := buildCoverage(e)
+	cov, _, _ := buildCoverage(e)
 	_, _, codeCounts, groups := buildIssueGroups(e)
 	health := computeHealthScores(cov.forScore(), e.scoreGroups(groups), e.unavailableReason())
 	aiGEO := buildAIGEOSummary(e, codeCounts)
@@ -276,7 +286,9 @@ func (e evidence) incompletePreviews() int {
 	return len(previews)
 }
 
-func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
+// buildCoverage also returns the broken addresses and those that need a sign-in
+// or refused the crawl.
+func buildCoverage(e evidence) (_ CoverageSummary, broken, closed []BrokenURLEntry) {
 	buckets := map[string]int{
 		"2xx":           0,
 		"3xx":           0,
@@ -306,7 +318,6 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		}
 	}
 
-	var broken []BrokenURLEntry
 	redirectCount := 0
 	conditional, revalidated, fallbacks := 0, 0, 0
 	observed := 0
@@ -327,6 +338,11 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		}
 		if redirected(a) {
 			redirectCount++
+		}
+		if e.closed(a) {
+			closed = append(closed, makeBrokenEntry(a, referrers[a.URL]))
+			buckets["4xx"]++
+			continue
 		}
 		if e.excluded(a) {
 			if a.ErrorType == string(seo.AttemptRobotsDenied) {
@@ -367,12 +383,8 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		}
 	}
 
-	sort.Slice(broken, func(i, j int) bool {
-		if broken[i].ReferringCount != broken[j].ReferringCount {
-			return broken[i].ReferringCount > broken[j].ReferringCount
-		}
-		return broken[i].URL < broken[j].URL
-	})
+	sortByReferrers(broken)
+	sortByReferrers(closed)
 
 	htmlCount := 0
 	noindexCount := 0
@@ -447,7 +459,17 @@ func buildCoverage(e evidence) (CoverageSummary, []BrokenURLEntry) {
 		IncompletePreviews:        e.incompletePreviews(),
 		MedianWordCount:           medianWords, UncountedPages: uncounted,
 		AvgResponseTimeMs: avgRespMs,
-	}, broken
+	}, broken, closed
+}
+
+// sortByReferrers puts the addresses that most pages link to first.
+func sortByReferrers(list []BrokenURLEntry) {
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].ReferringCount != list[j].ReferringCount {
+			return list[i].ReferringCount > list[j].ReferringCount
+		}
+		return list[i].URL < list[j].URL
+	})
 }
 
 func makeBrokenEntry(a AttemptFact, refs []string) BrokenURLEntry {

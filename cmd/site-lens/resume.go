@@ -66,7 +66,11 @@ func normalContext(flags map[string]string) (context.Context, func(), <-chan str
 // operator's original crawl inputs. Exclude local DB paths, analytics,
 // administrative settings and the invocation's chunk size.
 func progressHash(cfg *config.Config, runtime seo.RuntimeConfig, worker string) (string, error) {
-	inputs := []any{1, validatorVersion, normalize.Version, extract.DefaultIssueRuleVersion, runtime, cfg.Crawl, cfg.ProviderPolicy, cfg.LocaleProfiles, cfg.LocaleThresholds, cfg.EntityProfiles}
+	return progressHashFor(extract.DefaultIssueRuleVersion, cfg, runtime, worker)
+}
+
+func progressHashFor(rules string, cfg *config.Config, runtime seo.RuntimeConfig, worker string) (string, error) {
+	inputs := []any{1, validatorPrefix + rules, normalize.Version, rules, runtime, cfg.Crawl, cfg.ProviderPolicy, cfg.LocaleProfiles, cfg.LocaleThresholds, cfg.EntityProfiles}
 	h := sha256.New()
 	if err := json.NewEncoder(h).Encode(inputs); err != nil {
 		return "", err
@@ -193,6 +197,12 @@ func cmdCrawlResume(flags, globalFlags map[string]string) error {
 	}
 	sameSettings := func(c seo.CrawlCheckpoint) error {
 		if c.ConfigHash != hash {
+			// Only the version differs if the hash fits earlier rules.
+			for v := extract.RuleNumber(extract.DefaultIssueRuleVersion) - 1; v > 0; v-- {
+				if old, err := progressHashFor(extract.RuleVersion(v), cfg, *settings, flags["render-worker"]); err == nil && old == c.ConfigHash {
+					return fmt.Errorf("run %d was paused by an older version of Site Lens with other checks, so it cannot continue. Start a new crawl. Its pages are kept. Make a report with %s --db=%s report generate --run %d", id, programName(), shellQuote(db.Path()), id)
+				}
+			}
 			return fmt.Errorf("run %d has different crawl settings, versions or worker; supply the original --config and --render-worker when applicable", id)
 		}
 		return nil

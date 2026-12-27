@@ -635,6 +635,37 @@ func eligiblePages(code string) string {
 	return " open to search"
 }
 
+// oldAddressNote names old http:// addresses, which cost visitors a detour.
+func oldAddressNote(r RunSummary) string {
+	addresses := func(n int) string {
+		if n == 1 {
+			return "1 address"
+		}
+		return fmt.Sprintf("%d addresses", n)
+	}
+	var where string
+	switch {
+	case r.OldLinks > 0 && r.OldSitemapEntries > 0:
+		where = fmt.Sprintf("Links still use http:// for %s of this site, and the sitemap for %s.", addresses(r.OldLinks), addresses(r.OldSitemapEntries))
+	case r.OldLinks > 0:
+		where = fmt.Sprintf("Links still use http:// for %s of this site.", addresses(r.OldLinks))
+	case r.OldSitemapEntries > 0:
+		where = fmt.Sprintf("The sitemap still uses http:// for %s of this site.", addresses(r.OldSitemapEntries))
+	default:
+		return ""
+	}
+	return where + " We read the https:// form. Change them to https:// to save visitors a detour."
+}
+
+// firstURLs returns a few addresses to show in a report.
+func firstURLs(list []BrokenURLEntry, n int) []string {
+	var out []string
+	for _, entry := range list[:min(n, len(list))] {
+		out = append(out, entry.URL)
+	}
+	return out
+}
+
 // closedPages lists pages that ask to stay out of search. A few are normal, but
 // only the owner can tell a basket from a page that customers look for.
 func closedPages(d ReportData) []string {

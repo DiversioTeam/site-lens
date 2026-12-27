@@ -77,8 +77,8 @@ func compare(base, target evidence) RunDiff {
 		diff.ScoreUnavailableReason = reason
 		return diff
 	}
-	baseCov, oldBroken := buildCoverage(base)
-	targetCov, newBroken := buildCoverage(target)
+	baseCov, oldBroken, _ := buildCoverage(base)
+	targetCov, newBroken, _ := buildCoverage(target)
 	_, _, baseCodes, baseGroups := buildIssueGroups(base)
 	_, _, targetCodes, targetGroups := buildIssueGroups(target)
 	diff.Totals = &ComparisonTotals{BasePages: len(base.distinct), TargetPages: len(target.distinct), BaseIssues: issueCount(baseCodes), TargetIssues: issueCount(targetCodes)}
@@ -463,6 +463,13 @@ func (e evidence) knows(pages map[string]PageFact) bool {
 
 // A missing finding can mean an improvement, a removed subject, or missing
 // facts. Only the first is a verified fix.
+// withoutRoles reports that only the later capture of a page looked at buttons
+// by role.
+func (e evidence) withoutRoles(later evidence, url string) bool {
+	before, after := e.pages[url].Accessible.Controls, later.pages[url].Accessible.Controls
+	return after != nil && after.Roles && (before == nil || !before.Roles)
+}
+
 func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 	if k.Scope == "site" {
 		sc := e.run.SiteAIReadiness
@@ -672,6 +679,10 @@ func (d *RunDiff) compareFindings(base, target evidence) {
 			continue
 		}
 		k.URL = u
+		if k.Code == extract.IssueCodeUnnamedButton && base.withoutRoles(target, u) {
+			add(k, "first_seen") // The base may have had it without a check.
+			continue
+		}
 		switch base.missingFinding(k, base.run.Exhausted() || base.knows(target.pages)) {
 		case "fixed":
 			add(k, "introduced")

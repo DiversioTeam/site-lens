@@ -136,7 +136,7 @@ func (db *DB) NotFailed(runID int64) (seo.NotFailed, error) {
 	if join != "" {
 		hops = "COALESCE(h.hops_json,'')"
 	}
-	rows, err := db.conn.Query("SELECT COALESCE(error_type,''),COALESCE(status_code,0),raw_url,"+hops+" FROM url_attempts "+join+` WHERE run_id=? AND (status_code=429 OR error_type IN (?,?,?,?,?,?))`,
+	rows, err := db.conn.Query("SELECT COALESCE(error_type,''),COALESCE(status_code,0),raw_url,"+hops+" FROM url_attempts "+join+` WHERE run_id=? AND (status_code IN (401,403,429) OR error_type IN (?,?,?,?,?,?))`,
 		runID, seo.AttemptRobotsDenied, seo.AttemptBudgetExceeded, seo.AttemptOutOfScope, seo.AttemptFileTooLarge, seo.AttemptRateLimited, seo.AttemptFilteredOut)
 	if err != nil {
 		return n, err

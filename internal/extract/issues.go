@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -1973,7 +1974,7 @@ func brokenInternalLinks(links []IssueLink) []IssueLink {
 		}
 		if link.TargetStatusCode != nil {
 			status := *link.TargetStatusCode
-			if status >= 400 && !seo.RetryLater(status, link.TargetErrorType) {
+			if status >= 400 && !seo.RetryLater(status, link.TargetErrorType) && !seo.AsksForAccess(status) {
 				broken = append(broken, link)
 			}
 			continue
@@ -2156,4 +2157,15 @@ func wordDetails(words, threshold int, known bool) string {
 // ExcludedFromSearch reports whether the captured page opts out of search.
 func (p IssuePage) ExcludedFromSearch() bool {
 	return p.ExpiredSource != "" || p.RobotsHeader.NoIndex != "" || RobotsMetaDirectives(p.RobotsMeta, p.MetaTags).NoIndex != ""
+}
+
+const ruleVersionPrefix = "extraction-issues-v"
+
+// RuleVersion names version n of the rules, and RuleNumber reads the number
+// back. It returns 0 for any other text.
+func RuleVersion(n int) string { return ruleVersionPrefix + strconv.Itoa(n) }
+
+func RuleNumber(version string) int {
+	n, _ := strconv.Atoi(strings.TrimPrefix(version, ruleVersionPrefix))
+	return n
 }

@@ -644,7 +644,7 @@ Current Wave 2A rules:
 ```text
 broken_internal_link
   -> internal target has a known broken exact-target outcome in this run
-     (HTTP 4xx except 429, HTTP 5xx except 503 with a valid Retry-After, or a stored fetch error)
+     (HTTP 4xx except 401, 403 and 429, HTTP 5xx except 503 with a valid Retry-After, or a stored fetch error)
 
 internal_link_to_redirect
   -> internal target's exact target URL returned 3xx in this run

@@ -68,7 +68,7 @@ when the last response was a 3xx. A deliberate no-follow remains a redirect.
 An incomplete response body withholds health scores and cannot resolve a
 previous failure, even when the response was HTTP 200. Robots
 denials, failed policy retrieval, filtered destinations and budget deferrals
-are excluded from broken URLs.
+are excluded from broken URLs. So are 401 and 403, which `closed_urls` lists.
 
 `noindex_pages` and `nosnippet_pages` count distinct saved HTML pages with
 generic restrictions from meta tags or final response headers. Inspect
@@ -271,7 +271,7 @@ addresses dropped because a request limit was reached.
 For a breakdown of `run.failed_attempts`, use `run.not_allowed` for addresses
 blocked by robots.txt and `run.failed` for the failures. `run.refused_attempts` counts
 attempts that the site asked to repeat later, and `run.read_later` the addresses
-still waiting for that. The owner report lists them apart from failures. `run.elsewhere` counts addresses that forward to another site. The
+still waiting for that. The owner report lists them apart from failures. `run.elsewhere` counts addresses that forward to another site. `run.closed` counts addresses that answered 401 or 403, and `closed_urls` lists them. `run.old_http_links` and `run.old_http_sitemap_entries` count the addresses that an HTTPS site still names with `http://`. The
 crawl did not open them, so `run.failed` leaves them out. `run.limited` does the
 same for addresses that a limit on bytes, requests or time cut short.
 

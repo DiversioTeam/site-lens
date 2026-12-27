@@ -137,6 +137,19 @@ func RenderMarkdown(data ReportData) string {
 		}
 		b.WriteString("\n")
 	}
+	if n := len(data.ClosedURLs); n > 0 {
+		fmt.Fprintf(&b, "Sign-in or access refused: %d. Not counted as broken. Check in a private window whether visitors should see these pages.\n\n", n)
+		for _, entry := range data.ClosedURLs[:min(n, 15)] {
+			fmt.Fprintf(&b, "- `%s` (%s)\n", entry.URL, statusLabel(entry.StatusCode, entry.ErrorType))
+		}
+		if n > 15 {
+			fmt.Fprintf(&b, "\n_Showing 15 of %d._\n", n)
+		}
+		b.WriteString("\n")
+	}
+	if note := oldAddressNote(data.Run); note != "" {
+		b.WriteString(note + "\n\n")
+	}
 
 	b.WriteString("## AI / GEO Readiness Snapshot\n\n")
 	if data.Coverage.Content() == 0 {

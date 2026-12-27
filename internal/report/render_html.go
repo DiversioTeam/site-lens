@@ -45,6 +45,8 @@ var htmlFuncs = template.FuncMap{
 	"signedDelta":    signedDelta,
 	"outsideStart":   outsideStart,
 	"closedPages":    closedPages,
+	"oldAddressNote": oldAddressNote,
+	"firstURLs":      firstURLs,
 	"emptyPages":     func(d ReportData) bool { return d.SampleHealth.UnavailableReason == scriptOnlyReason },
 	"scoreDelta":     scoreDelta,
 	"score":          FormatScore,
@@ -259,11 +261,15 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
       <div class="kv"><span>Addresses that failed</span><strong>{{.Run.Failed}}</strong></div>
       {{with .Run.Elsewhere}}<div class="kv"><span>Addresses that lead to another site</span><strong>{{.}}</strong></div>{{end}}{{with .Run.Limited}}<div class="kv"><span>Addresses that our own limit cut short</span><strong>{{.}}</strong></div>{{end}}
       {{with .Run.ReadLater}}<div class="kv"><span>Addresses the site asked us to read later</span><strong>{{.}}</strong></div>{{end}}
+      {{with .Run.Closed}}<div class="kv"><span>Addresses that need a sign-in or refused us</span><strong>{{.}}</strong></div>{{end}}
       <div class="kv"><span>Addresses the site asked us to skip</span><strong>{{.Run.NotAllowed}}</strong></div>
  <p>We count each page once. An address can also lead to a copy, to another page or to a file, such as a PDF.</p>
  {{with outsideStart .}}<p>{{.}}</p>{{end}}
  {{with closedPages .}}<div>These pages ask search engines not to list them. That is right for a basket or an old archive. A page that customers look for should be open.</div>
  <ul class="clean">{{range .}}<li>{{if webAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{.}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>{{end}}
+ {{with .ClosedURLs}}<div>These addresses need a sign-in or refused our program. That is right for a members’ area. Open them in a private window if every visitor should see them.</div>
+ <ul class="clean">{{range firstURLs . 5}}<li>{{if webAddress .}}<a href="{{.}}" rel="noreferrer noopener">{{.}}</a>{{else}}{{.}}{{end}}</li>{{end}}</ul>{{if gt (len .) 5}}<p>The technical report lists all {{len .}}.</p>{{end}}{{end}}
+ {{with oldAddressNote .Run}}<p>{{.}}</p>{{end}}
  {{if .Run.OtherFormLinks}}<p>The pages link to {{.Run.OtherFormLinks}} {{if eq .Run.OtherFormLinks 1}}address{{else}}addresses{{end}} at {{.Run.OtherForm}}, the other form of this address. {{if eq .Run.OtherFormLinks 1}}We did not read it.{{else}}We did not read them.{{end}} Start the review there.</p>{{end}}
  {{if .Run.LeftOut}}<p>{{.Run.LeftOut}} {{if eq .Run.LeftOut 1}}address{{else}}addresses{{end}} left out because of the limit on requests.</p>{{end}}
  {{with .Run.Waiting}}<p>The site names at least {{.}} more {{if eq . 1}}address{{else}}addresses{{end}}. {{with $.Coverage.PageCount}}This report covers the first {{.}} {{if eq . 1}}page{{else}}pages{{end}}.{{end}}</p>{{end}}
@@ -488,6 +494,24 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   {{else}}
   <div class="card muted">{{if .Coverage.SavedHTMLPages}}No broken URLs detected.{{else}}No pages to check. Review the saved attempts.{{end}}</div>
   {{end}}
+  {{with .ClosedURLs}}
+  <h2 id="closed">Sign-in or access refused ({{len .}})</h2>
+  <p>Not counted as broken. Check in a private window whether visitors should see these pages.</p>
+  <table>
+    <thead><tr><th>URL</th><th>Outcome</th><th>Referring Pages</th><th>Sample Internal Referrers</th></tr></thead>
+    <tbody>
+      {{range .}}
+      <tr>
+        <td class="mono">{{.URL}}</td>
+        <td class="mono">{{statusLabel .StatusCode .ErrorType}}</td>
+        <td class="mono">{{.ReferringCount}}</td>
+        <td class="mono muted">{{join .ReferringPages ", "}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{end}}
+  {{with oldAddressNote .Run}}<p>{{.}}</p>{{end}}
 
   {{with .Discovery}}
   <h2 id="inventory">Inventory, sitemaps and preferred URLs</h2>

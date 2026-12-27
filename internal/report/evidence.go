@@ -4,7 +4,6 @@ import (
 	"encoding/hex"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/DiversioTeam/site-lens/internal/extract"
@@ -242,10 +241,7 @@ const (
 	altMissing
 )
 
-func ruleNumber(version string) int {
-	v, _ := strconv.Atoi(strings.TrimPrefix(version, "extraction-issues-v"))
-	return v
-}
+func ruleNumber(version string) int { return extract.RuleNumber(version) }
 
 func incompleteRules(version string) bool {
 	return version == "unknown" || strings.HasPrefix(version, "mixed (") || strings.HasPrefix(version, "partial (")
@@ -269,9 +265,36 @@ func (a AttemptFact) refused() bool {
 	return seo.RetryLater(a.status(), a.ErrorType)
 }
 
+// closed reports an address that needs a sign-in or that turned the crawl away.
+// Nobody can tell from outside whether its page works. Before version 27 the
+// rules called it broken.
+func (e evidence) closed(a AttemptFact) bool {
+	v := ruleNumber(e.ruleVersion())
+	return seo.AsksForAccess(a.status()) && (v == 0 || v >= 27)
+}
+
+// oldAddresses counts the addresses that links and sitemaps of an HTTPS site
+// still name with http://.
+func (e evidence) oldAddresses() (links, entries int) {
+	linked, listed := map[string]bool{}, map[string]bool{}
+	for _, l := range e.run.Links {
+		if !l.IsInternal && e.linkAddress(l) != "" {
+			linked[l.TargetURL] = true
+		}
+	}
+	if d := e.run.Discovery; d != nil {
+		for _, m := range d.Memberships {
+			if m.ReadURL != "" {
+				listed[m.URL] = true
+			}
+		}
+	}
+	return len(linked), len(listed)
+}
+
 func (e evidence) excluded(a AttemptFact) bool {
 	// A deferred host was not asked, so its page has no answer of its own.
-	if a.refused() {
+	if a.refused() || e.closed(a) {
 		return true
 	}
 	if a.ErrorType == string(seo.AttemptOutOfScope) {

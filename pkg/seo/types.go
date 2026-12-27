@@ -354,11 +354,14 @@ type ExtractedLink struct {
 
 // ControlNames counts visible controls without retaining any input values.
 type ControlNames struct {
-	PlaceholderOnly  int `json:"placeholder_only,omitempty"`
-	Buttons          int `json:"buttons"`
-	UnnamedButtons   int `json:"unnamed_buttons"`
-	Fields           int `json:"fields"`
-	UnlabelledFields int `json:"unlabelled_fields"`
+	PlaceholderOnly int `json:"placeholder_only,omitempty"`
+	Buttons         int `json:"buttons"`
+	// Roles notes that Buttons includes elements that only a role makes a
+	// button. Captures before rules version 27 left them out.
+	Roles            bool `json:"roles,omitempty"`
+	UnnamedButtons   int  `json:"unnamed_buttons"`
+	Fields           int  `json:"fields"`
+	UnlabelledFields int  `json:"unlabelled_fields"`
 	// The page's own style rules hide these when it opens.
 	HiddenButtons int `json:"hidden_buttons,omitempty"`
 	HiddenFields  int `json:"hidden_fields,omitempty"`
