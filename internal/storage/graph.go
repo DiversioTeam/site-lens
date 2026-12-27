@@ -47,10 +47,11 @@ ON CONFLICT(link_id,position) DO NOTHING`)
 }
 
 // VisitGraphAnchors streams occurrences from the original link evidence.
+// Old HTTP links of HTTPS pages are included and are not internal.
 // The bool signals whether the optional table existed. A mixed-age database
 // still exposes each older edge once, with unknown position.
-func (db *DB) VisitGraphAnchors(runID int64, visit func(seo.GraphAnchor)) (bool, error) {
-	rows, err := db.conn.Query(`SELECT l.source_url,l.target_url,l.placement,COALESCE(o.position,0),COALESCE(o.anchor_text,l.anchor_text,'')
+func (db *DB) VisitGraphAnchors(runID int64, visit func(anchor seo.GraphAnchor, internal bool)) (bool, error) {
+	rows, err := db.conn.Query(`SELECT l.source_url,l.target_url,l.placement,COALESCE(o.position,0),COALESCE(o.anchor_text,l.anchor_text,''),l.is_internal
 FROM links l LEFT JOIN link_occurrences o ON o.link_id=l.id
 WHERE l.run_id=? AND (l.is_internal=1 OR l.source_url LIKE 'https:%' AND l.target_url LIKE 'http:%') ORDER BY l.id,o.position`, runID)
 	if err != nil {
@@ -62,13 +63,14 @@ WHERE l.run_id=? AND (l.is_internal=1 OR l.source_url LIKE 'https:%' AND l.targe
 	defer rows.Close()
 	for rows.Next() {
 		var anchor seo.GraphAnchor
-		if err := rows.Scan(&anchor.Source, &anchor.Target, &anchor.Placement, &anchor.Position, &anchor.Text); err != nil {
+		var internal bool
+		if err := rows.Scan(&anchor.Source, &anchor.Target, &anchor.Placement, &anchor.Position, &anchor.Text, &internal); err != nil {
 			return false, err
 		}
 		anchor.Source = normalize.RedactURL(anchor.Source)
 		anchor.Target = normalize.RedactURL(anchor.Target)
 		anchor.Text = normalize.Redact(anchor.Text)
-		visit(anchor)
+		visit(anchor, internal)
 	}
 	return true, rows.Err()
 }

@@ -293,7 +293,7 @@ func (s *Scheduler) enoughSitemaps() bool {
 	}
 	distinct := map[string]bool{}
 	for _, m := range s.discovery.Memberships {
-		distinct[m.URL] = true
+		distinct[m.Page()] = true
 	}
 	if len(distinct) < 5*s.config.MaxURLs {
 		return false
@@ -459,6 +459,11 @@ func (s *Scheduler) readManifest(ctx context.Context, id int, base string, body 
 			return errors.New("invalid sitemap URL")
 		}
 		member := seo.Membership{HasImages: entry.hasImages, LocationErrors: warnings, URL: key, Manifest: id, Position: m.Count, Lastmod: modified, InvalidLastmod: !validLastmod(modified, m.Kind)}
+		if read != loc {
+			if member.ReadURL, err = normalize.Normalize(read); err != nil {
+				return errors.New("invalid sitemap URL")
+			}
+		}
 		for _, alt := range entry.Links {
 			if !strings.EqualFold(alt.Rel, "alternate") || alt.Lang == "" || alt.Href == "" {
 				continue

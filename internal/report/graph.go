@@ -117,7 +117,11 @@ func GraphPathMarkdown(p *seo.GraphPath) string {
 		for n, step := range p.Steps {
 			fmt.Fprintf(&b, "%d. %s · %s · %s → %s", n+1, indexCell(step.Source), indexCell(step.Placement), indexCell(step.Text), indexCell(step.Target))
 			if step.Destination != step.Target {
-				fmt.Fprintf(&b, " · redirects to %s", indexCell(step.Destination))
+				how := "redirects to"
+				if normalize.SecureKey(step.Source, step.Target) == step.Destination {
+					how = "read at"
+				}
+				fmt.Fprintf(&b, " · %s %s", how, indexCell(step.Destination))
 			}
 			b.WriteByte('\n')
 		}

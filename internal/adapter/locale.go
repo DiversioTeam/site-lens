@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -230,7 +231,10 @@ func LocaleAudit(configJSON string, pages []storage.SavedPage, attempts []storag
 	if discovery != nil {
 		for _, m := range discovery.Memberships {
 			for _, ref := range m.Alternates {
-				add(m.URL, "sitemap", ref)
+				if m.ReadURL != "" {
+					ref.URL = cmp.Or(normalize.SecureKey(m.ReadURL, ref.URL), ref.URL)
+				}
+				add(m.Page(), "sitemap", ref)
 			}
 		}
 	}

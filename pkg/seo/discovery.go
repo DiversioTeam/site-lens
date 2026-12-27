@@ -39,6 +39,17 @@ type Membership struct {
 	Lastmod        string              `json:"lastmod,omitempty"`
 	InvalidLastmod bool                `json:"invalid_lastmod,omitempty"`
 	Alternates     []HreflangReference `json:"alternates,omitempty"`
+	// ReadURL is set when the crawl read the entry at another address:
+	// an old HTTP entry of an HTTPS site is read at its HTTPS address.
+	ReadURL string `json:"read_url,omitempty"`
+}
+
+// Page is the address of the document the entry leads to.
+func (m Membership) Page() string {
+	if m.ReadURL != "" {
+		return m.ReadURL
+	}
+	return m.URL
 }
 
 // Discovery preserves inputs for offline replay. A nil snapshot indicates a

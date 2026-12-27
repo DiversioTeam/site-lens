@@ -137,7 +137,7 @@ func auditDiscovery(e evidence) *DiscoveryAudit {
 			}
 		}
 		for _, m := range d.Memberships {
-			row := get(m.URL)
+			row := get(m.Page())
 			row.Memberships = append(row.Memberships, m)
 		}
 	}
@@ -178,11 +178,13 @@ func auditDiscovery(e evidence) *DiscoveryAudit {
 	}
 	// Count distinct observed referring pages once, without expanding the
 	// report to every navigation edge in the corpus.
-	for source, targets := range e.links {
-		for target := range targets {
-			if row := rows[target]; row != nil && source != target {
-				row.InternalSources++
-			}
+	counted := map[[2]string]bool{}
+	for _, l := range e.run.Links {
+		target := l.ReadURL()
+		edge := [2]string{l.SourceURL, target}
+		if row := rows[target]; row != nil && l.SourceURL != target && !counted[edge] {
+			counted[edge] = true
+			row.InternalSources++
 		}
 	}
 	cycles := canonicalCycles(edges)

@@ -300,7 +300,7 @@ func (cp *frontierCheckpoint) validate(s *Scheduler) error {
 		return errInvalidFrontier
 	}
 	for _, m := range cp.Discovery.Memberships {
-		if m.Manifest < 0 || m.Manifest >= len(cp.Discovery.Manifests) || m.Position < 1 || unsafeCheckpointReference(m.URL) {
+		if m.Manifest < 0 || m.Manifest >= len(cp.Discovery.Manifests) || m.Position < 1 || unsafeCheckpointReference(m.URL) || unsafeCheckpointReference(m.ReadURL) {
 			return errInvalidFrontier
 		}
 		for _, a := range m.Alternates {

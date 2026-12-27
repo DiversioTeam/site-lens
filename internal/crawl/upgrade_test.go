@@ -49,3 +49,23 @@ func TestLinkedHTTPSUpgrade(t *testing.T) {
 		t.Fatal(store.coverage)
 	}
 }
+
+// With crawl_external the crawl requests an old HTTP link as written.
+func TestOldLinksWithExternalCrawl(t *testing.T) {
+	const seed = "https://example.test/"
+	cfg := seo.RuntimeConfig{SeedURL: seed, MaxDepth: 2, FollowRedirects: true, CrawlExternal: true}
+	s := NewScheduler(cfg, nil)
+	if err := s.AddSeed(seed, 0); err != nil {
+		t.Fatal(err)
+	}
+	f := NewFetcher(DefaultFetcherConfig())
+	var requests []string
+	f.client.Transport = upgradeSite{&requests}
+	links := mapExtractor{byPath: map[string]seo.PageExtraction{"/": {Links: []seo.ExtractedLink{{URL: "http://example.test/old"}}}}}
+	if _, err := NewOrchestrator(OrchestratorConfig{Config: cfg, Scheduler: s, Fetcher: f, Extractor: links, Store: newTestStore(), Progress: ProgressOptions{ClosedFrontier: true}}).Run(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(requests, []string{seed, "http://example.test/old"}) {
+		t.Fatal(requests)
+	}
+}

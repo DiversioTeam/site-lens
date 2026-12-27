@@ -119,6 +119,7 @@ type LinkFact struct {
 	IsInternal bool
 	Placement  string
 	AnchorText string
+	AsWritten  bool // crawl_external: an old HTTP link is requested as written
 }
 
 // ReadURL is the address on this site that the crawl reads for the link, or "".
@@ -126,6 +127,9 @@ type LinkFact struct {
 func (l LinkFact) ReadURL() string {
 	if l.IsInternal {
 		return l.TargetURL
+	}
+	if l.AsWritten {
+		return ""
 	}
 	return normalize.SecureKey(l.SourceURL, l.TargetURL)
 }

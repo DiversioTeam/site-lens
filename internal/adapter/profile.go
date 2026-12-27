@@ -233,13 +233,14 @@ func (c *profileReview) collect(s report.RunSnapshot, p *seo.SiteProfile) []stri
 		}
 	}
 	for _, l := range s.Links {
-		if !l.IsInternal {
+		target := l.ReadURL()
+		if target == "" {
 			continue
 		}
 		if c.links[l.SourceURL] == nil {
 			c.links[l.SourceURL] = map[string]bool{}
 		}
-		c.links[l.SourceURL][l.TargetURL] = true
+		c.links[l.SourceURL][target] = true
 	}
 	return slices.Sorted(maps.Keys(paths))
 }

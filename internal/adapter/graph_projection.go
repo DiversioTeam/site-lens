@@ -42,9 +42,9 @@ func projectionSitemap(d *seo.Discovery, preview, public string) (map[string]boo
 			if m.Manifest < 0 || m.Manifest >= len(d.Manifests) || d.Manifests[m.Manifest].Kind != "urlset" {
 				continue
 			}
-			if strings.HasPrefix(m.URL, preview+"/") {
-				listed[m.URL] = false
-			} else if key := projectedURL(m.URL, public, preview); key != "" {
+			if page := m.Page(); strings.HasPrefix(page, preview+"/") {
+				listed[page] = false
+			} else if key := projectedURL(page, public, preview); key != "" {
 				if _, exists := listed[key]; !exists {
 					listed[key] = true
 				}

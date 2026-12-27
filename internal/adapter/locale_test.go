@@ -196,3 +196,30 @@ func TestSelectorSelf(t *testing.T) {
 		t.Fatal(audit, err)
 	}
 }
+
+// The language entries of an old HTTP sitemap entry belong to the HTTPS page.
+func TestLocaleOldSitemapEntries(t *testing.T) {
+	const plain, secure = "http://example.test/", "https://example.test/"
+	d := &seo.Discovery{Version: 1}
+	var pages []storage.SavedPage
+	var indexing []seo.IndexingDecision
+	for _, lang := range []string{"en", "de"} {
+		d.Memberships = append(d.Memberships, seo.Membership{URL: plain + lang, ReadURL: secure + lang, Position: 1, Alternates: []seo.HreflangReference{{Lang: "en", URL: plain + "en"}, {Lang: "de", URL: plain + "de"}}})
+		pages = append(pages, storage.SavedPage{NormalizedURL: secure + lang, Lang: lang})
+		indexing = append(indexing, seo.IndexingDecision{URL: secure + lang, Crawl: "fetched", Index: "allowed"})
+	}
+	a, err := LocaleAudit("", pages, nil, indexing, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Rows) != 2 {
+		t.Fatalf("%d rows", len(a.Rows))
+	}
+	for _, row := range a.Rows {
+		for _, alt := range row.Alternates {
+			if want := map[bool]string{true: "self", false: "present"}[alt.URL == row.URL]; alt.Reciprocal != want {
+				t.Errorf("%s to %s: %s", row.URL, alt.URL, alt.Reciprocal)
+			}
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/DiversioTeam/site-lens/internal/adapter"
@@ -63,8 +64,33 @@ func TestOldLinksOfASecureSite(t *testing.T) {
 			t.Errorf("%s: a redirect that nobody saw: %v", row.URL, row.Aliases)
 		}
 	}
+	for _, row := range data.Graph.Rows {
+		if listed := row.URL == "https://example.test/about" || row.URL == "https://example.test/listed"; row.Manifest != listed {
+			t.Errorf("%s: in the sitemap %t", row.URL, row.Manifest)
+		}
+	}
+	entries := 0
+	for _, row := range data.Discovery.Rows {
+		if len(row.Memberships) > 0 {
+			entries++
+			if row.Status != 200 || row.Disposition != "consistent" || row.Memberships[0].URL != "http"+strings.TrimPrefix(row.URL, "https") {
+				t.Errorf("a sitemap entry is apart from its page: %+v", row)
+			}
+		}
+	}
+	for _, row := range data.Discovery.Rows {
+		if row.URL == "https://example.test/about" && row.InternalSources != 1 {
+			t.Errorf("%d referring pages", row.InternalSources)
+		}
+	}
+	if entries != 2 {
+		t.Errorf("%d sitemap entries", entries)
+	}
 	path, err := report.GraphPath(data.Graph, "https://example.test/team")
 	if err != nil || path.Distance == nil || *path.Distance != 2 || path.Steps[1].Target != "http://example.test/team" {
 		t.Errorf("%+v, %v", path, err)
+	}
+	if text := report.GraphPathMarkdown(path); strings.Contains(text, "redirects to") || !strings.Contains(text, "read at") {
+		t.Error(text)
 	}
 }

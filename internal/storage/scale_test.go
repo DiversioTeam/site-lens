@@ -162,7 +162,7 @@ func scaleGraph(b *testing.B, n, batch int, totals map[string]float64) {
 
 	start = time.Now()
 	anchors, repeats := 0, 0
-	found, err := db.VisitGraphAnchors(id, func(a seo.GraphAnchor) {
+	found, err := db.VisitGraphAnchors(id, func(a seo.GraphAnchor, _ bool) {
 		anchors++
 		if a.Position == 3 && a.Text == "Continue" {
 			repeats++
