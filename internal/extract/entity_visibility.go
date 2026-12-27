@@ -25,7 +25,7 @@ type visibleBlock struct {
 	words, context                              string
 	price, currency, period, availability, date string
 	basis                                       string
-	qualified                                   bool
+	qualified, mentionsStock                    bool
 }
 
 func billingBasis(words string) string {
@@ -80,23 +80,49 @@ var question = regexp.MustCompile(`[^.!?;]*\?["'”’)]*(\s|$)`)
 // "In stock: no" is an answer. "In stock, no minimum order" is not.
 var stockDenied = regexp.MustCompile(`(?i)\bin[ -]?stock["'”’)]*\s*[:?–—-]+["'”’)]*\s*no\b`)
 
-// These match a whole element, such as <div>No</div>. A sign or a zero can also
-// belong to a close button or an empty cart.
-var (
-	noAnswer = regexp.MustCompile(`(?i)^\s*(no|none|false|not (?:available|in stock)|n/a|unavailable)[.!]?\s*$`)
-	noSign   = regexp.MustCompile(`(?i)^\s*(0|zero|[-–—✗✘×])\s*$`)
-)
+// noAnswer matches a whole element, such as <div>No</div>.
+var noAnswer = regexp.MustCompile(`(?i)^\s*(no|none|0|zero|false|not (?:available|in stock)|n/a|unavailable|[-–—✗✘×])[.!]?\s*$`)
 
-// answeredNo reports that the next visible element denies what p says.
-func answeredNo(p seo.Passage, next []seo.Passage) bool {
+// answeredNo reports that the next visible element can be a denial. A zero can
+// also belong to an empty cart. Then a person decides.
+func answeredNo(next []seo.Passage) bool {
 	for _, n := range next {
-		if n.Excluded || n.Hidden || n.Text == "" {
-			continue
+		if !n.Excluded && !n.Hidden && n.Text != "" {
+			return noAnswer.MatchString(n.Text)
 		}
-		// A paragraph is a statement, not the label of a sign.
-		return noAnswer.MatchString(n.Text) || p.Kind != "p" && p.Kind != "li" && noSign.MatchString(n.Text)
 	}
 	return false
+}
+
+var stockStates = []string{"in stock", "out of stock", "sold out", "pre order", "discontinued", "limited availability", "back order"}
+
+func mentionsStock(words string) bool {
+	return slices.ContainsFunc(stockStates, func(state string) bool {
+		return strings.Contains(words, " "+state+" ") || strings.Contains(words, " "+strings.ReplaceAll(state, " ", "")+" ")
+	})
+}
+
+// sameStock knows two names for one state.
+func sameStock(a, b string) bool {
+	gone := []string{"out of stock", "sold out"}
+	return a == b || slices.Contains(gone, a) && slices.Contains(gone, b)
+}
+
+// stockAgrees reports that everything the page says about the stock of this
+// subject is clear and names one state. A label, a question, a table or a
+// related product below the same heading leaves the answer to a person.
+func stockAgrees(blocks []visibleBlock, anchor, locale string) bool {
+	state := ""
+	for _, b := range blocks {
+		if !b.mentionsStock || !sameLanguage(b.p.Locale, locale) || !strings.Contains(b.context, anchor) {
+			continue
+		}
+		if b.availability == "" || state != "" && !sameStock(state, b.availability) {
+			return false
+		}
+		state = b.availability
+	}
+	return true
 }
 
 func dropStockQuestion(text string) string {
@@ -122,7 +148,7 @@ func stock(text string) string {
 		words += entityWords(sentence) + "|" // No word reaches into the next sentence.
 	}
 	found := ""
-	for _, v := range []string{"in stock", "out of stock", "sold out", "pre order", "discontinued", "limited availability", "back order"} {
+	for _, v := range stockStates {
 		for _, form := range []string{v, strings.ReplaceAll(v, " ", "")} {
 			for rest := words; ; {
 				before, after, ok := strings.Cut(rest, " "+form+" ")
@@ -214,9 +240,10 @@ func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 		b.context = entityWords(p.Section+" "+p.TableHeader) + b.words
 		b.period = period(b.context)
 		b.basis = billingBasis(b.context)
+		b.mentionsStock = mentionsStock(b.words)
 		if p.Kind != "dt" && p.Kind != "table_header" && p.Kind != "tr" { // These hold labels, and the answer stands elsewhere: <dt>In stock</dt><dd>No</dd>.
 			b.availability = stock(p.Text)
-			if b.availability != "" && answeredNo(p, passages.Items[i+1:]) {
+			if b.availability != "" && answeredNo(passages.Items[i+1:]) {
 				b.availability = ""
 			}
 		}
@@ -325,6 +352,7 @@ func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, block
 	var disagreement *seo.EntityWitness
 	conflicting := 0
 	seenSubject := false
+	agrees := key != "availability" || stockAgrees(blocks, anchor, v.locale)
 	for _, b := range blocks {
 		if !sameLanguage(b.p.Locale, v.locale) {
 			continue
@@ -360,11 +388,10 @@ func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, block
 			mismatch = anchored && comparable && !matched && (expectedPeriod != "" && b.period != "" && expectedPeriod != b.period || expectedBasis != "" && b.basis != "" && expectedBasis != b.basis)
 		case "availability":
 			s := stock(v.value)
-			if b.availability == "" || s == "" {
+			if b.availability == "" || s == "" || !agrees {
 				continue
 			}
-			gone := []string{"out of stock", "sold out"} // two names for one state
-			matched = b.availability == s || slices.Contains(gone, b.availability) && slices.Contains(gone, s)
+			matched = sameStock(b.availability, s)
 			mismatch = anchored && !matched
 		default:
 			at, _ := parseDirectiveDate(v.value)

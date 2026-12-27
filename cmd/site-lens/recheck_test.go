@@ -396,6 +396,9 @@ func TestImportNeedsTheExactSite(t *testing.T) {
 		mustRun(t, "analytics import --site WWW.bay.example --file "+name+".json")
 		mustRun(t, "analytics import --site 1 --file "+name+".json")
 	}
+	if out, err := tryRun(t, "analytics import-observations --site bay.example --file prefix.json"); err == nil || !strings.Contains(err.Error(), "--site www.bay.example") {
+		t.Error(out, err)
+	}
 	if out := mustRun(t, "analytics summary --site bay.example"); !strings.Contains(out, "88 clicks") {
 		t.Error(out)
 	}

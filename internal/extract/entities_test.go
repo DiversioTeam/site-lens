@@ -120,7 +120,7 @@ func TestOfferEvidenceUsesMatchingUnitsAndVisiblePassages(t *testing.T) {
 		{"alerts", "Basic CAD 8 monthly. Get back in stock alerts", "unverified_field", "availability"},
 		{"a day", "Basic CAD 8 monthly. Back in stock Monday", "unverified_field", "availability"},
 		{"a long question", "Basic CAD 8 monthly.</p><p>Is Basic in stock in the shop at the harbour?", "unverified_field", "availability"},
-		{"an empty cart", "Basic CAD 8 monthly in stock</p><div>0</div><p>", "", ""},
+		{"an empty cart or a count", "Basic CAD 8 monthly in stock</p><div>0</div><p>", "unverified_field", "availability"},
 		{"a hidden answer", "Basic CAD 8 monthly in stock</p><p hidden>No</p><p>", "", ""},
 		{"an answer behind a hidden part", "Basic CAD 8 monthly in stock</p><p hidden>Help</p><p>No", "unverified_field", "availability"},
 		{"will ship", "Basic CAD 8 monthly, we will ship today, in stock", "", ""},
@@ -151,6 +151,39 @@ func TestOfferEvidenceUsesMatchingUnitsAndVisiblePassages(t *testing.T) {
 				t.Fatalf("incomparable prices marked as conflicts: %+v", p.Findings)
 			}
 		})
+	}
+}
+
+// A definite answer needs a page that says one clear thing about this product.
+func TestStockNeedsOneClearAnswer(t *testing.T) {
+	const table = "<table><tr><th>Availability</th><td>In stock</td></tr></table>"
+	const related = "</main><aside><a href=/paddle>Carbon paddle</a> <span>Out of stock</span></aside><main>"
+	for _, tc := range []struct{ name, body, inStock, outOfStock string }{
+		{"one statement", "<p>In stock</p>", "matched", "conflict"},
+		{"two that agree", "<p>In stock</p><p>Kayak in stock, ships today</p>", "matched", "unverified"},
+		{"sold out twice", "<p>Sold out</p><p>Out of stock</p>", "unverified", "matched"},
+		{"related product", "<p>In stock</p>" + related, "unverified", "unverified"},
+		{"related product and a table", table + related, "unverified", "unverified"},
+		{"a count", "<div><p>In stock:</p><p>0</p></div>", "unverified", "unverified"},
+		{"a label in a paragraph", "<dl><dt><p>In stock</p></dt><dd>0</dd></dl>", "unverified", "unverified"},
+		{"a list", "<ul><li>In stock:<div>0</div></li></ul>", "unverified", "unverified"},
+		{"a question", "<p>In stock</p><p>Is it in stock in the shop?</p>", "unverified", "unverified"},
+		{"another product", "<p>In stock</p><h2>Paddle</h2><p>Out of stock</p>", "matched", "conflict"},
+	} {
+		for state, want := range map[string]string{"InStock": tc.inStock, "OutOfStock": tc.outOfStock} {
+			p := entityFixture(t, []string{`{"@context":"https://schema.org","@type":"Product","name":"Kayak","offers":{"@type":"Offer","availability":"https://schema.org/` + state + `"}}`}, "<main><h1>Kayak</h1>"+tc.body+"</main>")
+			got := ""
+			for _, n := range p.Nodes {
+				for _, f := range n.Fields {
+					if f.Name == "availability" {
+						got = f.State
+					}
+				}
+			}
+			if got != want {
+				t.Errorf("%s, %s: got %q, want %q", tc.name, state, got, want)
+			}
+		}
 	}
 }
 
