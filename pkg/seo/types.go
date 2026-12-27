@@ -387,6 +387,7 @@ type AccessibilitySignals struct {
 	HeadingLevelSkips        []string            `json:"heading_level_skips,omitempty"`
 	LinkNamesEvaluated       bool                `json:"link_names_evaluated,omitempty"`
 	NamedTargets             []string            `json:"named_targets,omitempty"`
+	SkippedTargets           []string            `json:"skipped_targets,omitempty"` // links without a name that were not judged
 	LinkTargetsObserved      bool                `json:"link_targets_observed,omitempty"`
 	UnnamedTargets           []string            `json:"unnamed_targets,omitempty"`
 	UnlabelledLinksEvaluated bool                `json:"unlabelled_links_evaluated,omitempty"`

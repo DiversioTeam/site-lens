@@ -80,8 +80,24 @@ var question = regexp.MustCompile(`[^.!?;]*\?["'”’)]*(\s|$)`)
 // "In stock: no" is an answer. "In stock, no minimum order" is not.
 var stockDenied = regexp.MustCompile(`(?i)\bin[ -]?stock["'”’)]*\s*[:?–—-]+["'”’)]*\s*no\b`)
 
-// noAnswer matches a whole element, such as <div>No</div>.
-var noAnswer = regexp.MustCompile(`(?i)^\s*(no|none|0|zero|false|not (?:available|in stock)|n/a|unavailable|[-–—✗✘×])[.!]?\s*$`)
+// These match a whole element, such as <div>No</div>. A sign or a zero can also
+// belong to a close button or an empty cart.
+var (
+	noAnswer = regexp.MustCompile(`(?i)^\s*(no|none|false|not (?:available|in stock)|n/a|unavailable)[.!]?\s*$`)
+	noSign   = regexp.MustCompile(`(?i)^\s*(0|zero|[-–—✗✘×])\s*$`)
+)
+
+// answeredNo reports that the next visible element denies what p says.
+func answeredNo(p seo.Passage, next []seo.Passage) bool {
+	for _, n := range next {
+		if n.Excluded || n.Hidden || n.Text == "" {
+			continue
+		}
+		// A paragraph is a statement, not the label of a sign.
+		return noAnswer.MatchString(n.Text) || p.Kind != "p" && p.Kind != "li" && noSign.MatchString(n.Text)
+	}
+	return false
+}
 
 func dropStockQuestion(text string) string {
 	asked := strings.TrimSpace(entityWords(text))
@@ -198,10 +214,9 @@ func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 		b.context = entityWords(p.Section+" "+p.TableHeader) + b.words
 		b.period = period(b.context)
 		b.basis = billingBasis(b.context)
-		if p.Kind != "dt" && p.Kind != "table_header" { // The value stands elsewhere: <dt>In stock</dt><dd>No</dd>.
+		if p.Kind != "dt" && p.Kind != "table_header" && p.Kind != "tr" { // These hold labels, and the answer stands elsewhere: <dt>In stock</dt><dd>No</dd>.
 			b.availability = stock(p.Text)
-			// The answer can stand in the next element, or in the next cell of a row.
-			if next := passages.Items[i+1:]; b.availability != "" && len(next) > 0 && noAnswer.MatchString(next[0].Text) || p.Kind == "tr" && strings.Contains(b.words, " in stock no ") {
+			if b.availability != "" && answeredNo(p, passages.Items[i+1:]) {
 				b.availability = ""
 			}
 		}
@@ -348,7 +363,8 @@ func (g *entityGraph) inspectField(n *graphNode, key string, v graphValue, block
 			if b.availability == "" || s == "" {
 				continue
 			}
-			matched = b.availability == s
+			gone := []string{"out of stock", "sold out"} // two names for one state
+			matched = b.availability == s || slices.Contains(gone, b.availability) && slices.Contains(gone, s)
 			mismatch = anchored && !matched
 		default:
 			at, _ := parseDirectiveDate(v.value)

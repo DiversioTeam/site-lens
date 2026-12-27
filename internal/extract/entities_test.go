@@ -120,6 +120,9 @@ func TestOfferEvidenceUsesMatchingUnitsAndVisiblePassages(t *testing.T) {
 		{"alerts", "Basic CAD 8 monthly. Get back in stock alerts", "unverified_field", "availability"},
 		{"a day", "Basic CAD 8 monthly. Back in stock Monday", "unverified_field", "availability"},
 		{"a long question", "Basic CAD 8 monthly.</p><p>Is Basic in stock in the shop at the harbour?", "unverified_field", "availability"},
+		{"an empty cart", "Basic CAD 8 monthly in stock</p><div>0</div><p>", "", ""},
+		{"a hidden answer", "Basic CAD 8 monthly in stock</p><p hidden>No</p><p>", "", ""},
+		{"an answer behind a hidden part", "Basic CAD 8 monthly in stock</p><p hidden>Help</p><p>No", "unverified_field", "availability"},
 		{"will ship", "Basic CAD 8 monthly, we will ship today, in stock", "", ""},
 		{"a question before", "Need a hand? Basic CAD 8 monthly in stock", "", ""},
 		{"raised cents", "Basic CAD 8<sup>.00</sup> monthly in stock", "", ""},
@@ -148,6 +151,19 @@ func TestOfferEvidenceUsesMatchingUnitsAndVisiblePassages(t *testing.T) {
 				t.Fatalf("incomparable prices marked as conflicts: %+v", p.Findings)
 			}
 		})
+	}
+}
+
+func TestSoldOutIsOutOfStock(t *testing.T) {
+	for state, body := range map[string]string{"OutOfStock": "Kayak sold out", "SoldOut": "Kayak out of stock"} {
+		p := entityFixture(t, []string{`{"@context":"https://schema.org","@type":"Product","name":"Kayak","offers":{"@type":"Offer","availability":"https://schema.org/` + state + `"}}`}, "<p>"+body+"</p>")
+		if f := entityFinding(p, "visible_conflict", ""); f != nil {
+			t.Error(state, body, f)
+		}
+	}
+	p := entityFixture(t, []string{`{"@context":"https://schema.org","@type":"Product","name":"Kayak","offers":{"@type":"Offer","availability":"https://schema.org/InStock"}}`}, "<p>Kayak sold out</p>")
+	if entityFinding(p, "visible_conflict", "availability") == nil {
+		t.Error("a contradiction went missing", p.Findings)
 	}
 }
 

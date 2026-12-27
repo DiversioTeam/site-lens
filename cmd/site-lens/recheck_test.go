@@ -242,7 +242,7 @@ func TestResumeKeepsPagesWhenRobotsMoved(t *testing.T) {
 }
 
 func TestStockLabelIsNoAnswer(t *testing.T) {
-	for _, details := range []string{"<dl><dt>In stock</dt><dd>No</dd></dl>", "<dl><dt><div>In stock</div></dt><dd>No</dd></dl>", "<table><tr><th>In stock</th><td>No</td><th>Price</th><td>USD 8.99</td></tr></table>", "<div><div>In stock</div><div>No</div></div>", "<table><tr><th>Spec</th><th>In stock</th></tr><tr><td>Availability</td><td>No</td></tr></table>"} {
+	for _, details := range []string{"<dl><dt>In stock</dt><dd>No</dd></dl>", "<dl><dt><div>In stock</div></dt><dd>No</dd></dl>", "<table><thead><tr><td></td><th>In stock</th></tr></thead><tbody><tr><th>Kayak</th><td>No</td></tr></tbody></table>", "<table><tr><td>Product</td><td>In stock</td></tr><tr><td>Kayak</td><td>No</td></tr></table>", "<table><tr><th>In stock</th><td>No</td><th>Price</th><td>USD 8.99</td></tr></table>", "<div><div>In stock</div><div>No</div></div>", "<div><div>In stock</div><div>×</div></div>", "<table><tr><th>Spec</th><th>In stock</th></tr><tr><td>Availability</td><td>No</td></tr></table>"} {
 		stockLabel(t, details)
 	}
 }
@@ -349,30 +349,38 @@ func TestResumeKeepsPagesWithSignInNames(t *testing.T) {
 	}
 }
 
-// A link that screen readers skip now is no repaired link.
+// A link that screen readers skip now is no repaired link, wherever it leads
+// and even if a named link leads there too.
 func TestHiddenLinkIsNoRepair(t *testing.T) {
-	t.Chdir(t.TempDir())
-	links := `<a href="/account"><svg></svg></a><a href="/cart"><svg></svg></a>`
-	fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/":
-			html(w, 200, "<main><h1>Boats</h1>"+links+"</main>")
-		case "/account", "/cart":
-			html(w, 200, "<h1>Your "+r.URL.Path+"</h1>")
-		default:
-			http.NotFound(w, r)
+	const account, footer = `<a href="/account" aria-label="Account"><svg></svg></a>`, `<a href="/cart">View cart</a>`
+	for _, target := range []string{"/cart", "/cart#items", "https://social.example/bay", "mailto:boats@bay.example"} {
+		for hidden, repaired := range map[string]bool{` aria-hidden="true"`: false, ` style="display:none"`: false, ` aria-label="Cart"`: true} {
+			for _, more := range []string{"", footer} {
+				t.Chdir(t.TempDir())
+				links := `<a href="/account"><svg></svg></a><a href="` + target + `"><svg></svg></a>` + more
+				fixtureSite(t, func(w http.ResponseWriter, r *http.Request) {
+					switch r.URL.Path {
+					case "/":
+						html(w, 200, "<main><h1>Boats</h1>"+links+"</main>")
+					case "/account", "/cart":
+						html(w, 200, "<h1>Your "+r.URL.Path+"</h1>")
+					default:
+						http.NotFound(w, r)
+					}
+				})
+				mustRun(t, "crawl run https://bay.example/ --delay 0")
+				links = account + `<a href="` + target + `"` + hidden + `><svg></svg></a>` + more
+				mustRun(t, "crawl run https://bay.example/ --delay 0")
+				mustRun(t, "report generate --run 2 --compare 1 --out evidence")
+				data, err := os.ReadFile("evidence/stakeholder.html")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(string(data), "A link has no readable name.”") != repaired {
+					t.Error(target, hidden, more != "", "want repaired:", repaired)
+				}
+			}
 		}
-	})
-	mustRun(t, "crawl run https://bay.example/ --delay 0")
-	links = `<a href="/account" aria-label="Account"><svg></svg></a><a href="/cart" aria-hidden="true"><svg></svg></a>`
-	mustRun(t, "crawl run https://bay.example/ --delay 0")
-	mustRun(t, "report generate --run 2 --compare 1 --out evidence")
-	data, err := os.ReadFile("evidence/stakeholder.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), "A link has no readable name.”") {
-		t.Error("the cart has no name yet")
 	}
 }
 

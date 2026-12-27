@@ -529,10 +529,10 @@ func (e evidence) missingFinding(k FindingChange, fullCohort bool) string {
 		if !page.Accessible.LinkNamesEvaluated || k.Target == "" || !page.Accessible.LinkTargetsObserved {
 			return "unobserved"
 		}
+		if slices.Contains(page.Accessible.SkippedTargets, k.Target) {
+			return "unobserved" // Such as a link that screen readers skip now.
+		}
 		if !slices.Contains(page.Accessible.NamedTargets, k.Target) {
-			if _, exists := e.links[k.URL][k.Target]; exists {
-				return "unobserved" // It is hidden from screen readers now.
-			}
 			return "withdrawn"
 		}
 	case extract.IssueCodeMissingImageAlt:

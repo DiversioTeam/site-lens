@@ -712,6 +712,21 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 		return false
 	}
 
+	judged := map[*html.Node]bool{}
+	linkTo := func(rawHref string) string {
+		target := normalize.RedactURL(rawHref)
+		if resolved, _, ok := resolveHTTPLinkMustParse(baseURL, rawHref); ok {
+			if key, err := normalize.Normalize(resolved); err == nil {
+				target = key
+				// A section is a destination of its own.
+				if i := strings.IndexByte(rawHref, '#'); i >= 0 {
+					target += normalize.RedactURL(rawHref[i:])
+				}
+			}
+		}
+		return target
+	}
+
 	var walk func(*html.Node, bool)
 	walk = func(n *html.Node, ariaHidden bool) {
 		if n.Type == html.ElementNode {
@@ -828,19 +843,13 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 			if (tag == "a" || tag == "area") && hasAttr(n, "href") {
 				rawHref := strings.TrimSpace(attr(n, "href"))
 				if rawHref != "" {
-					target := normalize.RedactURL(rawHref)
-					if resolved, _, ok := resolveHTTPLinkMustParse(baseURL, rawHref); ok {
-						if key, err := normalize.Normalize(resolved); err == nil {
-							target = key
-							// A section is a destination of its own.
-							if i := strings.IndexByte(rawHref, '#'); i >= 0 {
-								target += normalize.RedactURL(rawHref[i:])
-							}
-						}
-					}
+					target := linkTo(rawHref)
+					judged[n] = true
 					if accessibleName(n, labels) != "" {
 						named = append(named, target)
-					} else if !nameUnsure(n) {
+					} else if nameUnsure(n) {
+						judged[n] = false
+					} else {
 						unlabelledCount++
 						if remember(IssueCodeUnlabelledLink, n) {
 							hiddenTargets = append(hiddenTargets, target)
@@ -862,6 +871,27 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 		}
 	}
 	walk(root, false)
+	// Links without a name that nobody judged, such as aria-hidden ones.
+	var skipped []string
+	seenSkipped := map[string]bool{}
+	var unjudged func(*html.Node)
+	unjudged = func(n *html.Node) {
+		if n.Type == html.ElementNode {
+			if skippedTextElements[strings.ToLower(n.Data)] {
+				return
+			}
+			if href := strings.TrimSpace(attr(n, "href")); (n.Data == "a" || n.Data == "area") && href != "" && !judged[n] && accessibleName(n, labels) == "" {
+				if target := linkTo(href); !seenSkipped[target] {
+					seenSkipped[target] = true
+					skipped = append(skipped, target)
+				}
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			unjudged(c)
+		}
+	}
+	unjudged(root)
 
 	for code, nodes := range later {
 		if len(out.Accessibility.Elements[code]) == 0 {
@@ -896,7 +926,7 @@ func extractDocumentAccessibility(root *html.Node, baseURL string, out *seo.Page
 		MainLandmarkCount:       mainCount,
 		HeadingOutlineEvaluated: true, LowHeadings: low,
 		HeadingLevelSkips:  headingSkips,
-		LinkNamesEvaluated: true, UnnamedTargets: targets, NamedTargets: named, LinkTargetsObserved: true, UnlabelledLinksEvaluated: true,
+		LinkNamesEvaluated: true, UnnamedTargets: targets, NamedTargets: named, SkippedTargets: skipped, LinkTargetsObserved: true, UnlabelledLinksEvaluated: true,
 		UnlabelledLinksCount:   unlabelledCount,
 		HiddenLinksCount:       len(hiddenTargets),
 		HiddenTargets:          hiddenTargets,
