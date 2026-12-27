@@ -202,19 +202,11 @@ func stock(text string) string {
 	return found
 }
 
-// Part of a number can stand in an element of its own, as in 8 .99. An amount
-// with two decimals is complete, so "USD 12.00 2 left" keeps its price.
+// An amount without a currency code that entityPrice reads, such as "$899" or "NOW 899 USD".
 var (
-	digitAfter  = regexp.MustCompile(`^\s*[.,]?\s*[0-9]`)
-	cutDecimal  = regexp.MustCompile(`^[A-Z]{3}[\s$]*[0-9,]+\.[0-9]\s+[0-9]`)
-	digitBefore = regexp.MustCompile(`[0-9]\s*[.,]?\s*$`)
-)
-
-// Money in the rest of a line, once its one amount with a currency code is taken out.
-var (
-	signedAmount  = regexp.MustCompile(`\p{Sc}\s*[0-9]|[0-9]\s*\p{Sc}`)
-	codedAmount   = regexp.MustCompile(`[0-9]\s*([A-Z]{3})\b`)
-	decimalAmount = regexp.MustCompile(`[0-9]\s*[.,]\s*[0-9]{2}\b`)
+	signedAmount = regexp.MustCompile(`\p{Sc}\s*[0-9]|[0-9]\s*\p{Sc}`)
+	percentage   = regexp.MustCompile(`[0-9]+(?:[.,][0-9]+)?\s*%`)
+	codedAmount  = regexp.MustCompile(`[0-9]\s*([A-Z]{3})\b`)
 )
 
 func namesMoney(text string) bool {
@@ -264,31 +256,23 @@ func visibleBlocks(passages seo.PassageSet) []visibleBlock {
 		values := entityPrice.FindAllStringIndex(p.Text, -1)
 		// "Updated DEC 25, 2026" is no price.
 		values = slices.DeleteFunc(values, func(at []int) bool { return !hasCurrency(p.Text[at[0]:at[1]]) })
-		// A second amount, or one without a currency code, such as "Was USD 999, now $899",
-		// leaves the price open. The sign in "$899 USD" belongs to the amount.
+		// An amount counts only as the one number on its line. In "$99 USD NOW 79", "899,50 USD",
+		// "USD 899 2 in stock" or "was USD 999, now $899" another number could be the price.
+		// A percentage, as in "incl. 19% VAT", cannot.
+		const digits = "0123456789"
 		switch len(values) {
 		case 0:
-			b.unclearPrice = namesMoney(p.Text) || hiddenCode && strings.ContainsAny(p.Text, "0123456789")
+			b.unclearPrice = namesMoney(p.Text) || hiddenCode && strings.ContainsAny(p.Text, digits)
 		case 1:
 			rest := p.Text[:values[0][0]] + "x" + p.Text[values[0][1]:]
-			b.unclearPrice = namesMoney(rest) || decimalAmount.MatchString(rest) || hiddenCode && strings.ContainsAny(rest, "0123456789")
+			b.unclearPrice = strings.ContainsAny(percentage.ReplaceAllString(rest, ""), digits)
 		default:
 			b.unclearPrice = true
 		}
 		hiddenCode = false
 		if len(values) == 1 && !b.unclearPrice {
-			start, end := values[0][0], values[0][1]
-			v := entityPrice.FindStringSubmatch(p.Text[start:end])
-			b.currency, b.price = v[1], v[2]
-			if b.price == "" {
-				b.price, b.currency = v[3], v[4]
-			}
-			b.price = amount(strings.ReplaceAll(b.price, ",", ""))
-			if end+1 < len(p.Text) && p.Text[end] == ',' && p.Text[end+1] >= '0' && p.Text[end+1] <= '9' ||
-				v[1] != "" && !strings.Contains(v[2], ".") && digitAfter.MatchString(p.Text[end:]) || v[1] != "" && cutDecimal.MatchString(p.Text[start:]) || digitBefore.MatchString(p.Text[:start]) || v[3] != "" && !strings.Contains(v[3], ".") && digitAfter.MatchString(p.Text[end:]) {
-				b.currency, b.price = "", ""
-				b.unclearPrice = true
-			}
+			v := entityPrice.FindStringSubmatch(p.Text[values[0][0]:values[0][1]])
+			b.currency, b.price = v[1]+v[4], amount(strings.ReplaceAll(v[2]+v[3], ",", ""))
 			b.qualified = strings.Contains(b.words, " from ") || strings.Contains(b.words, " starting at ") || strings.Contains(b.words, " starts at ") || strings.Contains(b.words, " as low as ")
 		}
 		out = append(out, b)
