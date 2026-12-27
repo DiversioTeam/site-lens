@@ -482,6 +482,10 @@ func changeLines(d RunDiff) (lines []string) {
 	for _, text := range order {
 		if n := len(pages[text]); n > 1 {
 			text += fmt.Sprintf(" (%d pages)", n)
+		} else {
+			for page := range pages[text] {
+				text += " (" + addressName(page) + ")"
+			}
 		}
 		lines = append(lines, text)
 	}

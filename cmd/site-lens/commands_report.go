@@ -791,7 +791,7 @@ func cmdAnalyticsSummary(flags map[string]string, globalFlags map[string]string)
 	if format == "" {
 		format = "text"
 	}
-	if format != "text" && format != "json" && format != "markdown" && format != "md" { // The text is a Markdown list too.
+	if format != "text" && format != "json" && format != "markdown" && format != "md" {
 		return fmt.Errorf("analytics summary: unsupported --format %q (use text, markdown or json)", format)
 	}
 
@@ -830,10 +830,17 @@ func cmdAnalyticsSummary(flags map[string]string, globalFlags map[string]string)
 		return nil
 	}
 	var out strings.Builder
-	fmt.Fprintf(&out, "Analytics summary for %s (%d snapshots)\n", site.BaseDomain, summary.SnapshotCount)
-	fmt.Fprintf(&out, "  Latest period: %s to %s (%s)\n", summary.Latest.PeriodStart, summary.Latest.PeriodEnd, summary.Latest.Source)
+	title, mark := "", "  "
+	if format == "markdown" || format == "md" {
+		title, mark = "## ", "- "
+	}
+	fmt.Fprintf(&out, "%sAnalytics summary for %s (%d snapshots)\n", title, site.BaseDomain, summary.SnapshotCount)
+	if title != "" {
+		out.WriteString("\n")
+	}
+	fmt.Fprintf(&out, "%sLatest period: %s to %s (%s)\n", mark, summary.Latest.PeriodStart, summary.Latest.PeriodEnd, summary.Latest.Source)
 	for _, line := range summary.Lines() {
-		fmt.Fprintf(&out, "  %s: %s\n", line.Name, line.Text)
+		fmt.Fprintf(&out, "%s%s: %s\n", mark, line.Name, line.Text)
 	}
 	return printAll(out.String())
 }

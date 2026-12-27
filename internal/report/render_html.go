@@ -2,6 +2,8 @@ package report
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"html/template"
 	"strings"
@@ -88,7 +90,9 @@ var htmlFuncs = template.FuncMap{
 	"pct2": func(v float64) string {
 		return fmt.Sprintf("%.2f%%", v*100.0)
 	},
-	"join": strings.Join,
+	"join":         strings.Join,
+	"reportScript": func() template.JS { return reportScript },
+	"scriptPolicy": scriptPolicy,
 	"trendSVG": func(points []TrendPoint) template.HTML {
 		return buildTrendSVG(points)
 	},
@@ -99,6 +103,7 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Website review — {{.Site.BaseDomain}}</title>
 <style>
   :root {
@@ -315,11 +320,54 @@ var stakeholderTmpl = template.Must(template.New("stakeholder").Funcs(htmlFuncs)
 </body>
 </html>`))
 
+// reportScript is the only script the content security policy of the report allows.
+const reportScript = `
+document.querySelectorAll('table').forEach(function(table) {
+  if (!table.tHead) return;
+  var titles = table.tHead.rows[0].cells;
+  table.querySelectorAll('tbody tr').forEach(function(row) {
+    Array.from(row.cells).forEach(function(cell, i) {
+      if (titles[i]) cell.dataset.title = titles[i].textContent;
+    });
+  });
+  table.classList.add('stackable');
+});
+function filterRoutes() {
+  var query = document.getElementById('route-q').value.toLowerCase();
+  var state = document.getElementById('route-state').value;
+  var visible = 0;
+  document.querySelectorAll('#routes tbody tr').forEach(function(row) {
+    var match = state === 'owner' ? row.dataset.owner === 'yes' : !state || row.dataset.state === state;
+    row.hidden = !match || row.textContent.toLowerCase().indexOf(query) < 0;
+    if (!row.hidden) visible++;
+  });
+  document.getElementById('route-count').textContent = visible + ' shown';
+}
+function filterRows() {
+  var q = document.getElementById('q').value.toLowerCase();
+  var cat = document.getElementById('cat').value;
+  var sev = document.getElementById('sev').value;
+  var rows = document.querySelectorAll('#issues-table tbody tr');
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    var okCat = !cat || r.getAttribute('data-cat') === cat;
+    var okSev = !sev || r.getAttribute('data-sev') === sev;
+    var okQ = !q || r.textContent.toLowerCase().indexOf(q) !== -1;
+    r.style.display = (okCat && okSev && okQ) ? '' : 'none';
+  }
+}
+[['route-q', filterRoutes], ['route-state', filterRoutes], ['q', filterRows], ['cat', filterRows], ['sev', filterRows]].forEach(function(field) {
+  var element = document.getElementById(field[0]);
+  if (element) element.addEventListener('input', field[1]);
+});
+`
+
 var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Parse(`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+{{scriptPolicy}}
 <title>Site Lens Technical Action Plan — {{.Site.BaseDomain}}</title>
 <style>
   :root {
@@ -447,8 +495,8 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   {{if .Partial}}<p><strong>Incomplete discovery.</strong> Missing entries cannot be confirmed.</p>{{end}}
   {{range .Manifests}}{{if .LocationErrors}}<p>{{.URL}} {{range .LocationErrors}}{{.}} {{end}}</p>{{end}}{{if or .PartialReason .InvalidLastmod}}<p class="mono">{{.URL}} · {{.PartialReason}}{{if .InvalidLastmod}} · Invalid lastmod{{end}}</p>{{end}}{{end}}
   <div class="toolbar">
-   <input type="search" id="route-q" aria-label="Search routes" placeholder="Find a URL or family" oninput="filterRoutes()">
-   <select id="route-state" aria-label="Route selection" onchange="filterRoutes()">
+   <input type="search" id="route-q" aria-label="Search routes" placeholder="Find a URL or family">
+   <select id="route-state" aria-label="Route selection">
     <option value="">All displayed routes</option>
     {{if .InventoryCount}}<option value="owner">Owner inventory</option>{{end}}
     <option value="conflict">Conflicts</option><option value="unknown">Unknown</option><option value="consistent">Consistent</option>
@@ -565,8 +613,8 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
   </details>
   <h2 id="issues">Deterministic Issue Controls ({{len .IssueGroups}} active controls)</h2>
   <div class="toolbar">
-    <input id="q" aria-label="Search issues" type="search" placeholder="Filter by code, title, or URL..." oninput="filterRows()">
-    <select id="cat" aria-label="Issue category" onchange="filterRows()">
+    <input id="q" aria-label="Search issues" type="search" placeholder="Filter by code, title, or URL...">
+    <select id="cat" aria-label="Issue category">
       <option value="">All Categories</option>
       <option value="SEO">SEO</option>
       <option value="AI/GEO">AI/GEO</option>
@@ -577,7 +625,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
       <option value="Social">Social</option>
       <option value="Performance">Performance</option>
     </select>
-    <select id="sev" aria-label="Severity" onchange="filterRows()">
+    <select id="sev" aria-label="Severity">
       <option value="">All Severities</option>
       <option value="error">Error</option>
       <option value="warning">Warning</option>
@@ -612,42 +660,7 @@ var technicalTmpl = template.Must(template.New("technical").Funcs(htmlFuncs).Par
     </tbody>
   </table>
 </div>
-<script>
-document.querySelectorAll('table').forEach(function(table) {
-  if (!table.tHead) return;
-  var titles = table.tHead.rows[0].cells;
-  table.querySelectorAll('tbody tr').forEach(function(row) {
-    Array.from(row.cells).forEach(function(cell, i) {
-      if (titles[i]) cell.dataset.title = titles[i].textContent;
-    });
-  });
-  table.classList.add('stackable');
-});
-function filterRoutes() {
-  var query = document.getElementById('route-q').value.toLowerCase();
-  var state = document.getElementById('route-state').value;
-  var visible = 0;
-  document.querySelectorAll('#routes tbody tr').forEach(function(row) {
-    var match = state === 'owner' ? row.dataset.owner === 'yes' : !state || row.dataset.state === state;
-    row.hidden = !match || row.textContent.toLowerCase().indexOf(query) < 0;
-    if (!row.hidden) visible++;
-  });
-  document.getElementById('route-count').textContent = visible + ' shown';
-}
-function filterRows() {
-  var q = document.getElementById('q').value.toLowerCase();
-  var cat = document.getElementById('cat').value;
-  var sev = document.getElementById('sev').value;
-  var rows = document.querySelectorAll('#issues-table tbody tr');
-  for (var i = 0; i < rows.length; i++) {
-    var r = rows[i];
-    var okCat = !cat || r.getAttribute('data-cat') === cat;
-    var okSev = !sev || r.getAttribute('data-sev') === sev;
-    var okQ = !q || r.textContent.toLowerCase().indexOf(q) !== -1;
-    r.style.display = (okCat && okSev && okQ) ? '' : 'none';
-  }
-}
-</script>
+<script>{{reportScript}}</script>
 </body>
 </html>`))
 
@@ -658,6 +671,13 @@ func RenderStakeholderHTML(data ReportData) (string, error) {
 		return "", fmt.Errorf("render stakeholder HTML: %w", err)
 	}
 	return buf.String(), nil
+}
+
+// scriptPolicy lets the browser run reportScript and nothing else, even if
+// text of a crawled page ever reached the report as markup.
+func scriptPolicy() template.HTML {
+	sum := sha256.Sum256([]byte(reportScript))
+	return template.HTML(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-` + base64.StdEncoding.EncodeToString(sum[:]) + `'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">`)
 }
 
 // RenderTechnicalHTML produces a self-contained single-file engineering action plan.

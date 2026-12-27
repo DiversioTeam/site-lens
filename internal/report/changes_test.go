@@ -1,7 +1,10 @@
 package report
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -18,7 +21,7 @@ func TestChangeLines(t *testing.T) {
 		{Code: "missing_title", Change: "introduced", URL: "https://site.test/1"}, {Code: "missing_title", Change: "introduced", URL: "https://site.test/2"},
 		{Code: "unnamed_button", Change: "first_seen", URL: "https://site.test/1"},
 	}})
-	want := []string{"Works again — https://site.test/a", "No longer opens — https://site.test/b", "New — " + explanations["missing_title"].Problem + " (2 pages)", "Seen for the first time — " + explanations["unnamed_button"].Problem}
+	want := []string{"Works again — https://site.test/a", "No longer opens — https://site.test/b", "New — " + explanations["missing_title"].Problem + " (2 pages)", "Seen for the first time — " + explanations["unnamed_button"].Problem + " (site.test/1)"}
 	if !reflect.DeepEqual(got, want) {
 		t.Error(strings.Join(got, "\n"))
 	}
@@ -100,5 +103,38 @@ func TestChangesWithoutAnOverallScore(t *testing.T) {
 		if !ok {
 			t.Error("missing in the", where)
 		}
+	}
+}
+
+// The browser runs a script only if its hash is the one in the policy.
+func TestReportPolicies(t *testing.T) {
+	data := ReportData{SampleHealth: HealthScores{Overall: new(61), SEO: new(40)}}
+	data.Health.UnavailableReason = "The crawl stopped early"
+	technical, err := RenderTechnicalHTML(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, _ := strings.Cut(technical, "<script>")
+	script, _, _ := strings.Cut(rest, "</script>")
+	sum := sha256.Sum256([]byte(script))
+	if !strings.Contains(technical, "script-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'") || strings.Count(technical, "<script") != 1 || !strings.Contains(script, "addEventListener") {
+		t.Error("the policy does not fit the script")
+	}
+	stakeholder, err := RenderStakeholderHTML(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stakeholder, "default-src 'none'") || strings.Contains(stakeholder, "<script") {
+		t.Error("the owner report allows a script")
+	}
+	handler := regexp.MustCompile(`<[^>]* on[a-z]+=`)
+	for _, page := range []string{technical, stakeholder} {
+		if got := handler.FindString(page); got != "" {
+			t.Error("the policy blocks", got)
+		}
+	}
+	summary := RenderMarkdown(data)
+	if !strings.Contains(summary, "| Dimension | Sample score |") || !strings.Contains(summary, "| Overall | **61** |") || !strings.Contains(summary, "| Technical | **N/A** |") {
+		t.Error(summary)
 	}
 }

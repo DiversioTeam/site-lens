@@ -24,7 +24,7 @@ func TestBoundUnread(t *testing.T) {
 	if data.Discovery.Rows[0].Disposition != "conflict" {
 		t.Error("lost unread conflict")
 	}
-	if len(data.Discovery.Rows) != 200 || len(data.Coverage.Dispositions) != 200 || data.Coverage.DispositionCounts["budget"] != 230 || len(run.Dispositions) != 230 || !strings.Contains(RenderMarkdown(data), "30 unread") {
+	if len(data.Discovery.Rows) != 200 || len(data.Coverage.Dispositions) != 200 || data.Coverage.DispositionCounts["budget"] != 230 || len(run.Dispositions) != 230 || !strings.Contains(RenderMarkdown(data), "**Unread addresses:** 30 left out") {
 		t.Fatal(len(data.Discovery.Rows), len(data.Coverage.Dispositions))
 	}
 }

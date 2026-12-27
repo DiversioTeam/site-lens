@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- When only the pages read have a score, `summary.md` shows it for each area. The table said "N/A".
+- "What changed" in the owner report names the page if a change is about one page.
+- `stakeholder.html` and `technical.html` have a content security policy. The browser loads nothing from outside and runs only the filter script of the technical report.
+- `analytics summary --format markdown` gives a heading and a list.
+- A new project for an address with a port, such as `localhost:8080`, gets a folder name without a colon, because Windows does not allow one. Projects you already have keep their names.
 - `crawl run` with `--capture-validators` or `--revalidate` works again when a page links to its own host with another scheme or port, such as an old `http://` link. Version 0.4.0 stopped at the first such page with an `ETag` and marked the crawl as failed.
 
 ## 0.4.0 · 2026-12-27
